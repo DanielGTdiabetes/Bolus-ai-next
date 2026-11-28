@@ -490,6 +490,17 @@ No cambia: unidad mg/dL sin conversión (B3), filtro `1..400` (B4), sin flecha
 (B5), procedencia «emisor del conjunto aprobado», `ReadOverview` y el puerto
 local de glucosa sin valor, y ningún resultado utilizable para tratamiento.
 
+## Panel técnico fuera de Inicio y Bolo — 2026-11-28
+
+Decisión del propietario: con «Glucosa actual» mostrando la lectura, el panel
+«Última lectura Dexcom recibida» repite el dato en Inicio y Bolo y «solo sirve
+como log o test». Se retira de ambas pantallas (cambia C1). Su estado técnico
+pasa a Diagnóstico sin número, hora de medida, tendencia ni transmisor, para
+respetar F1 del ADR 0021: vigente o caducada, hora de recepción y las causas
+con su código (bloqueo durable, permiso, registro ilegible, etc.). Las causas
+siguen visibles también en la tarjeta «Glucosa actual». Prueba:
+`DexcomReadingBlockTest.diagnosticsShowsTheStateWithoutNumberMeasurementTimeTrendOrTransmitter`.
+
 ## Fuentes y condiciones para revisar
 
 Fuentes primarias consultadas el 2026-10-11; no prueban todavía el comportamiento

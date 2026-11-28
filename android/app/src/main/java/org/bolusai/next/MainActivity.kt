@@ -340,9 +340,12 @@ class MainActivity : ComponentActivity() {
         return "android/${info.versionName ?: "unknown"}($code)".filter { it.code in 0x20..0x7e }.take(128)
     }
 
-    /** ADR 0023, C1: Inicio and Bolo show the latest reading, read-only, on every entry and resume. */
+    /**
+     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state,
+     * read-only, on every entry and resume.
+     */
     private fun showsDexcomReading(destination: Destination): Boolean =
-        destination == Destination.HOME || destination == Destination.BOLUS
+        destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS
 
     /**
      * ADR 0024: the test calculation reads the profile state already loaded for Bolo, the meal selection and the

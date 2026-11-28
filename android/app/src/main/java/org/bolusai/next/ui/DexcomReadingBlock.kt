@@ -109,6 +109,13 @@ internal object DexcomReadingBlock {
     }
 
     /** The approved permission set is the normal path and adds no line; an authenticated sender names its package. */
+    /**
+     * What Diagnóstico shows of [view]: its state lines without the number, the measurement time, the trend or the
+     * transmitter, which Diagnóstico never shows (ADR 0021, F1).
+     */
+    fun diagnosticLines(view: DexcomReadingView): List<UiText> =
+        view.lines.filter { it.id != R.string.dexcom_reading_measured && it.id != R.string.dexcom_reading_details }
+
     private fun provenance(provenance: MessageProvenance): List<UiText> = when (provenance) {
         is ApprovedPermissionSet -> emptyList()
         is AuthenticatedSender -> listOf(UiText(R.string.dexcom_reading_provenance_strict, listOf(provenance.packageName)))
