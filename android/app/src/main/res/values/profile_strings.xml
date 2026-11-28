@@ -144,7 +144,7 @@
     <string name="profile_revoke_cancel">Cancelar</string>
     <string name="profile_revoke_recording">Registrando retirada…</string>
     <string name="profile_revoke_undetermined">No se sabe todavía si la retirada se registró · %1$s. Reintenta la lectura antes de volver a retirarla.</string>
-    <string name="profile_notice_confirmed">Datos confirmados · versión %1$d.</string>
+    <string name="profile_notice_confirmed">Confirmación registrada · versión %1$d.</string>
     <string name="profile_notice_confirm_replayed">La confirmación de la versión %1$d ya se había registrado.</string>
     <string name="profile_notice_confirm_replayed_revoked">Esta confirmación ya se había registrado y después se retiró. No se ha vuelto a confirmar.</string>
     <string name="profile_notice_revoked">Confirmación retirada · versión %1$d.</string>
