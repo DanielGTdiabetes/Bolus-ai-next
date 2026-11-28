@@ -101,24 +101,25 @@ internal object GlucoseChartBlock {
     private fun time(epochMs: Long, zone: ZoneId): String = clock.format(Instant.ofEpochMilli(epochMs).atZone(zone))
 }
 
-/** Draws [plot] as it is: scale lines with their labels and one dot per reading. It joins nothing. */
-internal class GlucoseChartCanvas(
-    context: Context,
-    private val plot: GlucoseChartPlot,
-    dotColor: Int,
-    gridColor: Int,
-    labelColor: Int,
-) : View(context) {
+/** Draws the plot it was given as it is: scale lines with their labels and one dot per reading. It joins nothing. */
+internal class GlucoseChartCanvas(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
-    private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotColor }
-    private val grid = Paint().apply { color = gridColor; strokeWidth = density }
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = labelColor
-        textSize = 11f * resources.displayMetrics.scaledDensity
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val grid = Paint().apply { strokeWidth = density }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * resources.displayMetrics.scaledDensity }
+    private var plot: GlucoseChartPlot? = null
+
+    fun show(plot: GlucoseChartPlot, dotColor: Int, gridColor: Int, labelColor: Int) {
+        this.plot = plot
+        dot.color = dotColor
+        grid.color = gridColor
+        label.color = labelColor
+        invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val plot = plot ?: return
         val gap = 6f * density
         val left = (plot.valueTicks.maxOfOrNull { label.measureText(it.label) } ?: 0f) + gap
         val right = width - 8f * density

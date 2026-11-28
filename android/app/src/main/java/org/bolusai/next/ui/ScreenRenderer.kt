@@ -297,8 +297,8 @@ internal class ScreenRenderer(
             text(box, resolve(chart.title), 15f, true)
             val lines = chart.lines.map(::resolve)
             chart.plot?.let { plot ->
-                box.addView(GlucoseChartCanvas(context, plot, color(R.color.accent), color(R.color.status_border),
-                    color(R.color.secondary_text)).apply {
+                box.addView(GlucoseChartCanvas(context).apply {
+                    show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text))
                     tag = "glucose_chart_plot"
                     contentDescription = lines.joinToString(". ")
                     layoutParams = LinearLayout.LayoutParams(-1, dp(180)).apply { bottomMargin = dp(8) }
