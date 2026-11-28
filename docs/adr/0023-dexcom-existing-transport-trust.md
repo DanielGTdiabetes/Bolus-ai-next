@@ -560,6 +560,13 @@ decisiones del propietario sobre qué modelo se acepta, cómo se presenta la
 incertidumbre y que la curva no se use para dosis. Hasta entonces la gráfica no
 muestra ningún valor futuro.
 
+Actualización del mismo día: la auditoría y los vectores ya están hechos sobre
+Legacy `e48c4ab8`
+([informe](../audit/legacy-forecast-2026-11-28-e48c4ab8.md), §9 de
+`docs/LEGACY_SOURCE_MAP.md`). El pronóstico sigue sin portar: faltan las
+decisiones del propietario del §14 del informe y las entradas que Next no tiene
+(registro de comidas con hora, regla de COB, IOB y COB en Inicio).
+
 ## Fuentes y condiciones para revisar
 
 Fuentes primarias consultadas el 2026-10-11; no prueban todavía el comportamiento

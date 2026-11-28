@@ -206,9 +206,9 @@ rango objetivo ni predicción; los tramos sin lectura se nombran. Caso de uso
 registro, composición `GlucoseChartBlock`. La selección de «Glucosa actual»
 busca ya la mayor hora de medida en todo el registro (`latest()`), no solo en
 el último mensaje. La gráfica de PREDICCIÓN que sugirió el propietario NO
-está: Next no tiene motor de predicción. Siguiente entrega posible: auditar
-LF-015 de Legacy con SHA, capturar vectores y pedir decisiones al propietario
-(ADR 0023, sección «Selección en todo el registro y gráfica…»).
+está: Next no tiene motor de predicción. La auditoría de LF-015 con SHA y sus
+vectores ya están hechos (bloque «AUDITORÍA DEL PRONÓSTICO DE LEGACY» más
+abajo); lo siguiente son las decisiones del propietario del §14 del informe.
 
 ESCRITURA EN DEXCOM — AVISO DEL PROPIETARIO 2026-11-28
 Legacy escribe en el historial de la app Dexcom todos los bolos y la insulina
