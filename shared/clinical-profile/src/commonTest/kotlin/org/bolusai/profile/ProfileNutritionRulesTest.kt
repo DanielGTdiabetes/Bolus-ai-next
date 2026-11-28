@@ -23,7 +23,7 @@ class ProfileNutritionRulesTest {
 
     @Test fun newProfilesStartWithEveryRuleNotConfiguredAndNothingDefaulted() {
         val empty = ProfileContent.empty()
-        assertEquals(4, empty.schemaVersion)
+        assertEquals(ProfileCatalog.CURRENT_SCHEMA, empty.schemaVersion)
         rules.forEach { assertEquals(ProfileValue.NotConfigured, empty.limit(it), it.code) }
     }
 
@@ -62,7 +62,7 @@ class ProfileNutritionRulesTest {
             .withLimit(ProfileLimit.FIBER_FACTOR, entered("0.5")).withLimit(ProfileLimit.FIBER_THRESHOLD, entered("5"))
             .withLimit(ProfileLimit.WARSAW_FACTOR_SIMPLE, entered("0.1")).withLimit(ProfileLimit.WARSAW_TRIGGER, entered("300"))
         val text = ProfileCodec.encode(content)
-        for (line in listOf("schema=4", "limit=fiber_factor:0.5", "limit=fiber_threshold:5", "limit=warsaw_factor_simple:0.1",
+        for (line in listOf("schema=${ProfileCatalog.CURRENT_SCHEMA}", "limit=fiber_factor:0.5", "limit=fiber_threshold:5", "limit=warsaw_factor_simple:0.1",
             "limit=warsaw_factor_dual:~", "limit=warsaw_trigger:300")) {
             assertTrue(line in text.lines(), line)
         }

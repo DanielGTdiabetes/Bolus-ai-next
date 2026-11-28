@@ -53,6 +53,8 @@ class NutritionCalculationTest {
             mapOf(ProfileLimit.ROUND_STEP to entered("0.1"), ProfileLimit.MAX_BOLUS to entered("15"),
                 ProfileLimit.MAX_CORRECTION to entered("5")))
         rules?.forEach { (limit, value) -> content = content.withLimit(limit, entered(value)) }
+        // ADR 0033: the IOB ceiling and the bolus interval declared as 0, switched off.
+        content = content.withLimit(ProfileLimit.MAX_IOB, entered("0")).withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, entered("0"))
         val version = ProfileVersion(1, content, ProfileCodec.sha256(content), ProfileOrigin.MANUAL, null, 1L, "test/synthetic")
         val events = listOf(ConfirmationEvent(1, OperationId("00000000-0000-4000-8000-000000000001"),
             ConfirmationEventKind.CONFIRM, ConfirmationContract.CURRENT, 1, version.contentSha256, null, 0, 2L, "test/synthetic"))
@@ -103,9 +105,11 @@ class NutritionCalculationTest {
     @Test fun aProfileWithoutRulesComputesOnlyWhatDoesNotNeedThem() {
         val none = profile(rules = null)
         assertEquals(8.0, total(form, none), 1e-9)
-        assertEquals(listOf("profile.fiber_factor.not_in_schema", "profile.fiber_threshold.not_in_schema"),
+        // The profile of these tests declares the IOB ceiling (ADR 0033), so it is content schema 5: the rules exist
+        // in it and are not configured. The earlier-schema case is covered in TestCalculationTest.
+        assertEquals(listOf("profile.fiber_factor.not_configured", "profile.fiber_threshold.not_configured"),
             mealCauses(form.copy(fiber = "12"), none))
-        assertEquals(listOf("profile.warsaw_trigger.not_in_schema"), mealCauses(form.copy(fat = "20", protein = "30"), none))
+        assertEquals(listOf("profile.warsaw_trigger.not_configured"), mealCauses(form.copy(fat = "20", protein = "30"), none))
         // Only one rule entered: the others of schema 4 stay not configured and block when read.
         val partial = profile(mapOf(ProfileLimit.FIBER_FACTOR to "0.5"))
         assertEquals(listOf("profile.fiber_threshold.not_configured"), mealCauses(form.copy(fiber = "12"), partial))

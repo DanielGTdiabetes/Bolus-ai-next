@@ -10,7 +10,7 @@ import kotlin.math.round
  * every result is a test result.
  */
 public object CandidateRuleSet {
-    public const val ID: String = "legacy-backend-core-candidate-v3"
+    public const val ID: String = "legacy-backend-core-candidate-v4"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "bcac891d85e6fb3e84398c118061e6aeae3f73f1"
     public const val LEGACY_SOURCE: String = "backend/app/services/bolus_engine.py::_calculate_core"
@@ -58,7 +58,7 @@ public object CandidateRuleSet {
      */
     public val NOT_APPLIED: List<String> = listOf(
         "autosens", "techne_rounding",
-        "dual_bolus", "max_iob_ceiling", "stacking_warning", "glucose_staleness",
+        "dual_bolus", "glucose_staleness",
     )
 }
 
@@ -69,6 +69,8 @@ public enum class CandidateStep(public val code: String, public val legacyRefere
     CORRECTION("correction", "corr_u = (bg_mgdl - target_mgdl) / isf"),
     CORRECTION_LIMIT("correction_limit", "if corr_u > max_correction_u: corr_u = max_correction_u"),
     IOB("iob", "upfront_net = max(0, meal_u + min(corr_u, 0) + max(max(corr_u, 0) - iob_u, 0))"),
+    IOB_CEILING("iob_ceiling", "if max_iob_u > 0 and iob_u + upfront_net + later_base > max_iob_u: " +
+        "allowed = max(0, max_iob_u - iob_u); upfront_net = min(upfront_net, allowed); later_base = the rest of allowed"),
     EXERCISE("exercise", "final_upfront = upfront_net * (1 - min(reduction, 0.9)); final_later likewise"),
     ROUNDING("rounding", "final_total = _round_step(final_upfront) + _round_step(final_later)"),
     MAX_BOLUS("max_bolus", "if final_total > max_bolus_u: final_total = max_bolus_u"),
@@ -177,6 +179,8 @@ public object CandidateEngine {
         val warsawSimple = limit { it.nutritionRules.warsawFactorSimple }
         val warsawDual = limit { it.nutritionRules.warsawFactorDual }
         val warsawTrigger = limit { it.nutritionRules.warsawTriggerKcal }
+        val maxIob = limit { it.maxIob }
+        val minBolusInterval = limit { it.minBolusIntervalMin }
 
         val steps = mutableListOf<StepResult>()
 
@@ -338,10 +342,64 @@ public object CandidateEngine {
         }
         steps += StepResult(CandidateStep.IOB, upfront)
 
+        // 4b) Stacking warning (ADR 0033). Legacy only warns; it never changes the dose, and neither does this. What
+        // Legacy leaves unsaid (no interval, no last bolus) is said here with its own code.
+        when (minBolusInterval) {
+            is Input.Unavailable -> warnings += Warnings.STACKING_INTERVAL_UNKNOWN
+            is Input.Provided -> {
+                val interval = minBolusInterval.value.value
+                // An interval of 0 is the Legacy switch off: the last bolus is then not read.
+                if (interval > 0.0) when (val last = request.lastBolus) {
+                    is Input.Unavailable -> warnings += Warnings.STACKING_LAST_BOLUS_UNKNOWN
+                    is Input.Provided -> when (val known = last.value) {
+                        is LastBolus.MinutesAgo -> if (known.minutes < interval) warnings += Warnings.STACKING_BELOW_MIN_INTERVAL
+                        // No dose in a window shorter than the interval does not prove there was none inside it.
+                        is LastBolus.NoneInLast -> if (known.minutes < interval) warnings += Warnings.STACKING_LAST_BOLUS_UNKNOWN
+                    }
+                }
+            }
+        }
+
+        // 4c) IOB ceiling (ADR 0033), before the exercise reduction as in Legacy. The upfront part is cut first and the
+        // extended part gets what is left. A ceiling of 0 is the Legacy "no limit", declared.
+        var extendedAfterCeiling = 0.0
+        val ceiled: StepOutcome = after(upfront, CandidateStep.IOB) { value ->
+            val later = (extended as StepOutcome.Computed).units
+            val ceiling = when (maxIob) {
+                is Input.Unavailable -> return@after blocked(maxIob.cause)
+                is Input.Provided -> maxIob.value.value
+            }
+            extendedAfterCeiling = later
+            if (ceiling <= 0.0) {
+                return@after StepOutcome.Computed(value, listOf(Fact("max_iob_u", ceiling), Fact("limited", 0.0)))
+            }
+            val iobU = (request.iob as Input.Provided).value.unitsValue
+            val projected = iobU + value + later
+            if (projected <= ceiling) {
+                return@after StepOutcome.Computed(value, listOf(Fact("max_iob_u", ceiling), Fact("iob_u", iobU),
+                    Fact("projected_iob_u", projected), Fact("limited", 0.0)))
+            }
+            val allowed = max(0.0, ceiling - iobU)
+            val cutUpfront: Double
+            if (value > allowed) {
+                cutUpfront = allowed
+                extendedAfterCeiling = 0.0
+            } else {
+                cutUpfront = value
+                extendedAfterCeiling = max(0.0, allowed - value)
+            }
+            warnings += Warnings.MAX_IOB_LIMITED
+            StepOutcome.Computed(cutUpfront, listOf(Fact("max_iob_u", ceiling), Fact("iob_u", iobU),
+                Fact("projected_iob_u", projected), Fact("allowed_u", allowed), Fact("before_ceiling_u", value),
+                Fact("extended_before_ceiling_u", later), Fact("extended_after_ceiling_u", extendedAfterCeiling),
+                Fact("limited", 1.0)))
+        }
+        steps += StepResult(CandidateStep.IOB_CEILING, ceiled)
+
         // 5) Exercise (ADR 0031). The same reduction applies to the upfront and to the extended part, before rounding.
         var extendedAfterExercise = 0.0
-        val exercised: StepOutcome = after(upfront, CandidateStep.IOB) { value ->
-            val later = (extended as StepOutcome.Computed).units
+        val exercised: StepOutcome = after(ceiled, CandidateStep.IOB_CEILING) { value ->
+            val later = extendedAfterCeiling
             val plan = when (val e = request.exercise) {
                 is Input.Unavailable -> return@after blocked(e.cause)
                 is Input.Provided -> e.value
@@ -460,6 +518,18 @@ public object Warnings {
     /** IOB copied from a stored Legacy calculation for the shadow replay (ADR 0030). */
     public const val REPLAYED_IOB: String = "iob.replayed_from_legacy_trace"
     public const val MAX_BOLUS_LIMITED: String = "max_bolus.limited"
+
+    /** The dose was cut so that IOB plus dose does not exceed the declared ceiling (ADR 0033). */
+    public const val MAX_IOB_LIMITED: String = "max_iob.limited"
+
+    /** Legacy stacking warning: the last bolus is more recent than the declared minimum interval. Dose unchanged. */
+    public const val STACKING_BELOW_MIN_INTERVAL: String = "stacking.last_bolus_below_min_interval"
+
+    /** The interval is declared but the time of the last bolus is not known, so the check could not be made. */
+    public const val STACKING_LAST_BOLUS_UNKNOWN: String = "stacking.last_bolus_unknown"
+
+    /** No minimum interval is declared in the profile version used, so the check could not be made. */
+    public const val STACKING_INTERVAL_UNKNOWN: String = "stacking.min_interval_unknown"
     public const val BELOW_HYPO_STOP: String = "glucose.below_legacy_hypo_stop"
 }
 
@@ -476,7 +546,7 @@ public object CandidateCodec {
         fun segments(key: String, list: List<SegmentValue>) = list.forEach { segment ->
             input("$key.${segment.startMinute}-${segment.endMinute}", segment.value) { it.text }
         }
-        line("codec", "bolus-ai-next/candidate-request/v4")
+        line("codec", "bolus-ai-next/candidate-request/v5")
         line("engine", EngineIdentity.VERSION)
         line("rule_set", CandidateRuleSet.ID)
         line("calculation_at_ms", request.calculationAtEpochMs.toString())
@@ -491,6 +561,8 @@ public object CandidateCodec {
             input("profile.round_step", profile.roundStep) { it.text }
             input("profile.max_bolus", profile.maxBolus) { it.text }
             input("profile.max_correction", profile.maxCorrection) { it.text }
+            input("profile.max_iob", profile.maxIob) { it.text }
+            input("profile.min_bolus_interval", profile.minBolusIntervalMin) { it.text }
         }
         input("carbs", request.carbs) { "${it.grams.text}:${it.origin.code}" }
         input("glucose", request.glucose) {
@@ -513,6 +585,12 @@ public object CandidateCodec {
             when (it) {
                 ExercisePlan.NotPlanned -> "none"
                 is ExercisePlan.Planned -> "${it.minutes}:${it.intensity.code}"
+            }
+        }
+        input("last_bolus", request.lastBolus) {
+            when (it) {
+                is LastBolus.MinutesAgo -> "minutes_ago:${it.minutes}"
+                is LastBolus.NoneInLast -> "none_in_last:${it.minutes}"
             }
         }
     }

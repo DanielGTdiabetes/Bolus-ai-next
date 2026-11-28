@@ -40,6 +40,9 @@ class TestCalculationDeviceTest {
                     .withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.1")))
                     .withLimit(ProfileLimit.MAX_BOLUS, ProfileValue.Entered(CanonicalDecimal("15")))
                     .withLimit(ProfileLimit.MAX_CORRECTION, ProfileValue.Entered(CanonicalDecimal("5")))
+                    // ADR 0033: the IOB ceiling and the bolus interval declared as 0, switched off.
+                    .withLimit(ProfileLimit.MAX_IOB, ProfileValue.Entered(CanonicalDecimal("0")))
+                    .withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, ProfileValue.Entered(CanonicalDecimal("0")))
                 assertTrue(repository.save(ProfileWrite(0, content, ProfileOrigin.MANUAL, null), at - 1_000,
                     "test/synthetic") is ProfileSave.Saved)
                 val profiles = ClinicalProfiles(repository, ProfileClock { at }, "test/synthetic", TimeZoneRules { true })

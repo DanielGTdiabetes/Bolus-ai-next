@@ -321,6 +321,8 @@ internal class ClinicalProfileScreen(
         ProfileLimit.of(ProfileFieldGroup.INSULIN_ACTION).forEach { label(limitText(body, it), "profile:review:limit:${it.code}") }
         heading(context.getString(R.string.profile_nutrition_title), "profile:review:nutrition")
         ProfileLimit.of(ProfileFieldGroup.NUTRITION_RULES).forEach { label(limitText(body, it), "profile:review:limit:${it.code}") }
+        heading(context.getString(R.string.profile_stacking_title), "profile:review:stacking")
+        ProfileLimit.of(ProfileFieldGroup.STACKING_SAFETY).forEach { label(limitText(body, it), "profile:review:limit:${it.code}") }
         body.schedules.forEach { schedule ->
             val parameter = schedule.parameter
             heading(parameter.unitLabel(body.glucoseUnit)?.let {
@@ -364,6 +366,8 @@ internal class ClinicalProfileScreen(
         ProfileLimit.WARSAW_FACTOR_SIMPLE -> R.string.profile_nutrition_warsaw_simple
         ProfileLimit.WARSAW_FACTOR_DUAL -> R.string.profile_nutrition_warsaw_dual
         ProfileLimit.WARSAW_TRIGGER -> R.string.profile_nutrition_warsaw_trigger
+        ProfileLimit.MAX_IOB -> R.string.profile_stacking_max_iob
+        ProfileLimit.MIN_BOLUS_INTERVAL -> R.string.profile_stacking_min_interval
     })
 
     /** A version without the field has it "unknown", never "not configured" and never a value from another version. */
@@ -377,6 +381,7 @@ internal class ClinicalProfileScreen(
         ProfileFieldGroup.CALCULATION_LIMITS -> R.string.profile_limit_not_in_schema
         ProfileFieldGroup.INSULIN_ACTION -> R.string.profile_action_not_in_schema
         ProfileFieldGroup.NUTRITION_RULES -> R.string.profile_nutrition_not_in_schema
+        ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_not_in_schema
     }
 
     private fun curveName(curve: InsulinCurveCode): String = context.getString(when (curve) {
@@ -440,6 +445,7 @@ internal class ClinicalProfileScreen(
         label(curveText(body), "$prefix:action:curve", 14f)
         ProfileLimit.of(ProfileFieldGroup.INSULIN_ACTION).forEach { label(limitText(body, it), "$prefix:limit:${it.code}", 14f) }
         ProfileLimit.of(ProfileFieldGroup.NUTRITION_RULES).forEach { label(limitText(body, it), "$prefix:limit:${it.code}", 14f) }
+        ProfileLimit.of(ProfileFieldGroup.STACKING_SAFETY).forEach { label(limitText(body, it), "$prefix:limit:${it.code}", 14f) }
         label(context.getString(R.string.profile_writer, version.writer), "$prefix:writer", 13f)
         label(context.getString(R.string.profile_fingerprint, version.contentSha256.take(16)), "$prefix:sha", 13f)
     }
@@ -507,6 +513,7 @@ internal class ClinicalProfileScreen(
         limits(editor, ::refresh)
         insulinAction(editor, ::refresh)
         nutritionRules(editor, ::refresh)
+        stackingSafety(editor, ::refresh)
 
         save.apply {
             text = context.getString(R.string.profile_save, editor.nextVersion)
@@ -750,6 +757,22 @@ internal class ClinicalProfileScreen(
         }
     }
 
+    /**
+     * IOB ceiling and minimum interval between boluses of content schema 5 (ADR 0033), with no default. `0` switches
+     * each rule off; an empty ceiling stays not configured and blocks the calculation at that step.
+     */
+    private fun stackingSafety(editor: ProfileEditor, refresh: () -> Unit) {
+        heading(context.getString(R.string.profile_stacking_title), "profile:stacking")
+        notice(context.getString(R.string.profile_stacking_explanation), "profile:stacking:explanation")
+        if (editor.start.limit(ProfileLimit.MAX_IOB) == null) {
+            notice(context.getString(R.string.profile_stacking_not_in_schema_notice), "profile:stacking:not_in_schema")
+        }
+        ProfileLimit.of(ProfileFieldGroup.STACKING_SAFETY).forEach { limit ->
+            field(ProfileEditorField.Limit(limit), context.getString(R.string.profile_param_with_unit, limitName(limit),
+                limit.unitLabel), true, refresh)
+        }
+    }
+
     private fun scheduleLines(schedule: ParameterSchedule, unit: Setting<GlucoseUnit>): String {
         val label = schedule.parameter.unitLabel(unit)
         return schedule.segments.joinToString("\n") {
@@ -826,6 +849,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.CALCULATION_LIMITS -> R.string.profile_preview_unknown
                     ProfileFieldGroup.INSULIN_ACTION -> R.string.profile_action_preview_unknown
                     ProfileFieldGroup.NUTRITION_RULES -> R.string.profile_nutrition_preview_unknown
+                    ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_preview_unknown
                 })
             }
         }

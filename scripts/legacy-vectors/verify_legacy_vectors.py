@@ -38,6 +38,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/CandidateEngine.kt",
     ),
     (
+        "capture_iob_ceiling_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/candidate/CandidateIobCeilingLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/CandidateEngine.kt",
+    ),
+    (
         "capture_iob_vectors.py",
         ENGINE / "commonTest/kotlin/org/bolusai/engine/iob/CandidateIobLegacyVectors.kt",
         ENGINE / "commonMain/kotlin/org/bolusai/engine/iob/CandidateIob.kt",
