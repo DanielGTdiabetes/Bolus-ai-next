@@ -48,6 +48,7 @@ class DexcomG7IntakeTest {
         override fun read(): ObservationRead = error("unused")
         override fun summary(): ObservationSummaryRead = error("unused")
         override fun latest(): org.bolusai.dexcomg7.ObservationLatestRead = error("unused")
+        override fun window(fromSeconds: Long, toSeconds: Long): org.bolusai.dexcomg7.ObservationWindowRead = error("unused")
         override fun close() {
             closed++
             closeDefect?.let { throw it }

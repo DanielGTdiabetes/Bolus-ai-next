@@ -31,9 +31,14 @@ import org.bolusai.next.ui.DexcomLogBlock
 import org.bolusai.next.ui.DexcomLogModel
 import org.bolusai.next.ui.DexcomLogView
 import org.bolusai.next.glucose.dexcom.DexcomReceiverStatus
-import org.bolusai.next.glucose.dexcom.readDexcomPresentation
+import org.bolusai.next.glucose.dexcom.DexcomScreenRead
+import org.bolusai.next.glucose.dexcom.readDexcomScreen
 import org.bolusai.next.glucose.dexcom.storage.readDexcomObservationLog
+import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.dexcomg7.NoReadingCause
+import org.bolusai.next.glucose.dexcom.storage.DexcomStorageGuard
+import org.bolusai.next.ui.GlucoseChartBlock
 import org.bolusai.dexcomg7.ObservationSummaryRead
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.ui.DexcomReadingBlock
@@ -176,7 +181,13 @@ class MainActivity : ComponentActivity() {
         dexcomReading = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val reader = dexcomPresentationReader ?: { now -> readDexcomPresentation(applicationContext, now) }
+                // An injected presentation never reads the log: its chart is the injected one or the denial itself.
+                val reader: (Long) -> DexcomScreenRead = dexcomPresentationReader?.let { latest ->
+                    { now ->
+                        DexcomScreenRead(latest(now), dexcomChartReader?.invoke(now) ?: GlucoseChartPresentation.Unavailable(
+                            NoReadingCause.LOG_UNREADABLE, DexcomStorageGuard.REAL_DATABASE_DENIED))
+                    }
+                } ?: { now -> readDexcomScreen(applicationContext, now) }
                 return DexcomReadingModel(reader, clock) as T
             }
         })[DexcomReadingModel::class.java]
@@ -340,9 +351,12 @@ class MainActivity : ComponentActivity() {
         return "android/${info.versionName ?: "unknown"}($code)".filter { it.code in 0x20..0x7e }.take(128)
     }
 
-    /** ADR 0023, C1: Inicio and Bolo show the latest reading, read-only, on every entry and resume. */
+    /**
+     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state,
+     * read-only, on every entry and resume.
+     */
     private fun showsDexcomReading(destination: Destination): Boolean =
-        destination == Destination.HOME || destination == Destination.BOLUS
+        destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS
 
     /**
      * ADR 0024: the test calculation reads the profile state already loaded for Bolo, the meal selection and the
@@ -538,8 +552,11 @@ class MainActivity : ComponentActivity() {
         val reading = if (showsDexcomReading(destination)) {
             DexcomReadingBlock.view(dexcomReading.state, java.time.ZoneId.systemDefault(), clock())
         } else null
+        val chart = if (destination == Destination.HOME) {
+            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault())
+        } else null
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
-            reading)
+            reading, chart)
         val bar = findViewById<LinearLayout>(R.id.bottom_navigation)
         bar.removeAllViews()
         Destination.primary.forEach { tab ->
@@ -577,6 +594,8 @@ class MainActivity : ComponentActivity() {
         var dexcomLogReader: (() -> ObservationSummaryRead)? = null
         /** Process-local test seam for the latest reading of Inicio and Bolo (ADR 0023); production reads the app log. */
         var dexcomPresentationReader: ((Long) -> LatestReadingPresentation)? = null
+        /** Process-local test seam for the chart of Inicio; used only together with [dexcomPresentationReader]. */
+        var dexcomChartReader: ((Long) -> GlucoseChartPresentation)? = null
         /** Process-local test seam for the dose ledger (ADR 0028); production uses the app database. */
         var doseLedgerFactory: ((Context) -> ClosableDoseLedger)? = null
         var doseEventIds: () -> String = { UUID.randomUUID().toString() }

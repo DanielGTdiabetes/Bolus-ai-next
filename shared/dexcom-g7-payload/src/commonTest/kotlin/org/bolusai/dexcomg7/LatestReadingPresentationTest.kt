@@ -119,16 +119,55 @@ class LatestReadingPresentationTest {
         val older = reading("r1", value = 111, measuredAtSeconds = 697L)
         val newer = reading("r2", value = 222, measuredAtSeconds = 997L)
         listOf(listOf(older, newer), listOf(newer, older)).forEach {
-            val shown = assertIs<LatestReadingPresentation.Reading>(present(ObservationLatest(batch, it)))
+            val shown = assertIs<LatestReadingPresentation.Reading>(
+                present(ObservationLatest.of(ObservationRead.Loaded(listOf(batch), it))))
             assertEquals(222, shown.valueMgDl)
             assertEquals(997_000L, shown.measuredAtEpochMs)
         }
         // Two stored readings with the same measurement time: neither is shown.
-        val tie = present(ObservationLatest(batch, listOf(reading("r1", value = 111), reading("r2", value = 222))))
+        val tie = present(ObservationLatest.of(ObservationRead.Loaded(listOf(batch),
+            listOf(reading("r1", value = 111), reading("r2", value = 222)))))
         assertEquals(WithheldCause.CONFLICT, assertIs<LatestReadingPresentation.Withheld>(tie).cause)
     }
 
-    @Test fun aMessageThatOnlyRepeatsStoredReadingsShowsNoValue() {
+    @Test fun theReadingMeasuredLastInTheWholeLogIsSelectedWhicheverMessageStoredIt() {
+        val first = message("m1")
+        val stored = reading("r", messageId = "m1")
+        // A later message that only repeats it stores nothing: the stored reading is still the one measured last.
+        val repeated = message("m2", receivedAt = 1_060_000L, new = 0, duplicates = 1)
+        val afterRepeat = assertIs<LatestReadingPresentation.Reading>(
+            present(ObservationLatest.of(ObservationRead.Loaded(listOf(first, repeated), listOf(stored)))))
+        assertEquals(123, afterRepeat.valueMgDl)
+        assertEquals(997_000L, afterRepeat.measuredAtEpochMs)
+        // Reception and provenance are those of the message that stored it, never of the last message.
+        assertEquals(1_000_000L, afterRepeat.receivedAtEpochMs)
+        // A later message that stores an older measurement does not replace it.
+        val backfill = message("m3", receivedAt = 1_060_000L)
+        val afterBackfill = assertIs<LatestReadingPresentation.Reading>(present(ObservationLatest.of(ObservationRead.Loaded(
+            listOf(first, backfill), listOf(stored, reading("old", value = 55, messageId = "m3", measuredAtSeconds = 697L))))))
+        assertEquals(123, afterBackfill.valueMgDl)
+        // The age still counts from the measurement: repeated ten minutes later, the reading is expired.
+        val late = message("m4", receivedAt = 1_700_000L, new = 0, duplicates = 1)
+        assertEquals(ReadingFreshness.EXPIRED, assertIs<LatestReadingPresentation.Reading>(present(
+            ObservationLatest.of(ObservationRead.Loaded(listOf(first, late), listOf(stored))), now = 1_700_000L)).freshness)
+        // A conflict stored later for the same instant withholds the number.
+        val conflicting = message("m5", receivedAt = 1_060_000L, new = 0, conflicts = 1)
+        val conflict = present(ObservationLatest.of(ObservationRead.Loaded(listOf(first, conflicting),
+            listOf(stored, reading("c", value = 99, conflictOf = "r", messageId = "m5")))))
+        assertEquals(WithheldCause.CONFLICT, assertIs<LatestReadingPresentation.Withheld>(conflict).cause)
+        // A clock earlier than the last reception states no elapsed time, even if the reading was stored before.
+        val clock = present(ObservationLatest.of(ObservationRead.Loaded(listOf(first, repeated), listOf(stored))), now = 1_030_000L)
+        assertEquals(WithheldCause.RECEPTION_AFTER_NOW, assertIs<LatestReadingPresentation.Withheld>(clock).cause)
+    }
+
+    @Test fun aRejectedLastMessageShowsNoValueEvenWithAStoredReading() {
+        val rejected = message("m2", receivedAt = 1_060_000L, outcome = StoredMessageOutcome.PAYLOAD_UNREADABLE)
+        assertEquals(LatestReadingPresentation.NoReading(NoReadingCause.LAST_MESSAGE_REJECTED, "payload_unreadable"),
+            present(ObservationLatest.of(ObservationRead.Loaded(listOf(message("m1"), rejected),
+                listOf(reading("r", messageId = "m1"))))))
+    }
+
+    @Test fun anObservedLastMessageOverALogWithoutReadingsShowsNoValue() {
         val repeated = message(new = 0, duplicates = 1)
         assertEquals(LatestReadingPresentation.NoReading(NoReadingCause.SELECTION_PENDING_B1, "readings=1"),
             present(ObservationLatest(repeated, emptyList())))
@@ -152,13 +191,28 @@ class LatestReadingPresentationTest {
         assertEquals(WithheldCause.RECEPTION_AFTER_NOW, assertIs<LatestReadingPresentation.Withheld>(shown).cause)
     }
 
-    @Test fun latestOfALoadedLogIsTheLastMessageAndItsReadings() {
+    @Test fun latestOfALoadedLogIsTheLastMessageAndTheReadingsMeasuredLastWithTheirMessages() {
         val first = message("m1")
         val last = message("m2", receivedAt = 2L)
-        val read = ObservationRead.Loaded(listOf(first, last), listOf(reading("a", messageId = "m1"), reading("b", messageId = "m2")))
-        assertEquals(ObservationLatest(last, listOf(reading("b", messageId = "m2"))), ObservationLatest.of(read))
+        val a = reading("a", messageId = "m1", measuredAtSeconds = 697L)
+        val b = reading("b", messageId = "m2")
+        assertEquals(ObservationLatest(last, listOf(b), listOf(last)),
+            ObservationLatest.of(ObservationRead.Loaded(listOf(first, last), listOf(a, b))))
+        // Measured last in an earlier message: it is the selection, with the message that stored it.
+        val newerInFirst = reading("n", messageId = "m1", measuredAtSeconds = 998L)
+        assertEquals(ObservationLatest(last, listOf(newerInFirst), listOf(first)),
+            ObservationLatest.of(ObservationRead.Loaded(listOf(first, last), listOf(newerInFirst, b))))
+        // The same instant in two messages: both readings and both messages, in storage order.
+        val tie = reading("t", messageId = "m1")
+        assertEquals(ObservationLatest(last, listOf(tie, b), listOf(first, last)),
+            ObservationLatest.of(ObservationRead.Loaded(listOf(first, last), listOf(tie, b))))
         assertEquals(ObservationLatest(null, emptyList()), ObservationLatest.of(ObservationRead.Loaded(emptyList(), emptyList())))
+        assertEquals(ObservationLatest(last, emptyList(), emptyList()),
+            ObservationLatest.of(ObservationRead.Loaded(listOf(first, last), emptyList())))
         assertFailsWith<IllegalArgumentException> { ObservationLatest(first, listOf(reading("x", messageId = "m2"))) }
+        assertFailsWith<IllegalArgumentException> { ObservationLatest(first, listOf(a.copy(messageId = "m1"), b.copy(messageId = "m1"))) }
+        assertFailsWith<IllegalArgumentException> { ObservationLatest(last, listOf(b), listOf(first, last)) }
+        assertFailsWith<IllegalArgumentException> { ObservationLatest(null, listOf(b), listOf(last)) }
     }
 
     @Test fun permissionSetProvenanceIsValidatedAndNeverNamesASender() {

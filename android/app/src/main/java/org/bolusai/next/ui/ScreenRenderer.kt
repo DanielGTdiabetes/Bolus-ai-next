@@ -145,11 +145,12 @@ internal class ScreenRenderer(
     }
 
     fun render(destination: Destination, state: UnavailableOverview, settings: SettingsSection,
-               blocking: BlockingView? = null, dexcomLog: DexcomLogView? = null, dexcomReading: DexcomReadingView? = null) {
+               blocking: BlockingView? = null, dexcomLog: DexcomLogView? = null, dexcomReading: DexcomReadingView? = null,
+               glucoseChart: GlucoseChartData? = null) {
         check(!state.allowsCalculation && !state.allowsTreatment)
         content.removeAllViews()
         when (destination) {
-            Destination.HOME -> home(state, dexcomReading)
+            Destination.HOME -> home(state, dexcomReading, glucoseChart)
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, blocking, dexcomReading)
             Destination.COMPANION -> {
@@ -210,6 +211,7 @@ internal class ScreenRenderer(
                 ?: info(R.string.meals, R.string.meals_detail)
             Destination.DIAGNOSTICS -> {
                 glucose(state, technical = true)
+                dexcomReadingState(dexcomReading)
                 info(R.string.diagnostics, R.string.sync_detail)
                 details(blocking)
                 dexcomLog(requireNotNull(dexcomLog) { "dexcom_log.missing" })
@@ -268,22 +270,47 @@ internal class ScreenRenderer(
     }
 
     /**
-     * Presentation of the latest Dexcom reading (ADR 0023, C1): composed lines only. Nothing here reaches the
-     * overview: the engine receives glucose only through an explicit request of the test calculation.
+     * State of the latest Dexcom reading, for Diagnóstico only (owner decision of 2026-11-28: Inicio and Bolo show the
+     * reading once, in "Glucosa actual"). Technical lines without the number, the measurement time, the trend or the
+     * transmitter (ADR 0021, F1).
      */
-    private fun dexcomReading(view: DexcomReadingView?) {
+    private fun dexcomReadingState(view: DexcomReadingView?) {
         if (view == null) return
         card().also { box ->
             text(box, R.string.dexcom_reading_title, 17f, true)
-            view.value?.let { text(box, context.getString(it.id, *it.args.toTypedArray()), 28f, true).tag = "dexcom_reading_value" }
-            view.lines.forEachIndexed { index, line ->
+            DexcomReadingBlock.diagnosticLines(view).forEachIndexed { index, line ->
                 text(box, context.getString(line.id, *line.args.toTypedArray()), 13f, ink = R.color.secondary_text).tag =
                     "dexcom_reading_line_$index"
             }
         }
     }
 
-    private fun home(state: UnavailableOverview, reading: DexcomReadingView?) {
+    /**
+     * Chart of Inicio, under "Glucosa actual": the composed plot of real readings and its lines. The renderer only
+     * draws what [GlucoseChartBlock] composed.
+     */
+    private fun glucoseChart(chart: GlucoseChartData?) {
+        if (chart == null) return
+        fun resolve(line: UiText) = context.getString(line.id, *line.args.toTypedArray())
+        card().also { box ->
+            box.tag = "glucose_chart"
+            text(box, resolve(chart.title), 15f, true)
+            val lines = chart.lines.map(::resolve)
+            chart.plot?.let { plot ->
+                box.addView(GlucoseChartCanvas(context).apply {
+                    show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text))
+                    tag = "glucose_chart_plot"
+                    contentDescription = lines.joinToString(". ")
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(180)).apply { bottomMargin = dp(8) }
+                })
+            }
+            lines.forEachIndexed { index, line ->
+                text(box, line, 13f, ink = R.color.secondary_text).tag = "glucose_chart_line_$index"
+            }
+        }
+    }
+
+    private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?) {
         heading(R.string.overview_intro)
         text(content, R.string.overview_detail, ink = R.color.secondary_text)
         card().also {
@@ -292,7 +319,7 @@ internal class ScreenRenderer(
             currentGlucose(it, state, reading?.current, false, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
             link(Destination.FORECAST, parent = it)
         }
-        dexcomReading(reading)
+        glucoseChart(chart)
         val metrics = LinearLayout(context).apply {
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             content.addView(this)
@@ -345,7 +372,6 @@ internal class ScreenRenderer(
         disabled(R.string.calculate_disabled, "calculate")
         heading(R.string.inputs_title)
         glucose(state, current = reading?.current)
-        if (destination == Destination.BOLUS) dexcomReading(reading)
         link(Destination.SETTINGS)
         heading(R.string.meal_title)
         if (renderSelection != null) renderSelection.invoke() else {
