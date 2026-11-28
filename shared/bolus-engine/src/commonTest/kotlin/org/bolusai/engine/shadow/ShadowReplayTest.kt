@@ -69,7 +69,7 @@ class ShadowReplayTest {
             compare("exercise" to "true") to "trace.missing.exercise_minutes",
             compare("exercise" to "true", "exercise_minutes" to "60", "exercise_intensity" to "extreme") to
                 "legacy.exercise_intensity_not_replayable",
-            compare("max_iob" to "5") to "legacy.max_iob_ceiling_applies",
+            compare("max_iob" to "5.00001") to "value.not_representable.max_iob",
             compare("carbs" to null) to "trace.missing.carbs",
             compare("expected.total_u" to null) to "trace.missing.expected.total_u",
             compare("glucose_stale" to null) to "trace.missing.glucose_stale",
@@ -120,8 +120,23 @@ class ShadowReplayTest {
         assertEquals(ShadowClass.MATCH, result.shadowClass)
         assertEquals(listOf("exercise.reduction_replayed"), result.reasons)
         assertEquals(ShadowClass.MISMATCH, compare(*exercise).shadowClass)
-        // The IOB ceiling is checked against the dose before the reduction, as Legacy does.
-        assertEquals(ShadowClass.NOT_COMPARABLE, compare(*exercise, "expected.total_u" to "6.8", "max_iob" to "7").shadowClass)
+        // The IOB ceiling cuts the dose before the reduction, as Legacy does: 8 U cut to 6 U, then 15 % less.
+        val ceiled = compare(*exercise, "expected.total_u" to "5.1", "max_iob" to "6")
+        assertEquals(ShadowClass.MATCH, ceiled.shadowClass)
+        assertEquals(setOf("exercise.reduction_replayed", "max_iob.ceiling_replayed"), ceiled.reasons.toSet())
+        assertEquals(ShadowClass.MISMATCH, compare(*exercise, "expected.total_u" to "6.8", "max_iob" to "6").shadowClass)
+    }
+
+    @Test fun theIobCeilingLegacyUsedIsReplayed() {
+        // 8 U against a ceiling of 5 U with nothing on board: Legacy gave 5 U.
+        val result = compare("max_iob" to "5", "expected.total_u" to "5.0")
+        assertEquals(ShadowClass.MATCH, result.shadowClass)
+        assertEquals(listOf("max_iob.ceiling_replayed"), result.reasons)
+        // A trace that kept the uncut dose with that ceiling is a real difference, not an exclusion.
+        assertEquals(ShadowClass.MISMATCH, compare("max_iob" to "5").shadowClass)
+        // 1.5 U on board: the correction keeps 0.5 U, 6.5 U in all, and only 3.5 U fit under 5 U.
+        assertEquals(ShadowClass.MATCH, compare("max_iob" to "5", "iob" to "1.5", "expected.iob_applied_u" to "1.5",
+            "expected.total_u" to "3.5").shadowClass)
     }
 
     @Test fun whatDoesNotChangeTheDoseStaysComparable() {

@@ -69,7 +69,8 @@ class CandidateExerciseTest {
         // 60 g at 10 g/U and 190 against 110 at 40: 8 U. Moderate for 60 min reduces 30 %: 5.6 U.
         val result = CandidateEngine.calculate(request(exercise = planned(60, ExerciseIntensity.MODERATE)))
         val order = result.steps.map { it.step }
-        assertEquals(order.indexOf(CandidateStep.IOB) + 1, order.indexOf(CandidateStep.EXERCISE))
+        // The IOB ceiling (ADR 0033) sits between the IOB and the exercise, as in Legacy.
+        assertEquals(order.indexOf(CandidateStep.IOB) + 2, order.indexOf(CandidateStep.EXERCISE))
         assertEquals(order.indexOf(CandidateStep.EXERCISE) + 1, order.indexOf(CandidateStep.ROUNDING))
         assertEquals(8.0, units(result.step(CandidateStep.IOB)))
         assertEquals(5.6, units(result.step(CandidateStep.EXERCISE)), 1e-12)

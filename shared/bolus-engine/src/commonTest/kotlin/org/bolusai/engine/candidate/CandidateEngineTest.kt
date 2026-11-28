@@ -24,6 +24,9 @@ internal fun profile(
     maxBolus: String? = "15",
     maxCorrection: String? = "5",
     nutritionRules: NutritionRules = NutritionRules.NOT_IN_SCHEMA,
+    /** `0` is the declared "no limit" and "no check" (ADR 0033), as the earlier vectors were captured. */
+    maxIob: String? = "0",
+    minBolusInterval: String? = "0",
 ) = ProfileSnapshot(
     version = 3,
     fingerprintSha256 = FINGERPRINT,
@@ -38,6 +41,9 @@ internal fun profile(
     maxCorrection = if (maxCorrection == null) Input.Unavailable("profile.max_correction.not_configured") else
         Input.Provided(q(maxCorrection)),
     nutritionRules = nutritionRules,
+    maxIob = if (maxIob == null) Input.Unavailable("profile.max_iob.not_configured") else Input.Provided(q(maxIob)),
+    minBolusIntervalMin = if (minBolusInterval == null) Input.Unavailable("profile.min_bolus_interval.not_configured") else
+        Input.Provided(q(minBolusInterval)),
 )
 
 /** A meal declared without fibre, fat or protein, as the Legacy vectors of ADR 0024 were captured. */
@@ -57,6 +63,7 @@ internal fun request(
     nutrition: MealNutrition = NO_NUTRIENTS,
     strategy: WarsawStrategy = WarsawStrategy.AUTO,
     exercise: Input<ExercisePlan> = Input.Provided(ExercisePlan.NotPlanned),
+    lastBolus: Input<LastBolus> = Input.Unavailable("last_bolus.unknown"),
 ) = CandidateRequest(
     calculationAtEpochMs = 2_000L,
     localMinuteOfDay = minute,
@@ -68,6 +75,7 @@ internal fun request(
     nutrition = nutrition,
     warsawStrategy = strategy,
     exercise = exercise,
+    lastBolus = lastBolus,
 )
 
 private fun units(outcome: StepOutcome): Double = (outcome as StepOutcome.Computed).units
@@ -124,7 +132,8 @@ class CandidateEngineTest {
         val result = CandidateEngine.calculate(request(iob = null))
         assertEquals(2.0, units(result.step(CandidateStep.CORRECTION_LIMIT)))
         assertEquals(listOf("iob.unknown"), causes(result.step(CandidateStep.IOB)))
-        assertEquals(listOf("depends_on.iob"), causes(result.step(CandidateStep.EXERCISE)))
+        assertEquals(listOf("depends_on.iob"), causes(result.step(CandidateStep.IOB_CEILING)))
+        assertEquals(listOf("depends_on.iob_ceiling"), causes(result.step(CandidateStep.EXERCISE)))
         assertEquals(listOf("depends_on.exercise"), causes(result.step(CandidateStep.ROUNDING)))
         assertTrue(result.total is StepOutcome.Blocked)
     }

@@ -3,6 +3,7 @@ package org.bolusai.next
 import org.bolusai.engine.candidate.CandidateStep
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.IobValue
+import org.bolusai.engine.candidate.LastBolus
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.Warnings
 import org.bolusai.engine.iob.IobOutcome
@@ -59,13 +60,17 @@ class DoseHistoryCalculationTest {
 
     private fun entered(text: String) = ProfileValue.Entered(CanonicalDecimal(text))
 
-    private fun profile(confirmed: Boolean = true, action: Boolean = true): ProfileGateState {
+    private fun profile(confirmed: Boolean = true, action: Boolean = true, maxIob: String = "0",
+                        minInterval: String = "0"): ProfileGateState {
         var content = ProfileContent(2, Setting.Declared(GlucoseUnit.MG_DL), Setting.Declared(ProfileTimeZone("Europe/Madrid")),
             listOf(ParameterSchedule.allDay(ProfileParameter.CARB_RATIO, entered("10")),
                 ParameterSchedule.allDay(ProfileParameter.INSULIN_SENSITIVITY, entered("40")),
                 ParameterSchedule.allDay(ProfileParameter.GLUCOSE_TARGET, entered("110"))),
             mapOf(ProfileLimit.ROUND_STEP to entered("0.1"), ProfileLimit.MAX_BOLUS to entered("15"),
                 ProfileLimit.MAX_CORRECTION to entered("5")))
+        // ADR 0033: the IOB ceiling and the bolus interval declared as 0, switched off, unless a test sets them.
+        content = content.withLimit(ProfileLimit.MAX_IOB, entered(maxIob))
+            .withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, entered(minInterval))
         if (action) {
             content = content.withLimit(ProfileLimit.INSULIN_DIA, entered("4"))
                 .withInsulinCurve(Setting.Declared(InsulinCurveCode.LINEAR))
@@ -158,7 +163,8 @@ class DoseHistoryCalculationTest {
 
     @Test fun aProfileWithoutConfirmedInsulinActionBlocks() {
         log.startTracking("t1")
-        assertEquals(listOf("profile.insulin_curve.not_in_schema"), blockedBy(profile(action = false)))
+        // The profile of these tests is content schema 5 (ADR 0033), which has the curve field: not configured.
+        assertEquals(listOf("profile.insulin_curve.not_configured"), blockedBy(profile(action = false)))
         assertTrue("profile.unconfirmed" in
             (TestCalculation.iob(at, profile(confirmed = false), log.read()).outcome as IobOutcome.Blocked).causes)
     }
@@ -178,7 +184,79 @@ class DoseHistoryCalculationTest {
         val result = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, manual, log.read()))
         assertEquals(8.0, (result.total as StepOutcome.Computed).units, 0.0)
         assertTrue(Warnings.MANUAL_IOB in result.warnings)
-        assertNull(TestCalculation.dependencies(profile(), null, null, manual, log.read()).doses)
+        // The ledger stays a dependency: the stacking warning reads it whatever the IOB choice is (ADR 0033).
+        assertEquals(log.read(), TestCalculation.dependencies(profile(), null, null, manual, log.read()).doses)
+    }
+
+    /** ADR 0033: the stacking check reads the last bolus from the ledger, only warns and says when it cannot check. */
+    @Test fun theStackingWarningReadsTheLastBolusFromTheLedgerAndNeverChangesTheDose() {
+        val manual = form.copy(iobChoice = IobChoice.MANUAL, iobUnits = "0")
+        val codes = setOf(Warnings.STACKING_BELOW_MIN_INTERVAL, Warnings.STACKING_LAST_BOLUS_UNKNOWN,
+            Warnings.STACKING_INTERVAL_UNKNOWN)
+        fun check(doses: LedgerRead?, profile: ProfileGateState = profile(minInterval = "120")): Set<String> {
+            val result = TestCalculation.calculate(TestCalculation.request(at, profile, null, null, manual, doses))
+            // 8 U whatever the check says.
+            assertEquals(8.0, (result.total as StepOutcome.Computed).units, 0.0)
+            return result.warnings.toSet().intersect(codes)
+        }
+        val unknown = setOf(Warnings.STACKING_LAST_BOLUS_UNKNOWN)
+        assertEquals(unknown, check(null))
+        assertEquals(unknown, check(LedgerRead.Failed("dose_ledger.read_failed")))
+        assertEquals(unknown, check(log.read()))
+        assertEquals(Input.Unavailable("last_bolus.history.tracking_not_started"), TestCalculation.lastBolus(at, log.read()))
+
+        // Started 30 minutes ago without doses: it cannot vouch for the 120 minutes before now.
+        now = at - 30 * 60_000
+        log.startTracking("t1")
+        assertEquals(Input.Provided(LastBolus.NoneInLast(30)), TestCalculation.lastBolus(at, log.read()))
+        assertEquals(unknown, check(log.read()))
+        // The same ledger four hours later does.
+        assertEquals(emptySet<String>(), TestCalculation.calculate(TestCalculation.request(at + 4 * hour, profile(minInterval = "120"),
+            null, null, manual.copy(glucoseEnteredAtEpochMs = at + 4 * hour), log.read())).warnings.toSet().intersect(codes))
+
+        // A dose 20 minutes and 59 seconds ago: whole minutes, rounded down, as Legacy.
+        now = at - (20 * 60_000 + 59_000)
+        log.noteDose("d1", "1", DoseOrigin.USER_NOTE, null)
+        assertEquals(Input.Provided(LastBolus.MinutesAgo(20)), TestCalculation.lastBolus(at, log.read()))
+        assertEquals(setOf(Warnings.STACKING_BELOW_MIN_INTERVAL), check(log.read()))
+        // Declared off: nothing is said, even one minute after a dose.
+        assertEquals(emptySet<String>(), check(log.read(), profile()))
+        // A voided dose is not a bolus: the ledger is back to vouching only since it started.
+        now = at - 60_000
+        log.voidDose("v1", "d1")
+        assertEquals(Input.Provided(LastBolus.NoneInLast(30)), TestCalculation.lastBolus(at, log.read()))
+    }
+
+    @Test fun theLastBolusIsTheNewestDoseAndAFutureDoseIsNotABolusAgo() {
+        now = at - 5 * hour
+        log.startTracking("t1")
+        now = at - 3 * hour
+        log.noteDose("d1", "1", DoseOrigin.USER_NOTE, null)
+        now = at - 2 * hour
+        log.noteDose("d2", "1", DoseOrigin.USER_NOTE, null)
+        assertEquals(Input.Provided(LastBolus.MinutesAgo(120)), TestCalculation.lastBolus(at, log.read()))
+        // Exactly at the interval there is no warning.
+        val manual = form.copy(iobChoice = IobChoice.MANUAL, iobUnits = "0")
+        val atInterval = TestCalculation.calculate(TestCalculation.request(at, profile(minInterval = "120"), null, null, manual,
+            log.read()))
+        assertFalse(Warnings.STACKING_BELOW_MIN_INTERVAL in atInterval.warnings)
+        now = at + 60_000
+        log.noteDose("d3", "1", DoseOrigin.USER_NOTE, null)
+        assertEquals(Input.Unavailable("last_bolus.dose_in_the_future"), TestCalculation.lastBolus(at, log.read()))
+    }
+
+    /** ADR 0033 with the calculated IOB: 1 U left on board, 7 U proposed, a ceiling of 5 U leaves 4 U. */
+    @Test fun theIobCeilingUsesTheIobCalculatedFromTheLedger() {
+        log.startTracking("t1")
+        now = at - 2 * hour
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        val result = calculate(profile(maxIob = "5"))
+        assertEquals(7.0, (result.step(CandidateStep.IOB) as StepOutcome.Computed).units, 0.0)
+        assertEquals(4.0, (result.total as StepOutcome.Computed).units, 0.0)
+        assertTrue(Warnings.MAX_IOB_LIMITED in result.warnings)
+        // Without a known IOB the ceiling is not evaluated: the block is the IOB's, never a pass.
+        assertEquals(listOf("depends_on.iob"),
+            (calculate(profile(maxIob = "5"), doses = null).step(CandidateStep.IOB_CEILING) as StepOutcome.Blocked).causes)
     }
 
     @Test fun aNewDoseChangesTheDependenciesOfAStoredResult() {

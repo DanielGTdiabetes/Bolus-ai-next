@@ -258,6 +258,11 @@ Bolo permite elegir entre IOB a mano e IOB calculado de ese registro
 de prueba aplica además el descuento de fibra y Warsaw (grasa y proteína) de
 Legacy, con paridad exacta en 23 vectores y reglas declaradas en el perfil sin
 valores por defecto ([ADR 0029](docs/adr/0029-fiber-and-warsaw-candidate-rules.md)).
+También aplica el techo de IOB y el aviso de apilamiento de Legacy, con paridad
+exacta en 28 vectores: el techo recorta el bolo y el aviso no cambia la dosis.
+Los dos se declaran en el perfil; `0` desactiva la regla y un techo sin declarar
+bloquea el cálculo en lugar de significar «sin límite»
+([ADR 0033](docs/adr/0033-iob-ceiling-and-stacking-warning.md)).
 
 El modo sombra repite fuera de línea los cálculos que Legacy guardó y los
 compara por componente con el motor de Next, sin red ni escritura

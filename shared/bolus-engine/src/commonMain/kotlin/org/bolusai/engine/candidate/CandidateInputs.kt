@@ -194,6 +194,23 @@ public class IobValue private constructor(
     }
 }
 
+/**
+ * What is known about the last insulin bolus, for the Legacy stacking warning (ADR 0033). Legacy takes
+ * `last_bolus_minutes` from the newest dose of its IOB data and says nothing when it has none. Here both facts are
+ * explicit: either the newest known dose was [MinutesAgo], or the dose record vouches that there was none in the last
+ * [NoneInLast.minutes] minutes. Anything else is unavailable in the request, never "no recent bolus".
+ */
+public sealed interface LastBolus {
+    public data class MinutesAgo(public val minutes: Int) : LastBolus {
+        init { require(minutes >= 0) { "engine.last_bolus.negative_minutes" } }
+    }
+
+    /** The record covers the last [minutes] minutes and holds no dose in them. It says nothing about earlier ones. */
+    public data class NoneInLast(public val minutes: Int) : LastBolus {
+        init { require(minutes >= 0) { "engine.last_bolus.negative_minutes" } }
+    }
+}
+
 /** Local wall-clock interval [startMinute, endMinute) of one profile parameter. [value] absent means not configured. */
 public data class SegmentValue(
     public val startMinute: Int,
@@ -209,6 +226,10 @@ public data class SegmentValue(
  * [roundStep], [maxBolus] and [maxCorrection] are the profile-wide limits of that same version (content schema 2,
  * ADR 0025), in insulin units. A version without them carries the producer's cause, for example
  * `profile.round_step.not_in_schema` for schema 1 or `profile.round_step.not_configured`; nothing is filled in.
+ *
+ * [maxIob] (U) and [minBolusIntervalMin] (whole minutes) are the Legacy `max_iob_u` and `min_bolus_interval_min` of
+ * content schema 5 (ADR 0033). Legacy reads an absent ceiling as "no limit" and defaults the interval to `0`; Next has
+ * neither default: `0` is a declaration that switches the rule off, and an absent value stays unknown.
  */
 public data class ProfileSnapshot(
     public val version: Long,
@@ -223,6 +244,8 @@ public data class ProfileSnapshot(
     public val maxBolus: Input<Quantity>,
     public val maxCorrection: Input<Quantity>,
     public val nutritionRules: NutritionRules = NutritionRules.NOT_IN_SCHEMA,
+    public val maxIob: Input<Quantity> = Input.Unavailable("profile.max_iob.not_in_schema"),
+    public val minBolusIntervalMin: Input<Quantity> = Input.Unavailable("profile.min_bolus_interval.not_in_schema"),
 ) {
     init {
         require(version > 0) { "engine.profile.invalid_version" }
@@ -249,6 +272,8 @@ public data class CandidateRequest(
     public val nutrition: MealNutrition = MealNutrition.UNKNOWN,
     public val warsawStrategy: WarsawStrategy = WarsawStrategy.AUTO,
     public val exercise: Input<ExercisePlan> = Input.Provided(ExercisePlan.NotPlanned),
+    /** Only read by the stacking warning (ADR 0033); it never changes a dose. */
+    public val lastBolus: Input<LastBolus> = Input.Unavailable("last_bolus.unknown"),
 ) {
     init {
         val minute = (localMinuteOfDay as? Input.Provided)?.value

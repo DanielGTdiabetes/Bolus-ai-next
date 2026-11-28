@@ -58,6 +58,13 @@
     <string name="profile_action_peak">Pico</string>
     <string name="profile_action_not_in_schema">desconocido (versión sin acción de la insulina)</string>
     <string name="profile_action_preview_unknown">Se guardará: desconocido (versión sin acción de la insulina)</string>
+    <string name="profile_stacking_title">Techo de IOB e intervalo entre bolos</string>
+    <string name="profile_stacking_explanation">Reglas de bolus_ai. Sin valores por defecto: vacío = sin configurar. Techo de IOB: si el IOB más el bolo lo supera, el bolo se recorta a lo que cabe; 0 = sin límite; vacío bloquea el cálculo en ese paso. Intervalo mínimo entre bolos: solo avisa si el último bolo es más reciente, no cambia la dosis; 0 = sin comprobación.</string>
+    <string name="profile_stacking_not_in_schema_notice">La versión de partida no tiene techo de IOB ni intervalo entre bolos: siguen desconocidos hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
+    <string name="profile_stacking_max_iob">Techo de IOB</string>
+    <string name="profile_stacking_min_interval">Intervalo mínimo entre bolos</string>
+    <string name="profile_stacking_not_in_schema">desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
+    <string name="profile_stacking_preview_unknown">Se guardará: desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
     <string name="profile_nutrition_title">Fibra y grasa/proteína (Warsaw)</string>
     <string name="profile_nutrition_explanation">Reglas de bolus_ai. Sin valores por defecto: vacío = sin configurar y bloquea la comida que necesite la regla. Un factor 0 desactiva la regla. Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína se convierten en hidratos equivalentes con el factor simple, o con el factor dual a partir del umbral de kcal.</string>
     <string name="profile_nutrition_not_in_schema_notice">La versión de partida no tiene reglas de fibra ni Warsaw: siguen desconocidas hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>

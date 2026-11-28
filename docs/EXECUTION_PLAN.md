@@ -900,6 +900,19 @@ explícita en Bolo; previsto con datos desconocidos bloquea. La sombra repite el
 ejercicio desde el desglose de Legacy: los 7 cálculos reales que faltaban
 coinciden, y con ellos los 325 guardados en Legacy.
 
+### Entrega de techo de IOB y aviso de apilamiento — 2026-11-28
+
+[ADR 0033](adr/0033-iob-ceiling-and-stacking-warning.md): techo de IOB
+(`max_iob_u`) y aviso de apilamiento (`min_bolus_interval_min`) de Legacy
+`bcac891` en el motor único, con paridad exacta en 28 vectores nuevos. Motor
+`0.7.0-candidate`, conjunto v4, códec v5. Los dos son campos del perfil
+(esquema de contenido 5), sin defaults: `0` desactiva la regla; un techo sin
+declarar bloquea el cálculo en ese paso y nunca significa «sin límite». El
+aviso solo avisa, como en Legacy, y dice cuándo no pudo comprobarse. El último
+bolo sale del registro local de dosis. La sombra repite el techo. Un perfil
+guardado antes debe declarar el techo en una versión nueva para volver a
+calcular.
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como
@@ -938,8 +951,8 @@ unitarias, incluidos los límites del perfil de PR #58.
    lo justifiquen.
 2. Sin depender del teléfono: el IOB candidato (ADR 0026), DIA, curva y pico en
    el perfil (ADR 0027) y el historial local de dosis con IOB calculado en Bolo
-   (ADR 0028) y fibra/Warsaw (ADR 0029) están hechos. Siguen el techo de IOB
-   (`max_iob_u`), el intervalo mínimo entre bolos y la entrega dual o
+   (ADR 0028) y fibra/Warsaw (ADR 0029) están hechos, y también el techo de IOB (`max_iob_u`) y el aviso por
+   intervalo mínimo entre bolos (ADR 0033). Sigue la entrega dual o
    extendida, y después el enlace MyFitnessPal por sesión en el móvil.
 3. Mantener la matriz de `docs/audit/legacy-functional-inventory.md` en cada
    entrega, incluidos MyFitnessPal y los casos de uso del bot.
