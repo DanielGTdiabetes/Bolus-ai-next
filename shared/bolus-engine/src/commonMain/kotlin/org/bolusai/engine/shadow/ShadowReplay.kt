@@ -202,6 +202,13 @@ public object ShadowReplay {
         }
         if (exercise is ExercisePlan.Planned) notes += "exercise.reduction_replayed"
         if (iob != null && iob < 0.0) reasons += "trace.negative_iob"
+        val maxIob: Quantity = when (val text = f["max_iob"]) {
+            null -> Quantity("0")
+            else -> if (Quantity.isCanonical(text)) Quantity(text) else {
+                reasons += "value.not_representable.max_iob"
+                Quantity("0")
+            }
+        }
         if (reasons.isNotEmpty()) return notComparable()
 
         val rules = NutritionRules(
@@ -220,7 +227,11 @@ public object ShadowReplay {
                 glucoseUnit = Input.Provided(GlucoseUnitCode.MG_DL), timeZoneId = Input.Unavailable("shadow.replay.no_zone"),
                 carbRatio = allDay(cr!!), sensitivity = allDay(isf!!), target = allDay(target!!),
                 roundStep = Input.Provided(roundStep!!), maxBolus = Input.Provided(maxBolus!!),
-                maxCorrection = Input.Provided(maxCorrection!!), nutritionRules = rules)),
+                maxCorrection = Input.Provided(maxCorrection!!), nutritionRules = rules,
+                // Legacy reads an absent or zero ceiling as "no limit"; that is its own rule, replayed as declared 0.
+                maxIob = Input.Provided(maxIob),
+                // The stacking check only warns and the trace does not store it: declared off for the replay.
+                minBolusIntervalMin = Input.Provided(Quantity("0")))),
             carbs = Input.Provided(CarbsValue(carbs!!, CarbsOrigin.MANUAL_ENTRY)),
             glucose = Input.Provided(GlucoseValue(glucose!!, GlucoseUnitCode.MG_DL, GlucoseOrigin.MANUAL_ENTRY, 0L,
                 measurementTimeVerified = false, sourceReference = "legacy_trace")),
@@ -250,15 +261,7 @@ public object ShadowReplay {
             return notComparable()
         }
 
-        // Legacy IOB ceiling: not applied by Next. It only matters when it would have reduced the dose.
-        f["max_iob"]?.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { ceiling ->
-            // Legacy checks the ceiling before the exercise reduction.
-            val projected = iob + units(base, CandidateStep.IOB) + units(base, CandidateStep.EXTENDED)
-            if (projected > ceiling) {
-                reasons += "legacy.max_iob_ceiling_applies"
-                return notComparable()
-            }
-        }
+        if (fact(base, CandidateStep.IOB_CEILING, "limited") == 1.0) notes += "max_iob.ceiling_replayed"
 
         val hasNutrients = fiber!!.value > 0.0 || fat!!.value > 0.0 || protein!!.value > 0.0
         val settingsVerified = !hasNutrients || (settings.configHash != null && f["config_hash"] == settings.configHash)

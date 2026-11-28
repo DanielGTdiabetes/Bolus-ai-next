@@ -67,8 +67,18 @@ class TestCalculationTest {
 
     private fun value(text: String?) = if (text == null) ProfileValue.NotConfigured else ProfileValue.Entered(CanonicalDecimal(text))
 
+    /**
+     * [stacking] declares the IOB ceiling and the bolus interval as `0`, switched off (ADR 0033), which moves the
+     * content to schema 5. Without it the version keeps its schema and both stay unknown.
+     */
     private fun content(unit: GlucoseUnit = GlucoseUnit.MG_DL, zone: String? = "Europe/Madrid", schema: Int = 2,
-                        roundStep: String? = "0.1", maxBolus: String? = "15", maxCorrection: String? = "5") = ProfileContent(
+                        roundStep: String? = "0.1", maxBolus: String? = "15", maxCorrection: String? = "5",
+                        stacking: Boolean = schema >= 2) = bare(unit, zone, schema, roundStep, maxBolus, maxCorrection).let {
+        if (stacking) it.withLimit(ProfileLimit.MAX_IOB, value("0")).withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, value("0")) else it
+    }
+
+    private fun bare(unit: GlucoseUnit, zone: String?, schema: Int, roundStep: String?, maxBolus: String?,
+                     maxCorrection: String?) = ProfileContent(
         schema, Setting.Declared(unit),
         if (zone == null) Setting.NotConfigured else Setting.Declared(ProfileTimeZone(zone)),
         listOf(
@@ -225,6 +235,25 @@ class TestCalculationTest {
         assertTrue(result.total is StepOutcome.Blocked)
     }
 
+    /** ADR 0033: Legacy reads an absent ceiling as "no limit". Next does not: the version must declare it, even as 0. */
+    @Test fun anIobCeilingThatTheVersionDoesNotDeclareBlocksAtItsOwnStepAndIsNeverNoLimit() {
+        for ((profile, cause) in listOf(
+            state(content = content(stacking = false)) to "profile.max_iob.not_in_schema",
+            state(content = content().withLimit(ProfileLimit.MAX_IOB, value(null))) to "profile.max_iob.not_configured")) {
+            val result = TestCalculation.calculate(TestCalculation.request(at, profile, null, null, form))
+            assertEquals(8.0, (result.step(CandidateStep.IOB) as StepOutcome.Computed).units, 0.0)
+            assertEquals(listOf(cause), (result.step(CandidateStep.IOB_CEILING) as StepOutcome.Blocked).causes)
+            assertTrue(result.total is StepOutcome.Blocked)
+        }
+        // Declared: 8 U proposed with nothing on board against a ceiling of 5 U.
+        val cut = TestCalculation.calculate(TestCalculation.request(at,
+            state(content = content().withLimit(ProfileLimit.MAX_IOB, value("5"))), null, null, form))
+        assertEquals(5.0, (cut.total as StepOutcome.Computed).units, 0.0)
+        assertTrue(Warnings.MAX_IOB_LIMITED in cut.warnings)
+        assertEquals("Bolo recortado para no superar el techo de IOB del perfil (max_iob.limited)",
+            TestCalculationText.warning(Warnings.MAX_IOB_LIMITED))
+    }
+
     @Test fun anUnconfiguredLimitBlocksOnlyItsOwnStep() {
         val result = TestCalculation.calculate(TestCalculation.request(at, state(content = content(maxBolus = null)),
             null, null, form))
@@ -241,12 +270,27 @@ class TestCalculationTest {
         val confirmed = TestCalculationText.limits(TestCalculation.profile(state()))
         assertEquals("Perfil v1 confirmado\nPaso de redondeo: 0,1 U\nBolo máximo: 15 U\nCorrección máxima: 5 U",
             firstLines(confirmed))
-        // ADR 0029: a version without nutrition rules shows them as unknown, never as off.
+        // ADR 0029: nutrition rules that are not configured show as unknown, never as off. ADR 0033: a ceiling and an
+        // interval declared as 0 say what that means.
+        assertEquals(listOf("Fibra: factor de descuento: desconocido (profile.fiber_factor.not_configured)",
+            "Fibra: umbral: desconocido (profile.fiber_threshold.not_configured)",
+            "Warsaw: factor simple: desconocido (profile.warsaw_factor_simple.not_configured)",
+            "Warsaw: factor dual: desconocido (profile.warsaw_factor_dual.not_configured)",
+            "Warsaw: umbral: desconocido (profile.warsaw_trigger.not_configured)",
+            "Techo de IOB: 0 U (sin límite)",
+            "Intervalo mínimo entre bolos: 0 min (sin comprobación)"), confirmed.lines().drop(4))
+        // A version of an earlier schema has neither rules nor ceiling: unknown, never off and never "no limit".
         assertEquals(listOf("Fibra: factor de descuento: desconocido (profile.fiber_factor.not_in_schema)",
             "Fibra: umbral: desconocido (profile.fiber_threshold.not_in_schema)",
             "Warsaw: factor simple: desconocido (profile.warsaw_factor_simple.not_in_schema)",
             "Warsaw: factor dual: desconocido (profile.warsaw_factor_dual.not_in_schema)",
-            "Warsaw: umbral: desconocido (profile.warsaw_trigger.not_in_schema)"), confirmed.lines().drop(4))
+            "Warsaw: umbral: desconocido (profile.warsaw_trigger.not_in_schema)",
+            "Techo de IOB: desconocido (profile.max_iob.not_in_schema)",
+            "Intervalo mínimo entre bolos: desconocido (profile.min_bolus_interval.not_in_schema)"),
+            TestCalculationText.limits(TestCalculation.profile(state(content = content(stacking = false)))).lines().drop(4))
+        val declared = TestCalculationText.limits(TestCalculation.profile(state(content = content()
+            .withLimit(ProfileLimit.MAX_IOB, value("6.5")).withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, value("120")))))
+        assertEquals(listOf("Techo de IOB: 6,5 U", "Intervalo mínimo entre bolos: 120 min"), declared.lines().takeLast(2))
         assertEquals("Perfil v1 sin confirmar (profile.unconfirmed)\n" +
             "Paso de redondeo: desconocido (profile.round_step.not_in_schema)\n" +
             "Bolo máximo: desconocido (profile.max_bolus.not_in_schema)\n" +

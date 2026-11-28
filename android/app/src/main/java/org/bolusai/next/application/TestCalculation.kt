@@ -17,6 +17,7 @@ import org.bolusai.engine.candidate.GlucoseUnitCode
 import org.bolusai.engine.candidate.GlucoseValue
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.IobValue
+import org.bolusai.engine.candidate.LastBolus
 import org.bolusai.engine.candidate.MealNutrition
 import org.bolusai.engine.candidate.NutritionRules
 import org.bolusai.engine.candidate.WarsawStrategy
@@ -62,7 +63,10 @@ internal data class TestCalculationDependencies(
     val dexcom: Input<GlucoseValue>?,
     /** Null when the form does not take fibre, fat and protein from the meal selection. */
     val mealNutrition: MealNutrition? = null,
-    /** Null when the form takes the IOB typed by hand. Otherwise the ledger as read: a new dose discards the result. */
+    /**
+     * The local dose ledger as read. The IOB from the history and the stacking warning (ADR 0033) both read it, so a
+     * new dose discards the result whatever the IOB choice is.
+     */
     val doses: LedgerRead? = null,
 )
 
@@ -135,7 +139,29 @@ internal object TestCalculation {
         },
         warsawStrategy = form.warsawStrategy,
         exercise = exercise(form),
+        lastBolus = lastBolus(atEpochMs, doses),
     )
+
+    /**
+     * ADR 0033: what the local dose ledger says about the last bolus, for the stacking warning only. Legacy takes it
+     * from the newest dose of its IOB data, in whole minutes rounded down. A ledger that is unread, failed or not
+     * started says nothing, and an empty one only vouches for the time since it was started.
+     */
+    fun lastBolus(atEpochMs: Long, doses: LedgerRead?): Input<LastBolus> = when (doses) {
+        null -> Input.Unavailable("last_bolus.history.read_pending")
+        is LedgerRead.Failed -> Input.Unavailable("last_bolus.history.unreadable")
+        is LedgerRead.Available -> run {
+            val since = doses.state.trackingSinceEpochMs ?: return@run Input.Unavailable("last_bolus.history.tracking_not_started")
+            fun minutes(fromEpochMs: Long): Int? = (atEpochMs - fromEpochMs).takeIf { it >= 0 }
+                ?.let { (it / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+            when (val newest = doses.state.doses.maxOfOrNull { it.atEpochMs }) {
+                null -> minutes(since)?.let { Input.Provided(LastBolus.NoneInLast(it)) }
+                    ?: Input.Unavailable("last_bolus.history.starts_in_the_future")
+                else -> minutes(newest)?.let { Input.Provided(LastBolus.MinutesAgo(it)) }
+                    ?: Input.Unavailable("last_bolus.dose_in_the_future")
+            }
+        }
+    }
 
     /** A planned exercise with blank or invalid minutes, or without intensity, is unknown: it blocks, never "none". */
     fun exercise(form: TestCalculationForm): Input<ExercisePlan> {
@@ -217,7 +243,7 @@ internal object TestCalculation {
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal) else null,
         if (form.glucoseChoice == GlucoseChoice.DEXCOM) dexcomGlucose(dexcom) else null,
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal) else null,
-        if (form.iobChoice == IobChoice.DOSE_HISTORY) doses ?: LedgerRead.Failed("iob.history.read_pending") else null,
+        doses ?: LedgerRead.Failed("iob.history.read_pending"),
     )
 
     private fun manualGlucose(form: TestCalculationForm): Input<GlucoseValue> =
@@ -265,6 +291,8 @@ internal object TestCalculation {
                     warsawFactorDual = limit(content, ProfileLimit.WARSAW_FACTOR_DUAL),
                     warsawTriggerKcal = limit(content, ProfileLimit.WARSAW_TRIGGER),
                 ),
+                maxIob = limit(content, ProfileLimit.MAX_IOB),
+                minBolusIntervalMin = limit(content, ProfileLimit.MIN_BOLUS_INTERVAL),
             ))
         }
     }

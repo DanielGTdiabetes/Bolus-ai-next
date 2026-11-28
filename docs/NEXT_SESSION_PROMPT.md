@@ -226,6 +226,26 @@ Bolo: sin ejercicio o previsto con minutos enteros e intensidad; datos
 desconocidos bloquean. La sombra lee minutos e intensidad del desglose. Los 325
 cálculos reales de Legacy coinciden con Next.
 
+ENTREGA 2026-11-28 — TECHO DE IOB Y AVISO DE APILAMIENTO (ADR 0033)
+Legacy `bcac891`, pasos 4b y 4c de `_calculate_core`, en el motor
+`0.7.0-candidate`, conjunto v4, códec v5, con 28 vectores
+(`capture_iob_ceiling_vectors.py`). Paso `iob_ceiling` entre IOB y ejercicio:
+si IOB + bolo supera el techo, recorta primero la parte inmediata y deja a la
+extendida el resto. El aviso de apilamiento no cambia la dosis. Perfil con
+esquema de contenido 5: `max_iob` (U) y `min_bolus_interval` (min, entero) en
+`profile_limits`, sin migración de base y sin defaults; `0` desactiva la regla.
+Techo sin declarar: bloquea en ese paso (`profile.max_iob.not_configured` o
+`.not_in_schema`), nunca «sin límite». Intervalo sin declarar o último bolo
+desconocido: aviso `stacking.min_interval_unknown` o
+`stacking.last_bolus_unknown`, sin bloqueo. `TestCalculation.lastBolus` lee el
+registro local de dosis (dosis activa más reciente, minutos hacia abajo); el
+registro es siempre dependencia del resultado guardado. La sombra repite el
+techo del rastro. Observado y copiado sin corregir: el redondeo va después del
+techo y puede superarlo. UN PERFIL GUARDADO ANTES NO DECLARA EL TECHO: el
+cálculo de prueba queda bloqueado en «C1) Techo de IOB» hasta guardar y
+confirmar una versión nueva que lo declare, aunque sea 0. Las pruebas que
+quieran un total deben declarar `MAX_IOB` y `MIN_BOLUS_INTERVAL` en su perfil.
+
 AVISOS DE POLÍTICA FUERA DE LAS PANTALLAS — DECISIÓN DEL PROPIETARIO 2026-11-28
 «La app está llena de mensajes de Política de validación, todo eso se debe
 eliminar, sobra, ya que es una app privada nuestra». Retirados de Inicio, Bolo,
@@ -261,8 +281,9 @@ SIGUIENTE
   solo lectura. La sombra en vivo en el móvil y la comparación de lo escrito
   en Dexcom y Nightscout quedan para cuando Next tenga escritura, que nacerá
   con interruptor apagado por defecto.
-- Después: techo de IOB, intervalo mínimo entre bolos y entrega dual o
-  extendida; luego la segunda entrega de MyFitnessPal (ADR 0032).
+- Después: entrega dual o extendida (el techo de IOB y el intervalo mínimo
+  entre bolos ya están, ADR 0033). De MyFitnessPal (ADR 0032) quedan la página
+  real saneada y el equivalente del disparo automático y del aviso remoto.
 No repetir las decisiones ya aprobadas.
 
 CONTINUACIÓN ACTIVA — 2026-10-12

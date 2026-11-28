@@ -44,7 +44,7 @@ enum class ProfileParameter(val code: String, val glucoseDependent: Boolean) {
 }
 
 /** What a profile-wide field is for. The UI groups them; storage, codec and confirmation treat them alike. */
-enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES }
+enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY }
 
 /**
  * Profile-wide numeric fields, one value per version, never per time segment and never dependent on the glucose unit.
@@ -60,6 +60,10 @@ enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RUL
  *   defaults (0.5, 5 g, 0.1, 0.2, 300 kcal) and ranges are never used. Legacy also has two switches
  *   (`subtract_fiber`, `warsaw.enabled`); here a factor of `0` is the switch off, which gives the same result. The
  *   trigger is whole kcal, as the Legacy `int`.
+ * - Content schema 5 (ADR 0033): the IOB ceiling and the minimum interval between boluses of Legacy `UserSettings`
+ *   (`max_iob_u`, `min_bolus_interval_min`). Legacy reads an absent ceiling as "no limit" and defaults the interval
+ *   to `0`; neither default is used here: `0` is a declaration that switches the rule off. The interval is whole
+ *   minutes, as the Legacy `int`.
  */
 enum class ProfileLimit(val code: String, val unitLabel: String, val group: ProfileFieldGroup, val wholeNumber: Boolean) {
     ROUND_STEP("round_step", "U", ProfileFieldGroup.CALCULATION_LIMITS, false),
@@ -72,6 +76,8 @@ enum class ProfileLimit(val code: String, val unitLabel: String, val group: Prof
     WARSAW_FACTOR_SIMPLE("warsaw_factor_simple", "×", ProfileFieldGroup.NUTRITION_RULES, false),
     WARSAW_FACTOR_DUAL("warsaw_factor_dual", "×", ProfileFieldGroup.NUTRITION_RULES, false),
     WARSAW_TRIGGER("warsaw_trigger", "kcal", ProfileFieldGroup.NUTRITION_RULES, true),
+    MAX_IOB("max_iob", "U", ProfileFieldGroup.STACKING_SAFETY, false),
+    MIN_BOLUS_INTERVAL("min_bolus_interval", "min", ProfileFieldGroup.STACKING_SAFETY, true),
     ;
 
     /** Representation check only: a [wholeNumber] field rejects a fractional value. */
@@ -105,17 +111,18 @@ enum class InsulinCurveCode(val code: String, val usesPeak: Boolean) {
 
 /**
  * Content schema catalogs. A new parameter or field is a new content schema, never a change to an earlier one:
- * schema 1 has no limits, schemas 1 and 2 have no insulin action and schemas 1 to 3 have no nutrition rules, so those
- * versions keep them unknown forever and are never filled in.
+ * schema 1 has no limits, schemas 1 and 2 have no insulin action, schemas 1 to 3 have no nutrition rules and schemas
+ * 1 to 4 have no IOB ceiling or bolus interval, so those versions keep them unknown forever and are never filled in.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 4
+    const val CURRENT_SCHEMA = 5
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
     private val limits2 = listOf(ProfileLimit.ROUND_STEP, ProfileLimit.MAX_BOLUS, ProfileLimit.MAX_CORRECTION)
     private val limits3 = limits2 + listOf(ProfileLimit.INSULIN_DIA, ProfileLimit.INSULIN_PEAK)
     private val limits4 = limits3 + ProfileLimit.of(ProfileFieldGroup.NUTRITION_RULES)
+    private val limits5 = limits4 + ProfileLimit.of(ProfileFieldGroup.STACKING_SAFETY)
 
     fun parameters(schemaVersion: Int): List<ProfileParameter>? = if (schemaVersion in 1..CURRENT_SCHEMA) schema1 else null
 
@@ -124,6 +131,7 @@ object ProfileCatalog {
         2 -> limits2
         3 -> limits3
         4 -> limits4
+        5 -> limits5
         else -> null
     }
 

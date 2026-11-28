@@ -104,6 +104,7 @@ internal object TestCalculationText {
         CandidateStep.CORRECTION to R.string.test_calc_step_correction,
         CandidateStep.CORRECTION_LIMIT to R.string.test_calc_step_correction_limit,
         CandidateStep.IOB to R.string.test_calc_step_iob,
+        CandidateStep.IOB_CEILING to R.string.test_calc_step_iob_ceiling,
         CandidateStep.EXERCISE to R.string.test_calc_step_exercise,
         CandidateStep.ROUNDING to R.string.test_calc_step_rounding,
         CandidateStep.MAX_BOLUS to R.string.test_calc_step_max_bolus,
@@ -121,6 +122,11 @@ internal object TestCalculationText {
         Warnings.MANUAL_IOB to "IOB introducido a mano",
         Warnings.CALCULATED_IOB to "IOB calculado del historial local",
         Warnings.MAX_BOLUS_LIMITED to "Total limitado por el bolo máximo del perfil",
+        Warnings.MAX_IOB_LIMITED to "Bolo recortado para no superar el techo de IOB del perfil",
+        Warnings.STACKING_BELOW_MIN_INTERVAL to "Apilamiento: el último bolo es más reciente que el intervalo mínimo del " +
+            "perfil. La dosis no cambia",
+        Warnings.STACKING_LAST_BOLUS_UNKNOWN to "Apilamiento sin comprobar: no se sabe cuándo fue el último bolo",
+        Warnings.STACKING_INTERVAL_UNKNOWN to "Apilamiento sin comprobar: el perfil no declara intervalo mínimo entre bolos",
         Warnings.BELOW_HYPO_STOP to "Glucosa por debajo de la parada de Legacy (70 mg/dL)",
     )
 
@@ -151,6 +157,10 @@ internal object TestCalculationText {
                 is Input.Provided -> "${value.value.text.replace('.', ',')} $unit" + if (value.value.value == 0.0 && unit == "×") " (regla desactivada)" else ""
                 is Input.Unavailable -> "desconocido (${value.cause})"
             }
+            fun switch(name: String, value: Input<Quantity>, unit: String, off: String) = "$name: " + when (value) {
+                is Input.Provided -> "${value.value.text.replace('.', ',')} $unit" + if (value.value.value == 0.0) " ($off)" else ""
+                is Input.Unavailable -> "desconocido (${value.cause})"
+            }
             listOf(
                 "Perfil v${snapshot.version}" + if (snapshot.dataConfirmed) " confirmado" else " sin confirmar (profile.unconfirmed)",
                 line("Paso de redondeo", snapshot.roundStep),
@@ -161,6 +171,8 @@ internal object TestCalculationText {
                 rule("Warsaw: factor simple", snapshot.nutritionRules.warsawFactorSimple, "×"),
                 rule("Warsaw: factor dual", snapshot.nutritionRules.warsawFactorDual, "×"),
                 rule("Warsaw: umbral", snapshot.nutritionRules.warsawTriggerKcal, "kcal"),
+                switch("Techo de IOB", snapshot.maxIob, "U", "sin límite"),
+                switch("Intervalo mínimo entre bolos", snapshot.minBolusIntervalMin, "min", "sin comprobación"),
             ).joinToString("\n")
         }
     }

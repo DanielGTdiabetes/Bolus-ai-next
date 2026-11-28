@@ -163,6 +163,8 @@ class ClinicalProfileLimitsDeviceTest {
         // A schema 1 version may not hold limits: they are never backfilled.
         tampered { it.execSQL("INSERT INTO profile_limits(version, limit_code, value) VALUES (1, 'round_step', '0.5')") }
         // Unknown code and non-canonical text.
+        tampered { it.execSQL("UPDATE profile_limits SET limit_code = 'not_a_limit' WHERE version = 2 AND limit_code = 'max_bolus'") }
+        // A code of a later schema (content schema 5, ADR 0033) is not a limit of a schema 2 version either.
         tampered { it.execSQL("UPDATE profile_limits SET limit_code = 'max_iob' WHERE version = 2 AND limit_code = 'max_bolus'") }
         tampered { it.execSQL("UPDATE profile_limits SET value = '0.50' WHERE version = 2 AND limit_code = 'round_step'") }
     }
