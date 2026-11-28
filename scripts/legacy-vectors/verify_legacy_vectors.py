@@ -1,9 +1,12 @@
-"""Reproduce every committed Legacy vector file from the pinned Legacy SHA (ADR 0024, ADR 0026).
+"""Reproduce every committed Legacy vector file from the pinned Legacy SHA (ADR 0024, ADR 0026, LF-015 audit).
 
 Read-only. It fetches exactly one commit of the public `DanielGTdiabetes/bolus_ai` repository into a new temporary
 directory, checks that the commit is the SHA pinned in the engine and in each generated file, runs each capture
 script with `python -I` from outside the checkout and compares the output byte for byte with the committed file. It
 never pushes, never runs Legacy services and deletes the temporary checkout afterwards.
+
+Audit-only vectors (the Legacy forecast, LF-015) have no engine rules in Next: their SHA is the one written in the
+generated file itself.
 
 Usage (from any directory):
     python3 -I scripts/legacy-vectors/verify_legacy_vectors.py
@@ -39,9 +42,15 @@ CAPTURES = [
         ENGINE / "commonTest/kotlin/org/bolusai/engine/iob/CandidateIobLegacyVectors.kt",
         ENGINE / "commonMain/kotlin/org/bolusai/engine/iob/CandidateIob.kt",
     ),
+    (
+        "capture_forecast_vectors.py",
+        REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
+        None,
+    ),
 ]
 PINNED = re.compile(r'LEGACY_SHA: String = "([0-9a-f]{40})"')
 SOURCE = re.compile(r"^// Source: DanielGTdiabetes/bolus_ai@([0-9a-f]{40}) ", re.MULTILINE)
+AUDIT_SOURCE = re.compile(r'^  "legacy_sha": "([0-9a-f]{40})",$', re.MULTILINE)
 
 
 def git(*args, cwd=None):
@@ -49,6 +58,11 @@ def git(*args, cwd=None):
 
 
 def pinned_sha(rules, generated):
+    if rules is None:
+        audit_match = AUDIT_SOURCE.search(generated.read_text(encoding="utf-8"))
+        if not audit_match:
+            raise SystemExit(f"Pinned Legacy SHA not found in {generated.name}")
+        return audit_match.group(1)
     rules_match = PINNED.search(rules.read_text(encoding="utf-8"))
     source_match = SOURCE.search(generated.read_text(encoding="utf-8"))
     if not rules_match or not source_match:

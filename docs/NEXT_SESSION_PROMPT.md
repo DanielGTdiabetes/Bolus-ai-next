@@ -215,6 +215,19 @@ Bolo: sin ejercicio o previsto con minutos enteros e intensidad; datos
 desconocidos bloquean. La sombra lee minutos e intensidad del desglose. Los 325
 cálculos reales de Legacy coinciden con Next.
 
+AUDITORÍA DEL PRONÓSTICO DE LEGACY (LF-015) — 2026-11-28
+Solo lectura, Legacy `e48c4ab8`: docs/audit/legacy-forecast-2026-11-28-e48c4ab8.md
+y §9 de docs/LEGACY_SOURCE_MAP.md. El pronóstico de Legacy es un simulador
+propio por pasos (bolos, hidratos, basal, tendencia) con decenas de literales
+sin procedencia y variantes que no coinciden; no recibe IOB ni COB y no entra
+en ninguna dosis. 101 vectores observados del motor en
+docs/audit/vectors/legacy-forecast-vectors.json
+(`capture_forecast_vectors.py`, reproducidos por verify), sin consumidor: Next
+NO tiene motor de predicción y no se implementa nada hasta que el propietario
+decida lo del §14 del informe (modelo aceptado, ajustes uno a uno, curva de
+absorción, regla de COB, registro de comidas con hora, incertidumbre, cuándo no
+se dibuja). No portar literales de esa auditoría por semejanza.
+
 AVISOS DE POLÍTICA FUERA DE LAS PANTALLAS — DECISIÓN DEL PROPIETARIO 2026-11-28
 «La app está llena de mensajes de Política de validación, todo eso se debe
 eliminar, sobra, ya que es una app privada nuestra». Retirados de Inicio, Bolo,

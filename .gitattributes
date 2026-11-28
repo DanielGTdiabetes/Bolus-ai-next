@@ -6,5 +6,6 @@ gradlew text eol=lf
 *.kt text eol=lf
 *.yml text eol=lf
 *.md text eol=lf
-# ADR 0030: the shadow fixtures are compared with the extractor output.
+# ADR 0030 and the LF-015 audit: fixtures and vectors are compared byte for byte with their generator output.
 scripts/shadow/fixtures/* text eol=lf
+docs/audit/vectors/* text eol=lf
