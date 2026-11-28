@@ -45,6 +45,7 @@ class DexcomG7RecorderTest {
         override fun read(): ObservationRead = error("unused")
         override fun summary(): ObservationSummaryRead = error("unused")
         override fun latest(): org.bolusai.dexcomg7.ObservationLatestRead = error("unused")
+        override fun window(fromSeconds: Long, toSeconds: Long): org.bolusai.dexcomg7.ObservationWindowRead = error("unused")
     }
 
     private val clock = EpochClock { 42L }
@@ -103,6 +104,7 @@ class DexcomG7RecorderTest {
             override fun read(): ObservationRead = error("unused")
         override fun summary(): ObservationSummaryRead = error("unused")
         override fun latest(): org.bolusai.dexcomg7.ObservationLatestRead = error("unused")
+        override fun window(fromSeconds: Long, toSeconds: Long): org.bolusai.dexcomg7.ObservationWindowRead = error("unused")
         }
         assertSame(defect, assertThrows(IllegalStateException::class.java) { DexcomG7Recorder(store, clock).record(observed) })
     }

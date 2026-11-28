@@ -187,8 +187,7 @@ dentro del último mensaje, `future_timestamp`, `ReadingFreshness`), en la
 tarjeta «Glucosa actual» de Inicio y Bolo y en el cálculo de prueba, que
 comprueba la vigencia en su propio instante. Inicio relee cada 30 s. Las
 menciones anteriores a «hora de medida no verificada», «vigencia sin política»
-y «B1 sin aprobar» de este documento son historia. Pendiente: selección por
-hora de medida en todo el registro (hoy solo el último mensaje) y que Ajustes →
+y «B1 sin aprobar» de este documento son historia. Pendiente: que Ajustes →
 Glucosa muestre la lectura. Detalle en la sección del ADR 0023 de esa fecha.
 
 PANEL TÉCNICO DE DEXCOM SOLO EN DIAGNÓSTICO — 2026-11-28
@@ -198,6 +197,18 @@ ellas; su estado, sin número, va en Diagnóstico (ADR 0023, sección de esa
 fecha). El resumen de Inicio (IOB, COB, último bolo) sigue con valores fijos
 «Desconocido»/«No disponible»: alimentarlo desde el registro local de dosis
 está sin hacer, y no hay regla de COB en Next.
+
+GRÁFICA DE LECTURAS REALES EN INICIO — 2026-11-28
+Inicio muestra bajo «Glucosa actual» un punto por lectura real de Dexcom de las
+últimas 3 h (hora de medida, mg/dL). Sin línea, interpolación, tendencia,
+rango objetivo ni predicción; los tramos sin lectura se nombran. Caso de uso
+`PresentGlucoseChart` (shared/dexcom-g7-payload), lectura `window()` del
+registro, composición `GlucoseChartBlock`. La selección de «Glucosa actual»
+busca ya la mayor hora de medida en todo el registro (`latest()`), no solo en
+el último mensaje. La gráfica de PREDICCIÓN que sugirió el propietario NO
+está: Next no tiene motor de predicción. Siguiente entrega posible: auditar
+LF-015 de Legacy con SHA, capturar vectores y pedir decisiones al propietario
+(ADR 0023, sección «Selección en todo el registro y gráfica…»).
 
 ESCRITURA EN DEXCOM — AVISO DEL PROPIETARIO 2026-11-28
 Legacy escribe en el historial de la app Dexcom todos los bolos y la insulina

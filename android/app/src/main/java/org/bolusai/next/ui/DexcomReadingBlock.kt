@@ -5,12 +5,14 @@ import android.os.Looper
 import androidx.lifecycle.ViewModel
 import org.bolusai.dexcomg7.ApprovedPermissionSet
 import org.bolusai.dexcomg7.AuthenticatedSender
+import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.LatestReadingPresentation
 import org.bolusai.dexcomg7.MessageProvenance
 import org.bolusai.dexcomg7.NoReadingCause
 import org.bolusai.dexcomg7.ReadingFreshness
 import org.bolusai.dexcomg7.WithheldCause
 import org.bolusai.next.R
+import org.bolusai.next.glucose.dexcom.DexcomScreenRead
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -125,11 +127,12 @@ internal object DexcomReadingBlock {
 }
 
 /**
- * Read-only access to the latest reading for Inicio and Bolo. Reads run off the main thread with the injected clock;
- * a newer read supersedes an older one. It never writes or keeps state beyond the activity.
+ * Read-only access to the latest reading for Inicio and Bolo and to the chart window of Inicio. Reads run off the
+ * main thread with the injected clock; a newer read supersedes an older one. It never writes or keeps state beyond
+ * the activity.
  */
 internal class DexcomReadingModel(
-    private val reader: (Long) -> LatestReadingPresentation,
+    private val reader: (Long) -> DexcomScreenRead,
     private val clock: () -> Long,
 ) : ViewModel() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -139,6 +142,10 @@ internal class DexcomReadingModel(
 
     /** Null while the first read runs. A new read keeps showing nothing older than its own result once it lands. */
     var state: LatestReadingPresentation? = null
+        private set
+
+    /** The chart window of the same read as [state]; null while the first read runs. */
+    var chart: GlucoseChartPresentation? = null
         private set
     var changed: (() -> Unit)? = null
 
@@ -155,16 +162,19 @@ internal class DexcomReadingModel(
     private fun read(clearFirst: Boolean) {
         if (disposed.get()) return
         val current = ++token
-        if (clearFirst) state = null
+        if (clearFirst) { state = null; chart = null }
         worker.execute {
             val next = try {
                 reader(clock())
             } catch (_: Exception) {
-                LatestReadingPresentation.NoReading(NoReadingCause.LOG_UNREADABLE, "dexcom_presentation.read_failed")
+                DexcomScreenRead(
+                    LatestReadingPresentation.NoReading(NoReadingCause.LOG_UNREADABLE, "dexcom_presentation.read_failed"),
+                    GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_presentation.read_failed"))
             }
             main.post {
                 if (disposed.get() || current != token) return@post
-                state = next
+                state = next.latest
+                chart = next.chart
                 changed?.invoke()
             }
         }

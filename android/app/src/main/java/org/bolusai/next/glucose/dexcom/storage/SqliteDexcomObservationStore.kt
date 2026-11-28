@@ -13,6 +13,9 @@ import org.bolusai.dexcomg7.AuthenticatedSender
 import org.bolusai.dexcomg7.DexcomG7PayloadRejection
 import org.bolusai.dexcomg7.DexcomG7RejectionCode
 import org.bolusai.dexcomg7.DexcomObservationStore
+import org.bolusai.dexcomg7.MeasuredReading
+import org.bolusai.dexcomg7.ObservationWindow
+import org.bolusai.dexcomg7.ObservationWindowRead
 import org.bolusai.dexcomg7.ObservationFailure
 import org.bolusai.dexcomg7.ObservationIds
 import org.bolusai.dexcomg7.ObservationInput
@@ -168,12 +171,41 @@ internal class SqliteDexcomObservationStore(
             val last = db.query("dexcom_messages", null, null, null, null, null, "seq DESC", "1").use { c ->
                 if (c.moveToFirst()) decodeMessage(c) else null
             }
-            val readings = last?.let { readReadings(db, "message_id = ?", arrayOf(it.messageId)) }.orEmpty()
-            result = ObservationLatestRead.Loaded(ObservationLatest(last, readings))
+            // Whole-log selection (ADR 0023, 2026-11-28): the stored readings measured last, whichever message stored them.
+            val readings = readReadings(db, "producer_timestamp = (SELECT MAX(producer_timestamp) FROM dexcom_readings)", null)
+            val sources = readings.map { it.messageId }.distinct()
+            val messages = if (sources.isEmpty()) emptyList() else readMessages(db,
+                "message_id IN (${sources.joinToString(",") { "?" }})", sources.toTypedArray())
+            result = ObservationLatestRead.Loaded(ObservationLatest(last, readings, messages))
         }
         result
     } catch (failure: RuntimeException) {
         ObservationLatestRead.Failed(reason(failure, ObservationFailure.READ_FAILED))
+    }
+
+    /**
+     * Read-only window by measurement time for the chart of Inicio: only the rows of the window are decoded, strictly,
+     * each with the reception of its message. The history is never loaded.
+     */
+    override fun window(fromSeconds: Long, toSeconds: Long): ObservationWindowRead = try {
+        val db = helper.readableDatabase
+        var result: ObservationWindowRead = ObservationWindowRead.Failed(ObservationFailure.READ_FAILED)
+        db.transaction {
+            val readings = readReadings(db, "producer_timestamp BETWEEN ? AND ?",
+                arrayOf(fromSeconds.toString(), toSeconds.toString()))
+            val receptions = readings.map { it.messageId }.distinct().chunked(MAX_SQL_ARGUMENTS).flatMap { ids ->
+                db.query("dexcom_messages", arrayOf("message_id", "received_at_ms"),
+                    "message_id IN (${ids.joinToString(",") { "?" }})", ids.toTypedArray(), null, null, null).use { c ->
+                    buildList { while (c.moveToNext()) add(c.text("message_id") to c.long("received_at_ms")) }
+                }
+            }.toMap()
+            result = ObservationWindowRead.Loaded(ObservationWindow(fromSeconds, toSeconds, readings.map {
+                MeasuredReading(it, receptions[it.messageId] ?: throw CorruptRow())
+            }))
+        }
+        result
+    } catch (failure: RuntimeException) {
+        ObservationWindowRead.Failed(reason(failure, ObservationFailure.READ_FAILED))
     }
 
     /** Throws when the block table cannot be read or holds an unknown cause (ADR 0023, part I, point 5). */
@@ -239,6 +271,16 @@ internal class SqliteDexcomObservationStore(
         }
     } catch (failure: RuntimeException) {
         ObservationLatestRead.Failed(reason(failure, ObservationFailure.READ_FAILED))
+    }
+
+    /** The window of the chart of Inicio, read-only as [summaryOfExisting]. */
+    fun windowOfExisting(fromSeconds: Long, toSeconds: Long): ObservationWindowRead = try {
+        when (existing()) {
+            Existing.EMPTY_V1 -> ObservationWindowRead.Loaded(ObservationWindow(fromSeconds, toSeconds, emptyList()))
+            Existing.V2 -> window(fromSeconds, toSeconds)
+        }
+    } catch (failure: RuntimeException) {
+        ObservationWindowRead.Failed(reason(failure, ObservationFailure.READ_FAILED))
     }
 
     /** The durable block of [policyVersion] in an existing log, read-only; throws when it cannot be established. */
@@ -396,5 +438,8 @@ internal class SqliteDexcomObservationStore(
 
     companion object {
         const val DATABASE_NAME = "dexcom-observations.db"
+
+        /** Bound parameters per statement, well under the SQLite limit. Technical constant. */
+        private const val MAX_SQL_ARGUMENTS = 500
     }
 }
