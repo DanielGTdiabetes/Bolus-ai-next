@@ -169,6 +169,7 @@ class DexcomPermissionGateTest {
         override fun read(): ObservationRead = ObservationRead.Failed(ObservationFailure.READ_FAILED)
         override fun summary(): ObservationSummaryRead = error("unused")
         override fun latest(): ObservationLatestRead = error("unused")
+        override fun window(fromSeconds: Long, toSeconds: Long): org.bolusai.dexcomg7.ObservationWindowRead = error("unused")
         override fun activeBlock(policyVersion: String) = blocks.activeBlock(policyVersion)
         override fun block(policyVersion: String, cause: GateCause, atEpochMs: Long) = blocks.block(policyVersion, cause, atEpochMs)
         override fun close() { closed = true; if (failClose) error("synthetic") }

@@ -468,8 +468,9 @@ Consecuencias implementadas, sin más reglas nuevas:
   leyendo solo el último mensaje: si ese mensaje únicamente repite lecturas ya
   guardadas no identifica ninguna y no hay valor
   (`dexcom_presentation.selection_pending_b1`, que conserva su código).
-  Buscar la mayor hora de medida en todo el registro queda pendiente; la
-  limitación falla hacia «sin valor» o «caducada», nunca hacia «actual».
+  Buscar la mayor hora de medida en todo el registro quedó pendiente aquí y
+  se hizo después: ver «Selección en todo el registro y gráfica de lecturas
+  reales en Inicio».
 - **C4 (a):** hora de medida posterior a la recepción de su mensaje, comparada
   en segundos enteros sin redondear a favor: `future_timestamp`, sin número.
   Hora negativa: `invalid_timestamp`, sin número.
@@ -500,6 +501,64 @@ respetar F1 del ADR 0021: vigente o caducada, hora de recepción y las causas
 con su código (bloqueo durable, permiso, registro ilegible, etc.). Las causas
 siguen visibles también en la tarjeta «Glucosa actual». Prueba:
 `DexcomReadingBlockTest.diagnosticsShowsTheStateWithoutNumberMeasurementTimeTrendOrTransmitter`.
+
+## Selección en todo el registro y gráfica de lecturas reales en Inicio — 2026-11-28
+
+Cierra el pendiente de «Selección (C2 a, acotada)» de la sección de hora de
+medida y ocupa el hueco que dejó el panel técnico en Inicio. El propietario
+sugirió poner ahí la gráfica de predicción: Next no tiene motor de predicción y
+no se inventa (AGENTS.md §3), así que esta entrega es solo la gráfica de
+lecturas reales. No añade ninguna regla clínica.
+
+**Selección de «Glucosa actual».** `latest()` devuelve el último mensaje y las
+lecturas guardadas con la mayor hora de medida de todo el registro, con los
+mensajes que las guardaron (`ObservationLatest.of` es la definición de
+referencia). Consecuencias:
+
+- un mensaje que solo repite lecturas ya guardadas deja de dar «sin valor»: se
+  elige la lectura guardada de mayor hora de medida, con la recepción y la
+  procedencia del mensaje que la guardó;
+- un mensaje posterior con una medida más antigua no sustituye a la más
+  reciente;
+- dos lecturas guardadas con esa misma hora (conflicto o dos transmisores) no
+  muestran número, como antes dentro de un mensaje;
+- se conserva sin cambios: puerta cerrada sin valor (C6), último mensaje
+  rechazado o ilegible sin valor, C4 (a) contra la recepción del mensaje que
+  guardó la lectura, filtro `1..400` y vigencia de 10 minutos desde la medida;
+- límite conocido: una lectura guardada con hora posterior a su recepción queda
+  como la de mayor hora y se muestra sin número (`future_timestamp`) hasta que
+  llegue otra con hora mayor. Falla hacia «sin valor», nunca hacia «actual».
+  `selection_pending_b1` conserva su código para un registro incoherente
+  (último mensaje observado y ninguna lectura guardada).
+
+**Gráfica de Inicio.** Debajo de «Glucosa actual», un punto por lectura real
+de las últimas 3 horas, en su hora de medida y en mg/dL tal como llegó.
+
+| Punto | Decisión |
+|---|---|
+| Datos | `window(desde, hasta)` del registro local: solo lectura, por hora de medida en segundos, decodificación estricta solo de las filas de la ventana. Igual a `ObservationWindow.of` sobre `read()` |
+| Qué se dibuja | Lecturas guardadas con una sola observación en su instante, valor en `1..400` y hora no posterior a la recepción de su mensaje. El resto se cuenta en pantalla («Lecturas no dibujadas») y no se dibuja |
+| Qué no se dibuja | Línea entre puntos, interpolación, tendencia, predicción, rango objetivo ni conversión de unidades. Los tramos sin lectura se nombran con sus horas y no se rellenan |
+| Puerta | Con la puerta cerrada o el registro ilegible no hay gráfica y se muestra el código de la causa (C6); el lector no abre el registro con la puerta cerrada |
+| Antigüedad | El eje lleva las horas y el borde derecho es el instante de lectura; se relee cada 30 s con «Glucosa actual» |
+| Constantes técnicas de presentación | Ventana de 3 h; tramo sin lectura a partir de 7 min (el sensor envía cada 5); escala de valores en pasos de 50 mg/dL ajustada a los datos, con 100 de amplitud mínima. No son parámetros clínicos |
+| Capas | Caso de uso puro `PresentGlucoseChart` en `shared/dexcom-g7-payload`; composición `GlucoseChartBlock` y vista dibujada sin dependencias nuevas; `ScreenRenderer` solo recibe la composición. iOS reutiliza el caso de uso y dibuja con su propia vista |
+
+Pruebas: `GlucoseChartPresentationTest`, `LatestReadingPresentationTest`
+(selección en todo el registro), `GlucoseChartBlockTest`,
+`SqliteDexcomObservationStoreDeviceTest` (ventana y selección iguales a la
+referencia, v1 vacío sin migrar, fila corrupta) y `GlucoseChartDeviceTest`.
+
+**Predicción: no implementada.** El pronóstico de Legacy (LF-015:
+`api/forecast.py`, `forecast_engine.py`, `forecast_params_resolver.py`,
+`ForecastPage.jsx`) no está auditado ni portado. Para una curva de predicción
+hace falta, como entrega aparte: auditoría de esas fuentes con el SHA de
+`bolus_ai/main` fijado y su entrada en `docs/LEGACY_SOURCE_MAP.md`; contrato de
+entradas (IOB y COB, que Next aún no alimenta en Inicio; parámetros; reloj; el
+componente de ML); vectores capturados de Legacy, no escritos a mano; y
+decisiones del propietario sobre qué modelo se acepta, cómo se presenta la
+incertidumbre y que la curva no se use para dosis. Hasta entonces la gráfica no
+muestra ningún valor futuro.
 
 ## Fuentes y condiciones para revisar
 

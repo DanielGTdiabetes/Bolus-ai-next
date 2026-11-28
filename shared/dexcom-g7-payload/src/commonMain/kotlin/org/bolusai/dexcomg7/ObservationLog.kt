@@ -327,6 +327,12 @@ public interface DexcomObservationStore {
     /** Aggregates in storage, without loading the history; must equal [ObservationSummary.of] over [read]. */
     public fun summary(): ObservationSummaryRead
 
-    /** The last message and its stored readings; must equal [ObservationLatest.of] over [read]. */
+    /** The last message and the stored readings measured last in the whole log; must equal [ObservationLatest.of] over [read]. */
     public fun latest(): ObservationLatestRead
+
+    /**
+     * The stored readings measured in `fromSeconds..toSeconds` (whole seconds since the epoch, both inclusive) with the
+     * reception of their messages; must equal [ObservationWindow.of] over [read].
+     */
+    public fun window(fromSeconds: Long, toSeconds: Long): ObservationWindowRead
 }

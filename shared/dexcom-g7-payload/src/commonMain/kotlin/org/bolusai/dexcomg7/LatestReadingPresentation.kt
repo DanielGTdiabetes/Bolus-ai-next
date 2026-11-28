@@ -1,20 +1,36 @@
 package org.bolusai.dexcomg7
 
 /**
- * The last recorded message and the readings stored for it, read from the log without loading the history
- * (ADR 0023, plan step 5). [message] is null when nothing was ever recorded.
+ * What the selection of the current glucose needs, read from the log without loading the history (ADR 0023, plan
+ * step 5; whole-log selection since 2026-11-28). [message] is the last recorded message, null when nothing was ever
+ * recorded. [readings] are the stored readings with the greatest measurement time of the whole log, in storage order:
+ * one normally, several when that instant has a conflict or two transmitters. [readingMessages] are the messages that
+ * stored them, in storage order.
  */
-public data class ObservationLatest(val message: StoredMessage?, val readings: List<StoredReading>) {
+public data class ObservationLatest(
+    val message: StoredMessage?,
+    val readings: List<StoredReading>,
+    val readingMessages: List<StoredMessage> = if (readings.isEmpty()) emptyList() else listOfNotNull(message),
+) {
     init {
         require(message != null || readings.isEmpty()) { "dexcom_observation.readings_without_message" }
-        require(readings.all { it.messageId == message?.messageId }) { "dexcom_observation.foreign_reading" }
+        require(readings.map { it.producerTimestamp }.distinct().size <= 1) { "dexcom_observation.not_one_instant" }
+        val sources = readingMessages.map { it.messageId }
+        require(sources.distinct().size == sources.size && sources.toSet() == readings.map { it.messageId }.toSet()) {
+            "dexcom_observation.foreign_reading"
+        }
     }
 
     public companion object {
-        /** Reference definition over a loaded log: the last message in storage order and its stored readings. */
+        /**
+         * Reference definition over a loaded log: the last message in storage order, the stored readings with the
+         * greatest measurement time of the whole log and the messages that stored them.
+         */
         public fun of(read: ObservationRead.Loaded): ObservationLatest {
-            val last = read.messages.lastOrNull()
-            return ObservationLatest(last, read.readings.filter { it.messageId == last?.messageId })
+            val newest = read.readings.maxOfOrNull { it.producerTimestamp }
+            val readings = read.readings.filter { it.producerTimestamp == newest }
+            val sources = readings.map { it.messageId }.toSet()
+            return ObservationLatest(read.messages.lastOrNull(), readings, read.messages.filter { it.messageId in sources })
         }
     }
 }
@@ -48,9 +64,9 @@ public enum class NoReadingCause(public val code: String) {
     LAST_MESSAGE_REJECTED("dexcom_presentation.last_message_rejected"),
 
     /**
-     * The last message stored no reading of its own: it only repeated readings already stored. Since B1 was approved
-     * (2026-11-28) a message with several readings selects the one measured last; this cause remains for a message
-     * that brings nothing new, because the store reads only the readings of the last message. The code keeps its name.
+     * The last message was observed and the log holds no stored reading at all, which a consistent log never shows:
+     * since the selection covers the whole log (2026-11-28) a message that only repeats stored readings selects the
+     * stored one measured last. The code keeps its name.
      */
     SELECTION_PENDING_B1("dexcom_presentation.selection_pending_b1"),
 }
@@ -138,8 +154,9 @@ public sealed interface LatestReadingPresentation {
 
 /**
  * Pure use case `PresentLatestDexcomReading(log, clock)` of ADR 0023 (plan step 5), applying C3, C4 (a), C6, B4 (b)
- * and, since the owner approved B1 on 2026-11-28, the producer timestamp as measurement time: among the readings the
- * last message stored, the one measured last is selected and aged from that instant.
+ * and, since the owner approved B1 on 2026-11-28, the producer timestamp as measurement time: the stored reading
+ * measured last in the whole log is selected and aged from that instant. A last message that was rejected or
+ * unreadable still shows no value, and so does every closed gate.
  */
 public object PresentLatestDexcomReading {
     public const val PRODUCER_INTERVAL_MIN: Int = 1
@@ -151,13 +168,7 @@ public object PresentLatestDexcomReading {
         log: ObservationLatestRead,
         nowEpochMs: Long,
     ): LatestReadingPresentation {
-        when (gate) {
-            ReceptionGate.OPEN -> Unit
-            ReceptionGate.RECEIVER_DISABLED -> return none(NoReadingCause.RECEIVER_DISABLED, gateDetail)
-            ReceptionGate.NEXT_PERMISSION_MISSING -> return none(NoReadingCause.NEXT_PERMISSION_MISSING, gateDetail)
-            ReceptionGate.POLICY_PENDING -> return none(NoReadingCause.POLICY_PENDING, gateDetail)
-            ReceptionGate.DURABLE_BLOCK -> return none(NoReadingCause.DURABLE_BLOCK, gateDetail)
-        }
+        gate.closedCause()?.let { return none(it, gateDetail) }
         val latest = when (log) {
             is ObservationLatestRead.Failed -> return none(NoReadingCause.LOG_UNREADABLE, log.reason.code)
             is ObservationLatestRead.Loaded -> log.latest
@@ -168,37 +179,49 @@ public object PresentLatestDexcomReading {
         }
         val received = message.newReadings + message.duplicateReadings + message.conflictingReadings
         if (latest.readings.isEmpty()) return none(NoReadingCause.SELECTION_PENDING_B1, "readings=$received")
-        val lastMeasured = latest.readings.maxOf { it.producerTimestamp }
-        fun withheld(cause: WithheldCause) =
-            LatestReadingPresentation.Withheld(cause, message.receivedAtEpochMs, message.provenance)
         // Two stored readings with the same measurement time cannot both be the last one: no number is shown.
-        val reading = latest.readings.singleOrNull { it.producerTimestamp == lastMeasured }
-            ?: return withheld(WithheldCause.CONFLICT)
+        val reading = latest.readings.singleOrNull()
+            ?: return LatestReadingPresentation.Withheld(WithheldCause.CONFLICT, message.receivedAtEpochMs, message.provenance)
+        // The message that stored the selected reading: its reception and provenance are the reading's own.
+        val source = latest.readingMessages.single()
+        fun withheld(cause: WithheldCause) =
+            LatestReadingPresentation.Withheld(cause, source.receivedAtEpochMs, source.provenance)
         // C4 (a): whole seconds, never rounded in favour of the reading.
-        val receivedSeconds = floorSeconds(message.receivedAtEpochMs)
+        val receivedSeconds = floorSeconds(source.receivedAtEpochMs)
         return when {
             reading.conflictOf != null -> withheld(WithheldCause.CONFLICT)
             reading.producerGlucoseValue !in PRODUCER_INTERVAL_MIN..PRODUCER_INTERVAL_MAX ->
                 withheld(WithheldCause.OUTSIDE_PRODUCER_INTERVAL)
-            nowEpochMs < message.receivedAtEpochMs -> withheld(WithheldCause.RECEPTION_AFTER_NOW)
+            nowEpochMs < source.receivedAtEpochMs || nowEpochMs < message.receivedAtEpochMs ->
+                withheld(WithheldCause.RECEPTION_AFTER_NOW)
             reading.producerTimestamp < 0 -> withheld(WithheldCause.INVALID_TIMESTAMP)
             reading.producerTimestamp > receivedSeconds -> withheld(WithheldCause.FUTURE_TIMESTAMP)
             else -> LatestReadingPresentation.Reading(
                 valueMgDl = reading.producerGlucoseValue,
                 measuredAtEpochMs = reading.producerTimestamp * 1000L,
                 ageMs = nowEpochMs - reading.producerTimestamp * 1000L,
-                receivedAtEpochMs = message.receivedAtEpochMs,
-                provenance = message.provenance,
+                receivedAtEpochMs = source.receivedAtEpochMs,
+                provenance = source.provenance,
                 transmitterShort = reading.transmitter.sha256Hex.take(8),
                 trendLiteral = reading.producerTrendArrow,
             )
         }
     }
 
-    private fun floorSeconds(epochMs: Long): Long {
-        val quotient = epochMs / 1000L
-        return if (epochMs % 1000L < 0) quotient - 1 else quotient
-    }
-
     private fun none(cause: NoReadingCause, detail: String?) = LatestReadingPresentation.NoReading(cause, detail)
+}
+
+/** The cause a closed gate shows, null when it is open (ADR 0023, C6). */
+internal fun ReceptionGate.closedCause(): NoReadingCause? = when (this) {
+    ReceptionGate.OPEN -> null
+    ReceptionGate.RECEIVER_DISABLED -> NoReadingCause.RECEIVER_DISABLED
+    ReceptionGate.NEXT_PERMISSION_MISSING -> NoReadingCause.NEXT_PERMISSION_MISSING
+    ReceptionGate.POLICY_PENDING -> NoReadingCause.POLICY_PENDING
+    ReceptionGate.DURABLE_BLOCK -> NoReadingCause.DURABLE_BLOCK
+}
+
+/** Whole seconds of an instant in milliseconds, rounded down also before the epoch. */
+internal fun floorSeconds(epochMs: Long): Long {
+    val quotient = epochMs / 1000L
+    return if (epochMs % 1000L < 0) quotient - 1 else quotient
 }
