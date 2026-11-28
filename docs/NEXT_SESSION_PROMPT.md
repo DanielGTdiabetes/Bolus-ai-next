@@ -191,6 +191,14 @@ y «B1 sin aprobar» de este documento son historia. Pendiente: selección por
 hora de medida en todo el registro (hoy solo el último mensaje) y que Ajustes →
 Glucosa muestre la lectura. Detalle en la sección del ADR 0023 de esa fecha.
 
+PANEL TÉCNICO DE DEXCOM SOLO EN DIAGNÓSTICO — 2026-11-28
+Por decisión del propietario, Inicio y Bolo muestran la lectura una sola vez,
+en «Glucosa actual». El panel «Última lectura Dexcom recibida» ya no está en
+ellas; su estado, sin número, va en Diagnóstico (ADR 0023, sección de esa
+fecha). El resumen de Inicio (IOB, COB, último bolo) sigue con valores fijos
+«Desconocido»/«No disponible»: alimentarlo desde el registro local de dosis
+está sin hacer, y no hay regla de COB en Next.
+
 ESCRITURA EN DEXCOM — AVISO DEL PROPIETARIO 2026-11-28
 Legacy escribe en el historial de la app Dexcom todos los bolos y la insulina
 basal (también hidratos, ejercicio y notas): el Companion envía broadcasts a

@@ -44,6 +44,19 @@ class DexcomReadingBlockTest {
             DexcomReadingBlock.view(shown, utc, 3_600_000L + 600_000L).current.value)
     }
 
+    @Test fun diagnosticsShowsTheStateWithoutNumberMeasurementTimeTrendOrTransmitter() {
+        val view = DexcomReadingBlock.view(shown, utc, 3_600_000L + 185_000L)
+        assertEquals(listOf(
+            UiText(R.string.dexcom_reading_current),
+            UiText(R.string.dexcom_reading_withheld_received, listOf("01:00")),
+        ), DexcomReadingBlock.diagnosticLines(view))
+        // Causes and their codes stay whole.
+        val blocked = DexcomReadingBlock.view(LatestReadingPresentation.NoReading(NoReadingCause.DURABLE_BLOCK,
+            "dexcom_reception.producer_version_changed"), utc, 0L)
+        assertEquals(blocked.lines, DexcomReadingBlock.diagnosticLines(blocked))
+        assertTrue(UiText(R.string.dexcom_reading_code, listOf("dexcom_reception.producer_version_changed")) in blocked.lines)
+    }
+
     @Test fun anExpiredReadingIsNeverTheCurrentGlucoseEvenIfItWasCurrentWhenRead() {
         // The presentation was read 185 s after the measurement; the screen composes it 10 min and 1 ms after it.
         val view = DexcomReadingBlock.view(shown, utc, 3_600_000L + 600_001L)
