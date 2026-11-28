@@ -275,5 +275,6 @@ compara por componente con el motor de Next, sin red ni escritura
 - [`docs/EXECUTION_PLAN.md`](docs/EXECUTION_PLAN.md): plan completo por fases, puertas de seguridad, criterios de aceptación y comandos de entrega.
 - [`docs/LEGACY_SOURCE_MAP.md`](docs/LEGACY_SOURCE_MAP.md): mapa reproducible del GitHub de Bolus AI Legacy y fuentes concretas para la auditoría de solo lectura.
 - [`docs/audit/legacy-clinical.md`](docs/audit/legacy-clinical.md): trazabilidad clínica por SHA, divergencias y decisiones pendientes.
+- [`docs/audit/legacy-forecast-2026-11-28-e48c4ab8.md`](docs/audit/legacy-forecast-2026-11-28-e48c4ab8.md): auditoría del pronóstico de glucosa de Legacy (LF-015), vectores observados y decisiones pendientes; Next no implementa predicción.
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): arquitectura objetivo.
 - [`docs/ROADMAP.md`](docs/ROADMAP.md): resumen de hitos.

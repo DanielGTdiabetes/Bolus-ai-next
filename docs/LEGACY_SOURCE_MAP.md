@@ -42,6 +42,7 @@ Lotes posteriores registrados:
 | 2026-11-28 | `bcac891d85e6fb3e84398c118061e6aeae3f73f1` | `backend/app/core/constants.py::EXERCISE_REDUCTION_TABLE`; `backend/app/services/bolus_engine.py::calculate_exercise_reduction` y su uso en `_calculate_core` (`min(red, 0.9)`, tras IOB y techo de IOB, antes del redondeo, en parte inmediata y extendida); `backend/app/models/bolus_v2.py::ExerciseParams`; `backend/app/models/enums.py::ExerciseIntensity` | [`adr/0031-exercise-reduction-candidate-rule.md`](adr/0031-exercise-reduction-candidate-rule.md): regla candidata con 23 vectores; sin el recurso de leer una intensidad desconocida como moderada |
 | 2026-11-28 | `bcac891d85e6fb3e84398c118061e6aeae3f73f1` | `backend/app/services/bolus_engine.py::_calculate_core`, pasos 4b (aviso de apilamiento con `min_bolus_interval_min` y `last_bolus_minutes`, sin cambio de dosis) y 4c (techo `max_iob_u`: recorta primero la parte inmediata y deja a la extendida el resto, tras el IOB y antes del ejercicio); `backend/app/models/settings.py::UserSettings` (`max_iob_u` por defecto `None` = sin límite, `min_bolus_interval_min` por defecto `0`); `backend/app/services/bolus_calc_service.py` (`last_bolus_minutes` = minutos enteros desde la dosis más reciente de los datos de IOB). Idénticos en `main` `e48c4ab` | techo de IOB y aviso de apilamiento candidatos, sin defaults ([ADR 0033](adr/0033-iob-ceiling-and-stacking-warning.md)) |
 | 2026-11-28 | `e48c4ab896751091f323379b17c6211aff793487` | `backend/app/models/treatment.py::Treatment.calculation_trace`; `backend/app/services/bolus_trace.py::build_bolus_trace`; `frontend/src/lib/bolusTrace.js::buildClientBolusTrace`; `backend/app/services/bolus_engine.py::calculate_bolus_v2` (redondeos de `UsedParams` y de la respuesta); `backend/app/models/settings.py::compute_hash`; `backend/app/api/nightscout.py::get_treatments_server` y `backend/app/api/integrations.py::mobile_bolus_events` (no devuelven el rastro); `android-companion/.../dexcom/DexcomEventWriter.kt` | [`adr/0030-shadow-replay-of-legacy-calculations.md`](adr/0030-shadow-replay-of-legacy-calculations.md): el rastro del cálculo existe solo en la base de datos; forma, redondeos y carencias del rastro; Legacy escribe eventos en Dexcom (LF-031) |
+| 2026-11-28 | `e48c4ab896751091f323379b17c6211aff793487` | pronóstico y simulación de glucosa (LF-015): `backend/app/api/forecast.py`, `backend/app/services/forecast_engine.py`, `forecast_params_resolver.py`, `math/curves.py::CarbCurves` e `InsulinCurves.get_activity`, `math/basal.py`, COB de `iob.py`, ML, patrón nocturno, `ForecastPage.jsx`, gráfica, simulador del bolo y `/whatif` del bot | [`audit/legacy-forecast-2026-11-28-e48c4ab8.md`](audit/legacy-forecast-2026-11-28-e48c4ab8.md) y §9 de este mapa; 101 vectores del motor capturados con `scripts/legacy-vectors/capture_forecast_vectors.py` en [`audit/vectors/legacy-forecast-vectors.json`](audit/vectors/legacy-forecast-vectors.json), sin consumidor en Next. Observado, sin reglas aprobadas: el pronóstico no entra en ninguna dosis de Legacy y Next no lo implementa |
 | 2026-09-06 | `f5417721d8019a9831126f4d843edfc4de87653d` | revalidación del receiver histórico frente al productor Dexcom G7 modificado autorizado por el propietario | [`contracts/modified-dexcom-g7-broadcast-observed-v1.md`](contracts/modified-dexcom-g7-broadcast-observed-v1.md); se confirmó forma de consumo y debilidad de autenticación, sin copiar receiver, rangos ni fallbacks |
 
 Entre el snapshot inicial y el lote de 2026-09-04 solo cambiaron tres archivos
@@ -449,3 +450,50 @@ Informe: [platos y entrada de comida Legacy](audit/legacy-meal-entry-2026-09-13.
 | `frontend/src/components/bolus/FoodSmartAutocomplete.jsx` | `FoodSmartAutocomplete` | Selección de favoritos y propagación de macros con conversión ausente→cero. |
 | `android-companion/src/main/java/org/bolusai/companion/MainActivity.kt` | `HomeScreen`, `manualNutritionRecord`, `MealsScreen` | Entrada manual que asigna instante y envía/encola; no equivale a biblioteca de borradores. |
 | `android-companion/src/main/java/org/bolusai/companion/queue/MealQueueRepository.kt` | `enqueueDetected`, estados de envío | Cola de integración Legacy, descartada como almacén de borradores Next. |
+
+## 9. Fuentes del pronóstico de glucosa — lote 2026-11-28
+
+SHA remoto fijado para **todas** las filas:
+`e48c4ab896751091f323379b17c6211aff793487`.
+Informe: [pronóstico y simulación de glucosa](audit/legacy-forecast-2026-11-28-e48c4ab8.md).
+Lectura en una copia temporal de un solo commit con push `DISABLED`; sin ejecutar
+rutas, servicios ni tests de Legacy. Solo se ejecutaron funciones puras del motor
+con datos sintéticos para capturar vectores.
+
+| Ruta exacta | Símbolo / contrato | Afirmación sustentada |
+|---|---|---|
+| `backend/app/api/__init__.py` | `include_router(forecast_router, prefix="/forecast")` | Publica `GET /api/forecast/current` y `POST /api/forecast/simulate`. |
+| `backend/app/api/forecast.py` | `get_current_forecast` | Reúne glucosa, tratamientos de 12 h, basal de 48 h y ajustes con el reloj del sistema; usuario `admin` sin sesión; reglas por texto de las notas; ML y patrón nocturno después del motor. Autosens se calcula y se descarta. |
+| `backend/app/api/forecast.py` | `simulate_forecast` | Simula la propuesta del cliente, completa historial de 6 h, calcula la línea «sin acción» y marca calidad `low` sin eventos. Franjas horarias fijas distintas de `/current`. |
+| `backend/app/models/forecast.py` | `ForecastSimulateRequest`, `SimulationParams`, `ForecastEventBolus`, `ForecastEventCarbs`, `ForecastBasalInjection`, `ForecastResponse`, `ForecastSummary` | Contrato y defaults clínicos (DIA 360, absorción 180, pico 75, curva `linear`, objetivo 100). `units` no se lee; `insulin_onset_minutes` no llega al motor. |
+| `backend/app/services/forecast_engine.py` | `ForecastEngine.calculate_forecast` | Simulador por pasos: insulina, hidratos, basal y desviación de tendencia; recorte 20–600 mg/dL; no recibe IOB ni COB. |
+| `backend/app/services/forecast_engine.py` | `_calculate_momentum` | Regresión de los últimos puntos, hueco máximo 15 min, pendiente ±1,5. |
+| `backend/app/services/forecast_engine.py` | `_decide_absorption_profile` | Perfil `fast`/`med`/`slow` por selección manual o umbrales de grasa, proteína y fibra. |
+| `backend/app/services/forecast_engine.py` | `_compute_anti_panic_scale` | Amortigua la insulina acumulada (0,35 → 1 con comida; 0,75 → 1 sin ella) con liberación por pendiente y por glucosa prevista. |
+| `backend/app/services/forecast_engine.py` | `_get_reference_rate_at` | Referencia basal por horario o media diaria; usa la hora UTC del sistema si falta la hora de inicio. |
+| `backend/app/services/forecast_params_resolver.py` | `resolve_warsaw_params` | Umbral 50 kcal y factor 1,0 cuando faltan; discrepa del 0,1 del motor y del modelo. |
+| `backend/app/services/math/curves.py` | `InsulinCurves.get_activity`; `InterpolatedCurves.get_activity` | Actividad por minuto; un nombre desconocido cae al triángulo, mientras `get_iob` cae a lineal. |
+| `backend/app/services/math/curves.py` | `CarbCurves.biexponential_absorption`, `hovorka_shape`, `get_profile_params`, `get_dynamic_carb_params`, `get_biexponential_params`, `variable_absorption`, `linear_absorption` | Curvas de absorción y sus parámetros literales; dos funciones de parámetros distintas en uso. |
+| `backend/app/services/math/basal.py` | `BasalModels.get_activity` | Basal plana para todos los tipos salvo NPH triangular. |
+| `backend/app/services/iob.py` | `compute_cob_from_sources`; `compute_cob`; `compute_cob_linear`; `_carbcurves_remaining` | COB lineal a 4 h fijas sobre 6 h de historial, o curva por macros con `COB_MODEL=carbcurves`; en el pronóstico solo alimenta ML y patrón nocturno. |
+| `backend/app/services/ml_inference_service.py` | `MLInferenceService.load_models`; `predict` | Residuo CatBoost por horizonte y cuantil, recorte ±100 y 20–400, banda p10–p90 y `confidence_score` provisional. Los modelos no están en el repositorio. |
+| `backend/app/core/settings.py` | `MLConfig`; `NightPatternConfig` | Recorte ML, entrenamiento apagado por defecto y parámetros del patrón nocturno. |
+| `backend/app/services/night_pattern.py` | `evaluate_pattern_application`; `apply_night_pattern_adjustment`; `trend_slope_from_series`; `sustained_rise_detected` | Desplaza toda la serie con tope ±25 mg/dL bajo condiciones de noche estable. |
+| `backend/app/services/ml_training_pipeline.py` | llamada a `ForecastEngine.calculate_forecast` | El pronóstico físico es la línea base del entrenamiento. |
+| `backend/app/services/companion_service.py` | `predicted_20m` | Los avisos del Compañero usan una extrapolación lineal propia, no el motor. |
+| `backend/app/bot/tools.py` | `simulate_whatif` | `/whatif`: hidratos sin bolos pasados, ratio y sensibilidad de «comida», curva siempre `fiasp`. |
+| `backend/app/bot/service.py`; `backend/app/bot/capabilities/registry.py` | `tool_wrapper_whatif`; `ToolDef simulate_whatif` | Exposición del simulador en Telegram y al agente. |
+| `backend/app/services/bolus_calc_service.py`; `backend/app/services/bolus_engine.py`; `backend/app/services/basal_engine.py` | ausencia de referencias a `forecast` | El pronóstico no influye en ninguna dosis. |
+| `frontend/src/pages/ForecastPage.jsx` | `ForecastPage`, `loadForecast`, `StatTile` | Pantalla de predicción a 5 h, refresco cada 60 s, umbrales visuales 70 y 180. |
+| `frontend/src/pages/HomePage.jsx` | carga de `prediction` y `forecastError` | Predicción en Inicio y sus mensajes de error. |
+| `frontend/src/components/charts/MainGlucoseChart.jsx` | `MainGlucoseChart` | Banda p10–p90, «Confianza», rótulo «Predicción IA», nota informativa; ancla el minuto 0 en la última lectura dibujada. |
+| `frontend/src/hooks/useBolusSimulator.js` | `useBolusSimulator.runSimulation` | Simulación junto al resultado del bolo; glucosa 120 u objetivo si falta. |
+| `frontend/src/pages/bolusSimulationUtils.js` | `buildForecastPayload`; `buildHistoryFromSnapshot`; `shouldDegradeSimulation` | Petición del cliente: multiplicador por ratios, basal forzada a 0, degradación si IOB o COB no están disponibles. |
+| `frontend/src/components/bolus/ResultView.jsx` | bloque «Pronóstico Metabólico» | Qué ve el usuario antes de confirmar el bolo. |
+| `frontend/src/pages/NotificationsPage.jsx`; `frontend/src/components/layout/Header.jsx` | lectura de `forecast_warning` | La alerta de pronóstico se lee, pero ningún código la activa en este SHA. |
+
+Tests presentes y no ejecutados: `backend/tests/test_forecast_anti_panic.py`,
+`test_forecast_anti_panic_pr2.py`, `test_forecast_ml.py`,
+`test_forecast_ml_fallback.py`, `test_forecast_onset.py`,
+`test_forecast_simulate_basal.py`, `test_carb_profile_forecast.py`,
+`tests/test_forecast_night_pattern_context.py` y `tests/test_forecast_verify.py`.

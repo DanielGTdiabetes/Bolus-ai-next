@@ -206,9 +206,9 @@ rango objetivo ni predicción; los tramos sin lectura se nombran. Caso de uso
 registro, composición `GlucoseChartBlock`. La selección de «Glucosa actual»
 busca ya la mayor hora de medida en todo el registro (`latest()`), no solo en
 el último mensaje. La gráfica de PREDICCIÓN que sugirió el propietario NO
-está: Next no tiene motor de predicción. Siguiente entrega posible: auditar
-LF-015 de Legacy con SHA, capturar vectores y pedir decisiones al propietario
-(ADR 0023, sección «Selección en todo el registro y gráfica…»).
+está: Next no tiene motor de predicción. La auditoría de LF-015 con SHA y sus
+vectores ya están hechos (bloque «AUDITORÍA DEL PRONÓSTICO DE LEGACY» más
+abajo); lo siguiente son las decisiones del propietario del §14 del informe.
 
 ESCRITURA EN DEXCOM — AVISO DEL PROPIETARIO 2026-11-28
 Legacy escribe en el historial de la app Dexcom todos los bolos y la insulina
@@ -225,6 +225,19 @@ vectores (`capture_exercise_vectors.py`). Paso `exercise` entre IOB y redondeo.
 Bolo: sin ejercicio o previsto con minutos enteros e intensidad; datos
 desconocidos bloquean. La sombra lee minutos e intensidad del desglose. Los 325
 cálculos reales de Legacy coinciden con Next.
+
+AUDITORÍA DEL PRONÓSTICO DE LEGACY (LF-015) — 2026-11-28
+Solo lectura, Legacy `e48c4ab8`: docs/audit/legacy-forecast-2026-11-28-e48c4ab8.md
+y §9 de docs/LEGACY_SOURCE_MAP.md. El pronóstico de Legacy es un simulador
+propio por pasos (bolos, hidratos, basal, tendencia) con decenas de literales
+sin procedencia y variantes que no coinciden; no recibe IOB ni COB y no entra
+en ninguna dosis. 101 vectores observados del motor en
+docs/audit/vectors/legacy-forecast-vectors.json
+(`capture_forecast_vectors.py`, reproducidos por verify), sin consumidor: Next
+NO tiene motor de predicción y no se implementa nada hasta que el propietario
+decida lo del §14 del informe (modelo aceptado, ajustes uno a uno, curva de
+absorción, regla de COB, registro de comidas con hora, incertidumbre, cuándo no
+se dibuja). No portar literales de esa auditoría por semejanza.
 
 ENTREGA 2026-11-28 — TECHO DE IOB Y AVISO DE APILAMIENTO (ADR 0033)
 Legacy `bcac891`, pasos 4b y 4c de `_calculate_core`, en el motor
