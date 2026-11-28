@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chart of Inicio: real Dexcom readings only, at their measurement time, in mg/dL as received. No prediction,
+         no trend, nothing joined or filled. -->
+    <string name="glucose_chart_title">Glucosa · últimas %1$d h (mg/dL)</string>
+    <string name="glucose_chart_range">De %1$s a %2$s · lecturas: %3$d</string>
+    <string name="glucose_chart_gaps">Sin lecturas: %1$s</string>
+    <string name="glucose_chart_gaps_more">Sin lecturas: %1$s; otros tramos: %2$d</string>
+    <string name="glucose_chart_excluded">Lecturas no dibujadas (en conflicto, fuera de 1–400 mg/dL u hora posterior a su recepción): %1$d</string>
+    <string name="glucose_chart_empty">Sin lecturas en las últimas %1$d h</string>
+    <string name="glucose_chart_unavailable">Gráfica no disponible: la causa está en «Glucosa actual»</string>
+</resources>

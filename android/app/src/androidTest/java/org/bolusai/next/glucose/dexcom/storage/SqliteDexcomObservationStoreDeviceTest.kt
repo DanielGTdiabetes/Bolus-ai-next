@@ -18,6 +18,12 @@ import org.bolusai.dexcomg7.ObservationRead
 import org.bolusai.dexcomg7.ObservationSummary
 import org.bolusai.dexcomg7.ObservationSummaryRead
 import org.bolusai.dexcomg7.ObservationWrite
+import org.bolusai.dexcomg7.ObservationWindow
+import org.bolusai.dexcomg7.ObservationWindowRead
+import org.bolusai.dexcomg7.GlucoseChartPoint
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.PresentGlucoseChart
+import org.bolusai.dexcomg7.ReceptionGate
 import org.bolusai.dexcomg7.ObservedDexcomG7Message
 import org.bolusai.dexcomg7.ObservedDexcomG7Reading
 import org.bolusai.dexcomg7.StoredMessageOutcome
@@ -263,6 +269,87 @@ class SqliteDexcomObservationStoreDeviceTest {
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             assertTrue(runCatching { db.execSQL("DELETE FROM dexcom_reception_blocks") }.isFailure)
             assertTrue(runCatching { db.execSQL("UPDATE dexcom_reception_blocks SET cause = 'x'") }.isFailure)
+        }
+    }
+
+    // ADR 0023, 2026-11-28: whole-log selection by measurement time and the read-only window of the chart of Inicio.
+
+    @Test fun latestSelectsTheReadingsMeasuredLastInTheWholeLogAsTheReference() {
+        store().use { s ->
+            assertEquals(ObservationLatestRead.Loaded(ObservationLatest.of(loaded(s))), s.latest())
+            s.record(observed(reading(0, 300), reading(1, 600), at = 601_000))
+            // A message that only repeats a stored reading, then one that stores an older measurement.
+            s.record(observed(reading(0, 600), at = 660_000))
+            s.record(observed(reading(0, 100), at = 700_000))
+            val read = loaded(s)
+            val latest = (s.latest() as ObservationLatestRead.Loaded).latest
+            assertEquals(ObservationLatest.of(read), latest)
+            assertEquals(read.messages.last(), latest.message)
+            assertEquals(listOf(600L), latest.readings.map { it.producerTimestamp })
+            assertEquals(listOf(read.messages.first()), latest.readingMessages)
+            // A conflict for the instant measured last: both observations and both messages are returned.
+            s.record(observed(reading(0, 600, value = 99), at = 720_000))
+            s.record(ObservationInput.PayloadUnreadable(730_000, sender))
+            val conflicted = loaded(s)
+            val withConflict = (s.latest() as ObservationLatestRead.Loaded).latest
+            assertEquals(ObservationLatest.of(conflicted), withConflict)
+            assertEquals(2, withConflict.readings.size)
+            assertEquals(2, withConflict.readingMessages.size)
+            assertEquals(StoredMessageOutcome.PAYLOAD_UNREADABLE, withConflict.message?.outcome)
+            assertEquals(ObservationLatestRead.Loaded(withConflict), s.latestOfExisting())
+        }
+    }
+
+    @Test fun theWindowReadsOnlyItsReadingsByMeasurementTimeAsTheReference() {
+        store().use { s ->
+            assertEquals(ObservationWindowRead.Loaded(ObservationWindow(0, 1_000, emptyList())), s.window(0, 1_000))
+            s.record(observed(reading(0, 100), reading(1, 400, value = 0), reading(2, 700), at = 701_000))
+            s.record(observed(reading(0, 400, value = 130), reading(1, 1_000, value = 401), at = 1_001_000))
+            s.record(ObservationInput.PayloadUnreadable(1_002_000, sender))
+            val read = loaded(s)
+            // Inclusive bounds; conflicts and values outside the producer interval stay in the rows for the use case.
+            val window = (s.window(400, 1_000) as ObservationWindowRead.Loaded).window
+            assertEquals(ObservationWindow.of(read, 400, 1_000), window)
+            assertEquals(listOf(400L, 700L, 400L, 1_000L), window.readings.map { it.reading.producerTimestamp })
+            assertEquals(listOf(701_000L, 701_000L, 1_001_000L, 1_001_000L), window.readings.map { it.receivedAtEpochMs })
+            assertEquals(1, window.readings.count { it.reading.conflictOf != null })
+            for ((from, to) in listOf(0L to 99L, 100L to 100L, 101L to 399L, 0L to 5_000L, -50L to 0L)) {
+                assertEquals(ObservationWindowRead.Loaded(ObservationWindow.of(read, from, to)), s.window(from, to))
+                assertEquals(s.window(from, to), s.windowOfExisting(from, to))
+            }
+            // The use case over the stored window: only the readings that may be drawn become points.
+            val chart = PresentGlucoseChart.present(ReceptionGate.OPEN, null, s.window(PresentGlucoseChart.fromSeconds(1_001_000),
+                PresentGlucoseChart.toSeconds(1_001_000)), 1_001_000) as GlucoseChartPresentation.Series
+            assertEquals(listOf(GlucoseChartPoint(100_000, 120), GlucoseChartPoint(700_000, 120)), chart.points)
+            assertEquals(3, chart.excludedReadings)
+        }
+    }
+
+    @Test fun theWindowOfAnEmptyV1LogIsEmptyWithoutMigrationAndACorruptRowFailsClosed() {
+        writeV1(rows = false)
+        store().use { s ->
+            assertEquals(ObservationWindowRead.Loaded(ObservationWindow(0, 10, emptyList())), s.windowOfExisting(0, 10))
+        }
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use {
+            assertEquals(DexcomObservationSchema.V1, it.version)
+        }
+        context.deleteDatabase(name)
+        writeV1(rows = true)
+        store().use { s ->
+            assertEquals(ObservationWindowRead.Failed(ObservationFailure.UNSUPPORTED_SCHEMA), s.windowOfExisting(0, 10))
+        }
+        context.deleteDatabase(name)
+        store().use { s -> s.record(observed(reading(0, 10))) }
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("INSERT INTO dexcom_readings (observation_id, message_id, idx, transmitter_sha256, " +
+                "producer_timestamp, producer_value, producer_trend, egv_tx_time, conflict_of, status) " +
+                "SELECT 'x', message_id, 1, '${"Z".repeat(64)}', 20, 1, 'T', 1, NULL, 'not_approved_for_use' FROM dexcom_readings LIMIT 1")
+        }
+        store().use { s ->
+            assertEquals(ObservationWindowRead.Failed(ObservationFailure.CORRUPT_STORAGE), s.window(15, 25))
+            assertEquals(ObservationLatestRead.Failed(ObservationFailure.CORRUPT_STORAGE), s.latest())
+            // Rows outside the window are not decoded.
+            assertTrue(s.window(0, 15) is ObservationWindowRead.Loaded)
         }
     }
 }

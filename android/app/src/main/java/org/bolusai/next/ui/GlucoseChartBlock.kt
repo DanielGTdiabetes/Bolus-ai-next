@@ -1,0 +1,142 @@
+package org.bolusai.next.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.view.View
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.PresentGlucoseChart
+import org.bolusai.next.R
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+/** A real reading placed in the plot: [x] across the window and [y] up the value scale, both in 0..1. */
+internal data class ChartDot(val x: Float, val y: Float)
+
+/** A labelled line of a scale at [position], in 0..1. */
+internal data class ChartTick(val position: Float, val label: String)
+
+/** What the drawn view needs. It carries no domain type and no instruction to join or fill anything. */
+internal data class GlucoseChartPlot(val dots: List<ChartDot>, val valueTicks: List<ChartTick>, val timeTicks: List<ChartTick>)
+
+/** The chart card of Inicio. [plot] is null when there is nothing to draw; [lines] always say what is shown or why not. */
+internal data class GlucoseChartData(val title: UiText, val plot: GlucoseChartPlot?, val lines: List<UiText>)
+
+/**
+ * Pure composition of the glucose chart of Inicio from [GlucoseChartPresentation]: one dot per real reading, at its
+ * measurement time and its producer value in mg/dL. Nothing is joined, interpolated, predicted or converted, and no
+ * target range is drawn: Next has no approved one to show. The scales are technical presentation choices.
+ */
+internal object GlucoseChartBlock {
+    /** Spacing of the value scale and its minimum span, mg/dL. Technical presentation constants. */
+    const val VALUE_STEP = 50
+    const val MIN_VALUE_SPAN = 100
+
+    /** Gaps named one by one before the rest are only counted. Technical presentation constant. */
+    const val NAMED_GAPS = 3
+
+    private val clock = DateTimeFormatter.ofPattern("HH:mm")
+    private val hours = (PresentGlucoseChart.WINDOW_MS / 3_600_000L).toInt()
+
+    fun view(presentation: GlucoseChartPresentation?, zone: ZoneId): GlucoseChartData {
+        val title = UiText(R.string.glucose_chart_title, listOf(hours))
+        return when (presentation) {
+            null -> GlucoseChartData(title, null, listOf(UiText(R.string.dexcom_reading_reading)))
+            is GlucoseChartPresentation.Unavailable -> GlucoseChartData(title, null, buildList {
+                add(UiText(R.string.glucose_chart_unavailable))
+                add(UiText(R.string.dexcom_reading_code, listOf(presentation.cause.code)))
+                presentation.detail?.let { add(UiText(R.string.dexcom_reading_code, listOf(it))) }
+            })
+            is GlucoseChartPresentation.Series -> {
+                val excluded = if (presentation.excludedReadings > 0) {
+                    listOf(UiText(R.string.glucose_chart_excluded, listOf(presentation.excludedReadings)))
+                } else emptyList()
+                if (presentation.points.isEmpty()) {
+                    GlucoseChartData(title, null, listOf(UiText(R.string.glucose_chart_empty, listOf(hours))) + excluded)
+                } else {
+                    GlucoseChartData(title, plot(presentation, zone), buildList {
+                        add(UiText(R.string.glucose_chart_range, listOf(time(presentation.fromEpochMs, zone),
+                            time(presentation.toEpochMs, zone), presentation.points.size)))
+                        gaps(presentation, zone)?.let(::add)
+                        addAll(excluded)
+                    })
+                }
+            }
+        }
+    }
+
+    private fun plot(series: GlucoseChartPresentation.Series, zone: ZoneId): GlucoseChartPlot {
+        val low = series.points.minOf { it.valueMgDl } / VALUE_STEP * VALUE_STEP
+        val high = maxOf((series.points.maxOf { it.valueMgDl } + VALUE_STEP - 1) / VALUE_STEP * VALUE_STEP,
+            low + MIN_VALUE_SPAN)
+        val span = (series.toEpochMs - series.fromEpochMs).toFloat()
+        fun across(epochMs: Long) = (epochMs - series.fromEpochMs) / span
+        val firstHour = Instant.ofEpochMilli(series.fromEpochMs).atZone(zone).truncatedTo(ChronoUnit.HOURS)
+        return GlucoseChartPlot(
+            dots = series.points.map {
+                ChartDot(across(it.measuredAtEpochMs), (it.valueMgDl - low).toFloat() / (high - low))
+            },
+            valueTicks = (low..high step VALUE_STEP).map { ChartTick((it - low).toFloat() / (high - low), it.toString()) },
+            timeTicks = generateSequence(firstHour) { it.plusHours(1) }
+                .map { it.toInstant().toEpochMilli() }
+                .dropWhile { it < series.fromEpochMs }
+                .takeWhile { it <= series.toEpochMs }
+                .map { ChartTick(across(it), time(it, zone)) }
+                .toList(),
+        )
+    }
+
+    private fun gaps(series: GlucoseChartPresentation.Series, zone: ZoneId): UiText? {
+        if (series.gaps.isEmpty()) return null
+        val named = series.gaps.take(NAMED_GAPS).joinToString(", ") {
+            "${time(it.fromEpochMs, zone)}–${time(it.toEpochMs, zone)}"
+        }
+        val more = series.gaps.size - NAMED_GAPS
+        return if (more > 0) UiText(R.string.glucose_chart_gaps_more, listOf(named, more))
+        else UiText(R.string.glucose_chart_gaps, listOf(named))
+    }
+
+    private fun time(epochMs: Long, zone: ZoneId): String = clock.format(Instant.ofEpochMilli(epochMs).atZone(zone))
+}
+
+/** Draws the plot it was given as it is: scale lines with their labels and one dot per reading. It joins nothing. */
+internal class GlucoseChartCanvas(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val grid = Paint().apply { strokeWidth = density }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * resources.displayMetrics.scaledDensity }
+    private var plot: GlucoseChartPlot? = null
+
+    fun show(plot: GlucoseChartPlot, dotColor: Int, gridColor: Int, labelColor: Int) {
+        this.plot = plot
+        dot.color = dotColor
+        grid.color = gridColor
+        label.color = labelColor
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val plot = plot ?: return
+        val gap = 6f * density
+        val left = (plot.valueTicks.maxOfOrNull { label.measureText(it.label) } ?: 0f) + gap
+        val right = width - 8f * density
+        val top = label.textSize
+        val bottom = height - label.textSize - gap
+        if (right <= left || bottom <= top) return
+        fun x(position: Float) = left + position * (right - left)
+        fun y(position: Float) = bottom - position * (bottom - top)
+        plot.valueTicks.forEach {
+            canvas.drawLine(left, y(it.position), right, y(it.position), grid)
+            canvas.drawText(it.label, left - gap - label.measureText(it.label), y(it.position) + label.textSize / 3f, label)
+        }
+        plot.timeTicks.forEach {
+            canvas.drawLine(x(it.position), bottom, x(it.position), bottom + gap / 2f, grid)
+            val width = label.measureText(it.label)
+            canvas.drawText(it.label, (x(it.position) - width / 2f).coerceIn(left, right - width), height - gap / 2f, label)
+        }
+        plot.dots.forEach { canvas.drawCircle(x(it.x), y(it.y), 2.5f * density, dot) }
+    }
+}
