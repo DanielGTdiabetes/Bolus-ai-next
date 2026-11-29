@@ -259,6 +259,19 @@ cálculo de prueba queda bloqueado en «C1) Techo de IOB» hasta guardar y
 confirmar una versión nueva que lo declare, aunque sea 0. Las pruebas que
 quieran un total deben declarar `MAX_IOB` y `MIN_BOLUS_INTERVAL` en su perfil.
 
+EDITOR DE FRANJAS SIMPLIFICADO — PETICIÓN DEL PROPIETARIO 2026-11-29 (ADR 0013 §18)
+El propietario no pudo configurar las franjas del ratio con el editor anterior
+(«el menú es incomprensible»). Ahora cada franja es una fila «Desde HH:MM hasta
+HH:MM» con su valor y solo hay tres acciones: «Añadir franja» (una por
+parámetro; se escribe la hora de inicio y nace con el valor que había a esa
+hora), «Cambiar la hora de inicio» y «Quitar la franja» (operación nueva
+`SegmentOperation.Remove`: la vecina cubre el intervalo con su valor y el de la
+quitada se descarta). Fuera de la pantalla: dividir, cambiar fin y unir. Modelo,
+huella y almacenamiento sin cambios. `ClinicalProfileModel.PanelKind` es ahora
+`ADD`, `MOVE_START`, `REMOVE`; etiquetas `profile:add:<parámetro>`,
+`profile:move_start:<clave>` y `profile:remove:<clave>`. No volver a añadir
+acciones redundantes por franja.
+
 AVISOS DE POLÍTICA FUERA DE LAS PANTALLAS — DECISIÓN DEL PROPIETARIO 2026-11-28
 «La app está llena de mensajes de Política de validación, todo eso se debe
 eliminar, sobra, ya que es una app privada nuestra». Retirados de Inicio, Bolo,

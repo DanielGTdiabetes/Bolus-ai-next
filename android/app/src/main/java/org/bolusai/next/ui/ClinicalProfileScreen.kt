@@ -509,6 +509,7 @@ internal class ClinicalProfileScreen(
                 content.findViewWithTag<EditText>("profile:time_zone")?.setText(zone)
             }
         }
+        notice(context.getString(R.string.profile_segments_help), "profile:segments:help")
         editor.content.schedules.forEach { schedule -> schedule(editor, schedule, ::refresh) }
         limits(editor, ::refresh)
         insulinAction(editor, ::refresh)
@@ -535,8 +536,9 @@ internal class ClinicalProfileScreen(
     }
 
     /**
-     * One parameter's segments. Each segment has its own value field and only explicit actions change the structure:
-     * split, move its start or end (a shared boundary) and merge with the next one when values are exactly equal.
+     * One parameter's segments as rows "from, until, value". The day is always covered: a segment ends where the next
+     * one starts. Only three explicit actions change the structure: add a segment at a start time, change where a
+     * segment starts and remove a segment. Each opens a panel that shows the result before anything is applied.
      */
     private fun schedule(editor: ProfileEditor, schedule: ParameterSchedule, refresh: () -> Unit) {
         val parameter = schedule.parameter
@@ -555,12 +557,14 @@ internal class ClinicalProfileScreen(
             blocked.visibility = if (model.hasErrors(parameter)) View.VISIBLE else View.GONE
             structureViews.forEach { it.isEnabled = model.canEditStructure(parameter) }
         }
+        val several = schedule.segments.size > 1
         schedule.segments.forEachIndexed { index, segment ->
             val ref = SegmentRef.of(segment)
             val key = ClinicalProfileModel.valueKey(parameter, ref)
-            val range = context.getString(R.string.profile_segment_range, ProfileTimes.format(segment.startMinute),
-                ProfileTimes.format(segment.endMinute))
-            label(range, "profile:segment:$key").setTypeface(null, Typeface.BOLD)
+            val from = ProfileTimes.format(segment.startMinute)
+            val until = ProfileTimes.format(segment.endMinute)
+            label(context.getString(R.string.profile_segment_row, from, until), "profile:segment:$key")
+                .setTypeface(null, Typeface.BOLD)
             val modified = label(context.getString(R.string.profile_segment_modified), "profile:modified:$key", 14f).apply {
                 setTextColor(context.getColor(R.color.accent))
             }
@@ -569,40 +573,35 @@ internal class ClinicalProfileScreen(
                 val now = current?.content?.schedule(parameter)?.segments?.firstOrNull { SegmentRef.of(it) == ref }
                 modified.visibility = if (current != null && now != null && current.isModified(parameter, now)) View.VISIBLE else View.GONE
             }
-            field(ProfileEditorField.Value(parameter, ref), context.getString(R.string.profile_segment_value, range),
+            field(ProfileEditorField.Value(parameter, ref), context.getString(R.string.profile_segment_value,
+                context.getString(R.string.profile_segment_range, from, until)),
                 !unitMissing && !locked, refresh, if (unitMissing) context.getString(R.string.profile_unit_required) else null)
             if (locked) return@forEachIndexed
-            val next = schedule.segments.getOrNull(index + 1)
-            val previous = schedule.segments.getOrNull(index - 1)
-            if (schedule.canSplit) {
-                structureViews.add(action(R.string.profile_segment_split, "profile:split:$key", model.canEditStructure(parameter)) {
-                    model.openPanel(ClinicalProfileModel.PanelKind.SPLIT, parameter, ref)
-                })
-            }
-            if (previous != null) {
-                structureViews.add(action(context.getString(R.string.profile_segment_move_start, ProfileTimes.format(segment.startMinute)),
+            // The first segment always starts at 00:00; every other start is the end of the segment before it.
+            if (index > 0) {
+                structureViews.add(action(context.getString(R.string.profile_segment_move_start, from),
                     "profile:move_start:$key", model.canEditStructure(parameter)) {
                     model.openPanel(ClinicalProfileModel.PanelKind.MOVE_START, parameter, ref)
                 })
             }
-            if (next != null) {
-                structureViews.add(action(context.getString(R.string.profile_segment_move_end, ProfileTimes.format(segment.endMinute)),
-                    "profile:move_end:$key", model.canEditStructure(parameter)) {
-                    model.openPanel(ClinicalProfileModel.PanelKind.MOVE_END, parameter, ref)
+            if (several) {
+                structureViews.add(action(context.getString(R.string.profile_segment_remove, from, until),
+                    "profile:remove:$key", model.canEditStructure(parameter)) {
+                    model.openPanel(ClinicalProfileModel.PanelKind.REMOVE, parameter, ref)
                 })
-                // Offered, never applied automatically; visible only while both values are exactly equal.
-                val merge = action(context.getString(R.string.profile_segment_merge, ProfileTimes.format(next.startMinute),
-                    ProfileTimes.format(next.endMinute)), "profile:merge:$key", model.canEditStructure(parameter)) {
-                    model.openPanel(ClinicalProfileModel.PanelKind.MERGE, parameter, ref)
-                }
-                structureViews.add(merge)
-                refreshers.add {
-                    val equal = model.editor?.content?.schedule(parameter)?.canMergeWithNext(ref) == true
-                    merge.visibility = if (equal) View.VISIBLE else View.GONE
-                }
             }
-            model.panel?.takeIf { it.parameter == parameter && it.segment == ref }?.let { panel(it, schedule, refresh) }
+            model.panel?.takeIf { it.kind != ClinicalProfileModel.PanelKind.ADD && it.parameter == parameter && it.segment == ref }
+                ?.let { panel(it, schedule, refresh) }
         }
+        if (!locked && schedule.canSplit) {
+            structureViews.add(action(context.getString(R.string.profile_segment_add, parameterName(parameter)),
+                "profile:add:${parameter.code}", model.canEditStructure(parameter)) {
+                // The anchor only has to exist still; the typed time decides which segment is cut.
+                model.openPanel(ClinicalProfileModel.PanelKind.ADD, parameter, SegmentRef.of(schedule.segments.last()))
+            })
+        }
+        model.panel?.takeIf { it.kind == ClinicalProfileModel.PanelKind.ADD && it.parameter == parameter }
+            ?.let { panel(it, schedule, refresh) }
         refreshers.forEach { it() }
     }
 
@@ -610,19 +609,17 @@ internal class ClinicalProfileScreen(
         val segment = panel.segment
         val other = panel.other
         fun t(minute: Int) = ProfileTimes.format(minute)
+        fun range(from: Int, until: Int) = context.getString(R.string.profile_segment_range, t(from), t(until))
+        fun value(ref: SegmentRef) = valueText(schedule.segments.first { SegmentRef.of(it) == ref }.value,
+            schedule.parameter.unitLabel(model.editor?.content?.glucoseUnit ?: Setting.NotConfigured))
         val explanation = when (panel.kind) {
-            ClinicalProfileModel.PanelKind.SPLIT -> context.getString(R.string.profile_panel_split, t(segment.startMinute),
-                t(segment.endMinute), t(segment.startMinute + 1), t(segment.endMinute - 1))
+            ClinicalProfileModel.PanelKind.ADD -> context.getString(R.string.profile_panel_add)
             ClinicalProfileModel.PanelKind.MOVE_START -> context.getString(R.string.profile_panel_move_start,
                 t(segment.startMinute), t(segment.endMinute), t(other!!.startMinute + 1), t(segment.endMinute - 1))
-            ClinicalProfileModel.PanelKind.MOVE_END -> context.getString(R.string.profile_panel_move_end,
-                t(segment.startMinute), t(segment.endMinute), t(segment.startMinute + 1), t(other!!.endMinute - 1))
-            ClinicalProfileModel.PanelKind.MERGE -> context.getString(R.string.profile_panel_merge,
-                context.getString(R.string.profile_segment_range, t(segment.startMinute), t(segment.endMinute)),
-                context.getString(R.string.profile_segment_range, t(other!!.startMinute), t(other.endMinute)),
-                context.getString(R.string.profile_segment_range, t(segment.startMinute), t(other.endMinute)),
-                valueText(schedule.segments.first { SegmentRef.of(it) == segment }.value,
-                    schedule.parameter.unitLabel(model.editor?.content?.glucoseUnit ?: Setting.NotConfigured)))
+            ClinicalProfileModel.PanelKind.REMOVE -> context.getString(R.string.profile_panel_remove,
+                range(segment.startMinute, segment.endMinute), value(segment),
+                range(other!!.startMinute, other.endMinute),
+                range(minOf(segment.startMinute, other.startMinute), maxOf(segment.endMinute, other.endMinute)), value(other))
         }
         notice(explanation, "profile:panel:text")
         val result = label("", "profile:panel:result", 14f).apply {
@@ -639,7 +636,7 @@ internal class ClinicalProfileScreen(
             }
             apply.isEnabled = preview is ProfileEditorEdit.Changed && !model.busy
         }
-        if (panel.kind != ClinicalProfileModel.PanelKind.MERGE) {
+        if (panel.kind != ClinicalProfileModel.PanelKind.REMOVE) {
             val caption = label(context.getString(R.string.profile_panel_time_label))
             content.removeView(result)
             val input = EditText(context).apply {
@@ -664,8 +661,11 @@ internal class ClinicalProfileScreen(
             }
         }
         apply.apply {
-            text = context.getString(if (panel.kind == ClinicalProfileModel.PanelKind.MERGE) R.string.profile_panel_apply_merge
-                else R.string.profile_panel_apply)
+            text = context.getString(when (panel.kind) {
+                ClinicalProfileModel.PanelKind.ADD -> R.string.profile_panel_apply_add
+                ClinicalProfileModel.PanelKind.MOVE_START -> R.string.profile_panel_apply
+                ClinicalProfileModel.PanelKind.REMOVE -> R.string.profile_panel_apply_remove
+            })
             tag = "profile:panel:apply"
             isAllCaps = false
             minHeight = dp(52)

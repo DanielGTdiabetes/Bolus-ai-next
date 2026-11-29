@@ -415,3 +415,48 @@ Precisiones de la entrega, sin cambiar decisiones:
 Resolución de franjas en cambios de hora, uso del perfil por el motor, límites
 clínicos, plantillas o copia entre parámetros, un segundo esquema de contenido,
 o un editor gráfico de línea temporal.
+
+## 18. Simplificación del editor (2026-11-29)
+
+El propietario intentó configurar las franjas del ratio con el editor de las
+secciones 3.1 a 3.3 y no pudo: «es imposible de configurar correctamente las
+franjas horarias para el ratio, el menú es incomprensible». Cada franja ofrecía
+hasta cuatro acciones (dividir, cambiar inicio, cambiar fin, unir), dos de ellas
+redundantes, y ninguna decía «quiero otro valor a partir de esta hora».
+
+Decisión, a petición del propietario. Solo cambia la interacción; el modelo,
+las reglas de estructura, la huella y el almacenamiento no cambian.
+
+- Cada franja es una fila «Desde HH:MM hasta HH:MM» con su valor. Un texto fijo
+  explica que cada franja empieza donde termina la anterior y que entre todas
+  cubren el día.
+- **Añadir franja** (una acción por parámetro): se escribe la hora de inicio.
+  La franja se corta de la que contiene esa hora y nace con su mismo valor
+  (operación `Split`, sección 3.1). Una hora que ya es inicio de franja, 00:00
+  incluida, no corta nada y se rechaza con `profile.edit.split_out_of_range`.
+- **Cambiar la hora de inicio** (en todas las franjas menos la primera): es
+  mover el límite con la anterior (`MoveBoundary`, sección 3.3). La primera
+  empieza siempre a las 00:00.
+- **Quitar la franja** (cuando hay más de una): operación nueva `Remove`. La
+  franja anterior pasa a cubrir su intervalo y conserva su propio valor; si se
+  quita la primera, la cubre la siguiente. El valor de la franja quitada se
+  descarta. Es la decisión explícita de esa acción y la diferencia con unir,
+  que nunca descarta un valor (sección 3.2). El panel dice qué valor se
+  descarta y cómo queda la franja vecina antes de aplicar nada.
+- Desaparecen de la pantalla «Dividir esta franja», «Cambiar hora de fin» y
+  «Unir con la siguiente». Cambiar el fin de una franja es cambiar el inicio
+  de la siguiente; unir dos franjas iguales es quitar una de ellas. La
+  operación `MergeWithNext` sigue en el módulo común, sin uso en la pantalla.
+- Se mantiene todo lo demás: el panel muestra el resultado antes de aplicar,
+  nada se guarda hasta guardar la versión, las franjas adyacentes iguales no se
+  unen solas, el límite de 48 solo impide añadir, el bloqueo por cambio de
+  unidad, la identidad por intervalo y la recuperación tras recrear.
+
+Pruebas: `ProfileSegmentsTest` (quitar hacia la anterior, hacia la siguiente,
+con vecina sin configurar, intervalos que ya no existen, secuencias aleatorias
+con la operación nueva) y `ClinicalProfileDeviceTest` reescrito para las tres
+acciones.
+
+La hora se sigue escribiendo como `HH:MM`. Un selector de hora nativo queda
+como mejora posible; no se ha añadido porque el panel con vista previa ya
+existía y está probado.

@@ -59,7 +59,7 @@ internal class ClinicalProfileModel(
     private val inputs = mutableMapOf<String, String>()
     private val errors = mutableMapOf<String, ProfileFailure>()
 
-    /** Open time panel (split, move a boundary or merge). Saved with the activity state (ADR 0013, section 10). */
+    /** Open panel (add a segment, move its start or remove it). Saved with the activity state (ADR 0013, section 10). */
     var panel: SegmentPanel? = null
         private set
     var panelText = ""
@@ -291,16 +291,13 @@ internal class ClinicalProfileModel(
         val index = segments.indexOfFirst { SegmentRef.of(it) == segment }
         if (index < 0) { reject(ProfileFailure.STALE_SEGMENT); return }
         val other = when (kind) {
-            PanelKind.SPLIT -> null
+            PanelKind.ADD -> null
             PanelKind.MOVE_START -> segments.getOrNull(index - 1)
-            PanelKind.MOVE_END, PanelKind.MERGE -> segments.getOrNull(index + 1)
+            PanelKind.REMOVE -> current.content.schedule(parameter).absorberOf(segment)
         }?.let { SegmentRef.of(it) }
-        if (kind != PanelKind.SPLIT && other == null) { reject(ProfileFailure.STALE_SEGMENT); return }
-        if (kind == PanelKind.SPLIT && !current.content.schedule(parameter).canSplit) {
+        if (kind != PanelKind.ADD && other == null) { reject(ProfileFailure.STALE_SEGMENT); return }
+        if (kind == PanelKind.ADD && !current.content.schedule(parameter).canSplit) {
             reject(ProfileFailure.SEGMENT_LIMIT_REACHED); return
-        }
-        if (kind == PanelKind.MERGE && !current.content.schedule(parameter).canMergeWithNext(segment)) {
-            reject(ProfileFailure.MERGE_VALUES_DIFFER); return
         }
         panel = SegmentPanel(kind, parameter, segment, other)
         panelText = ""
@@ -372,20 +369,25 @@ internal class ClinicalProfileModel(
     }
 
     private fun operation(open: SegmentPanel): PanelOperation {
-        if (open.kind == PanelKind.MERGE) {
-            return PanelOperation.Ready(SegmentOperation.MergeWithNext(open.parameter, open.segment, open.other!!))
+        if (open.kind == PanelKind.REMOVE) {
+            return PanelOperation.Ready(SegmentOperation.Remove(open.parameter, open.segment, open.other!!))
         }
-        // Split and boundary moves need a typed time; nothing is guessed or rounded.
+        // A new segment and a new start need a typed time; nothing is guessed or rounded.
         val minute = when (val time = ProfileTimes.parse(panelText)) {
             TimeInput.Blank -> return PanelOperation.Waiting
             is TimeInput.Invalid -> return PanelOperation.Invalid(time.reason)
             is TimeInput.Valid -> time.minute
         }
         val operation: SegmentOperation = when (open.kind) {
-            PanelKind.SPLIT -> SegmentOperation.Split(open.parameter, open.segment, minute)
+            // The new segment is cut from whichever segment holds that time now; it starts with that segment's value.
+            // A time that is already the start of a segment, or midnight, cuts nothing.
+            PanelKind.ADD -> {
+                val target = editor?.content?.schedule(open.parameter)?.segmentToSplitAt(minute)
+                    ?: return PanelOperation.Invalid(ProfileFailure.SPLIT_OUT_OF_RANGE)
+                SegmentOperation.Split(open.parameter, SegmentRef.of(target), minute)
+            }
             PanelKind.MOVE_START -> SegmentOperation.MoveBoundary(open.parameter, open.other!!, open.segment, minute)
-            PanelKind.MOVE_END -> SegmentOperation.MoveBoundary(open.parameter, open.segment, open.other!!, minute)
-            PanelKind.MERGE -> SegmentOperation.MergeWithNext(open.parameter, open.segment, open.other!!)
+            PanelKind.REMOVE -> SegmentOperation.Remove(open.parameter, open.segment, open.other!!)
         }
         return PanelOperation.Ready(operation)
     }
@@ -834,7 +836,7 @@ internal class ClinicalProfileModel(
         val other = bundle.getString("panelOther")?.let { parseRef(it) }
         val segments = parameter?.let { current.content.schedule(it).segments.map { s -> SegmentRef.of(s) } }
         val valid = parameter != null && segment != null && segments!!.contains(segment) &&
-            (kind == PanelKind.SPLIT) == (other == null) && (other == null || segments.contains(other))
+            (kind == PanelKind.ADD) == (other == null) && (other == null || segments.contains(other))
         if (!valid) { editFailure = ProfileFailure.STALE_SEGMENT; return }
         panel = SegmentPanel(kind, parameter!!, segment!!, other)
         panelText = bundle.getString("panelText").orEmpty()
@@ -857,7 +859,12 @@ internal class ClinicalProfileModel(
         worker.shutdown()
     }
 
-    enum class PanelKind { SPLIT, MOVE_START, MOVE_END, MERGE }
+    /**
+     * [ADD] cuts a new segment at a typed start time, wherever it falls; its [SegmentPanel.segment] is only the anchor
+     * that must still exist. [MOVE_START] changes where a segment starts, which is where the one before it ends.
+     * [REMOVE] hands a segment's interval to [SegmentPanel.other] and discards its value.
+     */
+    enum class PanelKind { ADD, MOVE_START, REMOVE }
 
     /** The exact saved version, fingerprint and last event a review was built from. */
     data class ReviewTarget(val version: Long, val contentSha256: String, val observedEventSeq: Long)

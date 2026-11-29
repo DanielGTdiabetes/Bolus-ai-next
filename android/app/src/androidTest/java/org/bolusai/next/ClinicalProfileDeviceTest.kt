@@ -512,17 +512,18 @@ class ClinicalProfileDeviceTest {
         scenario.onActivity { assertNull(viewOrNull(it, "profile:panel:apply")) }
     }
 
-    @Test fun splitMoveMergeAndValuesAreExplicitEditsSavedExactly() {
+    @Test fun addMoveRemoveAndValuesAreExplicitEditsSavedExactly() {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             editLatest(scenario)
             scenario.onActivity {
                 assertFalse(isShown(it, "profile:modified:${key(ratio, 0, 1440)}"))
                 assertNull(viewOrNull(it, "profile:move_start:${key(ratio, 0, 1440)}"))
-                assertNull(viewOrNull(it, "profile:move_end:${key(ratio, 0, 1440)}"))
+                // A single segment cannot be removed: the day must stay covered.
+                assertNull(viewOrNull(it, "profile:remove:${key(ratio, 0, 1440)}"))
             }
-            // Split: 24:00 and 00:00 are not valid interior times; nothing is applied until "Aplicar".
-            click(scenario, "profile:split:${key(ratio, 0, 1440)}")
+            // Add: 24:00 is not a time and 00:00 is already a start; nothing is applied until "Añadir la franja".
+            click(scenario, "profile:add:${ratio.code}")
             awaitView(scenario, "profile:panel:time")
             scenario.onActivity {
                 type(it, "profile:panel:time", "24:00")
@@ -537,41 +538,50 @@ class ClinicalProfileDeviceTest {
                 val apply = view(it, "profile:panel:apply")
                 apply.performClick(); apply.performClick()
             }
-            awaitView(scenario, "profile:segment:${key(ratio, 360, 1440)}", "06:00–24:00")
+            awaitView(scenario, "profile:segment:${key(ratio, 360, 1440)}", s(R.string.profile_segment_row, "06:00", "24:00"))
             scenario.onActivity {
                 assertNull(viewOrNull(it, "profile:segment:${key(ratio, 360, 1080)}"))
                 assertEquals("10", text(it, "profile:value:${key(ratio, 0, 360)}"))
                 assertEquals("10", text(it, "profile:value:${key(ratio, 360, 1440)}"))
                 assertTrue(isShown(it, "profile:modified:${key(ratio, 0, 360)}"))
                 assertTrue(isShown(it, "profile:modified:${key(ratio, 360, 1440)}"))
-                // Equal neighbours are offered a merge, never merged automatically.
-                assertTrue(isShown(it, "profile:merge:${key(ratio, 0, 360)}"))
+                // Equal neighbours stay two segments: nothing is joined automatically. Either can be removed.
+                assertNotNull(viewOrNull(it, "profile:remove:${key(ratio, 0, 360)}"))
+                assertNotNull(viewOrNull(it, "profile:remove:${key(ratio, 360, 1440)}"))
+                assertNull(viewOrNull(it, "profile:move_start:${key(ratio, 0, 360)}"))
             }
-            // Moving the shared boundary moves both sides; values stay.
-            panelAction(scenario, "profile:move_end:${key(ratio, 0, 360)}", "07:00")
-            awaitView(scenario, "profile:segment:${key(ratio, 420, 1440)}", "07:00–24:00")
+            // Moving the start of a segment moves the end of the one before it; values stay.
+            panelAction(scenario, "profile:move_start:${key(ratio, 360, 1440)}", "07:00")
+            awaitView(scenario, "profile:segment:${key(ratio, 420, 1440)}", s(R.string.profile_segment_row, "07:00", "24:00"))
             scenario.onActivity {
                 type(it, "profile:value:${key(ratio, 420, 1440)}", "12")
-                assertFalse(isShown(it, "profile:merge:${key(ratio, 0, 420)}"))
-                type(it, "profile:value:${key(ratio, 420, 1440)}", "10")
-                assertTrue(isShown(it, "profile:merge:${key(ratio, 0, 420)}"))
             }
-            panelAction(scenario, "profile:merge:${key(ratio, 0, 420)}", null)
-            awaitView(scenario, "profile:segment:${key(ratio, 0, 1440)}", "00:00–24:00")
+            // Removing a segment shows what is discarded and what the neighbour becomes before anything changes.
+            click(scenario, "profile:remove:${key(ratio, 420, 1440)}")
+            awaitView(scenario, "profile:panel:apply")
+            scenario.onActivity {
+                assertNull(viewOrNull(it, "profile:panel:time"))
+                assertEquals(s(R.string.profile_panel_remove, "07:00–24:00", "12 g/U", "00:00–07:00", "00:00–24:00", "10 g/U"),
+                    text(it, "profile:panel:text"))
+                assertTrue(text(it, "profile:panel:result").contains(s(R.string.profile_segment, "00:00", "24:00", "10 g/U")))
+                assertFalse(view(it, "profile:save").isEnabled)
+            }
+            click(scenario, "profile:panel:cancel")
+            scenario.onActivity { assertNotNull(viewOrNull(it, "profile:segment:${key(ratio, 420, 1440)}")) }
+            panelAction(scenario, "profile:remove:${key(ratio, 420, 1440)}", null)
+            awaitView(scenario, "profile:segment:${key(ratio, 0, 1440)}", s(R.string.profile_segment_row, "00:00", "24:00"))
             scenario.onActivity {
                 // Back to the starting interval and value: not modified, nothing to save.
                 assertFalse(isShown(it, "profile:modified:${key(ratio, 0, 1440)}"))
                 assertFalse(view(it, "profile:save").isEnabled)
             }
-            panelAction(scenario, "profile:split:${key(ratio, 0, 1440)}", "12:07")
+            panelAction(scenario, "profile:add:${ratio.code}", "12:07")
             awaitView(scenario, "profile:value:${key(ratio, 727, 1440)}")
             scenario.onActivity {
                 type(it, "profile:value:${key(ratio, 0, 727)}", "")
                 type(it, "profile:value:${key(ratio, 727, 1440)}", "0")
                 assertEquals(s(R.string.profile_preview_value, "0 g/U"), text(it, "profile:preview:${key(ratio, 727, 1440)}"))
                 assertEquals(s(R.string.profile_preview_missing), text(it, "profile:preview:${key(ratio, 0, 727)}"))
-                // Not configured and zero cannot be merged.
-                assertFalse(isShown(it, "profile:merge:${key(ratio, 0, 727)}"))
             }
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
@@ -588,9 +598,9 @@ class ClinicalProfileDeviceTest {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             editLatest(scenario)
-            panelAction(scenario, "profile:split:${key(ratio, 0, 1440)}", "06:00")
+            panelAction(scenario, "profile:add:${ratio.code}", "06:00")
             awaitView(scenario, "profile:value:${key(ratio, 360, 1440)}")
-            click(scenario, "profile:move_end:${key(ratio, 0, 360)}")
+            click(scenario, "profile:move_start:${key(ratio, 360, 1440)}")
             awaitView(scenario, "profile:panel:time")
             scenario.onActivity {
                 type(it, "profile:panel:time", "07:00")
@@ -622,7 +632,7 @@ class ClinicalProfileDeviceTest {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             editLatest(scenario)
-            panelAction(scenario, "profile:split:${key(ratio, 0, 1440)}", "06:00")
+            panelAction(scenario, "profile:add:${ratio.code}", "06:00")
             awaitView(scenario, "profile:save")
             scenario.onActivity { assertTrue(view(it, "profile:save").isEnabled) }
             click(scenario, "profile:save")
@@ -648,12 +658,13 @@ class ClinicalProfileDeviceTest {
                 listOf(0 to 360, 360 to 720, 720 to 1440).forEach { (start, end) ->
                     assertEquals("", text(activity, "profile:value:${key(isf, start, end)}"))
                     assertFalse(view(activity, "profile:value:${key(isf, start, end)}").isEnabled)
-                    assertNull(viewOrNull(activity, "profile:split:${key(isf, start, end)}"))
-                    assertNull(viewOrNull(activity, "profile:merge:${key(isf, start, end)}"))
+                    assertNull(viewOrNull(activity, "profile:add:${isf.code}"))
+                    assertNull(viewOrNull(activity, "profile:remove:${key(isf, start, end)}"))
+                    assertNull(viewOrNull(activity, "profile:move_start:${key(isf, start, end)}"))
                     assertTrue(isShown(activity, "profile:modified:${key(isf, start, end)}"))
                 }
                 // The carb ratio keeps its structure actions.
-                assertNotNull(viewOrNull(activity, "profile:split:${key(ratio, 0, 1440)}"))
+                assertNotNull(viewOrNull(activity, "profile:add:${ratio.code}"))
             }
             scenario.recreate()
             awaitView(scenario, "profile:unit_lock", s(R.string.profile_unit_lock, 3, 1))
@@ -663,9 +674,9 @@ class ClinicalProfileDeviceTest {
             awaitView(scenario, "profile:save")
             scenario.onActivity {
                 assertNull(viewOrNull(it, "profile:unit_lock"))
-                // Same boundaries, all "Sin configurar": a merge is offered but was not applied.
-                assertTrue(isShown(it, "profile:merge:${key(isf, 0, 360)}"))
-                assertTrue(isShown(it, "profile:merge:${key(isf, 360, 720)}"))
+                // Same boundaries, all "Sin configurar": equal neighbours were not joined.
+                assertNotNull(viewOrNull(it, "profile:remove:${key(isf, 0, 360)}"))
+                assertNotNull(viewOrNull(it, "profile:remove:${key(isf, 360, 720)}"))
                 assertNotNull(viewOrNull(it, "profile:segment:${key(isf, 720, 1440)}"))
             }
         }
@@ -681,10 +692,10 @@ class ClinicalProfileDeviceTest {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             editLatest(scenario)
-            panelAction(scenario, "profile:split:${key(ratio, 0, 1440)}", "06:00")
+            panelAction(scenario, "profile:add:${ratio.code}", "06:00")
             awaitView(scenario, "profile:value:${key(ratio, 0, 360)}")
             scenario.onActivity { type(it, "profile:value:${key(ratio, 0, 360)}", "0") }
-            click(scenario, "profile:split:${key(ratio, 360, 1440)}")
+            click(scenario, "profile:add:${ratio.code}")
             awaitView(scenario, "profile:panel:time")
             scenario.onActivity { type(it, "profile:panel:time", "9:3") }
             scenario.recreate()
@@ -698,7 +709,7 @@ class ClinicalProfileDeviceTest {
                 type(it, "profile:panel:time", "9:30")
             }
             click(scenario, "profile:panel:apply")
-            awaitView(scenario, "profile:segment:${key(ratio, 570, 1440)}", "09:30–24:00")
+            awaitView(scenario, "profile:segment:${key(ratio, 570, 1440)}", s(R.string.profile_segment_row, "09:30", "24:00"))
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
         }
@@ -718,10 +729,10 @@ class ClinicalProfileDeviceTest {
         try {
             instrumentation.runOnMainSync {
                 first.startEdit()
-                first.openPanel(ClinicalProfileModel.PanelKind.SPLIT, ratio, SegmentRef(0, 1440))
+                first.openPanel(ClinicalProfileModel.PanelKind.ADD, ratio, SegmentRef(0, 1440))
                 first.setPanelText("06:00"); first.applyPanel()
                 first.setInput(ClinicalProfileModel.valueKey(ratio, SegmentRef(360, 1440)), "10")
-                first.openPanel(ClinicalProfileModel.PanelKind.MERGE, ratio, SegmentRef(0, 360))
+                first.openPanel(ClinicalProfileModel.PanelKind.REMOVE, ratio, SegmentRef(360, 1440))
                 snapshot = first.snapshot()
                 val sha = ProfileCodec.sha256(first.editor!!.content)
                 // Exact content, adjacent equal segments included, survives a round trip.
@@ -731,7 +742,7 @@ class ClinicalProfileDeviceTest {
                 assertTrue(again.editor!!.isModified(ratio, TimeSegment(0, 360, entered("10"))))
                 again.dispose()
                 // A panel naming an interval that no longer exists is closed visibly.
-                val stale = android.os.Bundle(snapshot).apply { putString("panelSegment", "0-300") }
+                val stale = android.os.Bundle(snapshot).apply { putString("panelSegment", "300-1440") }
                 val closed = model(stale)
                 assertNull(closed.panel)
                 assertEquals(ProfileFailure.STALE_SEGMENT, closed.editFailure)
@@ -751,7 +762,7 @@ class ClinicalProfileDeviceTest {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             editLatest(scenario)
-            panelAction(scenario, "profile:split:${key(ratio, 0, 1440)}", "06:00")
+            panelAction(scenario, "profile:add:${ratio.code}", "06:00")
             seed(ProfileWrite(1, content(ratio = entered("15")), ProfileOrigin.MANUAL, null))
             click(scenario, "profile:save")
             awaitView(scenario, "profile:editor:status", s(R.string.profile_status_conflict, ProfileFailure.CONFLICT.code))
@@ -764,7 +775,7 @@ class ClinicalProfileDeviceTest {
         assertEquals(listOf(seg(0, 1440, entered("15"))), stored().last().content.schedule(ratio).segments)
     }
 
-    @Test fun restoredMultiSegmentVersionIsEditableAndSplitThenMergeStaysExact() {
+    @Test fun restoredMultiSegmentVersionIsEditableAndAddThenRemoveStaysExact() {
         val multi = content().with(ratio, seg(0, 360, entered("8")), seg(360, 720, entered("8")), seg(720, 1440))
             .with(target, seg(0, 600, entered("0")), seg(600, 1440, entered("110")))
         val (v1) = seed(ProfileWrite(0, multi, ProfileOrigin.MANUAL, null), ProfileWrite(1, content(), ProfileOrigin.MANUAL, null))
@@ -781,11 +792,11 @@ class ClinicalProfileDeviceTest {
                 assertEquals("8", text(it, "profile:value:${key(ratio, 360, 720)}"))
                 assertEquals("", text(it, "profile:value:${key(ratio, 720, 1440)}"))
                 assertEquals("0", text(it, "profile:value:${key(target, 0, 600)}"))
-                assertTrue(isShown(it, "profile:merge:${key(ratio, 0, 360)}"))
+                assertNotNull(viewOrNull(it, "profile:remove:${key(ratio, 360, 720)}"))
             }
-            panelAction(scenario, "profile:split:${key(ratio, 720, 1440)}", "20:00")
+            panelAction(scenario, "profile:add:${ratio.code}", "20:00")
             awaitView(scenario, "profile:editor:origin", s(R.string.profile_editor_origin_manual_from, 1))
-            panelAction(scenario, "profile:merge:${key(ratio, 720, 1200)}", null)
+            panelAction(scenario, "profile:remove:${key(ratio, 1200, 1440)}", null)
             awaitView(scenario, "profile:editor:origin", s(R.string.profile_editor_origin_restored, 1))
             click(scenario, "profile:save")
             awaitView(scenario, "profile:current:origin", s(R.string.profile_origin_restored, 1))
@@ -803,13 +814,13 @@ class ClinicalProfileDeviceTest {
             editLatest(scenario)
             scenario.onActivity {
                 assertNotNull(viewOrNull(it, "profile:segment_limit:carb_ratio"))
-                assertNull(viewOrNull(it, "profile:split:${key(ratio, 0, 24)}"))
-                // Every value is different: no merge is offered and none is required.
-                many.forEach { segment -> assertFalse(isShown(it, "profile:merge:${key(ratio, segment.startMinute, segment.endMinute)}")) }
-                assertNotNull(viewOrNull(it, "profile:split:${key(isf, 0, 1440)}"))
+                assertNull(viewOrNull(it, "profile:add:${ratio.code}"))
+                // Nothing has to be removed: every segment keeps its value and stays editable.
+                assertNotNull(viewOrNull(it, "profile:remove:${key(ratio, 0, 24)}"))
+                assertNotNull(viewOrNull(it, "profile:add:${isf.code}"))
                 type(it, "profile:value:${key(ratio, 24, 48)}", "99")
             }
-            panelAction(scenario, "profile:move_end:${key(ratio, 24, 48)}", "00:50")
+            panelAction(scenario, "profile:move_start:${key(ratio, 48, 72)}", "00:50")
             awaitView(scenario, "profile:segment:${key(ratio, 24, 50)}")
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
@@ -932,12 +943,16 @@ class ClinicalProfileDeviceTest {
             launch().use { scenario ->
                 scenario.onActivity {
                     model.startEdit()
-                    model.openPanel(ClinicalProfileModel.PanelKind.MOVE_END, ratio, SegmentRef(180, 360))
+                    model.openPanel(ClinicalProfileModel.PanelKind.MOVE_START, ratio, SegmentRef(360, 540))
                     model.setPanelText("04:30")
                     assertFits(it, model, "profile:panel:result")
                     model.cancelPanel()
-                    model.openPanel(ClinicalProfileModel.PanelKind.MERGE, isf, SegmentRef(0, 180))
+                    model.openPanel(ClinicalProfileModel.PanelKind.REMOVE, isf, SegmentRef(180, 360))
                     assertFits(it, model, "profile:panel:apply")
+                    model.cancelPanel()
+                    model.openPanel(ClinicalProfileModel.PanelKind.ADD, target, SegmentRef(1260, 1440))
+                    model.setPanelText("13:10")
+                    assertFits(it, model, "profile:panel:result")
                     model.cancelPanel()
                     model.setUnit(mmol)
                     assertFits(it, model, "profile:unit_lock")
