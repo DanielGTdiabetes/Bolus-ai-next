@@ -15,9 +15,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * ADR 0014 on SQLite, now at schema v3 (ADR 0025): migration v1 -> v3 verified by definition, prior-copy tests and append-only,
- * idempotent confirmation events. Synthetic, isolated database files only; the app's clinical-profile.db is never
- * opened, nothing touches the network and calculation stays blocked in every state.
+ * ADR 0014 on SQLite, now at schema v5 (ADR 0025, ADR 0027 and ADR 0034): migration v1 -> v5 verified by definition,
+ * prior-copy tests and idempotent confirmation events that are never rewritten. Since ADR 0034 only the latest version
+ * and its events are kept. Synthetic, isolated database files only; the app's clinical-profile.db is never opened,
+ * nothing touches the network and calculation stays blocked in every state.
  */
 @RunWith(AndroidJUnit4::class)
 class ClinicalProfileConfirmationDeviceTest {
@@ -127,30 +128,37 @@ class ClinicalProfileConfirmationDeviceTest {
             v1File(migrated)
             SqliteClinicalProfileRepository(context, migrated).use { assertEquals(VersionlessEmpty, it.readRecord().shape()) }
             assertEquals(schema(created), schema(migrated))
-            assertEquals(ClinicalProfileSchema.V4, userVersion(created))
-            assertEquals(ClinicalProfileSchema.V4, userVersion(migrated))
-            listOf(created, migrated).forEach { name -> raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V4) } }
-            // The stored definitions are byte-for-byte the frozen v4 text.
+            assertEquals(ClinicalProfileSchema.V5, userVersion(created))
+            assertEquals(ClinicalProfileSchema.V5, userVersion(migrated))
+            listOf(created, migrated).forEach { name -> raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V5) } }
+            // The stored definitions are byte-for-byte the frozen v5 text, and both start with the same mark.
             val sql = schema(created).map { it.substringAfterLast("|") }
-            ClinicalProfileSchema.SCHEMA_V4.forEach { assertTrue(it, it in sql) }
+            ClinicalProfileSchema.SCHEMA_V5.forEach { assertTrue(it, it in sql) }
+            assertEquals(rows(created), rows(migrated))
+            assertEquals(listOf("profile_retention:1:1|1:1|1:0"), rows(created))
         }
     }
 
-    @Test fun migrationKeepsEveryRowFingerprintAndProvenanceAndCreatesNoConfirmation() = withDatabase { name ->
+    @Test fun migrationKeepsOnlyTheLatestVersionWithItsRowsFingerprintAndProvenanceAndCreatesNoConfirmation() =
+        withDatabase { name ->
         val versions = v1File(name, history)
         val before = rows(name)
         assertEquals(5, versions.size)
         SqliteClinicalProfileRepository(context, name).use { repository ->
             val record = repository.record()
-            assertEquals(versions.reversed(), (record.history as ProfileHistory.Loaded).versions)
+            // ADR 0034: the copies no calculation needs are removed once, by the migration.
+            assertEquals(listOf(versions.last()), (record.history as ProfileHistory.Loaded).versions)
             assertEquals(emptyList<ConfirmationEvent>(), record.events)
-            assertEquals(ProfileRead.Loaded(versions), repository.readVersions())
+            assertEquals(RetentionMark(5, 0), record.mark)
+            assertEquals(ProfileRead.Loaded(listOf(versions.last())), repository.readVersions())
             val state = profiles(repository).evaluated()
             assertEquals(VersionConfirmation.Unconfirmed, state.confirmation)
             assertTrue(state.canConfirm)
         }
-        assertEquals(before, rows(name))
-        assertEquals(ClinicalProfileSchema.V4, userVersion(name))
+        // The rows of the kept version are byte-for-byte the ones written before the migration.
+        assertEquals((before.filter { it.startsWith("profile_versions:1:5|") || it.startsWith("profile_segments:1:5|") } +
+            "profile_retention:1:1|1:5|1:0").sorted(), rows(name).sorted())
+        assertEquals(ClinicalProfileSchema.V5, userVersion(name))
         // Fingerprints are unchanged: re-deriving them from the stored content gives the stored values.
         versions.forEach { assertEquals(ProfileCodec.sha256(it.content), it.contentSha256) }
     }
@@ -160,8 +168,11 @@ class ClinicalProfileConfirmationDeviceTest {
         try {
             val versions = v1File(name, history)
             path(name).copyTo(path(copy))
-            SqliteClinicalProfileRepository(context, name).use { assertEquals(ProfileRead.Loaded(versions), it.readVersions()) }
-            assertEquals(ClinicalProfileSchema.V4, userVersion(name))
+            SqliteClinicalProfileRepository(context, name).use {
+                assertEquals(ProfileRead.Loaded(listOf(versions.last())), it.readVersions())
+            }
+            assertEquals(ClinicalProfileSchema.V5, userVersion(name))
+            // The copy taken before the migration still holds every version.
             assertEquals(ProfileRead.Loaded(versions), FrozenV1ProfileReader.read(path(copy).path))
             assertEquals(1, userVersion(copy))
             // The migrated original is not a v1 file any more and the frozen v1 reader refuses it.
@@ -244,7 +255,7 @@ class ClinicalProfileConfirmationDeviceTest {
         altered { db -> ClinicalProfileSchema.V2_ADDITIONS.forEach(db::execSQL) }
     }
 
-    @Test fun alteredV4DefinitionsAreRejectedOnOpenAndFutureVersionsAreUnsupported() {
+    @Test fun alteredV5DefinitionsAreRejectedOnOpenAndFutureVersionsAreUnsupported() {
         fun altered(change: (SQLiteDatabase) -> Unit) = withDatabase { name ->
             SqliteClinicalProfileRepository(context, name).use { it.readRecord() }
             raw(name, change)
@@ -268,11 +279,19 @@ class ClinicalProfileConfirmationDeviceTest {
         }
         altered { it.execSQL("DROP TRIGGER profile_limits_latest_only") }
         altered {
-            it.execSQL("DROP TRIGGER profile_insulin_curve_immutable_delete")
-            it.execSQL("CREATE TRIGGER profile_insulin_curve_immutable_delete BEFORE DELETE ON profile_insulin_curve BEGIN SELECT 1; END")
+            it.execSQL("DROP TRIGGER profile_insulin_curve_delete_removed_only")
+            it.execSQL("CREATE TRIGGER profile_insulin_curve_delete_removed_only BEFORE DELETE ON profile_insulin_curve BEGIN SELECT 1; END")
         }
         altered { it.execSQL("DROP TRIGGER profile_insulin_curve_latest_only") }
-        altered { it.version = ClinicalProfileSchema.V4 + 1 }
+        // ADR 0034: the retention mark and the guarded deletes are part of the frozen definitions.
+        altered {
+            it.execSQL("DROP TRIGGER profile_retention_forward_only")
+            it.execSQL("CREATE TRIGGER profile_retention_forward_only BEFORE UPDATE ON profile_retention BEGIN SELECT 1; END")
+        }
+        altered { it.execSQL("DROP TRIGGER profile_versions_delete_removed_only") }
+        altered { it.execSQL(ClinicalProfileSchema.SCHEMA_V4.single { s -> s.startsWith("CREATE TRIGGER profile_versions_immutable_delete ") }) }
+        altered { it.version = ClinicalProfileSchema.V5 + 1 }
+        altered { it.version = 4 }
         altered { it.version = 3 }
         altered { it.version = 2 }
         altered { it.version = 1 }
@@ -326,11 +345,15 @@ class ClinicalProfileConfirmationDeviceTest {
             val before = rows(name)
             assertEquals(ConfirmationOutcome.Rejected(ProfileFailure.CONFIRMATION_STALE_VERSION),
                 profiles.record(ConfirmationRequest.Confirm(AndroidOperationIds.next(), 1, reviewing.latest.contentSha256, 1)))
-            // Restoring the confirmed content creates version 3 with the same fingerprint, unconfirmed.
-            repository.save(ProfileWrite(2, content(), ProfileOrigin.RESTORED, 1), 3, writer)
+            // ADR 0034: version 1 and its confirmation went with the save of version 2, so it cannot be restored. Typing
+            // the confirmed content again creates version 3 with the same fingerprint, unconfirmed: nothing is inherited.
+            assertEquals(ProfileSave.Failed(ProfileFailure.INVALID_RECORD),
+                repository.save(ProfileWrite(2, content(), ProfileOrigin.RESTORED, 1), 3, writer))
+            val again = (repository.save(ProfileWrite(2, content(), ProfileOrigin.MANUAL, null), 3, writer) as ProfileSave.Saved).version
+            assertEquals(reviewing.latest.contentSha256, again.contentSha256)
             val restored = profiles.evaluated()
             assertEquals(VersionConfirmation.Unconfirmed, restored.confirmation)
-            assertEquals(listOf("profile.confirmation.missing", "profile.confirmation.superseded"), restored.detailCodes)
+            assertEquals(listOf("profile.confirmation.missing"), restored.detailCodes)
             // A unit change from a declared unit is incomplete by construction.
             repository.save(ProfileWrite(3, content().withGlucoseUnit(mmol), ProfileOrigin.MANUAL, null), 4, writer)
             val changed = profiles.evaluated()
@@ -369,6 +392,7 @@ class ClinicalProfileConfirmationDeviceTest {
             profiles.recorded(profiles.confirmRequest(profiles.evaluated(), AndroidOperationIds.next()))
             profiles.recorded(profiles.revokeRequest(profiles.evaluated(), AndroidOperationIds.next())!!)
         }
+        // ADR 0034: the save of version 2 removed version 1 and event 1; the kept events are 2 and 3.
         val before = rows(name)
         val v1 = ProfileCodec.sha256(content())
         val v2 = ProfileCodec.sha256(content(ratio = entered("11")))
@@ -376,8 +400,9 @@ class ClinicalProfileConfirmationDeviceTest {
         raw(name) { db ->
             db.setForeignKeyConstraintsEnabled(true)
             listOf(
-                "UPDATE profile_confirmation_events SET writer = 'x' WHERE seq = 1",
+                "UPDATE profile_confirmation_events SET writer = 'x' WHERE seq = 2",
                 "DELETE FROM profile_confirmation_events WHERE seq = 3",
+                "DELETE FROM profile_confirmation_events WHERE seq = 2",
                 // Not contiguous, or observed state other than seq - 1.
                 "INSERT INTO profile_confirmation_events VALUES (5, '${op()}', 'confirm', 1, 2, '$v2', NULL, 4, 1, 'w')",
                 "INSERT INTO profile_confirmation_events VALUES (4, '${op()}', 'confirm', 1, 2, '$v2', NULL, 2, 1, 'w')",
@@ -393,7 +418,7 @@ class ClinicalProfileConfirmationDeviceTest {
                 "INSERT INTO profile_confirmation_events VALUES (4, '${op()}', 'confirm', 1, 2, '$v2', 1, 3, 1, 'w')",
                 "INSERT INTO profile_confirmation_events VALUES (4, 'short', 'confirm', 1, 2, '$v2', NULL, 3, 1, 'w')",
             ).forEach { sql -> assertThrows(sql, android.database.SQLException::class.java) { db.execSQL(sql) } }
-            val firstOperation = db.rawQuery("SELECT operation_id FROM profile_confirmation_events WHERE seq = 1", null).use {
+            val firstOperation = db.rawQuery("SELECT operation_id FROM profile_confirmation_events WHERE seq = 2", null).use {
                 it.moveToFirst(); it.getString(0)
             }
             assertThrows(android.database.SQLException::class.java) {
@@ -405,7 +430,7 @@ class ClinicalProfileConfirmationDeviceTest {
                 db.execSQL("INSERT INTO profile_confirmation_events VALUES (5, '${op()}', 'confirm', 1, 2, '$v2', NULL, 4, 1, 'w')")
             }
         }
-        assertEquals(4, rows(name).count { it.startsWith("profile_confirmation_events:") })
+        assertEquals(3, rows(name).count { it.startsWith("profile_confirmation_events:") })
         assertEquals(before, rows(name).filterNot { it.startsWith("profile_confirmation_events:1:4|") })
     }
 
@@ -451,7 +476,8 @@ class ClinicalProfileConfirmationDeviceTest {
             assertEquals(committed.event, retried.event)
             assertEquals(committed.state, retried.state)
             assertEquals(PendingResolution.Recorded(committed.event, b.readState()), b.resolvePending(pending))
-            assertEquals(3, second.record().events.size)
+            // ADR 0034: the save of version 2 removed events 1 and 2; the next number still came after them.
+            assertEquals(listOf(3L), second.record().events.map { it.seq })
         } finally {
             pool.shutdownNow(); first.close(); second.close()
         }
@@ -484,8 +510,8 @@ class ClinicalProfileConfirmationDeviceTest {
                 profiles.confirmRequest(profiles.evaluated(), AndroidOperationIds.next()).also { profiles.recorded(it) }
             }
             raw(name) { db ->
-                db.withoutTriggers(ClinicalProfileSchema.SCHEMA_V2, "profile_confirmation_immutable_update",
-                    "profile_confirmation_immutable_delete", change = change)
+                db.withoutTriggers(ClinicalProfileSchema.SCHEMA_V5, "profile_confirmation_immutable_update",
+                    "profile_confirmation_delete_removed_only", change = change)
             }
             val before = rows(name)
             SqliteClinicalProfileRepository(context, name).use { repository ->

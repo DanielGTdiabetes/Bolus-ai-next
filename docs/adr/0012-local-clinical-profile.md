@@ -352,6 +352,11 @@ Reglas de origen:
 
 ## 7. Versionado, guardado e idempotencia
 
+> Desde el ADR 0034 (base de datos v5) un guardado conserva solo la versión
+> nueva: el historial se valida desde la versión más antigua conservada, no
+> desde la 1, y el reintento idéntico solo encuentra su versión mientras sea la
+> última. Lo demás de esta sección sigue vigente.
+
 - Append-only: una versión y sus franjas se insertan una sola vez en una
   transacción. Triggers impiden `UPDATE` y `DELETE`.
 - `save(editor, createdAtEpochMs, writer)` en una transacción exclusiva:

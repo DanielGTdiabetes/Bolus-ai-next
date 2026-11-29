@@ -3,8 +3,11 @@ package org.bolusai.next.application
 import org.bolusai.engine.candidate.CandidateCodec
 import org.bolusai.engine.candidate.CandidateRequest
 import org.bolusai.engine.candidate.CandidateResult
+import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.StepOutcome
+import org.bolusai.engine.iob.IobCodec
 import org.bolusai.engine.iob.IobOutcome
+import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
 import org.bolusai.insulin.CalculationRecord
 import java.security.MessageDigest
@@ -13,18 +16,31 @@ import java.security.MessageDigest
  * Builds the immutable audit record stored with a dose noted from a test calculation (ADR 0028, AGENTS.md section 6):
  * the canonical request the engine received and a line-per-fact text of what it returned. Nothing here calculates or
  * rounds; doubles are written with their exact shortest representation.
+ *
+ * The record explains itself without the stored settings (ADR 0034, «Copias antiguas de los ajustes»): the candidate
+ * request carries every profile value used, and since result codec v2 the IOB lines also name the insulin action of
+ * the IOB request (profile version and fingerprint, curve, DIA and peak, or why it was unavailable) and the dose
+ * history it covered. v1 records already stored stay as they were written: nothing in the app or in tools parses
+ * either version, the text is only kept and shown.
  */
 internal object CalculationAudit {
     const val MISMATCH = "calculation_audit.request_does_not_match_result"
+    /** The IOB result was not computed from the IOB request given, or only one of the two was given. */
+    const val IOB_MISMATCH = "calculation_audit.iob_request_does_not_match_iob_result"
+    const val RESULT_CODEC = "bolus-ai-next/calculation-audit-result/v2"
 
-    fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?): CalculationRecord {
+    fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?):
+        CalculationRecord {
         val requestText = CandidateCodec.encode(request)
         // The record must describe one calculation: the request text hashes to the fingerprint the result carries.
         check(sha256(requestText) == result.inputFingerprintSha256) { MISMATCH }
-        return CalculationRecord(result.inputFingerprintSha256, requestText, resultText(result, iob))
+        // The same for the IOB: the insulin action written below is the one the IOB result was computed from.
+        check((iob == null) == (iobRequest == null)) { IOB_MISMATCH }
+        if (iob != null) check(sha256(IobCodec.encode(checkNotNull(iobRequest))) == iob.inputFingerprintSha256) { IOB_MISMATCH }
+        return CalculationRecord(result.inputFingerprintSha256, requestText, resultText(result, iob, iobRequest))
     }
 
-    private fun resultText(result: CandidateResult, iob: IobResult?): String = buildString {
+    private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?): String = buildString {
         fun line(key: String, value: Any) { append(key).append('=').append(value).append('\n') }
         fun outcome(key: String, outcome: StepOutcome) = when (outcome) {
             is StepOutcome.Blocked -> line(key, "blocked:" + outcome.causes.joinToString(","))
@@ -33,7 +49,7 @@ internal object CalculationAudit {
                 outcome.facts.forEach { line("$key.fact.${it.key}", it.value) }
             }
         }
-        line("codec", "bolus-ai-next/calculation-audit-result/v1")
+        line("codec", RESULT_CODEC)
         line("engine", result.engineVersion)
         line("rule_set", result.ruleSetId)
         line("legacy_sha", result.legacySha)
@@ -50,6 +66,26 @@ internal object CalculationAudit {
             line("iob.validation", iob.ruleValidation)
             line("iob.calculation_at_ms", iob.calculationAtEpochMs)
             line("iob.input_sha256", iob.inputFingerprintSha256)
+            when (val action = checkNotNull(iobRequest).action) {
+                is Input.Unavailable -> line("iob.action", "unavailable:" + action.cause)
+                is Input.Provided -> {
+                    line("iob.action.profile_version", action.value.profileVersion)
+                    line("iob.action.profile_sha256", action.value.profileFingerprintSha256)
+                    line("iob.action.data_confirmed", action.value.dataConfirmed)
+                    line("iob.action.curve", action.value.curve.code)
+                    line("iob.action.dia_h", action.value.diaHours.text)
+                    when (val peak = action.value.peakMinutes) {
+                        is Input.Unavailable -> line("iob.action.peak_min", "unavailable:" + peak.cause)
+                        is Input.Provided -> line("iob.action.peak_min", peak.value)
+                    }
+                }
+            }
+            when (val history = iobRequest.history) {
+                is Input.Unavailable -> line("iob.history", "unavailable:" + history.cause)
+                is Input.Provided -> line("iob.history", "${history.value.sourceReference}:" +
+                    "${history.value.coveredFromEpochMs}-${history.value.coveredUntilEpochMs}:" +
+                    "max_ext_min=${history.value.maxExtendedMinutes}")
+            }
             when (val o = iob.outcome) {
                 is IobOutcome.Blocked -> line("iob.units", "blocked:" + o.causes.joinToString(","))
                 is IobOutcome.Computed -> {

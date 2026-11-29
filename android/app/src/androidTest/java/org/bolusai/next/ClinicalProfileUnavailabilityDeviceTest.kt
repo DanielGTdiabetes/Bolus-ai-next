@@ -189,8 +189,8 @@ class ClinicalProfileUnavailabilityDeviceTest {
         save(2, content(sensitivity = entered("45")))
         launch().use { scenario ->
             openProfile(scenario)
-            shows(scenario, policy,
-                "input.profile.unconfirmed [profile.confirmation.missing, profile.confirmation.superseded]")
+            // ADR 0034: saving removes the earlier version with its confirmation, so nothing is left to be superseded.
+            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
         }
     }
 

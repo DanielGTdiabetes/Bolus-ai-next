@@ -13,9 +13,11 @@ import java.util.UUID
 
 /**
  * Device adapter for the clinical profile port (ADR 0012 and ADR 0014). Own database file, independent of meal drafts.
- * Versions and confirmation events are append-only: triggers abort UPDATE/DELETE and the shared policies decide every
- * insert inside one exclusive transaction, after re-validating versions and events. The schema is verified by
- * definition when the file is opened and migrated; every read re-derives fingerprints and fails closed.
+ * Rows are never rewritten: triggers abort every UPDATE and the shared policies decide every insert inside one
+ * exclusive transaction, after re-validating versions and events. Since schema v5 (ADR 0034) a save also removes the
+ * versions and events [ProfileRetention] drops, in the same transaction, and triggers abort any other DELETE. The
+ * schema is verified by definition when the file is opened and migrated; every read re-derives fingerprints and fails
+ * closed.
  */
 internal class SqliteClinicalProfileRepository(context: Context, name: String? = DATABASE_NAME) :
     ClosableProfileRepository {
@@ -37,19 +39,22 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
                 "name NOT LIKE 'sqlite_%' AND name != 'android_metadata'", null).use {
                 if (it.moveToFirst()) throw UnsupportedProfileSchema()
             }
-            ClinicalProfileSchema.SCHEMA_V4.forEach(db::execSQL)
-            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V4)
+            ClinicalProfileSchema.SCHEMA_V5.forEach(db::execSQL)
+            db.execSQL(ClinicalProfileSchema.INITIAL_RETENTION)
+            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V5)
         }
 
         /**
-         * v1, v2 or v3 -> v4 inside the helper's transaction (ADR 0014, section 8.4, ADR 0025 and ADR 0027). Any
+         * v1 to v4 -> v5 inside the helper's transaction (ADR 0014, section 8.4, ADR 0025, ADR 0027 and ADR 0034). Any
          * exception rolls back: the file stays at its version exactly as it was and the next start retries from the same
-         * state. No row is rewritten, repaired or deleted, no confirmation is created and no limit, DIA, peak or curve is
-         * filled in: earlier content schemas keep them unknown. Versions are proven again with the v4 reader before
-         * committing.
+         * state. No row is rewritten or repaired, no confirmation is created and no limit, DIA, peak or curve is filled
+         * in: earlier content schemas keep them unknown. Versions are proven again with the v5 reader. Then, once and only
+         * when versions and events prove a valid record, the copies no calculation needs are removed with the same plan
+         * as every save (ADR 0034); a record that cannot be proven is left exactly as it was and keeps failing every read
+         * with its own stable reason.
          */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (newVersion != ClinicalProfileSchema.V4 || oldVersion !in ClinicalProfileSchema.V1..ClinicalProfileSchema.V3) {
+            if (newVersion != ClinicalProfileSchema.V5 || oldVersion !in ClinicalProfileSchema.V1..ClinicalProfileSchema.V4) {
                 throw UnsupportedProfileSchema()
             }
             ClinicalProfileSchema.verify(db, oldVersion)
@@ -59,18 +64,26 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
             }
             if (oldVersion < ClinicalProfileSchema.V2) ClinicalProfileSchema.V2_ADDITIONS.forEach(db::execSQL)
             if (oldVersion < ClinicalProfileSchema.V3) ClinicalProfileSchema.V3_ADDITIONS.forEach(db::execSQL)
-            ClinicalProfileSchema.V4_ADDITIONS.forEach(db::execSQL)
-            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V4)
-            // Versions are proven with the v4 reader. Events are not touched here: a damaged event history keeps failing
-            // every read with its own stable reason, as it did before the migration.
+            if (oldVersion < ClinicalProfileSchema.V4) ClinicalProfileSchema.V4_ADDITIONS.forEach(db::execSQL)
+            ClinicalProfileSchema.V5_DROPPED_TRIGGERS.forEach { db.execSQL("DROP TRIGGER $it") }
+            ClinicalProfileSchema.V5_ADDITIONS.forEach(db::execSQL)
+            db.execSQL(ClinicalProfileSchema.INITIAL_RETENTION)
+            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V5)
+            // Versions are proven with the v5 reader, from version 1 as every earlier schema stored them.
             val versions = ClinicalProfileRows.readVersions(db)
-            if (versions.isNotEmpty()) ProfileHistory.Loaded(versions.sortedByDescending { it.version })
+            if (versions.isNotEmpty()) {
+                val history = ProfileHistory.Loaded(versions.sortedByDescending { it.version })
+                require(history.oldest.version == 1L) { ProfileFailure.INVALID_RECORD.code }
+            }
+            // Events are only read here: a damaged event history is neither repaired nor pruned.
+            val record = (ClinicalProfileRows.readRecord(db) as? ProfileRecordRead.Loaded)?.record ?: return
+            keepCurrentOnly(db, record)
         }
 
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedProfileSchema() }
 
-        /** Every opening compares definitions with the frozen v4 text; a mismatch closes the file untouched. */
-        override fun onOpen(db: SQLiteDatabase) { ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V4) }
+        /** Every opening compares definitions with the frozen v5 text; a mismatch closes the file untouched. */
+        override fun onOpen(db: SQLiteDatabase) { ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V5) }
     }
 
     override fun readVersions(): ProfileRead = when (val read = readRecord()) {
@@ -111,6 +124,9 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
                             ClinicalProfileRows.insertVersion(db, decision.version)
                             // Re-read inside the transaction: what is committed is exactly what the policy approved.
                             check(ClinicalProfileRows.readVersion(db, decision.version.version) == decision.version)
+                            // ADR 0034: only the new settings stay. Any failure here rolls the whole save back.
+                            val committed = checkNotNull((ClinicalProfileRows.readRecord(db) as? ProfileRecordRead.Loaded)?.record)
+                            check(keepCurrentOnly(db, committed).latest == decision.version)
                             ProfileSave.Saved(decision.version)
                         }
                     }
@@ -151,6 +167,23 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
         ConfirmationWrite.Failed(storageTrigger(failure) ?: reason(failure, ProfileFailure.SAVE_FAILED))
     }
 
+    /**
+     * Removes what [ProfileRetention.plan] drops from [record], inside the caller's transaction, and proves the result:
+     * the same versions and events minus the dropped ones and the new mark, re-read and validated. Throws on any
+     * difference, so the caller's transaction never commits a half-pruned store.
+     */
+    private fun keepCurrentOnly(db: SQLiteDatabase, record: ProfileRecord): ProfileRecord {
+        val retention = ProfileRetention.plan(record)
+        if (!retention.prunes && retention.mark == record.mark) return record
+        pruneHook?.invoke(db)
+        ClinicalProfileRows.applyRetention(db, retention)
+        val kept = checkNotNull((ClinicalProfileRows.readRecord(db) as? ProfileRecordRead.Loaded)?.record)
+        val versions = (record.history as ProfileHistory.Loaded).versions.filter { it.version !in retention.droppedVersions }
+        check(kept.mark == retention.mark && (kept.history as ProfileHistory.Loaded).versions == versions &&
+            kept.events == record.events.filter { it.seq !in retention.droppedEvents })
+        return kept
+    }
+
     /** A storage trigger that fired despite the shared policy reports its own stable code. */
     private fun storageTrigger(failure: RuntimeException): ProfileFailure? = (failure as? SQLiteConstraintException)?.message
         ?.let { message -> ProfileFailure.entries.firstOrNull { it.name.startsWith("CONFIRMATION_") && message.contains(it.code) } }
@@ -164,9 +197,15 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
 
     override fun close() = helper.close()
 
+    /**
+     * Test seam only: runs inside the save or migration transaction right before the planned removal, so device tests
+     * can make it fail and prove the rollback. Always null in the app.
+     */
+    @Volatile internal var pruneHook: ((SQLiteDatabase) -> Unit)? = null
+
     internal companion object {
         const val DATABASE_NAME = "clinical-profile.db"
-        const val SCHEMA_VERSION = ClinicalProfileSchema.V4
+        const val SCHEMA_VERSION = ClinicalProfileSchema.V5
     }
 }
 

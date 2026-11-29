@@ -76,16 +76,63 @@ versión a la vista.
 Cada cálculo registrado con una dosis anotada guarda su propia copia completa
 de los valores usados (`CalculationAudit`: la petición canónica del motor, con
 ratio, ISF, objetivo, límites, reglas nutricionales, techo e intervalo). Por
-eso las copias antiguas de los ajustes no hacen falta para la auditoría y se
-eliminarán: el almacenamiento conservará solo los ajustes actuales y su estado
-de uso. Requiere una migración de la base de datos (hoy los disparadores
-impiden borrar versiones) con sus pruebas, y se entrega en un cambio aparte.
-Hasta entonces las copias siguen guardándose por dentro y nunca se muestran.
+eso las copias antiguas de los ajustes no hacen falta para la auditoría y no se
+conservan: el almacenamiento guarda solo los ajustes actuales y su estado de
+uso. Implementado así:
 
-Limitación conocida a resolver en ese cambio: el registro de auditoría guarda
-el resultado del IOB y su huella, pero no la curva ni la DIA usadas en texto.
-Se añadirán al registro antes de borrar las copias, para que una dosis
-anotada siga explicándose sola.
+- **Registro de la dosis autoexplicativo.** Desde el códec de resultado
+  `bolus-ai-next/calculation-audit-result/v2`, el registro de una dosis anotada
+  también nombra la acción de la insulina de la petición de IOB: versión y
+  huella de los ajustes, si estaban en uso, curva, DIA en horas y pico en
+  minutos (o la causa por la que no estaban disponibles), y la cobertura del
+  historial de dosis. `CalculationAudit` comprueba que la huella de la petición
+  de IOB coincide con la del resultado (fallo estable
+  `calculation_audit.iob_request_does_not_match_iob_result`). Los registros v1
+  ya guardados no se reescriben; nada los interpreta, solo se conservan.
+- **Regla de conservación** (`ProfileRetention.plan`, función pura del módulo
+  común con pruebas): tras cada guardado se conserva la última versión y los
+  eventos desde el menor número S tal que ningún evento desde S nombra una
+  versión eliminada ni revoca un evento anterior a S (punto fijo). Caso heredado
+  de las restauraciones anteriores: si la última versión, u otra conservada,
+  nombra un origen restaurado, se conserva todo desde ese origen hasta la
+  última, para que ninguna referencia apunte a una fila borrada; el siguiente
+  guardado ya no lo necesita.
+- **Marca de conservación.** `ProfileRecord` valida el historial desde la versión
+  más antigua conservada (validada sin anterior) y los eventos contiguos desde
+  la marca. La marca (`RetentionMark`: versión más antigua conservada y último
+  evento eliminado) se guarda en una fila propia, solo sube y prueba que no
+  falta nada en ningún extremo. Los números de versión nunca se reutilizan
+  (siguiente = última + 1) y los de evento tampoco: el siguiente es el mayor
+  número usado alguna vez + 1, aunque se haya borrado. Reutilizarlos permitiría
+  que una retirada pendiente, decidida sobre la confirmación n.º k ya borrada,
+  coincidiera con otra confirmación posterior con el mismo número.
+- **Base de datos v5** (`clinical-profile.db`). Tabla `profile_retention` con una
+  única fila que empieza en (1, 0) y solo puede subir, nunca por encima de la
+  última versión ni del mayor número de evento. Los disparadores que abortaban
+  todo `DELETE` se sustituyen por otros que solo permiten borrar filas por
+  debajo de la marca y nunca las de la última versión ni sus eventos (ni las
+  retiradas de una confirmación suya); el de orden contiguo cuenta desde la
+  marca. Todos los disparadores de `UPDATE` se mantienen: ninguna fila se
+  reescribe.
+- **Guardar.** En la misma transacción exclusiva: insertar la versión, releer,
+  aplicar el plan (primero la marca, luego eventos del más reciente al más
+  antiguo y después franjas, límites, curva y versión) y releer y validar el
+  resultado. Cualquier fallo revierte el guardado completo; nunca queda un
+  almacenamiento a medio borrar.
+- **Migración v1–v4 → v5.** Crea los objetos nuevos, verifica el esquema por
+  definición y, una sola vez y solo si versiones y eventos forman un registro
+  válido, aplica el mismo plan en la transacción de la migración. Un registro
+  que no se puede demostrar se deja tal cual y sigue fallando con su motivo.
+- **Operaciones pendientes.** Una operación sobre los ajustes actuales siempre
+  se resuelve por su identidad, porque sus eventos nunca se borran. Si un
+  guardado posterior eliminó el evento que habría sido, ya no se puede saber si
+  se registró ni importa para el estado actual: se descarta sin anunciar éxito
+  ni fallo (`PendingResolution.Superseded`). Un reintento idéntico de un
+  guardado devuelve la versión registrada mientras sea la última; si otro
+  guardado la sustituyó, es un conflicto (`profile.storage.revision_conflict`)
+  y no escribe nada.
+- Una restauración de una versión ya eliminada se rechaza
+  (`profile.storage.invalid_record`); la pantalla no la ofrece desde este ADR.
 
 ## Lo que no cambia
 
@@ -93,9 +140,18 @@ anotada siga explicándose sola.
   paso del cálculo que lo necesita (AGENTS.md §3).
 - «En uso» no es aprobación clínica ni autoridad de tratamiento: el cálculo
   sigue siendo de prueba y con validación pendiente.
-- Los registros ya guardados (versiones y confirmaciones) no se reescriben.
+- Ninguna fila guardada se reescribe; las versiones y eventos que la regla de
+  conservación descarta se borran enteros, nunca se modifican.
 
 ## Pruebas
+
+Conservación de copias: pruebas comunes de `ProfileRetention`, de historiales
+recortados (válido, hueco, extremo que falta, origen restaurado o retirada que
+apuntan a algo borrado) y de los consumidores de números de versión y evento
+(`ProfileRetentionTest`); prueba JVM del registro de auditoría v2; pruebas de
+dispositivo de la migración desde v1, v2, v3 y v4, del guardado que recorta,
+de los disparadores, de la reversión ante un fallo al borrar, del reintento
+idéntico y de las operaciones pendientes (`ClinicalProfileRetentionDeviceTest`).
 
 Pruebas de dispositivo del formulario: guardar pone en uso, incompleto se
 guarda sin ponerse en uso, descartar devuelve lo guardado, doble pulsación

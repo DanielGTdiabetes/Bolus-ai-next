@@ -166,7 +166,6 @@ class ProfileVersioningTest {
         val v1 = profiles.saved(profiles.newProfile().with(content()))
         val v2 = profiles.saved(edit { content(ratio = entered("12")) })
         val cases = listOf(
-            listOf(v2),
             listOf(v1, v2, v2),
             listOf(v1, v2.copy(version = 3)),
             listOf(v1, ProfileVersion(2, v1.content, v1.contentSha256, ProfileOrigin.MANUAL, null, 1, "w")),
@@ -177,6 +176,9 @@ class ProfileVersioningTest {
         }
         repository.versions.clear(); repository.versions.addAll(listOf(v2, v1))
         assertEquals(listOf(v2, v1), profiles.loaded().versions)
+        // ADR 0034: a history may start at the oldest kept version; the record proves which one that is (ProfileRetentionTest).
+        assertEquals(listOf(v2), ProfileHistory.Loaded(listOf(v2)).versions)
+        assertEquals(ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD), ProfileRecord.validate(listOf(v2), emptyList()))
     }
 
     @Test fun editorStateDoesNotAcceptImpossibleProvenance() {

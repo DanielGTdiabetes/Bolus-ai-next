@@ -11,9 +11,9 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * ADR 0027 on SQLite: `clinical-profile.db` v4 stores the insulin curve of content schema 3; DIA and peak use
- * `profile_limits`. Migrations from v1, v2 and v3 keep every row, fingerprint and confirmation and fill in no curve,
- * DIA or peak. Synthetic isolated files only.
+ * ADR 0027 on SQLite: `clinical-profile.db` (v4, now v5) stores the insulin curve of content schema 3; DIA and peak use
+ * `profile_limits`. Migrations from v1, v2 and v3 keep the latest version with its rows, fingerprint and confirmation
+ * (ADR 0034 removes the older copies) and fill in no curve, DIA or peak. Synthetic isolated files only.
  */
 @RunWith(AndroidJUnit4::class)
 class ClinicalProfileInsulinActionDeviceTest {
@@ -90,7 +90,7 @@ class ClinicalProfileInsulinActionDeviceTest {
         return versions
     }
 
-    @Test fun migrationsFromV1V2AndV3KeepRowsAndConfirmationAndFillInNoAction() {
+    @Test fun migrationsFromV1V2AndV3KeepTheLatestRowsAndConfirmationAndFillInNoAction() {
         listOf(
             Triple(ClinicalProfileSchema.SCHEMA_V1, ClinicalProfileSchema.V1, listOf(schemaOne(), schemaOne("12"))),
             Triple(ClinicalProfileSchema.SCHEMA_V2, ClinicalProfileSchema.V2, listOf(schemaOne(), schemaOne("12"))),
@@ -99,17 +99,17 @@ class ClinicalProfileInsulinActionDeviceTest {
             withDatabase { name ->
                 val versions = olderFile(name, statements, version, bodies)
                 SqliteClinicalProfileRepository(context, name).use { repository ->
-                    assertEquals(ProfileRead.Loaded(versions), repository.readVersions())
+                    assertEquals(ProfileRead.Loaded(listOf(versions.last())), repository.readVersions())
                     val state = ProfileGateState.of(repository.readRecord(), AndroidTimeZoneRules) as ProfileGateState.Evaluated
                     assertEquals(version >= ClinicalProfileSchema.V2, state.confirmation is VersionConfirmation.Active)
                     assertNull(state.latest.content.insulinCurve)
                     assertNull(state.latest.content.limit(ProfileLimit.INSULIN_DIA))
                     assertNull(state.latest.content.limit(ProfileLimit.INSULIN_PEAK))
                 }
-                assertEquals(ClinicalProfileSchema.V4, userVersion(name))
+                assertEquals(ClinicalProfileSchema.V5, userVersion(name))
                 assertEquals(emptyList<String>(), curveRows(name))
                 assertEquals(emptyList<String>(), actionLimitRows(name))
-                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V4) }
+                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V5) }
             }
         }
     }
@@ -123,8 +123,8 @@ class ClinicalProfileInsulinActionDeviceTest {
         assertEquals(listOf("2:insulin_dia:5", "2:insulin_peak:NULL"), actionLimitRows(name))
         SqliteClinicalProfileRepository(context, name).use { repository ->
             val read = (repository.readVersions() as ProfileRead.Loaded).versions.sortedBy { it.version }
-            assertEquals(saved, read.last())
-            assertNull(read.first().content.insulinCurve)
+            // ADR 0034: the schema 2 version went with the save; only the declared action is kept.
+            assertEquals(listOf(saved), read)
             val next = (read.last().content.edited(SegmentOperation.SetValue(ProfileParameter.CARB_RATIO,
                 SegmentRef(0, ProfileCatalog.MINUTES_PER_DAY), entered("11"))) as ProfileEdit.Changed).content
             val v3 = (repository.save(ProfileWrite(2, next, ProfileOrigin.MANUAL, null), 3, writer) as ProfileSave.Saved).version
@@ -137,10 +137,10 @@ class ClinicalProfileInsulinActionDeviceTest {
             val v4 = (repository.save(ProfileWrite(3, cleared, ProfileOrigin.MANUAL, null), 5, writer) as ProfileSave.Saved).version
             assertEquals(Setting.NotConfigured, v4.content.insulinCurve)
         }
-        assertEquals(listOf("2:fiasp", "3:fiasp", "4:NULL"), curveRows(name))
+        assertEquals(listOf("4:NULL"), curveRows(name))
     }
 
-    @Test fun curveRowsAreAppendOnlyAndOnlyForTheLatestVersion() = withDatabase { name ->
+    @Test fun curveRowsAreNeverRewrittenAndOnlyForTheLatestVersion() = withDatabase { name ->
         SqliteClinicalProfileRepository(context, name).use {
             it.save(ProfileWrite(0, action(), ProfileOrigin.MANUAL, null), 1, writer)
             it.save(ProfileWrite(1, action(curve = Setting.Declared(InsulinCurveCode.WALSH), peak = entered("75")),
@@ -149,12 +149,12 @@ class ClinicalProfileInsulinActionDeviceTest {
         raw(name) { db ->
             listOf(
                 "UPDATE profile_insulin_curve SET curve = 'linear' WHERE version = 2",
-                "DELETE FROM profile_insulin_curve WHERE version = 1",
+                "DELETE FROM profile_insulin_curve WHERE version = 2",
                 "INSERT INTO profile_insulin_curve(version, curve) VALUES (1, 'walsh')",
                 "INSERT INTO profile_insulin_curve(version, curve) VALUES (2, 'walsh')",
             ).forEach { sql -> assertThrows(SQLiteConstraintException::class.java) { db.execSQL(sql) } }
         }
-        assertEquals(listOf("1:fiasp", "2:walsh"), curveRows(name))
+        assertEquals(listOf("2:walsh"), curveRows(name))
     }
 
     @Test fun tamperedCurveRowsFailClosedOnRead() {
@@ -164,12 +164,12 @@ class ClinicalProfileInsulinActionDeviceTest {
                 it.save(ProfileWrite(1, action(), ProfileOrigin.MANUAL, null), 2, writer)
             }
             raw(name) { db ->
-                (ClinicalProfileSchema.V3_ADDITIONS + ClinicalProfileSchema.V4_ADDITIONS)
-                    .filter { it.startsWith("CREATE TRIGGER ") }
-                    .forEach { db.execSQL("DROP TRIGGER ${it.removePrefix("CREATE TRIGGER ").substringBefore(' ')}") }
+                val triggers = ClinicalProfileSchema.SCHEMA_V5.filter {
+                    it.startsWith("CREATE TRIGGER ") && (it.contains(" ON profile_limits ") || it.contains(" ON profile_insulin_curve "))
+                }
+                triggers.forEach { db.execSQL("DROP TRIGGER ${it.removePrefix("CREATE TRIGGER ").substringBefore(' ')}") }
                 change(db)
-                (ClinicalProfileSchema.V3_ADDITIONS + ClinicalProfileSchema.V4_ADDITIONS)
-                    .filter { it.startsWith("CREATE TRIGGER ") }.forEach(db::execSQL)
+                triggers.forEach(db::execSQL)
             }
             SqliteClinicalProfileRepository(context, name).use {
                 assertEquals(ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD), it.readRecord())
@@ -183,7 +183,7 @@ class ClinicalProfileInsulinActionDeviceTest {
         // A schema 3 version without its curve row or without one of its action fields.
         tampered { it.execSQL("DELETE FROM profile_insulin_curve WHERE version = 2") }
         tampered { it.execSQL("DELETE FROM profile_limits WHERE version = 2 AND limit_code = 'insulin_peak'") }
-        // A schema 2 version may not hold a curve: it is never backfilled.
+        // A curve row of a version that is not stored (ADR 0034 removed version 1) is corruption, never ignored.
         tampered { it.execSQL("INSERT INTO profile_insulin_curve(version, curve) VALUES (1, 'fiasp')") }
         // Unknown curve and a fractional peak.
         tampered { it.execSQL("UPDATE profile_insulin_curve SET curve = 'exponential' WHERE version = 2") }

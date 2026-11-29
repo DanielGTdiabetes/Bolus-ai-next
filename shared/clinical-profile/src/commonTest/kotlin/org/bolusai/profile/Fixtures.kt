@@ -19,10 +19,15 @@ internal fun content(
     ParameterSchedule.allDay(ProfileParameter.GLUCOSE_TARGET, target),
 ))
 
-/** Mirrors the SQLite adapter: the shared policies decide after validating everything, this fake only appends. */
-internal class MemoryProfileRepository : ClinicalProfileRepository {
+/**
+ * Mirrors the SQLite adapter: the shared policies decide after validating everything. With [prunes] it also removes
+ * what [ProfileRetention.plan] drops after each save, as the adapter does since ADR 0034; without it, it only appends,
+ * so tests of the policies can build longer histories.
+ */
+internal class MemoryProfileRepository(private val prunes: Boolean = false) : ClinicalProfileRepository {
     val versions = mutableListOf<ProfileVersion>()
     val events = mutableListOf<ConfirmationEvent>()
+    var mark = RetentionMark.NOTHING_PRUNED
     var reads = 0
     var writes = 0
     var failNextSave = false
@@ -31,7 +36,7 @@ internal class MemoryProfileRepository : ClinicalProfileRepository {
     /** The next confirmation insert commits but the caller never receives the answer. */
     var loseNextResponse = false
 
-    private fun record(): ProfileRecordRead = ProfileRecord.validate(versions.toList(), events.toList())
+    private fun record(): ProfileRecordRead = ProfileRecord.validate(versions.toList(), events.toList(), mark)
 
     override fun readVersions(): ProfileRead {
         reads++
@@ -53,7 +58,17 @@ internal class MemoryProfileRepository : ClinicalProfileRepository {
             versions.firstOrNull { it.version == write.baseVersion + 1 },
             write.restoredFrom?.let { number -> versions.firstOrNull { it.version == number } })
         return when (decision) {
-            is ProfileWriteDecision.Insert -> { versions.add(decision.version); ProfileSave.Saved(decision.version) }
+            is ProfileWriteDecision.Insert -> {
+                versions.add(decision.version)
+                if (prunes) {
+                    val retention = ProfileRetention.plan((record() as ProfileRecordRead.Loaded).record)
+                    events.removeAll { it.seq in retention.droppedEvents }
+                    versions.removeAll { it.version in retention.droppedVersions }
+                    mark = retention.mark
+                    check(record() is ProfileRecordRead.Loaded)
+                }
+                ProfileSave.Saved(decision.version)
+            }
             is ProfileWriteDecision.Existing -> ProfileSave.Saved(decision.version)
             is ProfileWriteDecision.Reject -> ProfileSave.Failed(decision.reason)
         }

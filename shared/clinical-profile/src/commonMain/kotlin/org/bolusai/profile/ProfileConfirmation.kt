@@ -115,17 +115,29 @@ sealed interface ProfileRecordRead {
 /**
  * Versions and confirmation events read together and proven consistent (ADR 0014, section 4.5). It can only be built
  * by [validate], so every consumer, including an idempotent retry, works on a history that was fully validated first.
+ * Since ADR 0034 it holds only what earlier saves kept: [mark] says what they removed.
  */
 class ProfileRecord private constructor(
     /** [ProfileHistory.Missing] or [ProfileHistory.Loaded]; never [ProfileHistory.Failed]. */
     val history: ProfileHistory,
-    /** Every event in [ConfirmationEvent.seq] order, contiguous from 1. */
+    /** Every kept event in [ConfirmationEvent.seq] order, contiguous from [RetentionMark.eventsPrunedThrough] + 1. */
     val events: List<ConfirmationEvent>,
+    /** What earlier saves removed; [RetentionMark.NOTHING_PRUNED] when nothing was. */
+    val mark: RetentionMark,
 ) {
     val latest: ProfileVersion? get() = (history as? ProfileHistory.Loaded)?.latest
-    val lastEventSeq: Long get() = events.lastOrNull()?.seq ?: 0
 
-    fun event(seq: Long): ConfirmationEvent? = if (seq in 1..events.size.toLong()) events[(seq - 1).toInt()] else null
+    /**
+     * The highest sequence number ever recorded, including removed events: the next event is always this + 1, so a
+     * sequence number is never reused and an old pending revocation can never match a different confirmation.
+     */
+    val lastEventSeq: Long get() = events.lastOrNull()?.seq ?: mark.eventsPrunedThrough
+
+    /** The kept event with [seq]; null when it never existed or was removed. */
+    fun event(seq: Long): ConfirmationEvent? {
+        val index = seq - mark.eventsPrunedThrough - 1
+        return if (index >= 0 && index < events.size) events[index.toInt()] else null
+    }
     fun eventByOperation(id: OperationId): ConfirmationEvent? = events.firstOrNull { it.operationId == id }
     fun revocationOf(confirmationSeq: Long): ConfirmationEvent? =
         events.firstOrNull { it.kind == ConfirmationEventKind.REVOKE && it.revokesSeq == confirmationSeq }
@@ -146,34 +158,54 @@ class ProfileRecord private constructor(
             }
         }.orEmpty()
 
-    override fun equals(other: Any?): Boolean = other is ProfileRecord && other.history == history && other.events == events
-    override fun hashCode(): Int = 31 * history.hashCode() + events.hashCode()
-    override fun toString(): String = "ProfileRecord(history=$history, events=$events)"
+    override fun equals(other: Any?): Boolean =
+        other is ProfileRecord && other.history == history && other.events == events && other.mark == mark
+    override fun hashCode(): Int = 31 * (31 * history.hashCode() + events.hashCode()) + mark.hashCode()
+    override fun toString(): String = "ProfileRecord(history=$history, events=$events, mark=$mark)"
 
     companion object {
         /**
          * Validates [versions] as ADR 0012 does and then every event in seq order. Any failure fails the whole record:
          * an unknown contract is [ProfileFailure.UNSUPPORTED_SCHEMA], anything else [ProfileFailure.INVALID_RECORD].
          * A record that cannot be proven is never shown as "unconfirmed".
+         *
+         * [mark] is the stored record of what earlier saves removed (ADR 0034). The oldest version must be exactly
+         * [RetentionMark.oldestKeptVersion] and the events must start exactly after
+         * [RetentionMark.eventsPrunedThrough], so a missing row at either end is detected as well as a gap. The
+         * default is the strictest mark: a store that removes nothing proves its history from version 1 and event 1.
          */
-        fun validate(versions: List<ProfileVersion>, events: List<ConfirmationEvent>): ProfileRecordRead {
+        fun validate(
+            versions: List<ProfileVersion>,
+            events: List<ConfirmationEvent>,
+            mark: RetentionMark = RetentionMark.NOTHING_PRUNED,
+        ): ProfileRecordRead {
             val history = if (versions.isEmpty()) ProfileHistory.Missing else try {
                 ProfileHistory.Loaded(versions.sortedByDescending { it.version })
             } catch (_: IllegalArgumentException) {
                 return ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD)
             }
+            // Removing never reaches the latest version: a mark without any version cannot come from a real store.
+            val oldest = (history as? ProfileHistory.Loaded)?.oldest?.version
+            if (oldest == null && mark != RetentionMark.NOTHING_PRUNED) return ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD)
+            if (oldest != null && oldest != mark.oldestKeptVersion) return ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD)
             if (events.any { !ConfirmationContract.isKnown(it.contractVersion) }) {
                 return ProfileRecordRead.Failed(ProfileFailure.UNSUPPORTED_SCHEMA)
             }
             val ordered = events.sortedBy { it.seq }
-            if (!eventsAreConsistent(history as? ProfileHistory.Loaded, ordered)) {
+            if (!eventsAreConsistent(history as? ProfileHistory.Loaded, ordered, mark.eventsPrunedThrough)) {
                 return ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD)
             }
-            return ProfileRecordRead.Loaded(ProfileRecord(history, ordered))
+            return ProfileRecordRead.Loaded(ProfileRecord(history, ordered, mark))
         }
 
-        private fun eventsAreConsistent(history: ProfileHistory.Loaded?, events: List<ConfirmationEvent>): Boolean {
-            if (events.map { it.seq } != (1L..events.size.toLong()).toList()) return false
+        /**
+         * Kept events are contiguous from [prunedThrough] + 1. Every confirmation names a kept version with its exact
+         * fingerprint and every revocation a kept confirmation: a reference to something removed is invalid, never
+         * ignored.
+         */
+        private fun eventsAreConsistent(history: ProfileHistory.Loaded?, events: List<ConfirmationEvent>,
+                                        prunedThrough: Long): Boolean {
+            if (events.map { it.seq } != (prunedThrough + 1..prunedThrough + events.size).toList()) return false
             if (events.map { it.operationId }.toSet().size != events.size) return false
             val activeByVersion = mutableMapOf<Long, Long>()
             val revoked = mutableSetOf<Long>()
@@ -190,7 +222,8 @@ class ProfileRecord private constructor(
                     }
                     ConfirmationEventKind.REVOKE -> {
                         val targetSeq = event.revokesSeq ?: return false
-                        val target = events.getOrNull((targetSeq - 1).toInt()) ?: return false
+                        if (targetSeq <= prunedThrough) return false
+                        val target = events.getOrNull((targetSeq - prunedThrough - 1).toInt()) ?: return false
                         if (target.kind != ConfirmationEventKind.CONFIRM || target.seq >= event.seq) return false
                         if (!revoked.add(targetSeq)) return false
                         val targetVersion = target.profileVersion ?: return false

@@ -9,7 +9,7 @@ import org.bolusai.profile.*
 internal class UnsupportedProfileSchema : RuntimeException()
 
 /**
- * Strict row codec of `clinical-profile.db` v4, shared by the adapter and the migration. Any unexpected storage type,
+ * Strict row codec of `clinical-profile.db` v5, shared by the adapter and the migration. Any unexpected storage type,
  * unknown code or impossible value throws; nothing is coerced or defaulted. Limit rows exist only for content schemas
  * that define limits (ADR 0025): a schema 1 version with a limit row, or a schema 2 version missing one, is corrupt.
  * Exactly one curve row exists for each content schema 3 version and none for earlier ones (ADR 0027).
@@ -158,8 +158,45 @@ internal object ClinicalProfileRows {
             }
         }
 
-    /** Versions and events from the caller's transaction, validated together (ADR 0014, section 4.5). */
-    fun readRecord(db: SQLiteDatabase): ProfileRecordRead = ProfileRecord.validate(readVersions(db), readEvents(db))
+    /** The single retention row of v5 (ADR 0034); a missing, extra or malformed row is corruption. */
+    fun readMark(db: SQLiteDatabase): RetentionMark =
+        db.rawQuery("SELECT * FROM profile_retention", null).use { cursor ->
+            require(cursor.moveToFirst())
+            val mark = RetentionMark(requireNotNull(cursor.integer("oldest_kept_version")),
+                requireNotNull(cursor.integer("events_pruned_through")))
+            require(cursor.integer("id") == 1L && !cursor.moveToNext())
+            mark
+        }
+
+    /** Versions, events and the retention mark from the caller's transaction, validated together (ADR 0014, 4.5). */
+    fun readRecord(db: SQLiteDatabase): ProfileRecordRead =
+        ProfileRecord.validate(readVersions(db), readEvents(db), readMark(db))
+
+    /**
+     * Applies [retention] inside the caller's transaction (ADR 0034): raises the mark first, because the v5 delete
+     * triggers only allow rows the mark has passed, then deletes events newest first (a revocation before the
+     * confirmation it revokes) and then each removed version's segments, limits and curve before the version itself,
+     * newest first. Every statement must remove exactly the expected rows; anything else throws and rolls back.
+     */
+    fun applyRetention(db: SQLiteDatabase, retention: RetentionPlan) {
+        val mark = retention.mark
+        db.compileStatement("UPDATE profile_retention SET oldest_kept_version = ?, events_pruned_through = ? WHERE id = 1")
+            .use { statement ->
+                statement.bindLong(1, mark.oldestKeptVersion)
+                statement.bindLong(2, mark.eventsPrunedThrough)
+                check(statement.executeUpdateDelete() == 1)
+            }
+        retention.droppedEvents.forEach { seq ->
+            check(db.delete("profile_confirmation_events", "seq = ?", arrayOf(seq.toString())) == 1)
+        }
+        retention.droppedVersions.forEach { number ->
+            val version = arrayOf(number.toString())
+            check(db.delete("profile_segments", "version = ?", version) > 0)
+            db.delete("profile_limits", "version = ?", version)
+            db.delete("profile_insulin_curve", "version = ?", version)
+            check(db.delete("profile_versions", "version = ?", version) == 1)
+        }
+    }
 
     private fun Cursor.text(key: String): String? = getColumnIndexOrThrow(key).let { index ->
         when (getType(index)) {

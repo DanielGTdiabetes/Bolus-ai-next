@@ -137,6 +137,13 @@ sealed interface PendingResolution {
 
     /** Nothing changed: the review stays open and may retry with the same operation identity. */
     data class Open(override val state: ProfileGateState) : PendingResolution
+
+    /**
+     * ADR 0034: the operation concerned settings that a later save replaced and removed together with their events.
+     * Whether it was recorded can no longer be proven and does not change the current state, so neither success nor
+     * failure is claimed: the pending operation is discarded and [state] shows what is true now.
+     */
+    data class Superseded(override val state: ProfileGateState) : PendingResolution
 }
 
 object PendingConfirmations {
@@ -151,6 +158,9 @@ object PendingConfirmations {
             return if (stored.sameIntention(pending)) PendingResolution.Recorded(stored, state)
             else PendingResolution.Closed(ProfileFailure.CONFIRMATION_OPERATION_MISMATCH, state)
         }
+        // 1b. The event it would have become was removed by a later save (ADR 0034): unknowable, and only ever about
+        // settings that are no longer kept. An operation about the current settings always has a slot above the mark.
+        if (pending.observedEventSeq < record.mark.eventsPrunedThrough) return PendingResolution.Superseded(state)
         // 2. Not recorded: only now compare what was reviewed with what is stored.
         val latest = record.latest
         when (pending) {

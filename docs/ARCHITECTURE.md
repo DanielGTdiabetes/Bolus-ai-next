@@ -95,7 +95,9 @@ SQLite v3 registra `restored_from` sin reescribir revisiones
 `shared/clinical-profile` define contenido, catálogo, decimal canónico, huella
 SHA-256, reglas de transición, política de escritura y casos de uso. Android lo
 persiste en `clinical-profile.db`, independiente de `meal-drafts.db`, con
-versiones append-only protegidas por triggers. Cada versión lleva su unidad de
+versiones que nunca se reescriben, protegidas por triggers. Desde el ADR 0034
+cada guardado conserva solo la versión nueva y los eventos sobre ella
+(`ProfileRetention`, marca `RetentionMark`). Cada versión lleva su unidad de
 glucosa junto a sus valores. Ni el motor ni `ReadOverview` dependen del módulo, y
 `verify.ps1` lo comprueba. Véase el [ADR 0012](adr/0012-local-clinical-profile.md).
 
@@ -103,11 +105,12 @@ La confirmación de datos (ADR 0014) vive en el mismo módulo: completitud
 estructural, eventos `confirm`/`revoke` append-only fuera de la huella,
 validación conjunta de versiones y eventos (`ProfileRecord`), política común y
 estado en cuatro dimensiones con elegibilidad clínica siempre bloqueada. El
-adaptador Android usa `clinical-profile.db` v4 (tabla `profile_limits` del
-ADR 0025, que desde el ADR 0027 guarda también DIA y pico, y tabla
-`profile_insulin_curve` del ADR 0027), verifica el esquema por definición al
-abrir y al migrar desde v1, v2 o v3, y evalúa la política en una
-transacción exclusiva. La pantalla de Ajustes → Cálculo presenta esos estados y
+adaptador Android usa `clinical-profile.db` v5 (tabla `profile_limits` del
+ADR 0025, que desde el ADR 0027 guarda también DIA y pico, tabla
+`profile_insulin_curve` del ADR 0027 y tabla `profile_retention` del
+ADR 0034), verifica el esquema por definición al abrir y al migrar desde v1,
+v2, v3 o v4, y evalúa la política y la conservación en una transacción
+exclusiva. La pantalla de Ajustes → Cálculo presenta esos estados y
 llama a los casos de uso (`readState`, `confirmRequest`, `revokeRequest`,
 `record`, `resolvePending`); no decide reglas ni abre SQLite. Bolo muestra un
 texto fijo sobre el perfil. Desde el ADR 0017 sus detalles técnicos muestran el

@@ -21,6 +21,7 @@ import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.Warnings
 import org.bolusai.engine.candidate.WarsawStrategy
 import org.bolusai.engine.iob.IobOutcome
+import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
 import org.bolusai.next.application.IobChoice
 import org.bolusai.next.R
@@ -51,6 +52,9 @@ internal class TestCalculationModel : ViewModel() {
     /** The candidate IOB the result used, when the form takes the IOB from the dose history (ADR 0028). */
     var iob: IobResult? = null
         private set
+    /** The exact request [iob] was computed from; the audit record names its insulin action (ADR 0034). */
+    var iobRequest: IobRequest? = null
+        private set
     var invalidated = false
         private set
     private var dependencies: TestCalculationDependencies? = null
@@ -62,6 +66,7 @@ internal class TestCalculationModel : ViewModel() {
         result = null
         request = null
         iob = null
+        iobRequest = null
         calculatedAtEpochMs = null
     }
 
@@ -70,15 +75,17 @@ internal class TestCalculationModel : ViewModel() {
         result = null
         request = null
         iob = null
+        iobRequest = null
         calculatedAtEpochMs = null
         dependencies = null
     }
 
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
-              request: CandidateRequest? = null) {
+              request: CandidateRequest? = null, iobRequest: IobRequest? = null) {
         this.result = result
         this.request = request
         this.iob = iob
+        this.iobRequest = iobRequest
         this.dependencies = dependencies
         calculatedAtEpochMs = atEpochMs
         invalidated = false
@@ -90,6 +97,7 @@ internal class TestCalculationModel : ViewModel() {
         result = null
         request = null
         iob = null
+        iobRequest = null
         calculatedAtEpochMs = null
         dependencies = null
         invalidated = true

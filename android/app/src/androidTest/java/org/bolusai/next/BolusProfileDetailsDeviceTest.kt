@@ -265,7 +265,8 @@ class BolusProfileDetailsDeviceTest {
         save(2, content(sensitivity = entered("45")))
         launch().use { scenario ->
             openBolus(scenario)
-            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing, profile.confirmation.superseded]")
+            // ADR 0034: saving removes the earlier version with its confirmation, so nothing is left to be superseded.
+            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
         }
         assertEquals(0, writes())
     }

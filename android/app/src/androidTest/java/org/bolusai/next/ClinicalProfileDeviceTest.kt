@@ -250,8 +250,9 @@ class ClinicalProfileDeviceTest {
                 assertNull(viewOrNull(it, "profile:limits:not_in_schema"))
             }
         }
-        val (v1, v2) = stored()
-        ProfileLimit.entries.forEach { assertNull(v1.content.limit(it)) }
+        // ADR 0034: only the saved settings are kept; the earlier copy went with the save.
+        val v2 = stored().single()
+        assertEquals(2L, v2.version)
         assertEquals(2, v2.content.schemaVersion)
         assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
         assertEquals(ProfileValue.Entered(CanonicalDecimal("8")), v2.content.limit(ProfileLimit.MAX_BOLUS))
@@ -297,9 +298,9 @@ class ClinicalProfileDeviceTest {
                 assertNull(viewOrNull(it, "profile:action:not_in_schema"))
             }
         }
-        val (v1, v2) = stored()
-        assertNull(v1.content.insulinCurve)
-        assertNull(v1.content.limit(ProfileLimit.INSULIN_DIA))
+        // ADR 0034: only the saved settings are kept; the earlier copy went with the save.
+        val v2 = stored().single()
+        assertEquals(2L, v2.version)
         assertEquals(3, v2.content.schemaVersion)
         assertEquals(Setting.Declared(InsulinCurveCode.WALSH), v2.content.insulinCurve)
         assertEquals(ProfileValue.Entered(CanonicalDecimal("4.5")), v2.content.limit(ProfileLimit.INSULIN_DIA))
@@ -349,14 +350,14 @@ class ClinicalProfileDeviceTest {
             gate(scenario, R.string.profile_form_incomplete)
             awaitView(scenario, "profile:value:glucose_target@0-1440", "6.1")
         }
-        val versions = stored()
-        assertEquals(v1, versions[0])
-        assertEquals(listOf(mgdl, mmol, mmol), versions.map { it.content.glucoseUnit })
-        assertFalse(versions[1].content.hasGlucoseDependentValues)
-        // Every version keeps the values of its own unit.
-        assertEquals(entered("110"), versions[0].content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
-        assertEquals(ProfileValue.NotConfigured, versions[1].content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
-        assertEquals(entered("6.1"), versions[2].content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
+        // ADR 0034: only the last save is kept. It holds the values typed in its own unit; none was converted.
+        val latest = stored().single()
+        assertEquals(3L, latest.version)
+        assertNotEquals(v1.contentSha256, latest.contentSha256)
+        assertEquals(mmol, latest.content.glucoseUnit)
+        assertEquals(entered("6.1"), latest.content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
+        assertEquals(ProfileValue.NotConfigured,
+            latest.content.schedule(ProfileParameter.INSULIN_SENSITIVITY).segments.single().value)
         assertTrue(events().isEmpty())
     }
 
@@ -372,8 +373,7 @@ class ClinicalProfileDeviceTest {
             gate(scenario, R.string.profile_status_conflict, ProfileFailure.CONFLICT.code)
             scenario.onActivity { assertEquals("12", text(it, "profile:value:carb_ratio@0-1440")) }
         }
-        assertEquals(listOf(1L, 2L), stored().map { it.version })
-        assertEquals(external, stored().last())
+        assertEquals(listOf(external), stored())
         // Nothing was put in use: neither the refused values nor the other writer's version.
         assertTrue(events().isEmpty())
     }
@@ -410,8 +410,9 @@ class ClinicalProfileDeviceTest {
             scenario.recreate()
             gate(scenario, R.string.profile_form_in_use)
         }
-        val (v1, v2) = stored()
-        assertEquals(entered("10"), v1.content.schedule(ProfileParameter.CARB_RATIO).segments.single().value)
+        // ADR 0034: the saved settings replace the earlier copy, which is not kept.
+        val v2 = stored().single()
+        assertEquals(2L, v2.version)
         assertEquals(entered("12"), v2.content.schedule(ProfileParameter.CARB_RATIO).segments.single().value)
         val confirmation = events().single()
         assertEquals(ConfirmationEventKind.CONFIRM, confirmation.kind)
@@ -453,9 +454,9 @@ class ClinicalProfileDeviceTest {
                 assertTrue(view(it, "profile:gate:gaps:0").isShown)
             }
         }
-        val versions = stored()
-        assertEquals(2, versions.size)
-        assertEquals(ProfileValue.NotConfigured, versions[1].content.schedule(ProfileParameter.INSULIN_SENSITIVITY).segments.single().value)
+        val saved = stored().single()
+        assertEquals(2L, saved.version)
+        assertEquals(ProfileValue.NotConfigured, saved.content.schedule(ProfileParameter.INSULIN_SENSITIVITY).segments.single().value)
         assertTrue(events().isEmpty())
     }
 
@@ -512,13 +513,14 @@ class ClinicalProfileDeviceTest {
             snapshot = model.snapshot()
             model.dispose()
         }
-        // Damage an older version, then recreate the editor from saved state as after process death. The trigger is
-        // recreated with its exact frozen text so the schema stays valid and the row validation is what fails.
+        // Damage the stored version (the only one kept, ADR 0034), then recreate the editor from saved state as after
+        // process death. The trigger is recreated with its exact frozen text so the schema stays valid and the row
+        // validation is what fails.
         android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null,
             android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.execSQL("DROP TRIGGER profile_segments_immutable_update")
-            db.execSQL("UPDATE profile_segments SET value = '9' WHERE version = 1 AND parameter = 'carb_ratio'")
-            db.execSQL(org.bolusai.next.profile.ClinicalProfileSchema.SCHEMA_V2.single {
+            db.execSQL("UPDATE profile_segments SET value = '9' WHERE version = 2 AND parameter = 'carb_ratio'")
+            db.execSQL(org.bolusai.next.profile.ClinicalProfileSchema.SCHEMA_V5.single {
                 it.startsWith("CREATE TRIGGER profile_segments_immutable_update ")
             })
         }
@@ -553,7 +555,7 @@ class ClinicalProfileDeviceTest {
             assertEquals(ProfileSave.Failed(ProfileFailure.INVALID_RECORD),
                 ClinicalProfiles(second, ProfileClock { 0 }, "test/restore", AndroidTimeZoneRules).save(editor))
         } finally { instrumentation.runOnMainSync { restored.dispose() } }
-        assertEquals(2L, storedVersionCount(name))
+        assertEquals(1L, storedVersionCount(name))
     }
 
     private fun storedVersionCount(file: String): Long =
@@ -727,9 +729,10 @@ class ClinicalProfileDeviceTest {
                 assertEquals("10", text(it, "profile:value:${key(ratio, 360, 1440)}"))
             }
         }
-        val versions = stored()
-        assertEquals(listOf(seg(0, 360, entered("10")), seg(360, 1440, entered("10"))), versions[1].content.schedule(ratio).segments)
-        assertNotEquals(versions[0].contentSha256, versions[1].contentSha256)
+        val saved = stored().single()
+        assertEquals(2L, saved.version)
+        assertEquals(listOf(seg(0, 360, entered("10")), seg(360, 1440, entered("10"))), saved.content.schedule(ratio).segments)
+        assertNotEquals(ProfileCodec.sha256(content()), saved.contentSha256)
     }
 
     @Test fun unitChangeKeepsEveryBoundaryClearsValuesAndMergesNothing() {
@@ -764,12 +767,12 @@ class ClinicalProfileDeviceTest {
                 assertNotNull(viewOrNull(it, "profile:segment:${key(isf, 720, 1440)}"))
             }
         }
-        val versions = stored()
-        assertEquals(v1, versions[0])
-        assertEquals(mmol, versions[1].content.glucoseUnit)
-        assertEquals(listOf(seg(0, 360), seg(360, 720), seg(720, 1440)), versions[1].content.schedule(isf).segments)
-        assertEquals(listOf(seg(0, 1440)), versions[1].content.schedule(target).segments)
-        assertEquals(first.schedule(ratio), versions[1].content.schedule(ratio))
+        val saved = stored().single()
+        assertEquals(v1.version + 1, saved.version)
+        assertEquals(mmol, saved.content.glucoseUnit)
+        assertEquals(listOf(seg(0, 360), seg(360, 720), seg(720, 1440)), saved.content.schedule(isf).segments)
+        assertEquals(listOf(seg(0, 1440)), saved.content.schedule(target).segments)
+        assertEquals(first.schedule(ratio), saved.content.schedule(ratio))
     }
 
     @Test fun recreationKeepsSegmentsPendingTextAndOpenPanel() {
@@ -855,7 +858,7 @@ class ClinicalProfileDeviceTest {
                 assertEquals("10", text(it, "profile:value:${key(ratio, 360, 1440)}"))
             }
         }
-        assertEquals(listOf(1L, 2L), stored().map { it.version })
+        assertEquals(listOf(2L), stored().map { it.version })
         assertEquals(listOf(seg(0, 1440, entered("15"))), stored().last().content.schedule(ratio).segments)
         assertTrue(events().isEmpty())
     }

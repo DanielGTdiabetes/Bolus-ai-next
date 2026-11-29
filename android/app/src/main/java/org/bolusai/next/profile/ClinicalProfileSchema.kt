@@ -13,6 +13,7 @@ internal object ClinicalProfileSchema {
     const val V2 = 2
     const val V3 = 3
     const val V4 = 4
+    const val V5 = 5
 
     internal class Mismatch(message: String) : RuntimeException(message)
 
@@ -163,6 +164,81 @@ internal object ClinicalProfileSchema {
 
     val SCHEMA_V4: List<String> = SCHEMA_V3 + V4_ADDITIONS
 
+    /**
+     * Triggers of v1 to v4 that v5 drops (ADR 0034): the delete triggers that aborted every DELETE, and the contiguity
+     * trigger that counted events from 1. Their replacements are in [V5_ADDITIONS]; every UPDATE and INSERT trigger stays.
+     */
+    val V5_DROPPED_TRIGGERS: List<String> = listOf(
+        "profile_versions_immutable_delete",
+        "profile_segments_immutable_delete",
+        "profile_confirmation_immutable_delete",
+        "profile_confirmation_contiguous",
+        "profile_limits_immutable_delete",
+        "profile_insulin_curve_immutable_delete",
+    )
+
+    /** A version's row in [table] may be deleted only below the oldest kept version and never for the latest one. */
+    private fun removedVersionsOnly(table: String) =
+        "CREATE TRIGGER ${table}_delete_removed_only BEFORE DELETE ON $table " +
+            "WHEN OLD.version >= COALESCE((SELECT oldest_kept_version FROM profile_retention), 1) " +
+            "OR OLD.version = (SELECT MAX(version) FROM profile_versions) " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.storage.immutable'); END"
+
+    /**
+     * Objects added by v5 (ADR 0034, «Copias antiguas de los ajustes»). `profile_retention` holds one row, the
+     * [org.bolusai.profile.RetentionMark]: it starts at (1, 0), only ever rises, and never past the latest version or the
+     * highest event number. A row of an earlier version or an event may be deleted only once the mark has passed it, and
+     * never when it belongs to, or is about, the latest version. Events keep counting after the mark, so a sequence
+     * number is never reused. Rows are still never updated: every UPDATE trigger of v1 to v4 is kept.
+     */
+    val V5_ADDITIONS: List<String> = listOf(
+        """
+        CREATE TABLE profile_retention (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            oldest_kept_version INTEGER NOT NULL CHECK(oldest_kept_version > 0),
+            events_pruned_through INTEGER NOT NULL CHECK(events_pruned_through >= 0)
+        )
+        """.trimIndent(),
+        "CREATE TRIGGER profile_retention_initial_only BEFORE INSERT ON profile_retention " +
+            "WHEN NEW.oldest_kept_version <> 1 OR NEW.events_pruned_through <> 0 " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.storage.immutable'); END",
+        "CREATE TRIGGER profile_retention_forward_only BEFORE UPDATE ON profile_retention " +
+            "WHEN NEW.id <> OLD.id " +
+            "OR NEW.oldest_kept_version < OLD.oldest_kept_version " +
+            "OR NEW.events_pruned_through < OLD.events_pruned_through " +
+            "OR NEW.oldest_kept_version > COALESCE((SELECT MAX(version) FROM profile_versions), 1) " +
+            "OR NEW.events_pruned_through > MAX(OLD.events_pruned_through, " +
+            "COALESCE((SELECT MAX(seq) FROM profile_confirmation_events), 0)) " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.storage.immutable'); END",
+        "CREATE TRIGGER profile_retention_immutable_delete BEFORE DELETE ON profile_retention " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.storage.immutable'); END",
+        removedVersionsOnly("profile_versions"),
+        removedVersionsOnly("profile_segments"),
+        removedVersionsOnly("profile_limits"),
+        removedVersionsOnly("profile_insulin_curve"),
+        // An event may go only once the mark passed it, and never one about the latest version or revoking one.
+        "CREATE TRIGGER profile_confirmation_delete_removed_only BEFORE DELETE ON profile_confirmation_events " +
+            "WHEN OLD.seq > COALESCE((SELECT events_pruned_through FROM profile_retention), 0) " +
+            "OR OLD.profile_version = (SELECT MAX(version) FROM profile_versions) " +
+            "OR EXISTS (SELECT 1 FROM profile_confirmation_events c WHERE c.seq = OLD.revokes_seq " +
+            "AND c.profile_version = (SELECT MAX(version) FROM profile_versions)) " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.storage.immutable'); END",
+        // Contiguous after the highest number ever used, kept or removed, and observed state equal to the stored one.
+        "CREATE TRIGGER profile_confirmation_contiguous_after_removed BEFORE INSERT ON profile_confirmation_events " +
+            "WHEN NEW.seq <> MAX(COALESCE((SELECT MAX(seq) FROM profile_confirmation_events), 0), " +
+            "COALESCE((SELECT events_pruned_through FROM profile_retention), 0)) + 1 " +
+            "OR NEW.observed_event_seq <> NEW.seq - 1 " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.confirmation.state_changed'); END",
+    )
+
+    /** The initial mark; written once when v5 objects are created, never again. */
+    const val INITIAL_RETENTION = "INSERT INTO profile_retention(id, oldest_kept_version, events_pruned_through) VALUES (1, 1, 0)"
+
+    private val TRIGGER_NAME = Regex("^CREATE TRIGGER ([a-z_0-9]+) ")
+
+    val SCHEMA_V5: List<String> =
+        SCHEMA_V4.filterNot { TRIGGER_NAME.find(it)?.groupValues?.get(1) in V5_DROPPED_TRIGGERS } + V5_ADDITIONS
+
     private class Index(val name: String, val unique: Boolean, val origin: String, val partial: Boolean, val columns: List<String>)
 
     private val SEGMENTS_PK = Index("sqlite_autoindex_profile_segments_1", true, "pk", false,
@@ -180,6 +256,7 @@ internal object ClinicalProfileSchema {
         V3 -> indexes(V2) + ("profile_limits" to listOf(LIMITS_PK))
         // INTEGER PRIMARY KEY is the rowid: no automatic index.
         V4 -> indexes(V3) + ("profile_insulin_curve" to emptyList())
+        V5 -> indexes(V4) + ("profile_retention" to emptyList())
         else -> throw Mismatch("version")
     }
 
@@ -188,6 +265,7 @@ internal object ClinicalProfileSchema {
         V2 -> SCHEMA_V2
         V3 -> SCHEMA_V3
         V4 -> SCHEMA_V4
+        V5 -> SCHEMA_V5
         else -> throw Mismatch("version")
     }
 

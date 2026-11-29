@@ -304,8 +304,9 @@ class ClinicalProfileConfirmationUiDeviceTest {
             gateIs(scenario, s(R.string.profile_form_in_use))
         }
         assertEquals(Setting.Declared(ProfileTimeZone("Europe/Paris")), stored().last().content.timeZone)
-        assertEquals(listOf(1L to ConfirmationEventKind.CONFIRM, 2L to ConfirmationEventKind.CONFIRM),
-            events().map { it.profileVersion to it.kind })
+        // ADR 0034: the use of version 1 went with it when version 2 was saved; event numbers continue after it.
+        assertEquals(listOf(Triple(2L, 2L, ConfirmationEventKind.CONFIRM)),
+            events().map { Triple(it.seq, it.profileVersion, it.kind) })
         assertEquals(issued.single(), events().last().operationId)
     }
 
@@ -338,10 +339,12 @@ class ClinicalProfileConfirmationUiDeviceTest {
             gateIs(scenario, s(R.string.profile_form_in_use))
             assertEquals(1, screenRepository().saves.get())
         }
-        assertEquals(2, stored().size)
+        // ADR 0034: only the saved settings and their use are kept.
+        assertEquals(listOf(2L), stored().map { it.version })
         val recorded = events()
-        assertEquals(listOf(1L, 2L), recorded.map { it.profileVersion })
-        assertEquals(issued.toList(), recorded.map { it.operationId })
+        assertEquals(listOf(2L), recorded.map { it.profileVersion })
+        assertEquals(listOf(issued.last()), recorded.map { it.operationId })
+        assertEquals(2, issued.size)
         assertEquals(issued.toList(), screenRepository().requests.map { it.operationId })
     }
 
@@ -532,18 +535,19 @@ class ClinicalProfileConfirmationUiDeviceTest {
                 shown(it, "profile:confirmation:notice"))
             assertEquals(s(R.string.profile_form_not_in_use), shown(it, "profile:gate"))
         }
-        // A newer version saved meanwhile: stale, and never shown as in use.
+        // A newer version saved meanwhile removed version 1 and its events (ADR 0034). Whether the operation was stored
+        // can no longer be proven and no longer matters: it is discarded, neither success nor failure is claimed, and
+        // the current settings are never shown as in use.
         save(1, content(ratioValue = entered("11")))
         val c = model(controlled(), Bundle(state))
-        awaitModel(c) { it.notice != null }
-        instrumentation.runOnMainSync { assertNull(c.pending) }
+        awaitModel(c) { it.evaluated != null && it.pending == null }
+        instrumentation.runOnMainSync { assertNull(c.notice) }
         rendered(c).let {
-            assertEquals(s(R.string.profile_form_use_failed, ProfileFailure.CONFIRMATION_STALE_VERSION.code),
-                shown(it, "profile:confirmation:notice"))
+            assertNull(it.findViewWithTag<View>("profile:confirmation:notice"))
             assertNotEquals(s(R.string.profile_form_in_use), shown(it, "profile:gate"))
         }
         instrumentation.runOnMainSync { a.dispose(); b.dispose(); c.dispose() }
-        assertEquals(2, events().size)
+        assertTrue(events().isEmpty())
     }
 
     /**
@@ -665,18 +669,21 @@ class ClinicalProfileConfirmationUiDeviceTest {
             awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_use_failed, ProfileFailure.SAVE_FAILED.code))
             gateIs(scenario, s(R.string.profile_form_not_in_use))
             scenario.onActivity { assertEquals("12", text(it, "profile:value:carb_ratio@0-1440")) }
-            assertEquals(2, stored().size)
-            assertEquals(1, events().size)
+            // ADR 0034: the save kept only version 2; version 1 and its use went with it.
+            assertEquals(listOf(2L), stored().map { it.version })
+            assertTrue(events().isEmpty())
             screenRepository().writeFailure = null
             click(scenario, "profile:save")
             awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_saved_in_use))
             gateIs(scenario, s(R.string.profile_form_in_use))
         }
-        assertEquals(2, stored().size)
+        assertEquals(listOf(2L), stored().map { it.version })
         val recorded = events()
-        assertEquals(listOf(1L, 2L), recorded.map { it.profileVersion })
+        assertEquals(listOf(2L), recorded.map { it.profileVersion })
+        // Numbers are never reused: the use of version 2 comes after the removed use of version 1.
+        assertEquals(listOf(2L), recorded.map { it.seq })
         // One identity per intention, reused by its retry.
-        assertEquals(issued.toList(), recorded.map { it.operationId })
+        assertEquals(listOf(issued[1]), recorded.map { it.operationId })
         assertEquals(listOf(issued[0], issued[0], issued[1], issued[1]), screenRepository().requests.map { it.operationId })
     }
 
@@ -738,7 +745,7 @@ class ClinicalProfileConfirmationUiDeviceTest {
             gateIs(scenario, s(R.string.profile_status_conflict, ProfileFailure.CONFLICT.code))
             scenario.onActivity { assertEquals("10", text(it, "profile:value:carb_ratio@0-1440")) }
         }
-        assertEquals(listOf(1L, 2L), stored().map { it.version })
+        assertEquals(listOf(2L), stored().map { it.version })
         assertTrue(events().isEmpty())
         launch().use { scenario ->
             openProfile(scenario)
