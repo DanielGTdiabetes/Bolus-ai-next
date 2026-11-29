@@ -255,9 +255,16 @@ class NavigationDeviceTest {
                 scenario.onActivity { activity ->
                     val root = activity.findViewById<View>(R.id.app_shell)
                     assertTrue(root.findViewWithTag<View>("settings:${section.name}").isSelected)
-                    assertTrue(views(root).filterIsInstance<TextView>().any {
+                    val generic = views(root).filterIsInstance<TextView>().any {
                         it.text.toString() == activity.getString(R.string.settings_detail)
-                    })
+                    }
+                    // Cálculo holds the editable local profile (ADR 0013, section 19): the generic line would be false there.
+                    if (section == SettingsSection.CALCULATION) {
+                        assertFalse(generic)
+                        assertNotNull(root.findViewWithTag<View>("profile:title"))
+                    } else {
+                        assertTrue(generic)
+                    }
                 }
             }
         }
