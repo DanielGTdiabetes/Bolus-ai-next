@@ -810,6 +810,9 @@ jobs:
                 adb uninstall $package
                 if ($LASTEXITCODE -ne 0) { $cleanupFailures.Add($package) }
             }
+            # ADR 0035: the run stopped the app, which can leave its exit service enabled but unbound. Put it back
+            # as the user had it; the script changes nothing unless Android lists the service as crashed.
+            & (Join-Path $PSScriptRoot "RestoreExitWatchService.ps1")
             if ($cleanupFailures.Count -gt 0) {
                 throw "Could not remove disposable test packages: $($cleanupFailures -join ', ')"
             }

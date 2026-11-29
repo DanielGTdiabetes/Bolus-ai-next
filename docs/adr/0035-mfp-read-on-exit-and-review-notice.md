@@ -229,6 +229,16 @@ no se lee nada al salir y ofrece los ajustes de accesibilidad. Next sigue sin
 poder activarlo ni reactivarlo. No se ha comprobado si el sistema lo reenlaza
 solo tras una muerte normal del proceso; si no lo hace, ahora se ve.
 
-Después de cada `verify.ps1 -DeviceTests` en el Pixel del propietario hay que
-mirar `dumpsys accessibility` y, si el servicio está caído, pedirle que lo
-apague y encienda.
+**Las pruebas lo dejan como lo encontraron.** Con permiso del propietario
+(2026-11-29, para su móvil), `scripts/RestoreExitWatchService.ps1` hace por
+`adb` el mismo apagado y encendido en el ajuste de accesibilidad, y
+`verify.ps1 -DeviceTests` lo llama al terminar. Solo actúa si el usuario ya
+tenía el servicio activado y Android lo lista como caído; nunca activa un
+servicio que el usuario no haya activado y no toca los demás. Si después sigue
+sin estar en marcha, avisa. Comprobado en el Pixel: tras una ejecución
+completa el servicio quedó enlazado. Es una herramienta de desarrollo; la app
+sigue sin poder reactivarlo.
+
+En el uso normal no hace falta: cambiar el estado de un componente reinicia el
+proceso y el sistema volvió a enlazar el servicio solo (observado ese día). Lo
+que lo deja caído es que la instalación y la instrumentación detienen la app.
