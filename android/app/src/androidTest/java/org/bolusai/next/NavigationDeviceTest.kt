@@ -141,9 +141,14 @@ class NavigationDeviceTest {
                 assertFalse("Operation became enabled: ${it.tag}", it.isEnabled)
                 assertFalse("Operation has a click handler: ${it.tag}", it.hasOnClickListeners())
             }
-            // ADR 0024: the only editable fields of the navigation shell are the test calculation inputs of Bolo.
+            // ADR 0024 and 0034: the only editable fields of the navigation shell are the test calculation inputs of Bolo
+            // and the settings form of Settings → Cálculo.
             val fields = views(root).filter { it is android.widget.EditText }
-            assertTrue(fields.all { destination == Destination.BOLUS && it.tag?.toString()?.startsWith("test_calc:") == true })
+            assertTrue(fields.all {
+                val tag = it.tag?.toString().orEmpty()
+                (destination == Destination.BOLUS && tag.startsWith("test_calc:")) ||
+                    (destination == Destination.SETTINGS && tag.startsWith("profile:"))
+            })
         }
     }
 
@@ -255,9 +260,16 @@ class NavigationDeviceTest {
                 scenario.onActivity { activity ->
                     val root = activity.findViewById<View>(R.id.app_shell)
                     assertTrue(root.findViewWithTag<View>("settings:${section.name}").isSelected)
-                    assertTrue(views(root).filterIsInstance<TextView>().any {
+                    val generic = views(root).filterIsInstance<TextView>().any {
                         it.text.toString() == activity.getString(R.string.settings_detail)
-                    })
+                    }
+                    // Cálculo holds the editable local profile (ADR 0013, section 19): the generic line would be false there.
+                    if (section == SettingsSection.CALCULATION) {
+                        assertFalse(generic)
+                        assertNotNull(root.findViewWithTag<View>("profile:title"))
+                    } else {
+                        assertTrue(generic)
+                    }
                 }
             }
         }
