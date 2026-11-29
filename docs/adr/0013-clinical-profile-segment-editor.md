@@ -482,6 +482,10 @@ de estructura, lo que se guarda, la huella y la confirmación no cambian.
   duración, con el valor si cabe y las horas 0, 6, 12, 18 y 24. Una franja sin
   configurar se pinta con el color de aviso y «—». Es solo dibujo: debajo hay
   siempre una fila por franja con su valor en texto, sin resumir nada.
+  En la vista y el historial, un valor único de todo el día se lee en la
+  cabecera de su tarjeta («Todo el día · 9 g/U») y no se repite en una fila;
+  la revisión previa a confirmar lo lista siempre. El panel de añadir o mover
+  una franja muestra también la barra del día tal como quedaría.
 - **Una acción principal por pantalla** (crear, revisar y confirmar, guardar,
   confirmar, aplicar), destacada; el resto como secundarias. «Cambiar inicio» y
   «Quitar» van como acciones pequeñas bajo su franja, y «+ Añadir franja» al pie

@@ -292,6 +292,8 @@ internal class ClinicalProfileScreen(
             header.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
         }
         dayBar(card, schedule.segments)
+        // A single all-day value is already in the header; the review still lists it to be read and confirmed.
+        if (!review && schedule.singleAllDay != null) return
         schedule.segments.forEach { segment ->
             val key = ClinicalProfileModel.valueKey(parameter, SegmentRef.of(segment))
             val value = segment.value
@@ -302,12 +304,13 @@ internal class ClinicalProfileScreen(
         }
     }
 
-    private fun dayBar(parent: LinearLayout, segments: List<TimeSegment>) {
-        parent.addView(DayBarView(context).apply {
-            this.segments = segments.map {
-                DayBarView.Block(it.startMinute, it.endMinute, (it.value as? ProfileValue.Entered)?.decimal?.text)
-            }
-        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
+    private fun dayBar(parent: LinearLayout, segments: List<TimeSegment>): DayBarView = DayBarView(context).apply {
+        this.segments = blocks(segments)
+        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
+    }
+
+    private fun blocks(segments: List<TimeSegment>) = segments.map {
+        DayBarView.Block(it.startMinute, it.endMinute, (it.value as? ProfileValue.Entered)?.decimal?.text)
     }
 
     private fun limitCard(body: ProfileContent, prefix: String, title: Int, tag: String, group: ProfileFieldGroup,
@@ -501,7 +504,7 @@ internal class ClinicalProfileScreen(
         ui.text(card, s(R.string.profile_unit_label), size = 14f, ink = R.color.secondary_text)
         val options = listOf(Setting.NotConfigured to "none", Setting.Declared(GlucoseUnit.MG_DL) to "mg_dl",
             Setting.Declared(GlucoseUnit.MMOL_L) to "mmol_l")
-        val group = RadioGroup(context).apply { orientation = RadioGroup.HORIZONTAL }
+        val group = RadioGroup(context).apply { orientation = RadioGroup.VERTICAL }
         options.forEach { (unit, key) ->
             group.addView(RadioButton(context).apply {
                 id = View.generateViewId()
@@ -512,7 +515,7 @@ internal class ClinicalProfileScreen(
                 buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
                 isEnabled = !model.busy
                 isChecked = editor.content.glucoseUnit == unit
-            }, RadioGroup.LayoutParams(0, -2, 1f))
+            })
         }
         card.addView(group, LinearLayout.LayoutParams(-1, -2))
         // Attached after the initial check so rendering never triggers a unit change.
@@ -642,8 +645,14 @@ internal class ClinicalProfileScreen(
         ui.text(box, explanation, "profile:panel:text", 14f)
         var apply: Button? = null
         lateinit var result: TextView
+        var bar: DayBarView? = null
         fun update() {
             val preview = model.panelPreview()
+            bar?.let {
+                // The day as it would be after applying; hidden until there is a valid result to show.
+                it.isVisible = preview is ProfileEditorEdit.Changed
+                if (preview is ProfileEditorEdit.Changed) it.segments = blocks(preview.editor.content.schedule(schedule.parameter).segments)
+            }
             result.text = when (preview) {
                 null -> s(R.string.profile_panel_waiting)
                 is ProfileEditorEdit.Rejected -> s(R.string.profile_preview_error, preview.reason.code)
@@ -684,6 +693,10 @@ internal class ClinicalProfileScreen(
             result = ui.text(box, "", "profile:panel:result", 14f)
         }
         result.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        bar = dayBar(box, schedule.segments).also {
+            box.removeView(it)
+            box.addView(it, box.indexOfChild(result), it.layoutParams)
+        }
         apply = ui.primary(box, s(when (panel.kind) {
             ClinicalProfileModel.PanelKind.ADD -> R.string.profile_panel_apply_add
             ClinicalProfileModel.PanelKind.MOVE_START -> R.string.profile_panel_apply

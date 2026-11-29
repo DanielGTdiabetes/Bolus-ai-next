@@ -142,7 +142,8 @@ internal class ProfileViews(private val context: Context) {
         button(parent, value, tag, enabled, null, R.color.accent, run).apply {
             minHeight = dp(48)
             minimumHeight = dp(48)
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            // No leading inset: the text lines up with the segment row above it.
+            setPadding(0, dp(6), dp(16), dp(6))
             layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) }
         }
 
