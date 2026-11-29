@@ -213,10 +213,14 @@ LF-011 y la fase 8 quedan CUBIERTAS. Hecho ese día con el propietario:
   app) Android deja el servicio de accesibilidad activado pero sin enlazar
   (`dumpsys accessibility`: en `Crashed services`, `Bound services` vacío) y
   «Leer al salir» deja de funcionar. La pantalla ahora lo dice
-  (`mfp.exit.watch_not_running`, `MfpExitWatchService.connected`). Después de
-  cada ejecución con dispositivo en el Pixel del propietario: mirar
-  `adb shell dumpsys accessibility` y pedirle que apague y encienda el servicio
-  en Ajustes → Accesibilidad si aparece caído.
+  (`mfp.exit.watch_not_running`, `MfpExitWatchService.connected`).
+  `verify.ps1 -DeviceTests` llama al terminar a
+  `scripts/RestoreExitWatchService.ps1`, que lo apaga y enciende por `adb` solo
+  si el usuario lo tenía activado y Android lo lista como caído (permiso del
+  propietario del 2026-11-29). Comprobado en el Pixel. Si el script avisa de
+  que sigue sin estar en marcha, pedir al propietario que lo apague y encienda
+  en Ajustes → Accesibilidad. Rehabilitar el receptor Dexcom (`pm enable`)
+  reinicia la app pero el sistema reenlaza el servicio solo.
 
 BLOQUEO DURABLE DE DEXCOM LEVANTADO — 2026-11-28
 Next no registraba lecturas en el Pixel desde el 2026-11-15: bloqueo durable

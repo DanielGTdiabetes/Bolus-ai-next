@@ -186,6 +186,26 @@ dice ahora que el servicio está activado pero no en marcha; lo apagó y
 encendió en los ajustes de accesibilidad y el sistema volvió a enlazarlo
 (`Bound services` con el servicio, `Crashed services` vacío).
 
+## 8. Las pruebas dejan el servicio como lo encontraron
+
+El propietario preguntó por qué no se queda activo siempre y autorizó hacerlo
+por `adb` al final de las pruebas. `scripts/RestoreExitWatchService.ps1`
+(llamado por `verify.ps1 -DeviceTests`) quita y vuelve a poner el servicio en
+el ajuste de accesibilidad, solo si ya estaba activado y Android lo lista como
+caído.
+
+- A mano, con el servicio caído: tras quitarlo y volver a ponerlo, `Bound
+  services` lo muestra y `Crashed services` queda vacío.
+- Cambiar el estado del receptor Dexcom (`pm default-state`, `pm enable`)
+  reinició el proceso de Next y el sistema reenlazó el servicio solo.
+- `verify.ps1 -DeviceTests` completo con el paso nuevo: `OK (215 tests)`, «Exit
+  service of Next: switched off and on; Android no longer lists it as crashed»
+  y, 15 s después de rehabilitar el receptor, el servicio enlazado.
+
+Una ejecución anterior falló por una carrera en un ayudante de prueba ya
+existente (`LoopbackTlsServer` aceptaba una conexión mientras se cerraba y
+tumbaba el proceso de pruebas); se corrigió y la siguiente pasó entera.
+
 ## Qué no demuestra
 
 - El fallo probado es de transporte (sin red). No se probó una sesión caducada

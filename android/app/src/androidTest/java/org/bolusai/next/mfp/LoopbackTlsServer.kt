@@ -14,6 +14,7 @@ import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLServerSocket
@@ -75,7 +76,13 @@ internal class LoopbackTlsServer(private val redirectTo: String? = null) : Close
             } catch (_: IOException) {
                 return
             }
-            workers.execute { answer(connection) }
+            try {
+                workers.execute { answer(connection) }
+            } catch (_: RejectedExecutionException) {
+                // The server was closed between the accept and here: the connection is dropped, not answered.
+                connection.close()
+                return
+            }
         }
     }
 
