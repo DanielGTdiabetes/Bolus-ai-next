@@ -141,13 +141,14 @@ class NavigationDeviceTest {
                 assertFalse("Operation became enabled: ${it.tag}", it.isEnabled)
                 assertFalse("Operation has a click handler: ${it.tag}", it.hasOnClickListeners())
             }
-            // ADR 0024 and 0034: the only editable fields of the navigation shell are the test calculation inputs of Bolo
-            // and the settings form of Settings → Cálculo.
+            // ADR 0024 and 0034: the only editable fields of the navigation shell are the test calculation inputs of Bolo,
+            // the settings form of Settings → Cálculo and the meal forms of Mis platos and Comidas.
             val fields = views(root).filter { it is android.widget.EditText }
             assertTrue(fields.all {
                 val tag = it.tag?.toString().orEmpty()
                 (destination == Destination.BOLUS && tag.startsWith("test_calc:")) ||
-                    (destination == Destination.SETTINGS && tag.startsWith("profile:"))
+                    (destination == Destination.SETTINGS && tag.startsWith("profile:")) ||
+                    (destination in listOf(Destination.FAVORITES, Destination.MEALS) && tag.startsWith("meal:"))
             })
         }
     }
@@ -226,6 +227,12 @@ class NavigationDeviceTest {
             scenario.onActivity { activity ->
                 assertTrue(activity.findViewById<View>(R.id.screen_content)
                     .findViewWithTag<Button>("meal:new").isEnabled)
+            }
+            // ADR 0034: the meal form is editable where it appears, and only its own fields are.
+            click(scenario, "meal:new")
+            assertRoute(scenario, Destination.MEALS)
+            scenario.onActivity { activity ->
+                assertNotNull(activity.findViewById<View>(R.id.screen_content).findViewWithTag<View>("meal:carbs"))
             }
         }
     }

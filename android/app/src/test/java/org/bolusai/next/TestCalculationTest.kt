@@ -409,6 +409,28 @@ class TestCalculationTest {
         assertNull(model.result)
     }
 
+    /**
+     * ADR 0034: when the selected meal is saved again, its pinned revision stays stored while pinned and the selection
+     * reads as obsolete. The calculation computed from it is discarded; it never moves to the new revision by itself.
+     */
+    @Test fun aSelectedMealWhoseRevisionIsReplacedDiscardsTheResultAndIsNeverRepointed() {
+        val mealForm = form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)
+        val pinned = record(1, DraftField.Entered("45"))
+        val current = MealSelection.Reviewed(pinned, pinned)
+        val replaced = MealSelection.Reviewed(pinned, record(2, DraftField.Entered("50")))
+        val model = TestCalculationModel()
+        model.update(mealForm)
+        model.store(TestCalculation.calculate(TestCalculation.request(at, state(), current, null, mealForm)), at,
+            TestCalculation.dependencies(state(), current, null, mealForm))
+        model.invalidateIfChanged(TestCalculation.dependencies(state(), current, null, mealForm))
+        assertTrue(model.result != null)
+        model.invalidateIfChanged(TestCalculation.dependencies(state(), replaced, null, mealForm))
+        assertNull(model.result)
+        assertTrue(model.invalidated)
+        assertEquals(Input.Unavailable("meal.selection.obsolete"),
+            TestCalculation.request(at, state(), replaced, null, mealForm).carbs)
+    }
+
     @Test fun anotherLimitInTheProfileDiscardsTheResultAndChangesTheFingerprint() {
         val model = TestCalculationModel()
         model.update(form)

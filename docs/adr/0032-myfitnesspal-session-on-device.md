@@ -354,6 +354,9 @@ Decisiones tomadas al implementar:
    `meal-drafts.db` y una segunda base que habría que mantener coherente. El
    coste: si el usuario borra la línea `mfp-revision=` de todas las revisiones,
    la siguiente lectura crea una revisión nueva. No se pierde nada.
+   Desde el ADR 0034 («Comidas») solo se conserva la revisión actual: la marca es
+   la del borrador actual, una importación distinta sustituye su contenido y, si
+   el usuario borró la marca, reimportar la misma comida también lo sustituye.
 2. **Sin comparación previa.** La pantalla no dice si una comida es nueva hasta
    pulsar «Importar»; el resultado lo indica.
 3. **Recursos de terceros bloqueados.** Es posible que la página de inicio de

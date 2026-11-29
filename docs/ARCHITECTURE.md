@@ -84,11 +84,12 @@ ingesta, cálculo ni confirmación. Véase el
 La retirada explícita usa el mismo puerto compartido: elimina solo el slot dentro
 de una transacción y devuelve ausencia tras confirmar el commit. No modifica
 revisiones ni esquema; fallos e intentos en curso mantienen el bloqueo.
-`ReadMealHistory` consulta todas las revisiones de un registro sin escribir
-([ADR 0010](adr/0010-local-meal-revision-history.md)). `MealDrafts.restore` carga
-de forma pura una revisión anterior como editor; guardar usa el mismo puerto y
-SQLite v3 registra `restored_from` sin reescribir revisiones
-([ADR 0011](adr/0011-restore-meal-revision.md)).
+Desde el ADR 0034 («Comidas») platos y borradores son formularios sin
+historial ni restauración: SQLite v4 conserva solo la revisión actual de cada
+comida y la elegida para Bolo mientras lo esté, poda en la misma transacción de
+cada escritura y protege con disparadores la última revisión y la elegida. La
+consulta de revisiones y la restauración de los ADR 0010 y 0011 se retiraron;
+`restored_from` queda como dato heredado.
 
 ### Perfil clínico local
 

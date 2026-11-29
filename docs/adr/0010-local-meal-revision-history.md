@@ -1,6 +1,8 @@
 # ADR 0010: consulta de solo lectura de revisiones guardadas
 
-- Estado: aceptado para revisión de borradores; no habilita uso clínico.
+- Estado: retirado por el [ADR 0034](0034-settings-as-a-plain-form.md),
+  sección «Comidas» (2026-11-29): no hay historial a la vista y solo se
+  conserva la revisión actual. Se mantiene como registro de lo que existió.
 - Fecha: 2026-09-27.
 - Fase y criterio de aceptación: incremento preparatorio de fases 2, 4 y 7,
   posterior a los ADR 0008 y 0009. Mostrar todas las revisiones de un plato o

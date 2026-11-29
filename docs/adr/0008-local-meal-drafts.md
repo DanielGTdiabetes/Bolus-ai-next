@@ -5,6 +5,11 @@
 - Fase: incremento preparatorio de persistencia local y entrada manual.
 - Base Next: `572e6dba06bca6a891c9442a6c1107b88c07ef3a`.
 - Legacy remoto fijado: `f5417721d8019a9831126f4d843edfc4de87653d`.
+- Sustituido en parte por el [ADR 0034](0034-settings-as-a-plain-form.md),
+  sección «Comidas» (2026-11-29): desde `meal-drafts.db` v4 solo se
+  conserva la revisión actual de cada registro (y la elegida para Bolo mientras
+  lo esté); la tabla deja de ser append-only. Identidad, revisión creciente sin
+  reutilizar números, conflicto e idempotencia siguen vigentes.
 
 ## Contexto
 

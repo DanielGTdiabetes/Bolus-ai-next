@@ -10,6 +10,9 @@
   de solo lectura, la revisión y el historial; ADR 0012 en las pantallas de
   versiones y restauración. El modelo de datos, la validación y los bloqueos
   de esos ADR siguen vigentes
+- Ampliado a las comidas (sección «Comidas», 2026-11-29): sustituye el ADR 0010
+  (consulta de revisiones) y el ADR 0011 (restauración), y el ADR 0008 en que
+  las revisiones de comida se conservaban todas
 
 ## Contexto
 
@@ -159,3 +162,113 @@ registra un solo uso, operación en curso tras recreación, lectura no probada y
 reintento con la misma identidad, fallo de escritura reintentado, conflicto
 con otra escritura y ajuste a pantalla con letra grande en ambos temas. La
 revocación sigue probada en la capa de casos de uso.
+
+## Comidas (ampliación, 2026-11-29)
+
+La regla general de interfaz se aplica a Mis platos y a Comidas, como pidió el
+propietario («ese sistema lo quiero para todos los menús editables»).
+
+### Decisión
+
+- **Lista.** Cada plato o borrador es una tarjeta compacta: nombre, hidratos,
+  grasa, proteína y fibra tal como se escribieron («Sin dato» si faltan) y
+  «Faltan datos» si falta algo para la captura completa. Tocar la tarjeta abre
+  su formulario; «Usar en el bolo» sigue en la tarjeta. «Nuevo plato» / «Nueva
+  comida» abre un formulario vacío.
+- **Formulario.** Se abre con los valores guardados listos para cambiar. Arriba,
+  una línea de estado: «Guardado», «Guardado. Faltan datos:» con la lista,
+  «Cambios sin guardar», «Sin guardar todavía» (formulario nuevo o copia),
+  «Guardando…» o el fallo con su código. «Guardar» arriba y abajo; «Descartar
+  cambios» solo con cambios, con pregunta, y vuelve a lo abierto o guardado;
+  «Usar en el bolo» y, en platos, «Copiar como borrador» solo si lo mostrado está
+  guardado y sin cambios; «Volver a la lista» pregunta si hay cambios. Escribir de
+  nuevo el valor guardado deja el formulario sin cambios.
+- Desaparecen de la interfaz y del modelo los números de revisión, «Historial»,
+  su pantalla y la restauración (`MealHistory`, `ReadMealHistory`,
+  `MealRestore`, `MealDrafts.restore`, `historyTarget`, `restoreSource`,
+  `restoreCandidate`). La selección de Bolo ya no muestra números: dice si
+  coincide con lo guardado o si la comida cambió después de elegirla.
+- Sin cambios: el texto se guarda tal cual, sin conversión numérica; un campo
+  vacío es ausente y nunca 0; la casilla de base en gramos totales sigue siendo
+  explícita; el código `meal.draft.not_clinically_validated` sigue en la vista
+  como texto pequeño; guardado idempotente por identidad y revisión, conflicto
+  ante un formulario desfasado, y el formulario sobrevive a la recreación con lo
+  que estaba abierto, para poder descartar.
+
+### Conservación
+
+- **Base de datos v4** (`meal-drafts.db`). Se guarda solo la revisión actual de
+  cada comida y, mientras esté elegida para Bolo, la revisión elegida. Cada
+  escritura (guardar, elegir, quitar la selección) borra en su misma transacción
+  las revisiones que no son ni la última de su comida ni la elegida, y comprueba
+  antes del commit que no queda ninguna, que cada comida conserva su última
+  revisión y que la selección sigue resolviendo. Cualquier fallo revierte la
+  escritura entera.
+- **Disparadores.** Un `DELETE` solo puede borrar una revisión con otra más
+  reciente de la misma comida y que no esté elegida; un `UPDATE` de una revisión
+  siempre se aborta; un `INSERT` solo acepta la última revisión más uno. Así los
+  números nunca se reutilizan: la siguiente es siempre la última más uno y la
+  última no se puede borrar. Reutilizar un número haría que un formulario abierto
+  sobre una revisión borrada, la selección o el origen de una copia se
+  confundieran con un contenido distinto con el mismo número.
+- **Sin marca de conservación.** A diferencia de los ajustes (`RetentionMark`),
+  las comidas no tienen una secuencia que deba seguir contigua: ningún consumidor
+  lee revisiones anteriores (la consulta y la restauración desaparecen) y el
+  extremo superior lo protege el disparador de borrado. Por eso no hay fila de
+  marca; el invariante «contiguas hasta la 1» de `MealHistory` desaparece con
+  ese tipo.
+- **Migración v1–v3 → v4.** En la transacción de la actualización: añade lo que
+  falte de esquemas anteriores, decodifica y valida todas las filas, comprueba
+  las claves ajenas, crea los disparadores y aplica una vez la misma poda. Una
+  fila inválida o un fallo revierte todo y el archivo queda en su versión,
+  intacto; la siguiente apertura vuelve a intentarlo.
+- **Procedencia de restauración heredada.** `restored_from` de revisiones
+  guardadas con el ADR 0011 se conserva como dato, aunque nombre una revisión
+  ya borrada; nada la resuelve. Un guardado nuevo nunca la lleva
+  (`meal.storage.invalid_record`).
+- **MyFitnessPal (ADR 0032).** La importación lee el borrador actual: la línea
+  `mfp-revision=` de sus notas dice qué lectura se importó. Si el usuario la
+  borra, volver a importar la misma comida sustituye el contenido del borrador
+  por el de MyFitnessPal; antes quedaba la revisión anterior, ahora no se
+  conserva. Importar sigue siendo una acción explícita por comida.
+
+### Referencias a revisiones
+
+- **Copia de un plato** (`DishReference(id, revision)`): es procedencia, un hecho
+  registrado con el identificador y el número; no es una clave ajena (no hay
+  `FOREIGN KEY` ni validación contra las revisiones guardadas). Tras guardar el
+  plato, la revisión nombrada puede no existir y la copia sigue leyéndose,
+  editándose y eligiéndose igual.
+- **Comida elegida para el cálculo de prueba.** La selección guarda
+  `(id, revision)` con clave ajena a la revisión; esa revisión se conserva
+  mientras esté elegida, así que nunca se reapunta en silencio. Si la comida se
+  guarda de nuevo, la selección es `meal.selection.obsolete`: hidratos y
+  nutrientes de la selección pasan a no disponibles, las dependencias del
+  cálculo cambian y `TestCalculationModel.invalidateIfChanged` descarta el
+  resultado, como ya ocurría. Para usar lo nuevo hay que elegirlo otra vez; al
+  hacerlo (o al quitar la selección) la revisión antigua se borra.
+- **Registro de la dosis anotada.** `CalculationAudit` guarda la petición
+  canónica con hidratos, fibra, grasa y proteína y su origen `meal_revision`; no
+  guarda ni lee la revisión de la comida, así que la poda no le afecta.
+- No hay más lectores de revisiones antiguas: `tools/shadow-replay` no usa
+  comidas y las pantallas solo leen la última revisión de cada comida y la
+  selección.
+
+### Pruebas de comidas
+
+- Comunes (`MealDraftsTest`): campos que faltan en orden, cambios que vuelven a
+  lo abierto sin procedencia heredada, invariantes de procedencia heredada.
+  Eliminadas con su objeto: `MealHistoryTest` y `MealRestoreTest`.
+- JVM: `ImportMfpMealTest` adaptado al borrador actual; `TestCalculationTest`
+  prueba que una comida elegida cuya revisión se sustituye descarta el resultado
+  y no se reapunta.
+- Dispositivo (`SqliteMealRepositoryDeviceTest`): migración desde v1, v2 y v3,
+  guardado que poda, números no reutilizados, disparadores, reversión ante un
+  fallo al podar al guardar y al migrar, procedencia heredada y copia que
+  conserva su origen tras podarse el plato. `MealFormDeviceTest`: tocar la
+  tarjeta abre el formulario editable, estados guardado / cambios / faltan datos
+  / nuevo, descartar, usar en el bolo solo guardado, copiar, ajuste a pantalla
+  con letra grande en ambos temas. `MealDraftDeviceTest` y
+  `NavigationDeviceTest` adaptados (los campos de comida solo en Mis platos y
+  Comidas). Eliminadas con su objeto: `MealHistoryDeviceTest` y
+  `MealRestoreDeviceTest`.

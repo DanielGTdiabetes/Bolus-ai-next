@@ -3,19 +3,24 @@ package org.bolusai.next.ui
 import android.app.AlertDialog
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.InputType
 import android.view.View
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import org.bolusai.meals.*
 import org.bolusai.next.R
 
+/**
+ * Dishes and drafts as plain forms (ADR 0034, owner decision 2026-11-29). The list is a menu of compact cards; tapping a
+ * card opens its form with the saved values ready to edit, and one «Guardar» saves them. There is no edit mode, no
+ * history, no restoration and no revision number. Text is kept exactly as typed and an empty field stays «Sin dato».
+ */
 internal class MealDraftScreen(
     private val context: Context,
     private val content: LinearLayout,
@@ -23,72 +28,59 @@ internal class MealDraftScreen(
     private val openBolus: () -> Unit = {},
     private val openDrafts: () -> Unit,
 ) {
-    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
-    private fun label(text: String, tag: String? = null) = TextView(context).apply {
-        this.text = text
-        this.tag = tag
-        textSize = 16f
-        setTextColor(context.getColor(R.color.primary_text))
-        setPadding(0, dp(8), 0, dp(8))
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
-    private fun label(resource: Int, tag: String? = null) = label(context.getString(resource), tag)
-    private fun action(resource: Int, tag: String, enabled: Boolean = !model.busy, run: () -> Unit) =
-        action(context.getString(resource), tag, enabled, run)
-    private fun action(text: String, tag: String, enabled: Boolean = !model.busy, run: () -> Unit) = Button(context).apply {
-        this.text = text
-        this.tag = tag
-        isAllCaps = false
-        minHeight = dp(52)
-        setTextColor(context.getColor(R.color.accent))
-        isEnabled = enabled
-        setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
+    private val ui = ProfileViews(context)
+    private fun dp(value: Int) = ui.dp(value)
+    private fun s(resource: Int, vararg args: Any): String = context.getString(resource, *args)
 
     fun render(kind: MealKind) {
         content.removeAllViews()
-        val target = model.historyTarget
         val editor = model.editor
-        if (target != null && target.kind == kind) {
-            history(target)
-        } else if (editor != null && editor.kind == kind) {
-            editor(editor)
-        } else {
-            label(if (kind == MealKind.DISH) R.string.dish_library else R.string.draft_library)
-            action(if (kind == MealKind.DISH) R.string.new_dish else R.string.new_draft, "meal:new") {
-                replaceEditor { model.new(kind) }
+        if (editor != null && editor.kind == kind) form(editor) else list(kind)
+    }
+
+    private fun list(kind: MealKind) {
+        ui.title(content, s(if (kind == MealKind.DISH) R.string.dish_library else R.string.draft_library), "meal:title", 20f)
+        ui.primary(content, s(if (kind == MealKind.DISH) R.string.new_dish else R.string.new_draft), "meal:new",
+            !model.busy) { replaceEditor { model.new(kind) } }
+        model.load(kind)
+        when (val result = model.lists[kind]) {
+            null -> ui.text(content, s(R.string.draft_loading), "meal:loading")
+            is MealRead.Failed -> {
+                ui.notice(content, s(R.string.draft_read_failed, result.reason.code), "meal:read_failure")
+                ui.secondary(content, s(R.string.draft_retry), "meal:retry", true) { model.retry(kind) }
             }
-            model.load(kind)
-            when (val result = model.lists[kind]) {
-                null -> label(R.string.draft_loading)
-                is MealRead.Failed -> {
-                    label(context.getString(R.string.draft_read_failed, result.reason.code), "meal:read_failure")
-                    action(R.string.draft_retry, "meal:retry") { model.retry(kind) }
-                }
-                is MealRead.Loaded -> {
-                    if (result.records.isEmpty()) label(R.string.draft_empty)
-                    result.records.forEach { record ->
-                        label(record.content.name.editText().ifBlank { context.getString(R.string.draft_unnamed) })
-                            .setTypeface(null, Typeface.BOLD)
-                        label(context.getString(R.string.draft_revision, record.revision))
-                        if (record.content.hasMissingCaptureFields) label(R.string.draft_incomplete)
-                        action(R.string.draft_review, "meal:edit:${record.id}") { replaceEditor { model.edit(record) } }
-                        action(R.string.meal_history_open, "meal:history:${record.id}") {
-                            model.openHistory(record.id, record.kind)
-                        }
-                        action(R.string.meal_use_in_bolus, "meal:select:${record.id}") {
-                            replaceEditor { model.closeEditor(); model.select(record); openBolus() }
-                        }
-                        if (kind == MealKind.DISH) {
-                            action(R.string.draft_copy, "meal:copy:${record.id}") {
-                                replaceEditor { model.copy(record); openDrafts() }
-                            }
-                        }
-                    }
-                }
+            is MealRead.Loaded -> {
+                if (result.records.isEmpty()) ui.help(content, s(R.string.draft_empty), "meal:empty")
+                result.records.forEach { card(it) }
             }
         }
+    }
+
+    /** One saved meal: name, the four macros as typed and «Faltan datos». The whole card opens the form. */
+    private fun card(record: MealRecord) {
+        val card = ui.card(content, "meal:edit:${record.id}")
+        val name = record.content.name.editText().ifBlank { s(R.string.draft_unnamed) }
+        ui.title(card, name, "meal:card:name:${record.id}")
+        ui.help(card, s(R.string.meal_card_summary, shown(record.content.carbs), shown(record.content.fat),
+            shown(record.content.protein), shown(record.content.fiber)), "meal:card:summary:${record.id}")
+        if (record.content.hasMissingCaptureFields) {
+            ui.text(card, s(R.string.meal_card_incomplete), "meal:card:incomplete:${record.id}", 14f,
+                ink = R.color.non_authoritative_text)
+        }
+        card.isClickable = true
+        card.isFocusable = true
+        card.contentDescription = s(R.string.meal_card_open, name)
+        card.foreground = RippleDrawable(ColorStateList.valueOf(context.getColor(R.color.accent_surface)), null,
+            GradientDrawable().apply { setColor(context.getColor(R.color.status_background)); cornerRadius = dp(18).toFloat() })
+        card.setOnClickListener { if (!model.busy) replaceEditor { model.edit(record) } }
+        ui.inline(card, s(R.string.meal_use_in_bolus), "meal:select:${record.id}", !model.busy) {
+            replaceEditor { model.closeEditor(); model.select(record); openBolus() }
+        }
+    }
+
+    private fun shown(field: DraftField) = when (field) {
+        DraftField.Missing -> s(R.string.draft_missing)
+        is DraftField.Entered -> field.text
     }
 
     private fun replaceEditor(run: () -> Unit) {
@@ -98,37 +90,33 @@ internal class MealDraftScreen(
         else run()
     }
 
-    private fun editor(record: MealRecord) {
-        label(if (record.kind == MealKind.DISH) R.string.dish_editor else R.string.draft_editor)
-        label(R.string.draft_field_help)
-        record.copiedFrom?.let { label(context.getString(R.string.draft_origin, it.revision)) }
-        model.restoreSource?.let {
-            label(context.getString(R.string.meal_restored_editor, it, record.revision + 1), "meal:restored_from")
-        }
-        val status = label(statusText(), "meal:status").apply {
+    private fun form(record: MealRecord) {
+        ui.title(content, s(if (record.kind == MealKind.DISH) R.string.dish_editor else R.string.draft_editor),
+            "meal:title", 20f)
+        val top = ui.card(content, "meal:state")
+        val status = ui.text(top, statusText(), "meal:status", 16f, bold = true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val fields = mutableListOf<EditText>()
-        val basis = CheckBox(context).apply {
-            setText(R.string.draft_basis)
-            tag = "meal:basis"
-            isChecked = record.content.basis == NutritionBasis.TOTAL_GRAMS
-            isEnabled = !model.busy
-            setTextColor(context.getColor(R.color.primary_text))
-            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
-            content.addView(this)
+        val saves = mutableListOf<Button>()
+        val discards = mutableListOf<Button>()
+        fun saveAndDiscard(parent: LinearLayout, suffix: String) {
+            saves += ui.primary(parent, s(R.string.draft_save), "meal:save$suffix", model.canSave) { model.save() }
+            discards += ui.secondary(parent, s(R.string.draft_discard), "meal:discard$suffix", !model.busy) {
+                AlertDialog.Builder(context).setMessage(R.string.draft_discard_question)
+                    .setNegativeButton(R.string.draft_keep, null)
+                    .setPositiveButton(R.string.draft_discard) { _, _ -> model.discard() }.show()
+            }
         }
+        saveAndDiscard(top, "")
+
+        val fieldsCard = ui.card(content, "meal:fields")
+        record.copiedFrom?.let { ui.help(fieldsCard, s(R.string.draft_origin), "meal:origin") }
+        val fields = mutableListOf<EditText>()
         val labels = listOf(R.string.draft_name, R.string.draft_carbs, R.string.draft_fat,
             R.string.draft_protein, R.string.draft_fiber, R.string.draft_notes)
         val tags = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
-        fun update() {
-            val values = fields.map { draftField(it.text.toString()) }
-            model.update(MealContent(values[0], values[1], values[2], values[3], values[4], values[5],
-                if (basis.isChecked) NutritionBasis.TOTAL_GRAMS else NutritionBasis.UNSPECIFIED))
-            status.text = statusText()
-        }
         labels.forEachIndexed { index, resource ->
-            val caption = label(resource)
+            val caption = ui.text(fieldsCard, s(resource), size = 14f, ink = R.color.secondary_text)
             val input = EditText(context).apply {
                 id = View.generateViewId()
                 tag = "meal:${tags[index]}"
@@ -143,126 +131,76 @@ internal class MealDraftScreen(
                 setHintTextColor(context.getColor(R.color.secondary_text))
                 minHeight = dp(52)
                 isEnabled = !model.busy
-                content.addView(this, LinearLayout.LayoutParams(-1, -2))
+                fieldsCard.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
             caption.labelFor = input.id
             fields.add(input)
         }
-        val saveButton = action(if (record.kind == MealKind.DISH) R.string.dish_save else R.string.draft_save,
-            "meal:save", model.canSave) { model.save() }
-        fields.forEach { it.doAfterTextChanged { update(); saveButton.isEnabled = model.canSave } }
-        basis.setOnCheckedChangeListener { _, _ -> update(); saveButton.isEnabled = model.canSave }
-        if (record.revision > 0 && !model.dirty) {
-            action(R.string.meal_use_in_bolus, "meal:select", !model.busy) {
-                // Text listeners can make this editor dirty without rebuilding the screen.
-                if (!model.dirty) { model.select(record); openBolus() }
-            }.also { selectButton ->
-                fields.forEach { it.doAfterTextChanged { selectButton.isEnabled = !model.busy && !model.dirty } }
-                basis.setOnCheckedChangeListener { _, _ ->
-                    update(); saveButton.isEnabled = model.canSave
-                    selectButton.isEnabled = !model.busy && !model.dirty
-                }
-            }
+        val basis = CheckBox(context).apply {
+            setText(R.string.draft_basis)
+            tag = "meal:basis"
+            isChecked = record.content.basis == NutritionBasis.TOTAL_GRAMS
+            isEnabled = !model.busy
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            fieldsCard.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
-        if (record.revision > 0) {
-            // The pending editor stays in the model; the query returns to it unchanged.
-            action(R.string.meal_history_open, "meal:history", !model.busy) {
-                model.openHistory(record.id, record.kind)
-            }
+        ui.help(fieldsCard, s(R.string.draft_field_help), "meal:help")
+
+        val bottom = ui.card(content, "meal:actions", R.color.page_background)
+        saveAndDiscard(bottom, ":bottom")
+        val select = ui.secondary(bottom, s(R.string.meal_use_in_bolus), "meal:select", !model.busy) {
+            // Text listeners can make this form dirty without rebuilding the screen.
+            if (model.saved) model.editor?.let { model.select(it); openBolus() }
         }
-        action(R.string.draft_back_to_list, "meal:list") { replaceEditor { model.closeEditor() } }
-        label(record.clinicalBlockCode, "meal:block_code")
+        val copy = if (record.kind == MealKind.DISH) ui.secondary(bottom, s(R.string.draft_copy), "meal:copy", !model.busy) {
+            if (model.saved) model.editor?.let { model.copy(it); openDrafts() }
+        } else null
+        ui.secondary(bottom, s(R.string.draft_back_to_list), "meal:list", !model.busy) { replaceEditor { model.closeEditor() } }
+        // Owner decision 2026-11-28: the contract code stays for traceability, as small secondary text.
+        ui.text(content, record.clinicalBlockCode, "meal:block_code", 12f, ink = R.color.secondary_text)
+
+        fun refresh() {
+            status.text = statusText()
+            saves.forEach { ui.enable(it, model.canSave) }
+            discards.forEach { it.isVisible = model.dirty && !model.busy }
+            select.isVisible = model.saved
+            copy?.isVisible = model.saved
+        }
+        fun changed() {
+            val values = fields.map { draftField(it.text.toString()) }
+            model.update(MealContent(values[0], values[1], values[2], values[3], values[4], values[5],
+                if (basis.isChecked) NutritionBasis.TOTAL_GRAMS else NutritionBasis.UNSPECIFIED))
+            refresh()
+        }
+        fields.forEach { it.doAfterTextChanged { changed() } }
+        basis.setOnCheckedChangeListener { _, _ -> changed() }
+        refresh()
     }
 
-    /**
-     * Read-only presentation of saved revisions: no selection, deletion or interpretation. Restoration only
-     * loads the editor after an explicit in-screen confirmation; saving it is a separate action (ADR 0011).
-     */
-    private fun history(target: HistoryTarget) {
-        label(R.string.meal_history_title).setTypeface(null, Typeface.BOLD)
-        label(R.string.meal_history_safety, "history:safety")
-        model.ensureHistory()
-        when (val state = model.history) {
-            null -> label(R.string.draft_loading, "history:status")
-            MealHistory.Missing -> label(context.getString(R.string.meal_history_missing, target.id), "history:status")
-            is MealHistory.Failed -> {
-                label(context.getString(R.string.meal_history_failed, state.reason.code), "history:status")
-                action(R.string.draft_retry, "history:retry", true) { model.retryHistory() }
-            }
-            is MealHistory.Loaded -> {
-                label(context.getString(R.string.meal_history_status, state.revisions.size, state.latest.revision),
-                    "history:status")
-                label(context.getString(R.string.meal_selection_identity, state.id, state.latest.revision,
-                    context.getString(if (state.kind == MealKind.DISH) R.string.dish_library else R.string.draft_library)),
-                    "history:identity")
-                label(state.latest.copiedFrom?.let {
-                    context.getString(R.string.meal_selection_copy, it.id, it.revision)
-                } ?: context.getString(R.string.meal_selection_manual), "history:origin")
-                model.restoreFailure?.let {
-                    label(context.getString(R.string.meal_restore_failed, it.code), "restore:failure")
-                }
-                val labels = listOf(R.string.draft_name, R.string.draft_carbs, R.string.draft_fat,
-                    R.string.draft_protein, R.string.draft_fiber, R.string.draft_notes)
-                val tags = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
-                state.revisions.forEach { record ->
-                    val prefix = "history:${record.revision}"
-                    label(context.getString(if (record == state.latest) R.string.meal_history_latest
-                        else R.string.meal_history_revision, record.revision), prefix).apply {
-                        setTypeface(null, Typeface.BOLD)
-                        if (android.os.Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-                    }
-                    record.content.fields.forEachIndexed { index, field ->
-                        label(labels[index], "$prefix:label:${tags[index]}")
-                        label(when (field) {
-                            DraftField.Missing -> context.getString(R.string.draft_missing)
-                            is DraftField.Entered -> field.text
-                        }, "$prefix:${tags[index]}")
-                    }
-                    label(if (record.content.basis == NutritionBasis.TOTAL_GRAMS) R.string.meal_selection_grams
-                        else R.string.meal_selection_basis_missing, "$prefix:basis")
-                    record.restoredFrom?.let {
-                        label(context.getString(R.string.meal_history_restored_from, it), "$prefix:restored_from")
-                    }
-                    if (record.revision < state.latest.revision) restoreAction(record.revision, state.latest.revision)
-                }
-                label(state.blockCode, "history:block")
-            }
-        }
-        action(if (model.editor?.kind == target.kind)
-            R.string.meal_history_back_to_editor else R.string.draft_back_to_list, "history:close", true) {
-            model.closeHistory()
+    /** One line: saving, the failure, unsaved changes, saved, or saved with what is still missing. */
+    private fun statusText(): String {
+        val editor = model.editor
+        val failure = model.failure
+        return when {
+            model.busy -> s(R.string.draft_saving)
+            failure == MealFailure.CONFLICT -> s(R.string.draft_save_conflict, failure.code)
+            failure != null -> s(R.string.draft_save_failed, failure.code)
+            model.dirty -> s(R.string.meal_form_dirty)
+            editor == null || editor.revision == 0L -> s(R.string.meal_form_new)
+            editor.content.hasMissingCaptureFields ->
+                s(R.string.meal_form_incomplete, editor.content.missingCaptureFields.joinToString(", ") { missingName(it) })
+            else -> s(R.string.draft_saved)
         }
     }
 
-    private fun restoreAction(revision: Long, latest: Long) {
-        if (model.restoreCandidate != revision) {
-            action(context.getString(R.string.meal_history_restore, revision), "history:$revision:restore") {
-                model.proposeRestore(revision)
-            }
-            return
-        }
-        val pending = model.dirty
-        label(context.getString(R.string.meal_restore_question, revision, latest + 1) +
-            if (pending) "\n" + context.getString(R.string.meal_restore_discard_warning) else "",
-            "restore:question").apply {
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            background = GradientDrawable().apply {
-                setColor(context.getColor(R.color.non_authoritative_background))
-                cornerRadius = dp(18).toFloat()
-            }
-        }
-        action(context.getString(if (pending) R.string.meal_restore_confirm_discard else R.string.meal_restore_confirm,
-            revision), "restore:confirm") { model.confirmRestore() }
-        action(R.string.meal_restore_cancel, "restore:cancel", true) { model.cancelRestore() }
-    }
-
-    private fun statusText(): String = when {
-        model.busy -> context.getString(R.string.draft_saving)
-        model.failure != null -> context.getString(R.string.draft_save_failed, model.failure!!.code)
-        model.editor?.revision?.let { it > 0L } == true && !model.dirty -> context.getString(
-            if (model.editor?.kind == MealKind.DISH) R.string.dish_saved else R.string.draft_saved)
-        else -> context.getString(
-            if (model.editor?.kind == MealKind.DISH) R.string.dish_unsaved else R.string.draft_unsaved)
+    private fun missingName(field: MealCaptureField): String = when (field) {
+        MealCaptureField.NAME -> s(R.string.draft_name)
+        MealCaptureField.CARBS -> s(R.string.draft_carbs)
+        MealCaptureField.FAT -> s(R.string.draft_fat)
+        MealCaptureField.PROTEIN -> s(R.string.draft_protein)
+        MealCaptureField.FIBER -> s(R.string.draft_fiber)
+        MealCaptureField.BASIS -> s(R.string.meal_field_basis)
     }
 }

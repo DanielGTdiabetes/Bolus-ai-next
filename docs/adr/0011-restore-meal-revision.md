@@ -1,6 +1,9 @@
 # ADR 0011: restaurar una revisión guardada como nueva revisión de trabajo
 
-- Estado: aceptado para revisión de borradores; no habilita uso clínico.
+- Estado: retirado por el [ADR 0034](0034-settings-as-a-plain-form.md),
+  sección «Comidas» (2026-11-29): no hay restauración. `restored_from` de las
+  revisiones ya guardadas se conserva como dato heredado y ningún guardado nuevo
+  lo lleva. Se mantiene como registro de lo que existió.
 - Fecha: 2026-09-27.
 - Fase y criterio de aceptación: incremento preparatorio de fases 2, 4 y 7,
   posterior a los ADR 0008, 0009 y 0010. Cargar explícitamente una revisión

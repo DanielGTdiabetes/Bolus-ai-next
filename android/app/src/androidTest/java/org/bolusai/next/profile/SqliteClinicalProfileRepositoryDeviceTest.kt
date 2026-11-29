@@ -409,11 +409,11 @@ class SqliteClinicalProfileRepositoryDeviceTest {
             context.getDatabasePath(name).copyTo(context.getDatabasePath(backup))
             SqliteClinicalProfileRepository(context, backup).use { assertEquals(versions, it.all()) }
             SqliteMealRepository(context, mealName).use {
-                assertEquals(MealRead.Loaded(listOf(meal)), it.readRevisions("meal"))
+                assertEquals(MealRead.Loaded(listOf(meal)), it.read(MealKind.DISH))
                 assertEquals(MealSelection.Reviewed(meal, meal), it.readSelection())
             }
             SQLiteDatabase.openDatabase(context.getDatabasePath(mealName).path, null, SQLiteDatabase.OPEN_READONLY).use {
-                assertEquals(3, it.version)
+                assertEquals(4, it.version)
                 assertEquals(0L, android.database.DatabaseUtils.longForQuery(it,
                     "SELECT count(*) FROM sqlite_master WHERE name LIKE 'profile_%'", null))
             }
