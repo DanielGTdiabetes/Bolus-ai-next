@@ -412,6 +412,7 @@ try {
         "android\app\src\test\java\org\bolusai\next\mfp\ReadMfpOnExitTest.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\MfpHostsTest.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\MfpExtractionTest.kt",
+        "android\app\src\test\java\org\bolusai\next\mfp\MfpRealStructureTest.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\MfpLinkTextTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\mfp\MfpWebSessionDeviceTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }

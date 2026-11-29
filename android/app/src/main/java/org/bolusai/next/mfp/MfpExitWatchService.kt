@@ -63,7 +63,13 @@ class MfpExitWatchService : AccessibilityService() {
 
     override fun onInterrupt() = Unit
 
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        connected = true
+    }
+
     override fun onDestroy() {
+        connected = false
         main.removeCallbacksAndMessages(null)
         worker.shutdown()
         super.onDestroy()
@@ -125,6 +131,14 @@ class MfpExitWatchService : AccessibilityService() {
             MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
         })
+
+        /**
+         * Whether Android has this service bound in this process right now. The setting alone does not say it: seen on
+         * the Pixel on 2026-11-29, after the app was stopped by a test run the system kept the service enabled and
+         * listed it as crashed, unbound, until the user switched it off and on. A new process starts at `false`.
+         */
+        @Volatile internal var connected: Boolean = false
+            private set
 
         /** Whether the user has enabled this service in the system settings. Read only; Next never enables it. */
         internal fun enabledBySystem(context: Context): Boolean {

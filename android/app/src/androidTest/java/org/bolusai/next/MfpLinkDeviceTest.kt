@@ -197,7 +197,8 @@ class MfpLinkDeviceTest {
                 assertEquals(MfpExitText.ON, text(activity, "mfp:exit:status"))
                 assertEquals(MfpExitText.NEVER_READ, text(activity, "mfp:exit:last"))
                 // Whatever the system says about the service and the notices, each state is shown with its words.
-                assertTrue(text(activity, "mfp:exit:watch") in listOf(MfpExitText.WATCH_ON, MfpExitText.WATCH_OFF))
+                assertTrue(text(activity, "mfp:exit:watch") in listOf(MfpExitText.WATCH_ON, MfpExitText.WATCH_OFF,
+                    MfpExitText.WATCH_NOT_RUNNING))
                 assertTrue(text(activity, "mfp:exit:notices") in listOf(MfpExitText.NOTICES_ON, MfpExitText.NOTICES_OFF))
                 // Switching the link off and on again leaves reading on exit off.
                 view(activity, "mfp:toggle").performClick()

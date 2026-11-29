@@ -9,3 +9,7 @@ gradlew text eol=lf
 # ADR 0030 and the LF-015 audit: fixtures and vectors are compared byte for byte with their generator output.
 scripts/shadow/fixtures/* text eol=lf
 docs/audit/vectors/* text eol=lf
+# ADR 0032: the sanitized diary page and the answer of the extraction script for it.
+android/app/src/androidTest/assets/mfp/* text eol=lf
+# The answer writes an empty cell as "c " with its space: that is its format, not a whitespace slip.
+android/app/src/test/resources/mfp/* text eol=lf -whitespace

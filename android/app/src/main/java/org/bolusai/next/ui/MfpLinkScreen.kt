@@ -143,6 +143,8 @@ internal class MfpLinkScreen(
     private val import: (MfpMeal, Long) -> Unit,
     /** ADR 0035: what the system says now about the exit service and the notices, and the actions of that block. */
     private val watchEnabled: Boolean = false,
+    /** Whether Android has the exit service bound right now; enabled in the settings is not the same thing. */
+    private val watchRunning: Boolean = false,
     private val noticesAllowed: Boolean = false,
     private val toggleExit: (Boolean) -> Unit = {},
     private val openWatchSettings: () -> Unit = {},
@@ -218,9 +220,10 @@ internal class MfpLinkScreen(
             return
         }
         button(MfpExitText.TURN_OFF, "mfp:exit:toggle") { toggleExit(false) }
-        label(if (watchEnabled) MfpExitText.WATCH_ON else MfpExitText.WATCH_OFF, "mfp:exit:watch",
-            ink = if (watchEnabled) R.color.primary_text else R.color.error_text)
-        if (!watchEnabled) button(MfpExitText.OPEN_WATCH_SETTINGS, "mfp:exit:watch_settings", run = openWatchSettings)
+        val watching = watchEnabled && watchRunning
+        label(MfpExitText.watch(watchEnabled, watchRunning), "mfp:exit:watch",
+            ink = if (watching) R.color.primary_text else R.color.error_text)
+        if (!watching) button(MfpExitText.OPEN_WATCH_SETTINGS, "mfp:exit:watch_settings", run = openWatchSettings)
         label(if (noticesAllowed) MfpExitText.NOTICES_ON else MfpExitText.NOTICES_OFF, "mfp:exit:notices",
             ink = if (noticesAllowed) R.color.primary_text else R.color.error_text)
         if (!noticesAllowed) button(MfpExitText.ALLOW_NOTICES, "mfp:exit:allow_notices", run = allowNotices)

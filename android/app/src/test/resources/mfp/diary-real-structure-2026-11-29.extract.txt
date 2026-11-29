@@ -1,0 +1,61 @@
+mfp-extract-v2
+url https%3A%2F%2Fwww.myfitnesspal.com%2Ffood%2Fdiary
+title demo_us's%20Food%20Diary%20%7C%20MyFitnessPal.com
+challenge 0
+locked 0
+day 2015-11-29
+meal
+h Breakfast
+h %20Calories%20
+h %20Carbs%20
+h %20Fat%20
+h %20Protein%20
+h %20Fiber%20
+h %20Sugar%20
+food Ejemplo%20A%20-%20Pan%20integral%2C%202%20rebanadas
+c 250
+c 2
+c 16
+c 24
+c 4
+c 1
+c 
+food Prueba%20Marca%20-%20Bebida%20con%20sint%C3%A9tico%20sin%20az%C3%BAcares%20demos%2C%2030%20ml%2C
+c 180
+c 6
+c 14
+c 5
+c 6
+c 2
+c 
+food Sint%C3%A9tico%20-%20Tomate%20natural%2C%2050%20grams
+c 60
+c 1
+c 4
+c 5
+c 0
+c 1
+c 
+food Sint%C3%A9tico%20-%20Preparado%20proteico%200%25%20mat%2C%2060%20gr
+c 110
+c 2
+c 10
+c 8
+c 2
+c 2
+c 
+meal
+h Lunch
+meal
+h Dinner
+meal
+h Snacks
+food Sint%C3%A9tico%20-%20Preparado%20proteico%200%25%20mat%2C%2060%20gr
+c 110
+c 2
+c 10
+c 8
+c 2
+c 2
+c 
+end

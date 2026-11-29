@@ -884,9 +884,33 @@ MyFitnessPal; Next lee el día actual con la misma sesión y la misma lectura
 estable, guarda cada comida en su borrador y lanza una notificación local que
 abre ese borrador. Validada ese día en el Pixel: `OK (214 tests)` y recorrido
 real con el propietario (salida detectada, lectura en segundo plano, borrador y
-aviso; [validación](validation/mfp-read-on-exit-2026-11-29.md)). **Sin hacer
-todavía:** la página real saneada como fixture y la decisión del propietario
-sobre la fibra ausente. Hasta entonces la fase 8 no está cubierta.
+aviso; [validación](validation/mfp-read-on-exit-2026-11-29.md)).
+
+Cierre de la fase 8, 2026-11-29
+([validación](validation/mfp-phase8-closure-2026-11-29.md)):
+
+- **Fibra.** Ya no es una decisión pendiente. El propietario lo recordó ese
+  día: «la fibra ya la leíamos de MyFitnessPal»; su diario tiene la columna
+  desde el 2026-11-28. Sin regla nueva: si la columna faltara, la fibra queda
+  sin dato y Bolo la pide.
+- **Página real saneada.** Estructura leída de la sesión de Next en el Pixel
+  con un guion de solo estructura (`scripts/mfp/`), fixture con contenido
+  sintético y pruebas del analizador en JVM y en el `WebView` del Pixel. El
+  analizador lee la página real sin cambios. La versión `/es/` usa el punto
+  como separador de miles; no se lee (`mfp.page.columns_not_recognized`) y no
+  se añadirán traducciones sin tratar ese formato.
+- **Pixel.** Teclado y cortina dentro de MyFitnessPal no disparan lectura;
+  Hermes sigue importando en `bolus_ai` con las dos lecturas simultáneas; una
+  lectura fallida (sin red) avisa y la siguiente correcta retira el aviso.
+- **Defecto corregido.** Android puede dejar el servicio de accesibilidad
+  activado pero sin enlazar tras detener la app; la pantalla lo mostraba como
+  activado. Ahora dice `mfp.exit.watch_not_running`.
+
+**La fase 8 queda cubierta.** Sus criterios de aceptación tienen prueba, y el
+recorrido de Legacy (salir de MyFitnessPal, lectura, aviso, revisión) tiene
+equivalente validado en el teléfono sin NAS, Render ni EVO-X2. Sin comprobar:
+una sesión rechazada real (cubierta con páginas sintéticas) y la convivencia
+con Hermes durante días. iOS sigue sin verificar.
 
 ### Entrega de modo sombra por repetición — 2026-11-28
 

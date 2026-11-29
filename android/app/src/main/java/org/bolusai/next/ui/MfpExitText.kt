@@ -28,6 +28,20 @@ internal object MfpExitText {
     const val WATCH_ON = "Servicio de accesibilidad: activado."
     const val WATCH_OFF = "Servicio de accesibilidad: sin activar. Sin él Next no sabe cuándo sales de MyFitnessPal " +
         "y no lee nada por su cuenta."
+    const val WATCH_NOT_RUNNING = "Servicio de accesibilidad: activado, pero el sistema no lo tiene en marcha " +
+        "(mfp.exit.watch_not_running). Ahora Next no lee nada al salir de MyFitnessPal. Apágalo y vuelve a " +
+        "encenderlo en los ajustes de accesibilidad."
+
+    /**
+     * What to say about the exit service. [enabledBySystem] is the user's setting; [connected] is whether Android has
+     * the service bound in this process right now. Enabled is not running: after the app is stopped or reinstalled
+     * the system may leave an enabled service unbound, and then nothing is read on exit.
+     */
+    fun watch(enabledBySystem: Boolean, connected: Boolean): String = when {
+        !enabledBySystem -> WATCH_OFF
+        !connected -> WATCH_NOT_RUNNING
+        else -> WATCH_ON
+    }
     const val OPEN_WATCH_SETTINGS = "Abrir los ajustes de accesibilidad"
     const val NOTICES_ON = "Avisos: permitidos."
     const val NOTICES_OFF = "Avisos: sin permitir. La comida se guarda igual en su borrador, pero no recibes el aviso."
