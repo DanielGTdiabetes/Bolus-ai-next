@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.TextView
+import androidx.core.view.children
 import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
@@ -181,7 +182,10 @@ internal class ClinicalProfileScreen(
 
         fun refresh() {
             state.text = stateText()
-            missing.isVisible = !model.dirty
+            // The lines of what is missing are hidden one by one too, so none is left laid out without a size.
+            val stored = !model.dirty
+            missing.isVisible = stored
+            missing.children.forEach { it.isVisible = stored }
             saves.forEach { ui.enable(it, model.canSave || model.canUseStored) }
             discards.forEach { it.isVisible = model.dirty && !model.busy }
             refreshers.forEach { it() }

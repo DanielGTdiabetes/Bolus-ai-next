@@ -134,7 +134,9 @@ class ClinicalProfileDeviceTest {
         while (SystemClock.uptimeMillis() < limit) {
             val root = instrumentation.uiAutomation.rootInActiveWindow
             if (root != null && root.findAccessibilityNodeInfosByText(question).isNotEmpty()) {
-                val target = root.findAccessibilityNodeInfosByText(label).firstOrNull { it.isClickable && it.text?.toString() == label }
+                // The platform dialog may show its button labels in capitals ("SEGUIR EDITANDO").
+                val target = root.findAccessibilityNodeInfosByText(label)
+                    .firstOrNull { it.isClickable && it.text?.toString().equals(label, ignoreCase = true) }
                 if (target != null) {
                     assertTrue(target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
                     instrumentation.waitForIdleSync()

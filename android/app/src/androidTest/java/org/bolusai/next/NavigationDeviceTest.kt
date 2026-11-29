@@ -141,9 +141,14 @@ class NavigationDeviceTest {
                 assertFalse("Operation became enabled: ${it.tag}", it.isEnabled)
                 assertFalse("Operation has a click handler: ${it.tag}", it.hasOnClickListeners())
             }
-            // ADR 0024: the only editable fields of the navigation shell are the test calculation inputs of Bolo.
+            // ADR 0024 and 0034: the only editable fields of the navigation shell are the test calculation inputs of Bolo
+            // and the settings form of Settings → Cálculo.
             val fields = views(root).filter { it is android.widget.EditText }
-            assertTrue(fields.all { destination == Destination.BOLUS && it.tag?.toString()?.startsWith("test_calc:") == true })
+            assertTrue(fields.all {
+                val tag = it.tag?.toString().orEmpty()
+                (destination == Destination.BOLUS && tag.startsWith("test_calc:")) ||
+                    (destination == Destination.SETTINGS && tag.startsWith("profile:"))
+            })
         }
     }
 
