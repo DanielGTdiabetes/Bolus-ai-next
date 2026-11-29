@@ -274,8 +274,9 @@ class SqliteMealRepositoryDeviceTest {
             context.getDatabasePath(name).copyTo(context.getDatabasePath(backup))
             for (database in listOf(name, backup)) {
                 SqliteMealRepository(context, database).use { migrated ->
-                    assertEquals(listOf(2L, 3L), revisions(database, "v2"))
+                    // The repository opens (and migrates) the database on first use.
                     val selection = migrated.readSelection() as MealSelection.Reviewed
+                    assertEquals(listOf(2L, 3L), revisions(database, "v2"))
                     assertEquals(2, selection.snapshot.revision)
                     assertEquals(draftField("  nuevo  "), selection.snapshot.content.carbs)
                     assertEquals(draftField("0"), selection.snapshot.content.fat)
@@ -342,8 +343,9 @@ class SqliteMealRepositoryDeviceTest {
             context.getDatabasePath(name).copyTo(context.getDatabasePath(backup))
             for (database in listOf(name, backup)) {
                 SqliteMealRepository(context, database).use { migrated ->
-                    assertEquals(listOf(3L), revisions(database, "v3"))
+                    // The repository opens (and migrates) the database on first use.
                     val latest = (migrated.read(MealKind.DISH) as MealRead.Loaded).records.single()
+                    assertEquals(listOf(3L), revisions(database, "v3"))
                     // The restored-from number names a revision that is no longer stored; it is only a recorded fact.
                     assertEquals(1L, latest.restoredFrom)
                     assertEquals(draftField("0"), latest.content.carbs)
