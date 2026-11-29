@@ -1,8 +1,10 @@
 # ADR 0035: leer MyFitnessPal al salir de su app y avisar para revisar
 
-- Estado: **aceptado e implementado; sin probar todavía en el Pixel** (pruebas
-  JVM en verde; las de dispositivo están escritas y sin ejecutar, y el
-  recorrido real con el servicio activado está pendiente; véase «Pendiente»)
+- Estado: **aceptado, implementado y validado en el Pixel el 2026-11-29**
+  (pruebas JVM y de dispositivo, y recorrido real con el propietario:
+  detección de la salida, lectura en segundo plano, borrador y aviso;
+  [validación](../validation/mfp-read-on-exit-2026-11-29.md)). Quedan dos
+  comprobaciones menores; véase «Pendiente»
 - Fecha: 2026-11-29
 - Fase y criterio de aceptación: fase 8, último criterio («el recorrido
   MyFitnessPal observado en Legacy tiene equivalente probado en Next,
@@ -175,14 +177,25 @@ Pruebas JVM: `MfpExitTrackerTest` (regla y tiempos), `ReadMfpOnExitTest`
 (bloque de la pantalla, aviso que abre el borrador, borrador inexistente y
 aviso de fallo).
 
+## Validación en el Pixel (2026-11-29)
+
+Pixel 10 Pro Fold, Android 17, con el propietario
+([validación](../validation/mfp-read-on-exit-2026-11-29.md)):
+
+- el sistema enlaza el servicio con `capabilities=0` y solo
+  `TYPE_WINDOW_STATE_CHANGED`;
+- al salir de MyFitnessPal al inicio, Next leyó el diario unos 12 s después,
+  sin abrirse y con la sesión sin vista en pantalla;
+- sin cambios: «ninguna comida nueva ni cambiada» y ningún aviso;
+- con un alimento añadido: una comida guardada en su borrador y un aviso, que
+  al tocarlo abrió Next;
+- moverse entre pantallas de MyFitnessPal (inicio, diario, buscador) durante
+  16 s no inició ninguna lectura; la única fue la de la salida.
+
 ## Pendiente
 
-1. Ejecutar `scripts/verify.ps1 -DeviceTests` en el Pixel (las pruebas nuevas
-   de dispositivo no se han ejecutado).
-2. Recorrido real con el propietario: activar el servicio y los avisos, salir
-   de MyFitnessPal y comprobar la lectura, el borrador y el aviso; comprobar
-   que escribir con el teclado dentro de MyFitnessPal no dispara nada y que
-   Hermes sigue leyendo. Hasta entonces no consta que el servicio reciba en
-   Android 17 los eventos tal como se describe.
-3. Lo que ya quedaba del ADR 0032: la página real saneada como fixture y la
+1. No consta comprobado de forma aislada que abrir el teclado o la cortina de
+   notificaciones dentro de MyFitnessPal no dispare una lectura, ni que Hermes
+   siguiera importando en `bolus_ai` con las dos lecturas simultáneas.
+2. Lo que ya quedaba del ADR 0032: la página real saneada como fixture y la
    decisión del propietario sobre la fibra ausente.

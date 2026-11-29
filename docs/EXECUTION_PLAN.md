@@ -882,11 +882,11 @@ interruptor, apagado por defecto, un servicio de accesibilidad que solo recibe
 cambios de ventana y no puede leer contenido detecta la salida de la app de
 MyFitnessPal; Next lee el día actual con la misma sesión y la misma lectura
 estable, guarda cada comida en su borrador y lanza una notificación local que
-abre ese borrador. Pruebas JVM en verde; las de dispositivo están escritas y
-sin ejecutar. **Sin hacer todavía:** la validación en el Pixel de esta entrega
-(pruebas de dispositivo y recorrido real con el servicio activado), la página
-real saneada como fixture y la decisión del propietario sobre la fibra ausente.
-Hasta entonces la fase 8 no está cubierta.
+abre ese borrador. Validada ese día en el Pixel: `OK (214 tests)` y recorrido
+real con el propietario (salida detectada, lectura en segundo plano, borrador y
+aviso; [validación](validation/mfp-read-on-exit-2026-11-29.md)). **Sin hacer
+todavía:** la página real saneada como fixture y la decisión del propietario
+sobre la fibra ausente. Hasta entonces la fase 8 no está cubierta.
 
 ### Entrega de modo sombra por repetición — 2026-11-28
 

@@ -5,16 +5,25 @@ ADR 0035. Fase 8. Legacy auditado en solo lectura,
 
 ## Qué se ejecutó
 
-`.\scripts\verify.ps1` (sin `-DeviceTests`) en Windows, sobre la rama
-`claude/mfp-read-on-exit`: compilación, pruebas JVM de todos los módulos, lint
-de la app y del fixture, APK de depuración y de pruebas, comprobaciones de
-arquitectura (incluidas las nuevas del servicio, los permisos y los
-interruptores) y reproducción de los vectores de Legacy. Resultado en verde.
+`.\scripts\verify.ps1 -DeviceTests` sobre la rama `claude/mfp-read-on-exit`,
+en el Pixel 10 Pro Fold (Android 17, build `CP3A.261005.005`), único
+dispositivo en `adb devices`, con el propietario presente.
 
-Pruebas JVM nuevas: `MfpExitTrackerTest` (7), `ReadMfpOnExitTest` (7) y
-`MfpLinkSwitchTest` (4).
+Resultado: Gradle `BUILD SUCCESSFUL`, lint, comprobaciones de arquitectura
+(incluidas las nuevas del servicio, los permisos y los interruptores), vectores
+de Legacy reproducidos e instrumentación **`OK (214 tests)`**.
 
-## Qué demuestra
+Una primera ejecución dio 212 de 214: `AndroidDexcomSenderEvidenceTest` y
+`DexcomG7ReceiverDeviceTest` fijaban la lista de permisos sin
+`POST_NOTIFICATIONS`. Se actualizaron y la ejecución completa se repitió.
+
+Pruebas nuevas. JVM: `MfpExitTrackerTest` (7), `ReadMfpOnExitTest` (7) y
+`MfpLinkSwitchTest` (4). Dispositivo: cuatro en `MfpLinkDeviceTest`.
+
+El receptor Dexcom de Next estuvo en su estado por defecto durante las dos
+ejecuciones y se volvió a habilitar después de cada una.
+
+## Qué demuestran las pruebas
 
 - La regla de salida: sin MyFitnessPal delante antes no hay salida; la salida
   se confirma solo tras 6 s; volver a MyFitnessPal la cancela; una salida a
@@ -28,36 +37,47 @@ Pruebas JVM nuevas: `MfpExitTrackerTest` (7), `ReadMfpOnExitTest` (7) y
   número.
 - Los dos interruptores nacen apagados y la lectura al salir no sobrevive al
   apagado del enlace.
-- El manifiesto fusionado pide solo `INTERNET`, `POST_NOTIFICATIONS` y
+- En el teléfono: el bloque no existe con el enlace apagado, nace apagado,
+  muestra el estado del servicio, de los avisos y de la última lectura, y
+  encender algo no conecta a nada. Un aviso de comida abre su borrador sin
+  guardar, seleccionar ni leer nada; un borrador inexistente deja la lista; un
+  aviso de fallo abre el bloque MyFitnessPal.
+- El manifiesto pide solo `INTERNET`, `POST_NOTIFICATIONS` y
   `QUERY_ALL_PACKAGES`, y declara un único servicio con la configuración
   exacta: solo cambios de ventana y sin acceso al contenido.
 
+## Recorrido real con el propietario
+
+Con la sesión real de MyFitnessPal ya iniciada en Next. El propietario encendió
+el interruptor, activó el servicio en los ajustes de accesibilidad y permitió
+los avisos. Lo observado, leído por `adb` en solo lectura (ajustes del sistema,
+eventos de uso y las preferencias propias de Next; ningún valor nutricional):
+
+- El sistema enlaza el servicio con `capabilities=0` y
+  `eventTypes=TYPE_WINDOW_STATE_CHANGED`.
+- **Sin cambios.** MyFitnessPal al frente a las 10:11:54, inicio a las
+  10:11:56. Next anotó a las 10:12:08, sin abrirse: «ninguna comida nueva ni
+  cambiada». Ningún aviso.
+- **Con un alimento añadido.** El propietario recorrió MyFitnessPal (inicio,
+  diario, buscador) de 10:18:17 a 10:18:33 y salió al inicio a las 10:18:35.
+  Durante esos 16 s no se inició ninguna lectura. Next anotó a las 10:18:48:
+  «1 comida guardada en su borrador (snacks)». El aviso llegó y al tocarlo se
+  abrió Next (10:19:02).
+
+Queda demostrado en Android 17: el servicio recibe la salida, una sesión sin
+vista en pantalla carga el diario con el proceso en segundo plano, y la
+notificación se muestra y abre la app.
+
+Una incidencia sin explicar: tras el primer intento el interruptor «Leer al
+salir» apareció apagado, habiendo estado encendido. No se repitió, no hubo
+ningún fallo en el registro y lo apagan dos acciones del usuario (su propio
+botón y apagar el enlace). Se deja anotado.
+
 ## Qué no demuestra
 
-**Nada de esta entrega se ha ejecutado en un teléfono.** No había ningún
-dispositivo conectado.
-
-- Las pruebas de dispositivo añadidas a `MfpLinkDeviceTest` (bloque de la
-  pantalla, aviso que abre el borrador, borrador inexistente, aviso de fallo)
-  compilan y no se han ejecutado.
-- No consta que en Android 17 el servicio reciba los cambios de ventana como
-  describe el ADR, que una sesión sin vista en pantalla cargue el diario, ni
-  que la notificación se muestre y abra el borrador.
-
-## Pasos pendientes en el Pixel, con el propietario
-
-1. `.\scripts\verify.ps1 -DeviceTests` con el procedimiento habitual.
-2. Instalar la versión de la rama. En Menú → Ajustes del móvil → MyFitnessPal,
-   con el enlace encendido y la sesión iniciada, encender «Leer al salir de
-   MyFitnessPal».
-3. Pulsar «Abrir los ajustes de accesibilidad» y activar «Bolus AI Next:
-   salida de MyFitnessPal». Pulsar «Permitir los avisos».
-4. Abrir la app de MyFitnessPal, añadir o cambiar un alimento y salir al
-   inicio. A los pocos segundos debe llegar el aviso de esa comida; tocarlo
-   debe abrir su borrador en Comidas.
-5. Dentro de MyFitnessPal, abrir el teclado y la cortina de notificaciones sin
-   salir: no debe leerse nada («Última lectura al salir» no cambia).
-6. Salir de MyFitnessPal sin cambiar nada: «ninguna comida nueva ni cambiada»
-   y ningún aviso.
-7. Comprobar que Hermes sigue leyendo y que `bolus_ai` sigue importando.
-8. Apagar el interruptor y comprobar que salir de MyFitnessPal ya no lee.
+- No se comprobó de forma aislada que abrir el teclado o la cortina de
+  notificaciones dentro de MyFitnessPal no dispare una lectura. Las pruebas JVM
+  cubren la regla; la clasificación de esos eventos por Android no se observó.
+- No se comprobó que Hermes siguiera importando en `bolus_ai` mientras Next
+  leía a la vez.
+- No se probó una lectura fallida real (sesión caducada) con su aviso.

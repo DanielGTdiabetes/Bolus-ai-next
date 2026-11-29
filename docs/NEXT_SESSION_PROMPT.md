@@ -183,11 +183,14 @@ borrador en Comidas (`MainActivity.openFromNotice`, `MealDraftModel.openDraft`).
 Permiso nuevo: `POST_NOTIFICATIONS`. La pantalla muestra el estado del
 servicio, de los avisos y la última lectura al salir. `verify.ps1` fija el
 servicio, su configuración, los tres permisos y los interruptores.
-SIN PROBAR EN EL PIXEL: las pruebas nuevas de `MfpLinkDeviceTest` no se han
-ejecutado y el recorrido real (activar el servicio, salir de MyFitnessPal, ver
-borrador y aviso, comprobar que el teclado no dispara y que Hermes sigue
-leyendo) está pendiente con el propietario. Con el interruptor encendido y
-`bolus_ai` en marcha hay dos lecturas seguidas de la cuenta (Hermes y Next).
+VALIDADO EN EL PIXEL el 2026-11-29 (docs/validation/mfp-read-on-exit-2026-11-29.md):
+`verify.ps1 -DeviceTests`, `OK (214 tests)`, y recorrido real con el
+propietario: salida detectada, lectura en segundo plano unos 12 s después,
+borrador y aviso que abre Next. En su Pixel quedaron encendidos el interruptor,
+el servicio y los avisos. Sin comprobar aparte: teclado y cortina dentro de
+MyFitnessPal, y que Hermes siga importando con las dos lecturas a la vez. Con
+el interruptor encendido y `bolus_ai` en marcha hay dos lecturas seguidas de la
+cuenta (Hermes y Next).
 
 BLOQUEO DURABLE DE DEXCOM LEVANTADO — 2026-11-28
 Next no registraba lecturas en el Pixel desde el 2026-11-15: bloqueo durable
@@ -329,9 +332,9 @@ SIGUIENTE
   en Dexcom y Nightscout quedan para cuando Next tenga escritura, que nacerá
   con interruptor apagado por defecto.
 - Después: entrega dual o extendida (el techo de IOB y el intervalo mínimo
-  entre bolos ya están, ADR 0033). De MyFitnessPal quedan la validación en el
-  Pixel del ADR 0035 (disparo al salir y aviso), la página real saneada
-  (ADR 0032) y la decisión del propietario sobre la fibra ausente.
+  entre bolos ya están, ADR 0033). De MyFitnessPal quedan la página real
+  saneada (ADR 0032) y la decisión del propietario sobre la fibra ausente; el
+  disparo al salir y el aviso (ADR 0035) están validados en el Pixel.
 No repetir las decisiones ya aprobadas.
 
 CONTINUACIÓN ACTIVA — 2026-10-12
