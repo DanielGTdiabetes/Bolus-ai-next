@@ -65,6 +65,44 @@ class MfpWebSessionDeviceTest {
         assertEquals(MfpAmount.Unknown(MfpUnknown.FOOD_UNKNOWN), breakfast.totals.fiber)
     }
 
+    /**
+     * The fixture has the structure of the real diary page, read on 2026-11-29 from the page Next's own view had
+     * loaded, with synthetic content (ADR 0032, "Página real saneada"). The view runs the real extraction script on it.
+     */
+    @Test fun readsThePageWithTheStructureOfTheRealDiary() {
+        val day = requireNotNull(MfpDate.parse("2015-11-29"))
+        val fixture = instrumentation.context.assets.open("mfp/diary-real-structure-2026-11-29.html")
+            .use { it.readBytes().toString(Charsets.UTF_8) }
+        val answers = SyntheticMfpDiary.Answers(body = fixture,
+            address = "https://www.myfitnesspal.com/food/diary?date=2015-11-29")
+
+        val loaded = session(answers).read(day) as MfpPageLoad.Loaded
+
+        assertFalse(loaded.page.challengeMarker || loaded.page.lockedDiaryMarker)
+        assertEquals(listOf("2015-11-29"), loaded.page.declaredDates)
+        // Only the first meal header names the columns; the others carry the meal name alone.
+        assertEquals(listOf(
+            listOf("Breakfast", "Calories", "Carbs", "Fat", "Protein", "Fiber", "Sugar"),
+            listOf("Lunch"), listOf("Dinner"), listOf("Snacks")), loaded.page.meals.map { meal -> meal.header.map { it.trim() } })
+        // Six nutrient cells and the empty text of the delete cell; the meal's own totals row ends the meal.
+        assertEquals(listOf(4, 0, 0, 1), loaded.page.meals.map { it.foods.size })
+        assertEquals(listOf("250", "2", "16", "24", "4", "1", ""), loaded.page.meals[0].foods[0].cells)
+
+        val diary = interpreter.interpret(day, loaded.page) as MfpDiaryReading.Diary
+        assertEquals(listOf("calories", "carbohydrates", "fat", "protein", "fiber", "sugar"), diary.columns)
+        assertEquals(listOf("mfp:2015-11-29:breakfast", "mfp:2015-11-29:snacks"), diary.meals.map { it.id.text })
+        val breakfast = diary.meals[0]
+        assertEquals(MfpAmount.Known(600_000), breakfast.totals.calories)
+        assertEquals(MfpAmount.Known(11_000), breakfast.totals.carbohydrates)
+        assertEquals(MfpAmount.Known(44_000), breakfast.totals.fat)
+        assertEquals(MfpAmount.Known(42_000), breakfast.totals.protein)
+        assertEquals(MfpAmount.Known(12_000), breakfast.totals.fiber)
+        assertEquals(listOf("2" to "rebanadas", "30" to "ml", "50" to "grams", "60" to "gr"),
+            breakfast.foods.map { it.quantity to it.unit })
+        assertEquals("Prueba Marca - Bebida con sintético sin azúcares demos, 30 ml,", breakfast.foods[1].name)
+        assertEquals(MfpAmount.Known(2_000), diary.meals[1].totals.fiber)
+    }
+
     @Test fun aThirdPartyRequestNeverLeavesAndIsListed() {
         val answers = SyntheticMfpDiary.Answers()
         val session = session(answers)

@@ -3,8 +3,8 @@
 - Estado: **aceptado, implementado y validado en el Pixel el 2026-11-29**
   (pruebas JVM y de dispositivo, y recorrido real con el propietario:
   detección de la salida, lectura en segundo plano, borrador y aviso;
-  [validación](../validation/mfp-read-on-exit-2026-11-29.md)). Quedan dos
-  comprobaciones menores; véase «Pendiente»
+  [validación](../validation/mfp-read-on-exit-2026-11-29.md)). Las
+  comprobaciones que quedaban se hicieron ese mismo día; véase «Cierre»
 - Fecha: 2026-11-29
 - Fase y criterio de aceptación: fase 8, último criterio («el recorrido
   MyFitnessPal observado en Legacy tiene equivalente probado en Next,
@@ -152,7 +152,9 @@ desde el mensaje; en Next se abre el borrador y desde ahí se usa en Bolo.
   frente. Legacy tampoco.
 - No reintenta sola una comida que seguía cambiando; lo dice el aviso. Legacy
   programa un segundo intento a los 15 s según la respuesta de Hermes.
-- No decide nada sobre la fibra ausente (sigue siendo del propietario).
+- No añade ninguna regla para la fibra: se importa la que trae el diario y, si
+  la columna faltara, queda sin dato y Bolo la pide (ADR 0032, «Fibra»). Desde
+  el 2026-11-29 no es una decisión pendiente.
 
 ## iOS
 
@@ -192,10 +194,41 @@ Pixel 10 Pro Fold, Android 17, con el propietario
 - moverse entre pantallas de MyFitnessPal (inicio, diario, buscador) durante
   16 s no inició ninguna lectura; la única fue la de la salida.
 
-## Pendiente
+## Cierre (2026-11-29)
 
-1. No consta comprobado de forma aislada que abrir el teclado o la cortina de
-   notificaciones dentro de MyFitnessPal no dispare una lectura, ni que Hermes
-   siguiera importando en `bolus_ai` con las dos lecturas simultáneas.
-2. Lo que ya quedaba del ADR 0032: la página real saneada como fixture y la
-   decisión del propietario sobre la fibra ausente.
+Con el propietario, en el Pixel
+([validación](../validation/mfp-phase8-closure-2026-11-29.md)):
+
+- **Teclado y cortina.** Dentro de MyFitnessPal, el teclado abierto 10 s y la
+  cortina de notificaciones abierta 13 s (más que los 6 s de confirmación) no
+  iniciaron ninguna lectura; la única fue la de la salida.
+- **Hermes a la vez.** En tres salidas de esa mañana Hermes leyó el diario en
+  los mismos segundos que Next, siempre con 200 y `failures=0`; en la que
+  llevaba un alimento nuevo importó la comida en `bolus_ai` (`posted=1`)
+  mientras Next guardaba su borrador. Log de Hermes leído en solo lectura con
+  permiso del propietario.
+- **Lectura fallida.** Sin red (Wi-Fi apagado, Bluetooth encendido, la sesión
+  intacta), una salida dejó «no se leyó el diario
+  (mfp.read.transport_failed)» y su aviso; la siguiente lectura correcta lo
+  retiró. Una sesión rechazada real no se probó: exigiría cerrar la sesión.
+- La página real saneada del ADR 0032 quedó hecha ese día, y la fibra ausente
+  dejó de ser una decisión pendiente (ADR 0032, «Fibra»).
+
+### Servicio activado que el sistema no tiene en marcha
+
+Encontrado al hacer esas pruebas: tras la instrumentación de la entrega
+anterior, que detiene la app, Android mantenía el servicio activado en los
+ajustes pero lo listaba como caído y sin enlazar. «Leer al salir» no funcionó
+durante media hora y la pantalla decía «activado». El sistema lo volvió a
+enlazar cuando el propietario lo apagó y encendió.
+
+Activado no es en marcha. `MfpExitWatchService.connected` es verdadero entre
+`onServiceConnected` y `onDestroy` (un proceso nuevo empieza en falso) y la
+pantalla tiene un tercer estado, `mfp.exit.watch_not_running`: dice que ahora
+no se lee nada al salir y ofrece los ajustes de accesibilidad. Next sigue sin
+poder activarlo ni reactivarlo. No se ha comprobado si el sistema lo reenlaza
+solo tras una muerte normal del proceso; si no lo hace, ahora se ve.
+
+Después de cada `verify.ps1 -DeviceTests` en el Pixel del propietario hay que
+mirar `dumpsys accessibility` y, si el servicio está caído, pedirle que lo
+apague y encienda.

@@ -156,6 +156,25 @@ class MfpDiaryInterpreterTest {
         assertEquals(unknown(MfpUnknown.COLUMN_ABSENT), onlyCarbs.meals.single().totals.fat)
     }
 
+    /**
+     * The `/es/` diary as observed on 2026-11-29 (ADR 0032, "Página real saneada"): these meal and column names, and
+     * the point as thousands separator (`1.600` where the English page writes `1,600`). Read with the rules of the
+     * English page that text would be 1.6, a thousand times less. It never gets that far: no column is recognised and
+     * nothing of the page is imported. Column names of another language must not be added without its number format.
+     */
+    @Test fun theSpanishDiaryIsNotReadAtAllSoItsThousandsPointIsNeverTakenForADecimalPoint() {
+        val spanish = listOf("Calorías", "Carbohidratos", "Grasas", "Proteínas", "Fibra", "Azúcar")
+        val meal = mealRows("Desayuno", food("Alimento sintético, 1 ración", "1.600", "20", "9", "7", "3", "2"),
+            columns = spanish)
+
+        assertEquals(MfpFailure.COLUMNS_NOT_RECOGNIZED,
+            failure(page(meal, MfpMealRows(listOf("Almuerzo"), emptyList()), MfpMealRows(listOf("Cena"), emptyList()),
+                MfpMealRows(listOf("Aperitivos"), emptyList()))))
+        // What the English rules alone would make of that cell: the reason the page must stay unread.
+        assertEquals(known(1_600), MfpAmount.parse("1.600"))
+        assertEquals(known(1_600_000), MfpAmount.parse("1,600"))
+    }
+
     /** Observed on the real page: for today MyFitnessPal drops `date=` from the address and the page states the day. */
     @Test fun thePageItselfMayStateTheDayWhenTheAddressDoesNot() {
         val rows = mealRows("Breakfast", OATS)

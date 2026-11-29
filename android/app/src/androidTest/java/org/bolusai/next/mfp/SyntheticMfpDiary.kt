@@ -53,13 +53,17 @@ internal object SyntheticMfpDiary {
         </body></html>
     """.trimIndent()
 
-    /** Answers only [URL]; records every address the view was allowed to ask for. */
-    class Answers(private val status: Int = 200, private val body: String = html) : (String) -> WebResourceResponse? {
+    /** Answers only [address] ([URL] unless told otherwise); records every address the view was allowed to ask for. */
+    class Answers(
+        private val status: Int = 200,
+        private val body: String = html,
+        private val address: String = URL,
+    ) : (String) -> WebResourceResponse? {
         val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
 
         override fun invoke(url: String): WebResourceResponse? {
             asked += url
-            if (url != URL) return null
+            if (url != address) return null
             return WebResourceResponse("text/html", "utf-8", status, if (status == 200) "OK" else "Synthetic",
                 emptyMap(), ByteArrayInputStream(body.toByteArray(Charsets.UTF_8)))
         }

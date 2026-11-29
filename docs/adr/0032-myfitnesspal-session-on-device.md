@@ -6,7 +6,8 @@
   con la sesión real del propietario: inicio de sesión, lectura de dos días,
   importación de una comida y comprobación de que Hermes sigue leyendo. El
   límite de red lo impone además el sistema («Límite de red impuesto por el
-  sistema»). Falta la página real saneada como fixture. El disparo al salir
+  sistema»). La página real saneada es un fixture desde el 2026-11-29
+  («Página real saneada»). El disparo al salir
   de MyFitnessPal y el aviso de revisión están en el
   [ADR 0035](0035-mfp-read-on-exit-and-review-notice.md), con interruptor
   propio y apagado: «solo a petición» sigue siendo el comportamiento por defecto
@@ -183,7 +184,8 @@ almacén de cookies. Sin verificar.
 
 1. Una página real del diario, saneada, para comprobar el analizador contra
    algo verdadero y dejarla como fixture sin datos personales. Hasta tenerla,
-   el fixture se construye con la estructura descrita arriba.
+   el fixture se construye con la estructura descrita arriba. Hecho el
+   2026-11-29 («Página real saneada»).
 2. El inicio de sesión del propietario en MyFitnessPal dentro de Next.
 3. La prueba controlada de la segunda sesión (riesgo del apartado 1).
 
@@ -276,7 +278,8 @@ Diferencias de seguridad añadidas al implementar, además de las del plan:
    dígitos Unicode escritos de forma explícita, porque `\w` solo es Unicode en
    Python; así `ración` no se corta. La cantidad se guarda como texto.
 
-Pendiente de comprobar con una página real (punto 1 de «Lo que falta»): el
+Comprobado después con la página real (2026-11-28 y «Página real saneada»,
+2026-11-29). Lo que estaba pendiente era: el
 texto exacto de las cabeceras (el extractor debe entregar el texto anterior a
 cualquier elemento hijo, como hace la librería) y si la versión `/es/` usa el
 punto como separador de miles; en ese caso `1.234` se leería como 1,234 y no
@@ -394,9 +397,8 @@ sintética servida por la propia prueba, sin red.
    informa el estado HTTP de una página rechazada (403).
 2. Hecho el 2026-11-28: inicio de sesión real y lectura de dos días (véase
    «Validación con la sesión real»).
-3. Pendiente: página real saneada como fixture. Las cabeceras ya están
-   confirmadas; el separador de miles de la versión `/es/` sigue sin
-   comprobar (la página se sirvió en inglés).
+3. Hecho el 2026-11-29: página real saneada como fixture y separador de
+   miles de la versión `/es/` comprobado (véase «Página real saneada»).
 4. Hecho el 2026-11-28: Hermes sigue leyendo tras la segunda sesión.
 
 ## Validación con la sesión real (2026-11-28)
@@ -446,8 +448,13 @@ reimportó como revisión nueva al aparecer la columna; la anterior conserva la
 fibra sin dato.
 
 Si la columna volviera a faltar, la fibra quedaría otra vez sin dato y Bolo la
-pediría: no hay ninguna regla para la fibra ausente y decidirla corresponde al
-propietario.
+pediría (fail-closed, sin valor por defecto).
+
+**La fibra ausente ya no es una decisión pendiente (2026-11-29).** Al verla en
+la lista de pendientes, el propietario recordó: «la fibra ya la leíamos de
+MyFitnessPal». Su diario tiene la columna desde el 2026-11-28 y Next la
+importa. No se ha añadido ni aprobado ninguna regla: el comportamiento es el
+descrito arriba y no cambia.
 
 **Idioma.** La web del propietario en el ordenador muestra el diario en
 español («Desayuno», «Carbohidratos», «Fibra»). La página que cargan Next y
@@ -565,6 +572,55 @@ certificado ni construya su propia confianza. Añadir un host exige cambiar
 
 **iOS.** El equivalente sería App Transport Security más un filtro de
 contenido de `WKWebView`. Sin verificar.
+
+## Página real saneada (2026-11-29)
+
+Cierra el punto 1 de «Lo que falta para implementar»
+([validación](../validation/mfp-phase8-closure-2026-11-29.md)).
+
+**Obtención, con el menor acceso posible.** Con el propietario presente y su
+permiso expreso, `scripts/mfp/diary-structure.js` se evaluó una vez en la
+página del diario que la sesión de Next ya tenía cargada en el Pixel, por el
+canal de depuración de los `WebView` de la versión de depuración
+(`scripts/mfp/read-diary-structure.mjs`, una única orden `Runtime.evaluate`).
+El guion solo lee el DOM y devuelve la forma de la tabla: etiquetas, nombres de
+clase e identificador con las cifras enmascaradas, nombres de atributo sin su
+valor, y el texto con cada cifra cambiada por `9` y, en las filas de alimentos,
+cada letra por `a`. Ni cookies, ni almacenamiento, ni direcciones, ni tokens,
+ni navegación. La captura enmascarada no está en el repositorio.
+
+**Fixture.** `android/app/src/androidTest/assets/mfp/diary-real-structure-2026-11-29.html`
+tiene esa estructura con contenido sintético de la misma forma; el guion de
+estructura aplicado al fixture devuelve lo mismo que devolvió la página real.
+`android/app/src/test/resources/mfp/diary-real-structure-2026-11-29.extract.txt`
+es la respuesta del guion de extracción de Next para ese fixture.
+`MfpRealStructureTest` (JVM) y `MfpWebSessionDeviceTest` (el `WebView` del
+Pixel con el guion real) esperan la misma lectura.
+
+**Lo confirmado.** El analizador lee la página real sin cambios:
+
+- solo la primera `tr.meal_header` nombra las columnas; las demás llevan solo
+  el nombre de la comida. Usar las columnas de la primera cabecera para todas
+  no era solo una costumbre de la librería: la página no da otra cosa;
+- el texto de una cabecera es el anterior a su `div.subtitle`; el de un
+  alimento, el de su enlace; los macros van en `span.macro-value` y calorías,
+  fibra y azúcar son texto de la celda; sobra la celda `td.delete`;
+- cada comida termina en una `tr.bottom` con sus totales, que Next no lee (el
+  total es la suma de los alimentos); la fila sin `class` del `tfoot` no es
+  hermana de ninguna cabecera y no se toma por un alimento;
+- un nombre puede acabar en coma tras la unidad o llevar un porcentaje antes de
+  la cantidad, y la cantidad y la unidad se separan igual.
+
+**Separador de miles.** En la página en inglés, la que cargan Next y Hermes, es
+la coma (`9,999`), como suponía `MfpAmount`. En la versión `/es/`, leída ese
+día en el navegador del propietario con el mismo criterio de solo estructura,
+es el **punto** (`9.999`), y las columnas y comidas llegan traducidas
+(Calorías, Carbohidratos, Grasas, Proteínas, Fibra, Azúcar; Desayuno, Almuerzo,
+Cena, Aperitivos). Con las reglas de la página en inglés `1.600` se leería como
+1,6. No llega a leerse: esa página da `mfp.page.columns_not_recognized` y no se
+importa nada. Por eso no se añade ninguna traducción de columnas: hacerlo sin
+tratar antes el formato numérico de ese idioma convertiría un bloqueo en un
+valor mil veces menor. Fijado en una prueba de `shared/mfp-import`.
 
 ## Alternativas descartadas
 

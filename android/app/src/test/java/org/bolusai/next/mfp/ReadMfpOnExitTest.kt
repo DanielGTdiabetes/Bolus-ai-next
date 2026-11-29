@@ -110,4 +110,14 @@ class ReadMfpOnExitTest {
         assertEquals("Hidratos 36,6 g · Grasa 5,5 g · Proteína 11,2 g · Fibra 4 g. Toca para revisarla.",
             MfpExitText.mealBody(breakfast))
     }
+
+    /** Seen on the Pixel on 2026-11-29: the service stayed enabled in the settings while the system had it unbound. */
+    @Test fun anEnabledServiceThatTheSystemDoesNotRunIsNotShownAsWorking() {
+        assertEquals(MfpExitText.WATCH_ON, MfpExitText.watch(enabledBySystem = true, connected = true))
+        assertEquals(MfpExitText.WATCH_NOT_RUNNING, MfpExitText.watch(enabledBySystem = true, connected = false))
+        assertEquals(MfpExitText.WATCH_OFF, MfpExitText.watch(enabledBySystem = false, connected = false))
+        // A stale flag never outlives the setting.
+        assertEquals(MfpExitText.WATCH_OFF, MfpExitText.watch(enabledBySystem = false, connected = true))
+        assertTrue(MfpExitText.WATCH_NOT_RUNNING.contains("mfp.exit.watch_not_running"))
+    }
 }

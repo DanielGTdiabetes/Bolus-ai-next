@@ -135,8 +135,9 @@ importación sin duplicar (nueva, misma versión y revisión nueva, las tres con
 datos reales); Hermes siguió leyendo con su sesión. El diario no tenía columna
 de fibra y el propietario la añadió ese día desde la web (sodio por fibra, sin
 versión de pago): desde entonces Next la importa y Hermes envía a `bolus_ai`
-la fibra real en lugar de `0`. Sin esa columna Next deja la fibra sin dato;
-la regla para la fibra ausente sigue siendo decisión del propietario. La
+la fibra real en lugar de `0`. Sin esa columna Next deja la fibra sin dato y
+Bolo la pide; desde el 2026-11-29 no es una decisión pendiente («la fibra ya la
+leíamos de MyFitnessPal», propietario). No volver a plantearla. La
 página llega en inglés a Next y a Hermes aunque la web del propietario esté en
 español; Next solo reconoce columnas en inglés y una cabecera sin ninguna
 columna conocida da `mfp.page.columns_not_recognized` (no se importa nada).
@@ -158,8 +159,8 @@ equivalencia con `MfpHosts`. Añadir un host exige cambiar los dos a la vez.
 `MfpNetworkBoundaryDeviceTest` está en la lista de `verify.ps1`;
 `MfpNetworkBoundaryProbe` usa Internet, no está en la lista y solo corre con
 `-e mfpNetworkProbe true`. Vigilar unos días que `bolus_ai` sigue importando.
-PASOS ANTERIORES, ya hechos salvo la página saneada (ADR 0032, «Pendiente con el
-Pixel y el propietario»): inicio de sesión real y
+PASOS ANTERIORES, todos hechos (ADR 0032, «Pendiente con el
+Pixel y el propietario» y «Página real saneada»): inicio de sesión real y
 lectura de un día, anotando los hosts bloqueados; página real saneada como
 fixture (cabeceras y separador de miles de `/es/`); y prueba controlada de que
 Hermes sigue leyendo tras la segunda sesión. Las pruebas que lancen
@@ -187,10 +188,35 @@ VALIDADO EN EL PIXEL el 2026-11-29 (docs/validation/mfp-read-on-exit-2026-11-29.
 `verify.ps1 -DeviceTests`, `OK (214 tests)`, y recorrido real con el
 propietario: salida detectada, lectura en segundo plano unos 12 s después,
 borrador y aviso que abre Next. En su Pixel quedaron encendidos el interruptor,
-el servicio y los avisos. Sin comprobar aparte: teclado y cortina dentro de
-MyFitnessPal, y que Hermes siga importando con las dos lecturas a la vez. Con
+el servicio y los avisos. Con
 el interruptor encendido y `bolus_ai` en marcha hay dos lecturas seguidas de la
 cuenta (Hermes y Next).
+
+CIERRE DE LA FASE 8 — 2026-11-29 (docs/validation/mfp-phase8-closure-2026-11-29.md)
+LF-011 y la fase 8 quedan CUBIERTAS. Hecho ese día con el propietario:
+- Página real saneada: `scripts/mfp/diary-structure.js` (solo estructura: cifras
+  como `9`, letras de los alimentos como `a`, atributos sin valor) evaluado una
+  vez en el diario cargado en la sesión de Next, por el canal de depuración del
+  `WebView` (`scripts/mfp/read-diary-structure.mjs`; pide permiso al propietario
+  cada vez). Fixture `android/app/src/androidTest/assets/mfp/diary-real-structure-2026-11-29.html`
+  y respuesta del guion de extracción en `android/app/src/test/resources/mfp/`;
+  pruebas `MfpRealStructureTest` (JVM) y `MfpWebSessionDeviceTest`. El
+  analizador no necesitó cambios. Solo la primera `tr.meal_header` trae columnas.
+- `/es/`: columnas y comidas traducidas y PUNTO como separador de miles. No se
+  lee (`mfp.page.columns_not_recognized`). No añadir traducciones de columnas
+  sin tratar antes el formato numérico.
+- Teclado y cortina dentro de MyFitnessPal no disparan lectura. Hermes importó
+  en `bolus_ai` a la vez que Next leía (`posted=1`, `failures=0`). Lectura
+  fallida sin red: aviso `mfp.read.transport_failed`, retirado por la siguiente
+  lectura correcta. Sin probar: sesión rechazada real y convivencia de días.
+- SERVICIO CAÍDO: tras `verify.ps1 -DeviceTests` (la instrumentación detiene la
+  app) Android deja el servicio de accesibilidad activado pero sin enlazar
+  (`dumpsys accessibility`: en `Crashed services`, `Bound services` vacío) y
+  «Leer al salir» deja de funcionar. La pantalla ahora lo dice
+  (`mfp.exit.watch_not_running`, `MfpExitWatchService.connected`). Después de
+  cada ejecución con dispositivo en el Pixel del propietario: mirar
+  `adb shell dumpsys accessibility` y pedirle que apague y encienda el servicio
+  en Ajustes → Accesibilidad si aparece caído.
 
 BLOQUEO DURABLE DE DEXCOM LEVANTADO — 2026-11-28
 Next no registraba lecturas en el Pixel desde el 2026-11-15: bloqueo durable
@@ -332,9 +358,9 @@ SIGUIENTE
   en Dexcom y Nightscout quedan para cuando Next tenga escritura, que nacerá
   con interruptor apagado por defecto.
 - Después: entrega dual o extendida (el techo de IOB y el intervalo mínimo
-  entre bolos ya están, ADR 0033). De MyFitnessPal quedan la página real
-  saneada (ADR 0032) y la decisión del propietario sobre la fibra ausente; el
-  disparo al salir y el aviso (ADR 0035) están validados en el Pixel.
+  entre bolos ya están, ADR 0033). MyFitnessPal (fase 8, LF-011) está
+  cubierto desde el 2026-11-29; no queda nada pendiente de esa fase salvo
+  vigilar unos días que `bolus_ai` sigue importando.
 No repetir las decisiones ya aprobadas.
 
 CONTINUACIÓN ACTIVA — 2026-10-12

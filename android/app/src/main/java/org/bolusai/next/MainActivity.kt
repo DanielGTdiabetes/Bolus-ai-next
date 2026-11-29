@@ -537,6 +537,7 @@ class MainActivity : ComponentActivity() {
                 }
             },
             watchEnabled = MfpExitWatchService.enabledBySystem(this),
+            watchRunning = MfpExitWatchService.connected,
             noticesAllowed = MfpReviewNotifier(this).allowed,
             toggleExit = { enabled ->
                 mfp.setReadOnExit(enabled)
