@@ -460,3 +460,51 @@ acciones.
 La hora se sigue escribiendo como `HH:MM`. Un selector de hora nativo queda
 como mejora posible; no se ha añadido porque el panel con vista previa ya
 existía y está probado.
+
+## 19. Presentación de Ajustes → Cálculo por temas (2026-11-29)
+
+Con la sección 18 instalada, el propietario volvió a la pantalla y la describió
+como «un desastre»: «ha quedado como una lista de parámetros» y «los menús son
+poco intuitivos». La pantalla (vista, revisión, editor e historial) se pintaba
+como líneas sueltas «Nombre: valor», avisos de color para cada explicación y
+botones a todo el ancho uno detrás de otro, sin agrupar nada.
+
+Decisión. Solo cambia la presentación; el modelo, las operaciones, las reglas
+de estructura, lo que se guarda, la huella y la confirmación no cambian.
+
+- **Tarjetas por tema**: una por parámetro con franjas (ratio, ISF, objetivo),
+  General (unidad y zona), Límites del cálculo, Acción de la insulina, Fibra y
+  Warsaw, Techo de IOB e intervalo. Mismo orden en la vista, la revisión, el
+  historial y el editor.
+- **Filas nombre/valor**: el nombre a la izquierda y el valor, con su unidad, a
+  la derecha. En el editor, el campo y la unidad ocupan el lugar del valor.
+- **Barra del día** en cada parámetro: un bloque por franja, proporcional a su
+  duración, con el valor si cabe y las horas 0, 6, 12, 18 y 24. Una franja sin
+  configurar se pinta con el color de aviso y «—». Es solo dibujo: debajo hay
+  siempre una fila por franja con su valor en texto, sin resumir nada.
+- **Una acción principal por pantalla** (crear, revisar y confirmar, guardar,
+  confirmar, aplicar), destacada; el resto como secundarias. «Cambiar inicio» y
+  «Quitar» van como acciones pequeñas bajo su franja, y «+ Añadir franja» al pie
+  de la tarjeta del parámetro.
+- **Selector de hora nativo** (24 h) en los paneles de añadir franja y cambiar
+  inicio, en lugar de escribir `HH:MM`. El texto del campo sigue siendo lo que
+  el modelo interpreta, así que la vista previa, los rechazos y las pruebas son
+  los mismos.
+- Las explicaciones pasan a texto pequeño; el recuadro de color queda para
+  estados que hay que leer (estado de la versión, faltan datos, bloqueos,
+  preguntas).
+- La vista previa «Se guardará: …» de cada campo solo se muestra cuando el texto
+  cambia o no es válido; sigue en la vista para el veredicto del analizador.
+- La vista de la versión pone primero el estado y las acciones, después los
+  datos y al final la trazabilidad (versión, fecha, origen, escritor, huella).
+- El código `profile.not_approved_for_calculation` y los códigos del estado
+  quedan dentro de «Detalles técnicos», plegados (decisión del propietario de
+  2026-11-28).
+- En Ajustes → Cálculo desaparece la línea genérica «La edición y persistencia
+  de ajustes aún no están disponibles…», que es falsa para el perfil; se
+  mantiene en las demás secciones.
+
+Pruebas: las de dispositivo del perfil comprueban ahora el valor de cada fila
+(«12 g/U») en lugar de la línea completa, y el resumen del parámetro («Todo el
+día · …» o «Franjas: N»). Las pruebas de ajuste a pantalla (840 y 411 dp, letra
+1,8, temas claro y oscuro) cubren la nueva disposición.

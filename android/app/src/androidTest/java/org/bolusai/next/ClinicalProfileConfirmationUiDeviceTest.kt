@@ -294,17 +294,17 @@ class ClinicalProfileConfirmationUiDeviceTest {
                 assertTrue(text(it, "profile:review:identity").startsWith("Versión 2 · guardada el "))
                 assertTrue(text(it, "profile:review:identity").endsWith(
                     "· huella ${v2.contentSha256.take(4)}…${v2.contentSha256.takeLast(4)}"))
-                assertEquals(s(R.string.profile_unit_value, "mg/dL"), text(it, "profile:review:unit"))
-                assertEquals(s(R.string.profile_zone_value, "Europe/Madrid"), text(it, "profile:review:zone"))
+                assertEquals("mg/dL", text(it, "profile:review:unit"))
+                assertEquals("Europe/Madrid", text(it, "profile:review:zone"))
                 assertEquals(s(R.string.profile_param_with_unit, s(R.string.profile_param_insulin_sensitivity), "mg/dL/U"),
                     text(it, "profile:review:param:insulin_sensitivity"))
-                assertEquals("00:00–06:00 · 12", text(it, "profile:review:segment:carb_ratio@0-360"))
-                assertEquals(s(R.string.profile_review_zero, "06:00", "24:00"), text(it, "profile:review:segment:carb_ratio@360-1440"))
-                assertEquals(s(R.string.profile_review_zero, "00:00", "24:00"),
+                assertEquals("12 g/U", text(it, "profile:review:segment:carb_ratio@0-360"))
+                assertEquals(s(R.string.profile_review_zero_value, "0 g/U"), text(it, "profile:review:segment:carb_ratio@360-1440"))
+                assertEquals(s(R.string.profile_review_zero_value, "0 mg/dL/U"),
                     text(it, "profile:review:segment:insulin_sensitivity@0-1440"))
                 // Adjacent equal segments are shown as stored, never summarized.
-                assertEquals("00:00–10:00 · 110", text(it, "profile:review:segment:glucose_target@0-600"))
-                assertEquals("10:00–24:00 · 110", text(it, "profile:review:segment:glucose_target@600-1440"))
+                assertEquals("110 mg/dL", text(it, "profile:review:segment:glucose_target@0-600"))
+                assertEquals("110 mg/dL", text(it, "profile:review:segment:glucose_target@600-1440"))
                 // Read-only: nothing editable, no save and no editor actions.
                 assertTrue(descendants(it.findViewById(R.id.screen_content)).none { v -> v is EditText })
                 assertNull(viewOrNull(it, "profile:save"))

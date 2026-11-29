@@ -106,7 +106,6 @@ class ClinicalProfileDeviceTest {
 
     private fun s(id: Int, vararg args: Any) = context.getString(id, *args)
     private fun allDay(value: String) = s(R.string.profile_all_day, value)
-    private fun valueLabel(parameter: Int, value: String) = s(R.string.profile_param_value, s(parameter), allDay(value))
 
     @Test fun createFirstVersionKeepsZeroDistinctFromAbsentAndSurvivesRecreation() {
         launch().use { scenario ->
@@ -150,14 +149,14 @@ class ClinicalProfileDeviceTest {
             assertEquals(emptyList<ProfileVersion>(), stored())
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 1))
-            awaitView(scenario, "profile:current:carb_ratio", valueLabel(R.string.profile_param_carb_ratio, "0 g/U"))
+            awaitView(scenario, "profile:current:carb_ratio", allDay("0 g/U"))
             scenario.onActivity {
-                assertEquals(valueLabel(R.string.profile_param_insulin_sensitivity, s(R.string.profile_not_configured)),
+                assertEquals(allDay(s(R.string.profile_not_configured)),
                     text(it, "profile:current:insulin_sensitivity"))
                 assertEquals(s(R.string.profile_origin_manual), text(it, "profile:current:origin"))
             }
             scenario.recreate()
-            awaitView(scenario, "profile:current:glucose_target", valueLabel(R.string.profile_param_glucose_target, "110.5 mg/dL"))
+            awaitView(scenario, "profile:current:glucose_target", allDay("110.5 mg/dL"))
         }
         val v1 = stored().single()
         assertEquals(ProfileValue.Entered(CanonicalDecimal("0")), v1.content.schedule(ProfileParameter.CARB_RATIO).segments.single().value)
@@ -168,7 +167,7 @@ class ClinicalProfileDeviceTest {
 
     @Test fun limitsAreTypedOnceSavedInANewVersionAndOlderVersionsStayUnknown() {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
-        val unknown = s(R.string.profile_param_value, s(R.string.profile_limit_max_bolus), s(R.string.profile_limit_not_in_schema))
+        val unknown = s(R.string.profile_limit_not_in_schema)
         launch().use { scenario ->
             openProfile(scenario)
             awaitView(scenario, "profile:current:limit:max_bolus", unknown)
@@ -199,10 +198,9 @@ class ClinicalProfileDeviceTest {
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
             awaitView(scenario, "profile:current:limit:round_step",
-                s(R.string.profile_param_value, s(R.string.profile_limit_round_step), "0.5 U"))
+                "0.5 U")
             scenario.onActivity {
-                assertEquals(s(R.string.profile_param_value, s(R.string.profile_limit_max_correction),
-                    s(R.string.profile_not_configured)), text(it, "profile:current:limit:max_correction"))
+                assertEquals(s(R.string.profile_not_configured), text(it, "profile:current:limit:max_correction"))
             }
             // Editing again shows the stored limits: nothing has to be typed for the next version.
             click(scenario, "profile:edit")
@@ -224,7 +222,7 @@ class ClinicalProfileDeviceTest {
         // ADR 0027: a schema 2 version has no insulin action; it stays unknown until the user declares it.
         val limited = content().withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.5")))
         seed(ProfileWrite(0, limited, ProfileOrigin.MANUAL, null))
-        val unknown = s(R.string.profile_param_value, s(R.string.profile_action_dia), s(R.string.profile_action_not_in_schema))
+        val unknown = s(R.string.profile_action_not_in_schema)
         launch().use { scenario ->
             openProfile(scenario)
             awaitView(scenario, "profile:current:limit:insulin_dia", unknown)
@@ -256,8 +254,7 @@ class ClinicalProfileDeviceTest {
             }
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            awaitView(scenario, "profile:current:action:curve", s(R.string.profile_param_value,
-                s(R.string.profile_action_curve_label), s(R.string.profile_curve_walsh)))
+            awaitView(scenario, "profile:current:action:curve", s(R.string.profile_curve_walsh))
         }
         val (v1, v2) = stored()
         assertNull(v1.content.insulinCurve)
@@ -301,7 +298,7 @@ class ClinicalProfileDeviceTest {
             scenario.onActivity { assertTrue(view(it, "profile:save").isEnabled) }
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            awaitView(scenario, "profile:current:unit", s(R.string.profile_unit_value, "mmol/L"))
+            awaitView(scenario, "profile:current:unit", "mmol/L")
             click(scenario, "profile:edit")
             awaitView(scenario, "profile:value:glucose_target@0-1440")
             scenario.onActivity {
@@ -314,12 +311,12 @@ class ClinicalProfileDeviceTest {
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 3))
             click(scenario, "profile:history")
             awaitView(scenario, "profile:history:1:glucose_target",
-                valueLabel(R.string.profile_param_glucose_target, "110 mg/dL"))
+                allDay("110 mg/dL"))
             scenario.onActivity {
-                assertEquals(s(R.string.profile_unit_value, "mg/dL"), text(it, "profile:history:1:unit"))
-                assertEquals(valueLabel(R.string.profile_param_glucose_target, s(R.string.profile_not_configured)),
+                assertEquals("mg/dL", text(it, "profile:history:1:unit"))
+                assertEquals(allDay(s(R.string.profile_not_configured)),
                     text(it, "profile:history:2:glucose_target"))
-                assertEquals(valueLabel(R.string.profile_param_glucose_target, "6.1 mmol/L"), text(it, "profile:history:3:glucose_target"))
+                assertEquals(allDay("6.1 mmol/L"), text(it, "profile:history:3:glucose_target"))
             }
         }
         val versions = stored()
@@ -585,9 +582,11 @@ class ClinicalProfileDeviceTest {
             }
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            awaitView(scenario, "profile:current:carb_ratio", s(R.string.profile_param_value, s(R.string.profile_param_carb_ratio),
-                s(R.string.profile_segment, "00:00", "12:07", s(R.string.profile_not_configured)) + "\n" +
-                    s(R.string.profile_segment, "12:07", "24:00", "0 g/U")))
+            awaitView(scenario, "profile:current:carb_ratio", s(R.string.profile_segment_count, 2))
+            scenario.onActivity {
+                assertEquals(s(R.string.profile_not_configured), text(it, "profile:current:segment:${key(ratio, 0, 727)}"))
+                assertEquals("0 g/U", text(it, "profile:current:segment:${key(ratio, 727, 1440)}"))
+            }
         }
         assertEquals(listOf(seg(0, 727), seg(727, 1440, entered("0"))), stored().last().content.schedule(ratio).segments)
         assertEquals(content().schedule(isf), stored().last().content.schedule(isf))
@@ -638,8 +637,11 @@ class ClinicalProfileDeviceTest {
             click(scenario, "profile:save")
             awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
             scenario.recreate()
-            awaitView(scenario, "profile:current:carb_ratio", s(R.string.profile_param_value, s(R.string.profile_param_carb_ratio),
-                s(R.string.profile_segment, "00:00", "06:00", "10 g/U") + "\n" + s(R.string.profile_segment, "06:00", "24:00", "10 g/U")))
+            awaitView(scenario, "profile:current:carb_ratio", s(R.string.profile_segment_count, 2))
+            scenario.onActivity {
+                assertEquals("10 g/U", text(it, "profile:current:segment:${key(ratio, 0, 360)}"))
+                assertEquals("10 g/U", text(it, "profile:current:segment:${key(ratio, 360, 1440)}"))
+            }
         }
         val versions = stored()
         assertEquals(listOf(seg(0, 360, entered("10")), seg(360, 1440, entered("10"))), versions[1].content.schedule(ratio).segments)

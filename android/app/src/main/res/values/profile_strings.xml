@@ -14,20 +14,17 @@
     <string name="profile_writer">Escrita por: %1$s</string>
     <string name="profile_fingerprint">Huella: %1$s</string>
     <string name="profile_unit_label">Unidad de glucosa</string>
-    <string name="profile_unit_value">Unidad de glucosa: %1$s</string>
     <string name="profile_not_configured">Sin configurar</string>
     <string name="profile_zone_label">Zona horaria (identificador IANA)</string>
-    <string name="profile_zone_value">Zona horaria: %1$s</string>
     <string name="profile_param_carb_ratio">Ratio de hidratos</string>
     <string name="profile_param_insulin_sensitivity">Sensibilidad (ISF)</string>
     <string name="profile_param_glucose_target">Objetivo glucémico</string>
     <string name="profile_param_with_unit">%1$s (%2$s)</string>
-    <string name="profile_param_value">%1$s: %2$s</string>
     <string name="profile_all_day">Todo el día · %1$s</string>
     <string name="profile_segment">%1$s–%2$s · %3$s</string>
     <string name="profile_value_with_unit">%1$s %2$s</string>
-    <string name="profile_edit">Editar · se guardará como versión %1$d</string>
-    <string name="profile_history_open">Ver versiones guardadas · solo lectura</string>
+    <string name="profile_edit">Editar valores y franjas · versión %1$d</string>
+    <string name="profile_history_open">Versiones guardadas</string>
     <string name="profile_editor_title">Editando · se guardará como versión %1$d</string>
     <string name="profile_editor_origin_restored">Se guardará como restauración exacta de la versión %1$d</string>
     <string name="profile_editor_origin_manual_from">Se guardará como edición manual a partir de la versión %1$d</string>
@@ -43,14 +40,14 @@
     <string name="profile_preview_unknown">Se guardará: desconocido (versión sin límites)</string>
     <!-- ADR 0025: profile-wide limits used by the test calculation. No value is suggested or filled in. -->
     <string name="profile_limits_title">Límites del cálculo</string>
-    <string name="profile_limits_explanation">Paso de redondeo, bolo máximo y corrección máxima, en unidades de insulina. Vacío = sin configurar: bloquea el paso del cálculo que lo necesita. Se confirman con el resto de la versión.</string>
+    <string name="profile_limits_explanation">En unidades de insulina. Vacío = sin configurar: bloquea el paso del cálculo que lo necesita.</string>
     <string name="profile_limits_not_in_schema_notice">La versión de partida no tiene límites: siguen desconocidos hasta que introduzcas alguno. Nada se rellena automáticamente.</string>
     <string name="profile_limit_round_step">Paso de redondeo</string>
     <string name="profile_limit_max_bolus">Bolo máximo</string>
     <string name="profile_limit_max_correction">Corrección máxima</string>
     <string name="profile_limit_not_in_schema">desconocido (versión sin límites)</string>
     <string name="profile_action_title">Acción de la insulina</string>
-    <string name="profile_action_explanation">Curva, DIA en horas y pico en minutos enteros para el IOB calculado. Sin valores por defecto: vacío = sin configurar y bloquea el IOB calculado. Se confirman con el resto de la versión.</string>
+    <string name="profile_action_explanation">Para el IOB calculado: DIA en horas y pico en minutos. Vacío = sin configurar: bloquea el IOB calculado.</string>
     <string name="profile_action_not_in_schema_notice">La versión de partida no tiene acción de la insulina: sigue desconocida hasta que elijas una curva o introduzcas un valor. Nada se rellena automáticamente.</string>
     <string name="profile_action_peak_hint">El pico solo lo usan las curvas Walsh y bilineal.</string>
     <string name="profile_action_curve_label">Curva de acción</string>
@@ -59,14 +56,14 @@
     <string name="profile_action_not_in_schema">desconocido (versión sin acción de la insulina)</string>
     <string name="profile_action_preview_unknown">Se guardará: desconocido (versión sin acción de la insulina)</string>
     <string name="profile_stacking_title">Techo de IOB e intervalo entre bolos</string>
-    <string name="profile_stacking_explanation">Reglas de bolus_ai. Sin valores por defecto: vacío = sin configurar. Techo de IOB: si el IOB más el bolo lo supera, el bolo se recorta a lo que cabe; 0 = sin límite; vacío bloquea el cálculo en ese paso. Intervalo mínimo entre bolos: solo avisa si el último bolo es más reciente, no cambia la dosis; 0 = sin comprobación.</string>
+    <string name="profile_stacking_explanation">Techo de IOB: si IOB + bolo lo supera, el bolo se recorta; 0 = sin límite; vacío bloquea ese paso. Intervalo mínimo: solo avisa si el último bolo es más reciente; 0 = sin comprobación.</string>
     <string name="profile_stacking_not_in_schema_notice">La versión de partida no tiene techo de IOB ni intervalo entre bolos: siguen desconocidos hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
     <string name="profile_stacking_max_iob">Techo de IOB</string>
     <string name="profile_stacking_min_interval">Intervalo mínimo entre bolos</string>
     <string name="profile_stacking_not_in_schema">desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
     <string name="profile_stacking_preview_unknown">Se guardará: desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
     <string name="profile_nutrition_title">Fibra y grasa/proteína (Warsaw)</string>
-    <string name="profile_nutrition_explanation">Reglas de bolus_ai. Sin valores por defecto: vacío = sin configurar y bloquea la comida que necesite la regla. Un factor 0 desactiva la regla. Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína se convierten en hidratos equivalentes con el factor simple, o con el factor dual a partir del umbral de kcal.</string>
+    <string name="profile_nutrition_explanation">Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína pasan a hidratos equivalentes con el factor simple, o con el dual a partir del umbral de kcal. Factor 0 = regla desactivada; vacío bloquea la comida que la necesite.</string>
     <string name="profile_nutrition_not_in_schema_notice">La versión de partida no tiene reglas de fibra ni Warsaw: siguen desconocidas hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
     <string name="profile_nutrition_fiber_factor">Fibra: factor de descuento</string>
     <string name="profile_nutrition_fiber_threshold">Fibra: umbral</string>
@@ -83,22 +80,22 @@
     <string name="profile_preview_error">No válido · %1$s</string>
     <string name="profile_segment_range">%1$s–%2$s</string>
     <string name="profile_segment_value">Valor de %1$s</string>
-    <string name="profile_segments_help">Franjas horarias: cada franja empieza donde termina la anterior y entre todas cubren siempre el día completo, de 00:00 a 24:00. Para tener un valor distinto a partir de una hora, pulsa «Añadir franja» y escribe esa hora.</string>
-    <string name="profile_segment_row">Desde %1$s hasta %2$s</string>
-    <string name="profile_segment_add">Añadir franja a %1$s…</string>
-    <string name="profile_segment_remove">Quitar la franja %1$s–%2$s…</string>
-    <string name="profile_panel_add">Nueva franja: escribe la hora a la que empieza. Llegará hasta donde empieza la siguiente y empezará con el valor que hay ahora a esa hora; después lo cambias. Nada se guarda hasta que guardes la versión.</string>
+    <string name="profile_segments_help">Cada franja va desde su hora de inicio hasta el inicio de la siguiente; entre todas cubren las 24 horas. Para usar otro valor a partir de una hora, añade una franja.</string>
+    <string name="profile_segment_row">%1$s – %2$s</string>
+    <string name="profile_segment_add">+ Añadir franja</string>
+    <string name="profile_segment_remove">Quitar</string>
+    <string name="profile_panel_add">Nueva franja: elige la hora a la que empieza. Llegará hasta el inicio de la siguiente y empieza con el valor que hay ahora a esa hora; después lo cambias. Nada se guarda hasta que guardes la versión.</string>
     <string name="profile_panel_remove">Quitar la franja %1$s (%2$s). La franja %3$s pasará a ser %4$s y conserva su valor (%5$s). El valor de la franja quitada se descarta. Nada se guarda hasta que guardes la versión.</string>
     <string name="profile_panel_apply_add">Añadir la franja</string>
     <string name="profile_panel_apply_remove">Quitar la franja</string>
     <string name="profile_segment_modified">Modificada</string>
-    <string name="profile_segment_move_start">Cambiar la hora de inicio (%1$s)…</string>
+    <string name="profile_segment_move_start">Cambiar inicio</string>
     <string name="profile_segment_limit">Máximo de franjas: %1$d (%2$s). Puedes editar valores, cambiar horas de inicio y quitar franjas.</string>
     <string name="profile_structure_blocked">Corrige los valores no válidos antes de cambiar las franjas.</string>
-    <string name="profile_panel_move_start">Franja %1$s–%2$s: nueva hora de inicio. La franja anterior terminará a esa misma hora. Escribe una hora entre %3$s y %4$s. Los valores no cambian. Nada se guarda hasta que guardes la versión.</string>
-    <string name="profile_panel_time_label">Hora (24 h, HH:MM)</string>
-    <string name="profile_panel_time_hint">HH:MM</string>
-    <string name="profile_panel_waiting">Escribe una hora para ver el resultado</string>
+    <string name="profile_panel_move_start">Franja %1$s–%2$s: elige la nueva hora de inicio, entre %3$s y %4$s. La franja anterior terminará a esa hora. Los valores no cambian. Nada se guarda hasta que guardes la versión.</string>
+    <string name="profile_panel_time_label">Hora de inicio</string>
+    <string name="profile_panel_time_hint">Toca para elegir la hora</string>
+    <string name="profile_panel_waiting">Elige una hora para ver cómo quedan las franjas</string>
     <string name="profile_panel_result">Quedará:\n%1$s</string>
     <string name="profile_panel_apply">Aplicar</string>
     <string name="profile_panel_cancel">Cancelar</string>
@@ -136,12 +133,11 @@
     <string name="profile_gap_zone">Zona horaria sin declarar</string>
     <string name="profile_gap_zone_unrecognized">Zona horaria no reconocida en este dispositivo: %1$s</string>
     <string name="profile_gap_value">%1$s %2$s · Sin configurar</string>
-    <string name="profile_review_open">Revisar y confirmar los datos de la versión %1$d…</string>
+    <string name="profile_review_open">Revisar y confirmar la versión %1$d</string>
     <string name="profile_review_blocked">Tienes cambios sin guardar en el editor. Guárdalos o descártalos antes de confirmar. Solo se confirman versiones guardadas.</string>
     <string name="profile_review_title">Revisar datos de la versión %1$d</string>
     <string name="profile_review_explanation">Vas a declarar que has revisado estos datos guardados y que son los que quieres registrar.</string>
     <string name="profile_review_identity">Versión %1$d · guardada el %2$s (hora del dispositivo) · huella %3$s</string>
-    <string name="profile_review_zero">%1$s–%2$s · 0 · introducido explícitamente</string>
     <string name="profile_review_confirm">Confirmar datos de la versión %1$d</string>
     <string name="profile_review_back">Volver sin confirmar</string>
     <string name="profile_review_recording">Registrando confirmación…</string>
@@ -174,4 +170,13 @@
     <string name="profile_history_revoked">Confirmación retirada el %1$s</string>
     <string name="profile_history_superseded">Superada por la versión %1$d</string>
     <string name="profile_restore_no_inherit">La versión que se guarde será nueva y necesitará su propia confirmación. La confirmación de la versión %1$d no se hereda.</string>
+    <!-- ADR 0013, section 19: layout of Settings → Cálculo by topic. -->
+    <string name="profile_general_title">General</string>
+    <string name="profile_zone_short">Zona horaria</string>
+    <string name="profile_segments_title">Franjas horarias</string>
+    <string name="profile_segment_count">Franjas: %1$d</string>
+    <string name="profile_review_zero_value">%1$s · introducido explícitamente</string>
+    <string name="profile_segment_add_description">Añadir franja a %1$s</string>
+    <string name="profile_segment_remove_description">Quitar la franja %1$s–%2$s</string>
+    <string name="profile_segment_move_start_description">Cambiar la hora de inicio de la franja que empieza a las %1$s</string>
 </resources>

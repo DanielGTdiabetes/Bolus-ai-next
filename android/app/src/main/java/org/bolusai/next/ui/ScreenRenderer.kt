@@ -403,7 +403,10 @@ internal class ScreenRenderer(
                 }
             }
         }
-        text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
+        // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
+        if (selected != SettingsSection.CALCULATION || renderProfile == null) {
+            text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
+        }
         when (selected) {
             SettingsSection.CALCULATION -> {
                 // Local capture (ADR 0012); the test calculation of Bolo reads the confirmed version (ADR 0024).
