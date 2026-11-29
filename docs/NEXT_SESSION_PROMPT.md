@@ -165,8 +165,32 @@ fixture (cabeceras y separador de miles de `/es/`); y prueba controlada de que
 Hermes sigue leyendo tras la segunda sesión. Las pruebas que lancen
 `MainActivity` reciben un interruptor apagado que no se guarda; para encender
 el enlace inyectan `MainActivity.mfpSwitchFactory` y `MainActivity.mfpAnswers`.
-Sin decidir: equivalente del disparo automático al cerrar MyFitnessPal y del
-aviso remoto de revisión de Legacy.
+El equivalente del disparo automático al cerrar MyFitnessPal y del aviso de
+revisión está en el ADR 0035 (bloque de 2026-11-29).
+
+ENTREGA 2026-11-29 — LEER MYFITNESSPAL AL SALIR Y AVISO DE REVISIÓN (ADR 0035)
+Equivalente del disparo del Companion y del mensaje de Telegram de Legacy
+(`e48c4ab8`, fuentes en LEGACY_SOURCE_MAP §10). Segundo interruptor del bloque
+MyFitnessPal, apagado por defecto y que no sobrevive al enlace
+(`MfpLinkSwitch.readOnExit`). `MfpExitWatchService`: servicio de accesibilidad
+con solo `typeWindowStateChanged` y `canRetrieveWindowContent="false"`; lo
+activa el usuario en los ajustes del sistema. `MfpExitTracker` (puro): salida =
+MyFitnessPal delante, luego una ACTIVIDAD de otro paquete, 6 s sin volver y
+30 s de enfriamiento (tiempos de Legacy). Lee el día actual con `MfpWebSession`
+sin vista, `ReadStableMfpDiary` e `ImportMfpMeal` (`ReadMfpOnExit`), y
+`MfpReviewNotifier` lanza una notificación por comida guardada que abre su
+borrador en Comidas (`MainActivity.openFromNotice`, `MealDraftModel.openDraft`).
+Permiso nuevo: `POST_NOTIFICATIONS`. La pantalla muestra el estado del
+servicio, de los avisos y la última lectura al salir. `verify.ps1` fija el
+servicio, su configuración, los tres permisos y los interruptores.
+VALIDADO EN EL PIXEL el 2026-11-29 (docs/validation/mfp-read-on-exit-2026-11-29.md):
+`verify.ps1 -DeviceTests`, `OK (214 tests)`, y recorrido real con el
+propietario: salida detectada, lectura en segundo plano unos 12 s después,
+borrador y aviso que abre Next. En su Pixel quedaron encendidos el interruptor,
+el servicio y los avisos. Sin comprobar aparte: teclado y cortina dentro de
+MyFitnessPal, y que Hermes siga importando con las dos lecturas a la vez. Con
+el interruptor encendido y `bolus_ai` en marcha hay dos lecturas seguidas de la
+cuenta (Hermes y Next).
 
 BLOQUEO DURABLE DE DEXCOM LEVANTADO — 2026-11-28
 Next no registraba lecturas en el Pixel desde el 2026-11-15: bloqueo durable
@@ -308,8 +332,9 @@ SIGUIENTE
   en Dexcom y Nightscout quedan para cuando Next tenga escritura, que nacerá
   con interruptor apagado por defecto.
 - Después: entrega dual o extendida (el techo de IOB y el intervalo mínimo
-  entre bolos ya están, ADR 0033). De MyFitnessPal (ADR 0032) quedan la página
-  real saneada y el equivalente del disparo automático y del aviso remoto.
+  entre bolos ya están, ADR 0033). De MyFitnessPal quedan la página real
+  saneada (ADR 0032) y la decisión del propietario sobre la fibra ausente; el
+  disparo al salir y el aviso (ADR 0035) están validados en el Pixel.
 No repetir las decisiones ya aprobadas.
 
 CONTINUACIÓN ACTIVA — 2026-10-12

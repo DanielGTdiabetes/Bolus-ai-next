@@ -53,6 +53,7 @@ internal object MfpLinkText {
     fun notice(code: String): String = when (code) {
         MfpLinkModel.DATE_INVALID -> "Escribe el día como AAAA-MM-DD, por ejemplo 2026-11-28 ($code)."
         MfpLinkModel.SWITCH_NOT_STORED -> "No se pudo guardar el interruptor; sigue como estaba ($code)."
+        MfpExitText.SWITCH_NOT_STORED -> MfpExitText.notice(code)
         else -> code
     }
 
@@ -140,6 +141,12 @@ internal class MfpLinkScreen(
     private val read: () -> Unit,
     private val signOut: () -> Unit,
     private val import: (MfpMeal, Long) -> Unit,
+    /** ADR 0035: what the system says now about the exit service and the notices, and the actions of that block. */
+    private val watchEnabled: Boolean = false,
+    private val noticesAllowed: Boolean = false,
+    private val toggleExit: (Boolean) -> Unit = {},
+    private val openWatchSettings: () -> Unit = {},
+    private val allowNotices: () -> Unit = {},
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
 
@@ -174,6 +181,7 @@ internal class MfpLinkScreen(
             return
         }
         button(MfpLinkText.TURN_OFF, "mfp:toggle", !model.reading) { toggle(false) }
+        exit()
         label(MfpLinkText.DATE_HINT, size = 13f, ink = R.color.secondary_text)
         EditText(context).apply {
             tag = "mfp:date"
@@ -198,6 +206,26 @@ internal class MfpLinkScreen(
         }
         if (signedOut) label(MfpLinkText.SIGNED_OUT, "mfp:signed_out")
         button(MfpLinkText.SIGN_OUT, "mfp:signout", !model.reading, signOut)
+    }
+
+    /** ADR 0035: the reading started by leaving the MyFitnessPal app, with its own switch and what it still needs. */
+    private fun exit() {
+        label(MfpExitText.TITLE, size = 17f, bold = true)
+        label(if (model.readOnExit) MfpExitText.ON else MfpExitText.OFF, "mfp:exit:status")
+        label(MfpExitText.ABOUT, "mfp:exit:about", 13f, ink = R.color.secondary_text)
+        if (!model.readOnExit) {
+            button(MfpExitText.TURN_ON, "mfp:exit:toggle") { toggleExit(true) }
+            return
+        }
+        button(MfpExitText.TURN_OFF, "mfp:exit:toggle") { toggleExit(false) }
+        label(if (watchEnabled) MfpExitText.WATCH_ON else MfpExitText.WATCH_OFF, "mfp:exit:watch",
+            ink = if (watchEnabled) R.color.primary_text else R.color.error_text)
+        if (!watchEnabled) button(MfpExitText.OPEN_WATCH_SETTINGS, "mfp:exit:watch_settings", run = openWatchSettings)
+        label(if (noticesAllowed) MfpExitText.NOTICES_ON else MfpExitText.NOTICES_OFF, "mfp:exit:notices",
+            ink = if (noticesAllowed) R.color.primary_text else R.color.error_text)
+        if (!noticesAllowed) button(MfpExitText.ALLOW_NOTICES, "mfp:exit:allow_notices", run = allowNotices)
+        label(model.lastExitRead?.let { MfpExitText.last(it, zone) } ?: MfpExitText.NEVER_READ, "mfp:exit:last", 13f,
+            ink = R.color.secondary_text)
     }
 
     private fun result(view: MfpReadingView) {

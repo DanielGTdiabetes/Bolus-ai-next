@@ -130,6 +130,26 @@ internal class MealDraftModel(
         }
     }
 
+    /**
+     * ADR 0035: opens the saved draft [id] in its form, for the notice of a meal read on leaving MyFitnessPal. The
+     * drafts are read afresh, because that reading saved it outside this model. A form with unsaved changes is never
+     * replaced. [done] says whether the form now shows the draft.
+     */
+    fun openDraft(id: String, done: (Boolean) -> Unit) {
+        if (disposed.get()) return
+        worker.execute {
+            val result = useCases.read(MealKind.DRAFT)
+            main.post {
+                if (disposed.get()) return@post
+                lists[MealKind.DRAFT] = result
+                val record = (result as? MealRead.Loaded)?.records?.singleOrNull { it.id == id }
+                val shown = record != null && !busy && !dirty
+                if (record != null && shown) open(record)
+                done(shown)
+            }
+        }
+    }
+
     fun retry(kind: MealKind) { lists.remove(kind); load(kind); changed?.invoke() }
     fun new(kind: MealKind) = open(useCases.new(kind))
     fun edit(record: MealRecord) = open(record)

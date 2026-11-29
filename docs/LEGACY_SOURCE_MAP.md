@@ -497,3 +497,17 @@ Tests presentes y no ejecutados: `backend/tests/test_forecast_anti_panic.py`,
 `test_forecast_ml_fallback.py`, `test_forecast_onset.py`,
 `test_forecast_simulate_basal.py`, `test_carb_profile_forecast.py`,
 `tests/test_forecast_night_pattern_context.py` y `tests/test_forecast_verify.py`.
+
+## 10. Fuentes del disparo y del aviso de MyFitnessPal — lote 2026-11-29
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0035](adr/0035-mfp-read-on-exit-and-review-notice.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `android-companion/src/main/java/org/bolusai/companion/worker/NutritionActiveSyncService.kt` | `watchMyFitnessPalExit`, `confirmMyFitnessPalClosed`, constantes `USAGE_WATCH_INTERVAL_MS` (2 s), `MYFITNESSPAL_EXIT_CONFIRMATION_CHECKS` (2) × `..._INTERVAL_MS` (2 s), `MYFITNESSPAL_WRITE_DELAY_MS` (2 s), `MYFITNESSPAL_EXIT_COOLDOWN_MS` (30 s), `MYFITNESSPAL_FOLLOW_UP_DELAY_MS` (15 s), `MYFITNESSPAL_PACKAGE` | la salida se detecta sondeando, se confirma 4 s, se esperan 2 s y se ignora a menos de 30 s de la anterior; el paquete es `com.myfitnesspal.android` |
+| `android-companion/src/main/java/org/bolusai/companion/usage/ForegroundAppWatcher.kt` | `ForegroundEventInterpreter.observedExitSince`, `UsageStatsManager.queryEvents` | hay salida cuando MyFitnessPal estuvo delante y después pasa otro paquete; se usa «Acceso de uso» |
+| `android-companion/src/main/AndroidManifest.xml` | `PACKAGE_USAGE_STATS` | permiso que usa Legacy para la detección |
+| `android-companion/src/main/java/org/bolusai/companion/accessibility/MyFitnessPalAssistantService.kt` | `fillSearchField`, `startSearch` | ese servicio de accesibilidad escribe búsquedas en MyFitnessPal; no detecta salidas (Next no lo copia) |
+| `scripts/hermes/sync_to_bolus.py` | `dates_to_sync`, `HERMES_MFP_BOLUS_DAYS_BACK` | se lee el día actual por defecto |
+| `backend/app/bot/service.py` | botones `im_refresh` («Actualizar MFP») e `im_discard` («Descartar») | el aviso de revisión llega por Telegram con esas acciones |
