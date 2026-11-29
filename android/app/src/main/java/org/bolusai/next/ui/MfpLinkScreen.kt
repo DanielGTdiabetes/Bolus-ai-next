@@ -105,8 +105,9 @@ internal object MfpLinkText {
 
     fun outcome(outcome: MfpImportOutcome): String = when (outcome) {
         is MfpImportOutcome.Imported -> when (outcome.kind) {
-            MfpImportKind.NEW_MEAL -> "Importada como borrador nuevo (revisión ${outcome.record.revision}). Revísala en Comidas."
-            else -> "Importada como revisión ${outcome.record.revision} del mismo borrador; las anteriores se conservan."
+            MfpImportKind.NEW_MEAL -> "Importada como borrador nuevo. Revísala en Comidas."
+            // ADR 0034: only the current content of a draft is kept; the import replaces it.
+            else -> "Importada en el mismo borrador: sus datos se han sustituido por los de MyFitnessPal. Revísala en Comidas."
         }
         is MfpImportOutcome.AlreadyImported -> "Ya estaba importada esta misma versión; no se ha cambiado nada."
         is MfpImportOutcome.Failed -> "No se ha importado (${outcome.code})."

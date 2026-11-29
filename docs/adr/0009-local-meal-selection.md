@@ -4,6 +4,10 @@
 - Fecha: 2026-09-26.
 - Fase: incremento preparatorio de fases 2, 4 y 7, posterior al ADR 0008.
 - Base Next: `79f6ee397d13c9f2d3cc74ea109c606b9739717e`.
+- Sustituido en parte por el [ADR 0034](0034-settings-as-a-plain-form.md),
+  sección «Comidas» (2026-11-29): la revisión elegida se conserva mientras
+  esté elegida y se borra al elegir otra o quitar la selección; la pantalla ya
+  no muestra números de revisión. La obsolescencia y el bloqueo no cambian.
 
 ## Decisión
 

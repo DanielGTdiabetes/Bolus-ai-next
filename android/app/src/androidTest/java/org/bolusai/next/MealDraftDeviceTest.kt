@@ -81,6 +81,22 @@ class MealDraftDeviceTest {
         fail("Missing synthetic UI state: $tag")
     }
 
+    /** The state line of a saved form, as the screen words it (ADR 0034). */
+    private fun savedStatus(content: MealContent): String {
+        val context = instrumentation.targetContext
+        if (!content.hasMissingCaptureFields) return context.getString(R.string.draft_saved)
+        return context.getString(R.string.meal_form_incomplete, content.missingCaptureFields.joinToString(", ") {
+            context.getString(when (it) {
+                MealCaptureField.NAME -> R.string.draft_name
+                MealCaptureField.CARBS -> R.string.draft_carbs
+                MealCaptureField.FAT -> R.string.draft_fat
+                MealCaptureField.PROTEIN -> R.string.draft_protein
+                MealCaptureField.FIBER -> R.string.draft_fiber
+                MealCaptureField.BASIS -> R.string.meal_field_basis
+            })
+        })
+    }
+
     private fun awaitEditorLayout(scenario: ActivityScenario<MainActivity>, input: EditText) {
         val drawn = java.util.concurrent.CountDownLatch(1)
         lateinit var root: View
@@ -131,9 +147,12 @@ class MealDraftDeviceTest {
                     assertEquals("  exacto  ", (view(activity, "selection:notes") as TextView).text.toString())
                     assertEquals(context.getString(R.string.draft_missing), (view(activity, "selection:fat") as TextView).text.toString())
                     assertEquals(context.getString(R.string.meal_selection_basis_missing), (view(activity, "selection:basis") as TextView).text.toString())
-                    assertTrue((view(activity, "selection:identity") as TextView).text.contains(record.id))
-                    if (kind == MealKind.DRAFT) assertEquals(context.getString(R.string.meal_selection_copy, "source-ui", 5),
+                    assertEquals(context.getString(if (kind == MealKind.DISH) R.string.dish_library else R.string.draft_library),
+                        (view(activity, "selection:identity") as TextView).text.toString())
+                    if (kind == MealKind.DRAFT) assertEquals(context.getString(R.string.meal_selection_copy),
                         (view(activity, "selection:origin") as TextView).text.toString())
+                    assertEquals(context.getString(R.string.meal_selection_pinned),
+                        (view(activity, "selection:status") as TextView).text.toString())
                     assertFalse(view(activity, "blocked:calculate").isEnabled)
                     assertFalse(view(activity, "blocked:confirm").isEnabled)
                 }
@@ -142,13 +161,16 @@ class MealDraftDeviceTest {
                 scenario.onActivity { view(it, "selection:edit").performClick() }
                 awaitView(scenario, "meal:carbs")
                 scenario.onActivity { activity ->
+                    assertTrue(view(activity, "meal:select").isVisible)
                     (view(activity, "meal:carbs") as EditText).apply { text.replace(0, text.length, "nuevo texto") }
-                    assertFalse(view(activity, "meal:select").isEnabled)
+                    // Only a saved form without changes can be used in Bolo.
+                    assertFalse(view(activity, "meal:select").isVisible)
                     view(activity, "meal:save").performClick()
                 }
-                awaitStatus(scenario, context.getString(if (kind == MealKind.DISH) R.string.dish_saved else R.string.draft_saved))
+                awaitStatus(scenario, savedStatus(record.content.copy(carbs = draftField("nuevo texto"))))
                 scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 awaitView(scenario, "selection:block", "meal.selection.obsolete")
+                awaitView(scenario, "selection:status", context.getString(R.string.meal_selection_obsolete))
                 awaitView(scenario, "selection:carbs", "0")
             }
             launch().use { scenario ->
@@ -551,18 +573,20 @@ class MealDraftDeviceTest {
                     assertFalse(view(activity, "meal:save").tag.toString().startsWith("blocked:"))
                     assertTrue(view(activity, "meal:save").performClick())
                 }
-                awaitStatus(scenario, context.getString(R.string.draft_saved))
+                val firstContent = MealContent(name = draftField("Comida sintética"), carbs = draftField("0"),
+                    basis = NutritionBasis.TOTAL_GRAMS)
+                awaitStatus(scenario, savedStatus(firstContent))
                 scenario.onActivity { activity ->
                     assertEquals("meal.draft.not_clinically_validated",
                         (view(activity, "meal:block_code") as TextView).text.toString())
                     assertNull(viewOrNull(activity, "blocked:calculate"))
                     assertNull(viewOrNull(activity, "blocked:confirm"))
                     assertFalse(view(activity, "meal:save").isEnabled)
-                    (view(activity, "meal:notes") as EditText).append("revisión visible")
+                    (view(activity, "meal:notes") as EditText).append("nota visible")
                     assertTrue(view(activity, "meal:save").isEnabled)
                     assertTrue(view(activity, "meal:save").performClick())
                 }
-                awaitStatus(scenario, context.getString(R.string.draft_saved))
+                awaitStatus(scenario, savedStatus(firstContent.copy(notes = draftField("nota visible"))))
             }
             repository.close()
             SqliteMealRepository(context, databaseName).use { reopened ->
@@ -572,6 +596,13 @@ class MealDraftDeviceTest {
                 assertEquals(2, record.revision)
                 assertFalse(record.allowsCalculation)
                 assertFalse(record.allowsTreatment)
+            }
+            // ADR 0034: only the current revision stays stored.
+            android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(databaseName).path, null,
+                android.database.sqlite.SQLiteDatabase.OPEN_READONLY).use { db ->
+                db.rawQuery("SELECT revision FROM meal_revisions", null).use {
+                    assertEquals(1, it.count); assertTrue(it.moveToFirst()); assertEquals(2L, it.getLong(0))
+                }
             }
         } finally {
             model?.dispose()

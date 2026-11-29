@@ -108,7 +108,7 @@ class SqliteMealRepositoryDeviceTest {
         }
     }
 
-    @Test fun clearingMissingCurrentAndObsoleteSelectionIsDurableAndPreservesEveryRevision() = withDatabase { name ->
+    @Test fun clearingMissingCurrentAndObsoleteSelectionIsDurableAndKeepsTheCurrentRevisions() = withDatabase { name ->
         lateinit var original: MealRecord
         lateinit var latest: MealRecord
         lateinit var dish: MealRecord
@@ -124,8 +124,12 @@ class SqliteMealRepositoryDeviceTest {
             repository.select(original)
             latest = (repository.save(original.copy(content = original.content.copy(
                 notes = draftField("revisión")))) as MealSave.Saved).record
+            // The pinned revision stays while pinned, next to the latest one.
+            assertEquals(listOf(1L, 2L), revisions(name, "clear-draft"))
             assertEquals(MealSelection.Reviewed(original, latest), repository.readSelection())
             repeat(2) { assertEquals(MealSelection.Missing, repository.clearSelection()) }
+            // Unpinned, the older revision is no longer kept.
+            assertEquals(listOf(2L), revisions(name, "clear-draft"))
         }
         SqliteMealRepository(context, name).use { reopened ->
             assertEquals(MealSelection.Missing, reopened.readSelection())
@@ -137,11 +141,11 @@ class SqliteMealRepositoryDeviceTest {
         }
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("SELECT id, revision, carbs, fat, notes, source_id, source_revision FROM meal_revisions ORDER BY id, revision", null).use {
-                assertEquals(3, it.count)
+                assertEquals(2, it.count)
                 assertTrue(it.moveToPosition(1))
-                assertEquals(original.id, it.getString(0)); assertEquals(1L, it.getLong(1))
+                assertEquals(original.id, it.getString(0)); assertEquals(2L, it.getLong(1))
                 assertEquals("0", it.getString(2)); assertTrue(it.isNull(3))
-                assertEquals("  exacto  ", it.getString(4))
+                assertEquals("revisión", it.getString(4))
                 assertEquals("clear-dish", it.getString(5)); assertEquals(1L, it.getLong(6))
             }
         }
@@ -170,68 +174,20 @@ class SqliteMealRepositoryDeviceTest {
         SqliteMealRepository(context, name).use { assertEquals(MealSelection.Missing, it.readSelection()) }
     }
 
-    @Test fun revisionHistoryIsReadAfterRestartWithoutChangingSelectionOrRevisions() = withDatabase { name ->
-        lateinit var first: MealRecord
-        lateinit var second: MealRecord
-        SqliteMealRepository(context, name).use { repository ->
-            assertEquals(MealRead.Loaded(emptyList()), repository.readRevisions("history"))
-            first = (repository.save(MealRecord("history", 0, MealKind.DRAFT,
-                MealContent(carbs = draftField("0"), notes = draftField("  exacto  ")),
-                DishReference("history-dish", 2))) as MealSave.Saved).record
-            repository.select(first)
-            second = (repository.save(first.copy(content = first.content.copy(
-                carbs = draftField("texto nuevo"), fat = draftField("0"),
-                basis = NutritionBasis.TOTAL_GRAMS))) as MealSave.Saved).record
-            repository.save(MealRecord("history-other", 0, MealKind.DISH, MealContent(name = draftField("otro"))))
-        }
-        SqliteMealRepository(context, name).use { reopened ->
-            assertEquals(MealRead.Loaded(listOf(first, second)), reopened.readRevisions("history"))
-            val useCase = ReadMealHistory(reopened)
-            val history = useCase.read("history", MealKind.DRAFT) as MealHistory.Loaded
-            assertEquals(listOf(second, first), history.revisions)
-            assertEquals(DraftField.Entered("0"), history.revisions.last().content.carbs)
-            assertEquals(DraftField.Missing, history.revisions.last().content.fat)
-            assertEquals(DraftField.Entered("0"), history.latest.content.fat)
-            assertEquals(DraftField.Entered("  exacto  "), history.revisions.last().content.notes)
-            assertEquals(DishReference("history-dish", 2), history.latest.copiedFrom)
-            assertFalse(history.allowsCalculation)
-            assertFalse(history.allowsTreatment)
-            assertEquals(MealHistory.Missing, useCase.read("absent", MealKind.DRAFT))
-            assertEquals(MealHistory.Failed(MealFailure.INVALID_RECORD), useCase.read("history", MealKind.DISH))
-            // Reading history is a query: selection, latest records and stored rows stay as they were.
-            assertEquals(MealSelection.Reviewed(first, second), reopened.readSelection())
-            assertEquals(listOf(second), (reopened.read(MealKind.DRAFT) as MealRead.Loaded).records)
-        }
+    /** Stored revision numbers of [id], oldest first, read directly from the file. */
+    private fun revisions(name: String, id: String): List<Long> =
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            db.rawQuery("SELECT COUNT(*) FROM meal_revisions", null).use { assertTrue(it.moveToFirst()); assertEquals(3, it.getInt(0)) }
+            db.rawQuery("SELECT revision FROM meal_revisions WHERE id = ? ORDER BY revision", arrayOf(id)).use {
+                buildList { while (it.moveToNext()) add(it.getLong(0)) }
+            }
         }
-    }
 
-    @Test fun revisionHistoryReadFailuresAreNotReportedAsMissing() = withDatabase { name ->
-        SqliteMealRepository(context, name).use {
-            it.save(MealRecord("history-failure", 0, MealKind.DISH, MealContent()))
-        }
+    private fun execute(name: String, sql: String) =
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("DROP TABLE meal_selection")
-            it.execSQL("DROP TABLE meal_revisions")
+            it.execSQL(sql)
         }
-        SqliteMealRepository(context, name).use { repository ->
-            assertEquals(MealRead.Failed(MealFailure.READ_FAILED), repository.readRevisions("history-failure"))
-            assertEquals(MealHistory.Failed(MealFailure.READ_FAILED),
-                ReadMealHistory(repository).read("history-failure", MealKind.DISH))
-        }
-        withDatabase { unknown ->
-            SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(unknown), null).use {
-                it.execSQL("CREATE TABLE unknown_legacy_table(value TEXT)")
-            }
-            SqliteMealRepository(context, unknown).use {
-                assertEquals(MealHistory.Failed(MealFailure.UNSUPPORTED_SCHEMA),
-                    ReadMealHistory(it).read("history-failure", MealKind.DISH))
-            }
-        }
-    }
 
-    @Test fun migrationFromV1PreservesEveryRevisionAndBackupCanBeRestored() = withDatabase { name ->
+    @Test fun migrationFromV1KeepsOnlyTheLatestRevisionAndBackupCanBeRestored() = withDatabase { name ->
         withDatabase { backup ->
             SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { db ->
                 // Frozen v1 schema, independent of the production onCreate implementation.
@@ -250,6 +206,7 @@ class SqliteMealRepositoryDeviceTest {
                 """.trimIndent())
                 db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('v1',1,1,'DRAFT','UNSPECIFIED','0')")
                 db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('v1',2,1,'DRAFT','UNSPECIFIED','  nuevo  ')")
+                db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('v1-other',1,1,'DISH','UNSPECIFIED','otro')")
                 db.version = 1
             }
             context.getDatabasePath(name).copyTo(context.getDatabasePath(backup))
@@ -260,14 +217,20 @@ class SqliteMealRepositoryDeviceTest {
                     assertEquals(2, latest.revision)
                     assertEquals(draftField("  nuevo  "), latest.content.carbs)
                     assertEquals(DraftField.Missing, latest.content.fat)
+                    assertEquals(draftField("otro"), (migrated.read(MealKind.DISH) as MealRead.Loaded).records.single().content.carbs)
                     assertEquals(MealSelection.Reviewed(latest, latest), migrated.select(latest))
+                    // The next number follows the latest one, never a removed one.
+                    assertEquals(3L, (migrated.save(latest.copy(content = latest.content.copy(fat = draftField("0"))))
+                        as MealSave.Saved).record.revision)
                 }
                 SQLiteDatabase.openDatabase(context.getDatabasePath(database).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    assertEquals(3, db.version)
-                    db.rawQuery("SELECT carbs, restored_from FROM meal_revisions WHERE id='v1' ORDER BY revision", null).use {
+                    assertEquals(4, db.version)
+                    db.rawQuery("SELECT revision, carbs, restored_from FROM meal_revisions WHERE id='v1' ORDER BY revision", null).use {
+                        // Revision 2 stays while pinned for Bolo; revision 1 was removed by the migration.
                         assertEquals(2, it.count)
-                        assertTrue(it.moveToFirst()); assertEquals("0", it.getString(0)); assertTrue(it.isNull(1))
-                        assertTrue(it.moveToNext()); assertEquals("  nuevo  ", it.getString(0)); assertTrue(it.isNull(1))
+                        assertTrue(it.moveToFirst()); assertEquals(2L, it.getLong(0))
+                        assertEquals("  nuevo  ", it.getString(1)); assertTrue(it.isNull(2))
+                        assertTrue(it.moveToNext()); assertEquals(3L, it.getLong(0))
                     }
                 }
             }
@@ -298,7 +261,7 @@ class SqliteMealRepositoryDeviceTest {
         """.trimIndent())
     }
 
-    @Test fun migrationFromV2PreservesRevisionsAndSelectionAndBackupCanBeRestored() = withDatabase { name ->
+    @Test fun migrationFromV2KeepsTheLatestAndThePinnedRevisionAndBackupCanBeRestored() = withDatabase { name ->
         withDatabase { backup ->
             SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { db ->
                 createV2(db)
@@ -311,28 +274,28 @@ class SqliteMealRepositoryDeviceTest {
             context.getDatabasePath(name).copyTo(context.getDatabasePath(backup))
             for (database in listOf(name, backup)) {
                 SqliteMealRepository(context, database).use { migrated ->
-                    val history = ReadMealHistory(migrated).read("v2", MealKind.DRAFT) as MealHistory.Loaded
-                    assertEquals(listOf(3L, 2L, 1L), history.revisions.map { it.revision })
-                    assertTrue(history.revisions.all { it.restoredFrom == null })
-                    assertEquals(DraftField.Entered("0"), history.revisions.last().content.carbs)
-                    assertEquals(DraftField.Missing, history.revisions.last().content.fat)
+                    assertEquals(listOf(2L, 3L), revisions(database, "v2"))
                     val selection = migrated.readSelection() as MealSelection.Reviewed
                     assertEquals(2, selection.snapshot.revision)
-                    assertEquals(history.latest, selection.latest)
-                    // The migrated store accepts a restoration with provenance.
-                    val editor = (MealDrafts(migrated, MealIds { error("unused") }).restore(history, 1) as MealRestore.Ready).editor
-                    val saved = (migrated.save(editor) as MealSave.Saved).record
-                    assertEquals(4, saved.revision); assertEquals(1L, saved.restoredFrom)
+                    assertEquals(draftField("  nuevo  "), selection.snapshot.content.carbs)
+                    assertEquals(draftField("0"), selection.snapshot.content.fat)
+                    assertTrue(selection.obsolete)
+                    val latest = (migrated.read(MealKind.DRAFT) as MealRead.Loaded).records.single()
+                    assertEquals(latest, selection.latest)
+                    assertEquals(DishReference("v2-dish", 3), latest.copiedFrom)
+                    assertNull(latest.restoredFrom)
+                    // A new save keeps only itself and the pinned revision; choosing it unpins and removes revision 2.
+                    val saved = (migrated.save(latest.copy(content = latest.content.copy(notes = draftField("cuarta"))))
+                        as MealSave.Saved).record
+                    assertEquals(4L, saved.revision)
+                    assertEquals(listOf(2L, 4L), revisions(database, "v2"))
+                    assertEquals(MealSelection.Reviewed(saved, saved), migrated.select(saved))
+                    assertEquals(listOf(4L), revisions(database, "v2"))
                 }
                 SQLiteDatabase.openDatabase(context.getDatabasePath(database).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    assertEquals(3, db.version)
-                    db.rawQuery("SELECT revision, restored_from FROM meal_revisions WHERE id='v2' ORDER BY revision", null).use {
-                        assertEquals(4, it.count)
-                        repeat(3) { _ -> assertTrue(it.moveToNext()); assertTrue(it.isNull(1)) }
-                        assertTrue(it.moveToNext()); assertEquals(1L, it.getLong(1))
-                    }
+                    assertEquals(4, db.version)
                     db.rawQuery("SELECT id, revision FROM meal_selection", null).use {
-                        assertTrue(it.moveToFirst()); assertEquals("v2", it.getString(0)); assertEquals(2L, it.getLong(1))
+                        assertTrue(it.moveToFirst()); assertEquals("v2", it.getString(0)); assertEquals(4L, it.getLong(1))
                     }
                 }
             }
@@ -360,65 +323,143 @@ class SqliteMealRepositoryDeviceTest {
         }
     }
 
-    @Test fun restoredRevisionPersistsProvenanceAcrossRestartWithoutTouchingSelection() = withDatabase { name ->
-        lateinit var first: MealRecord
-        lateinit var second: MealRecord
-        lateinit var third: MealRecord
-        SqliteMealRepository(context, name).use { repository ->
-            first = (repository.save(MealRecord("restore", 0, MealKind.DRAFT,
-                MealContent(carbs = draftField("0"), notes = draftField("  exacto  ")),
-                DishReference("restore-dish", 2))) as MealSave.Saved).record
-            second = (repository.save(first.copy(content = first.content.copy(carbs = draftField("nuevo"),
-                fat = draftField("0")))) as MealSave.Saved).record
-            repository.select(second)
-            val history = ReadMealHistory(repository).read("restore", MealKind.DRAFT) as MealHistory.Loaded
-            val editor = (MealDrafts(repository, MealIds { error("unused") }).restore(history, 1) as MealRestore.Ready).editor
-            third = (repository.save(editor) as MealSave.Saved).record
-            // Identical retry returns the committed revision instead of appending again.
-            assertEquals(MealSave.Saved(third), repository.save(editor))
-        }
-        SqliteMealRepository(context, name).use { reopened ->
-            assertEquals(MealRead.Loaded(listOf(first, second, third)), reopened.readRevisions("restore"))
-            assertEquals(1L, third.restoredFrom)
-            assertEquals(first.content, third.content)
-            assertEquals(DraftField.Missing, third.content.fat)
-            assertEquals(DraftField.Entered("0"), third.content.carbs)
-            assertEquals(MealSelection.Reviewed(second, third), reopened.readSelection())
-            assertFalse(reopened.readSelection().allowsCalculation)
-            // A stale restoration after a later revision is a conflict and appends nothing.
-            val staleEditor = MealRecord("restore", 2, MealKind.DRAFT, first.content.copy(name = draftField("otra")),
-                DishReference("restore-dish", 2), 1)
-            assertEquals(MealSave.Failed(MealFailure.CONFLICT), reopened.save(staleEditor))
-            assertEquals(MealRead.Loaded(listOf(first, second, third)), reopened.readRevisions("restore"))
-        }
-        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-            // The storage invariant rejects provenance that is not older than the replaced revision.
-            assertThrows(android.database.SQLException::class.java) {
-                db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,source_id,source_revision,restored_from) VALUES ('restore',4,1,'DRAFT','UNSPECIFIED','restore-dish',2,3)")
+    /** Frozen v3 schema (restoration provenance, ADR 0011), independent of the production onCreate implementation. */
+    private fun createV3(db: SQLiteDatabase) {
+        createV2(db)
+        db.execSQL("ALTER TABLE meal_revisions ADD COLUMN restored_from INTEGER CHECK(restored_from IS NULL OR " +
+            "(restored_from > 0 AND restored_from < revision - 1))")
+    }
+
+    @Test fun migrationFromV3KeepsLegacyRestorationProvenanceAsAFactAndNewSavesNeverCarryIt() = withDatabase { name ->
+        withDatabase { backup ->
+            SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { db ->
+                createV3(db)
+                db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('v3',1,1,'DISH','UNSPECIFIED','0')")
+                db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('v3',2,1,'DISH','UNSPECIFIED','nuevo')")
+                db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs,restored_from) VALUES ('v3',3,1,'DISH','UNSPECIFIED','0',1)")
+                db.version = 3
+            }
+            context.getDatabasePath(name).copyTo(context.getDatabasePath(backup))
+            for (database in listOf(name, backup)) {
+                SqliteMealRepository(context, database).use { migrated ->
+                    assertEquals(listOf(3L), revisions(database, "v3"))
+                    val latest = (migrated.read(MealKind.DISH) as MealRead.Loaded).records.single()
+                    // The restored-from number names a revision that is no longer stored; it is only a recorded fact.
+                    assertEquals(1L, latest.restoredFrom)
+                    assertEquals(draftField("0"), latest.content.carbs)
+                    assertEquals(MealSelection.Reviewed(latest, latest), migrated.select(latest))
+                    assertEquals(MealSave.Failed(MealFailure.INVALID_RECORD),
+                        migrated.save(latest.copy(content = MealContent(name = draftField("con origen")))))
+                    val drafts = MealDrafts(migrated, MealIds { error("unused") })
+                    val saved = (drafts.save(drafts.change(latest, MealContent(name = draftField("cambio")), latest))
+                        as MealSave.Saved).record
+                    assertEquals(4L, saved.revision)
+                    assertNull(saved.restoredFrom)
+                }
+                SQLiteDatabase.openDatabase(context.getDatabasePath(database).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+                    assertEquals(4, db.version)
+                }
             }
         }
     }
 
-    @Test fun restoredSaveWriteFailureRollsBackAndRetrySucceeds() = withDatabase { name ->
+    @Test fun saveKeepsOnlyTheCurrentRevisionAndNumbersAreNeverReused() = withDatabase { name ->
         SqliteMealRepository(context, name).use { repository ->
-            val first = (repository.save(MealRecord("restore-failure", 0, MealKind.DISH,
-                MealContent(carbs = draftField("0")))) as MealSave.Saved).record
-            val second = (repository.save(first.copy(content = MealContent(carbs = draftField("nuevo")))) as MealSave.Saved).record
-            repository.select(second)
-            val history = ReadMealHistory(repository).read(first.id, MealKind.DISH) as MealHistory.Loaded
-            val editor = (MealDrafts(repository, MealIds { error("unused") }).restore(history, 1) as MealRestore.Ready).editor
-            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
-                it.execSQL("CREATE TRIGGER fail_restore AFTER INSERT ON meal_revisions BEGIN SELECT RAISE(ABORT, 'synthetic'); END")
+            var record = (repository.save(MealRecord("keep", 0, MealKind.DISH, MealContent(carbs = draftField("1")))) as MealSave.Saved).record
+            repeat(3) { step ->
+                record = (repository.save(record.copy(content = MealContent(carbs = draftField("${step + 2}")))) as MealSave.Saved).record
+                assertEquals(listOf(record.revision), revisions(name, "keep"))
             }
+            assertEquals(4L, record.revision)
+            // An identical retry of the last save is the same revision, not another one.
+            val editor = record.copy(revision = 3, content = record.content)
+            assertEquals(MealSave.Saved(record), repository.save(editor))
+            // A stale form based on a removed revision is a conflict.
+            assertEquals(MealSave.Failed(MealFailure.CONFLICT),
+                repository.save(record.copy(revision = 2, content = MealContent(name = draftField("viejo")))))
+            assertEquals(listOf(4L), revisions(name, "keep"))
+        }
+    }
+
+    @Test fun triggersAllowRemovingOnlyRevisionsThatAreNeitherLatestNorPinned() = withDatabase { name ->
+        SqliteMealRepository(context, name).use { repository ->
+            val first = (repository.save(MealRecord("guard", 0, MealKind.DRAFT, MealContent(carbs = draftField("0")))) as MealSave.Saved).record
+            repository.select(first)
+            val second = (repository.save(first.copy(content = MealContent(carbs = draftField("1")))) as MealSave.Saved).record
+            assertEquals(listOf(1L, 2L), revisions(name, "guard"))
+            fun rejected(sql: String) = assertThrows(sql, android.database.SQLException::class.java) { execute(name, sql) }
+            rejected("DELETE FROM meal_revisions WHERE id = 'guard' AND revision = 2")
+            rejected("DELETE FROM meal_revisions WHERE id = 'guard' AND revision = 1")
+            rejected("UPDATE meal_revisions SET carbs = 'otro' WHERE id = 'guard' AND revision = 2")
+            rejected("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis) VALUES ('guard',4,1,'DRAFT','UNSPECIFIED')")
+            rejected("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis) VALUES ('fresh',2,1,'DRAFT','UNSPECIFIED')")
+            assertEquals(listOf(1L, 2L), revisions(name, "guard"))
+            // Unpinned and below the latest, revision 1 may go; the latest never can.
+            execute(name, "DELETE FROM meal_selection")
+            execute(name, "DELETE FROM meal_revisions WHERE id = 'guard' AND revision = 1")
+            rejected("DELETE FROM meal_revisions WHERE id = 'guard'")
+            assertEquals(listOf(2L), revisions(name, "guard"))
+            assertEquals(listOf(second), (repository.read(MealKind.DRAFT) as MealRead.Loaded).records)
+        }
+    }
+
+    @Test fun aFailureWhileRemovingOldRevisionsRollsTheSaveBack() = withDatabase { name ->
+        SqliteMealRepository(context, name).use { repository ->
+            val first = (repository.save(MealRecord("rollback", 0, MealKind.DISH, MealContent(carbs = draftField("0")))) as MealSave.Saved).record
+            repository.pruneHook = { throw IllegalStateException("synthetic prune failure") }
+            val editor = first.copy(content = MealContent(carbs = draftField("1")))
             assertEquals(MealSave.Failed(MealFailure.SAVE_FAILED), repository.save(editor))
-            assertEquals(MealRead.Loaded(listOf(first, second)), repository.readRevisions(first.id))
-            assertEquals(MealSelection.Reviewed(second, second), repository.readSelection())
-            SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use {
-                it.execSQL("DROP TRIGGER fail_restore")
+            assertEquals(listOf(1L), revisions(name, "rollback"))
+            assertEquals(listOf(first), (repository.read(MealKind.DISH) as MealRead.Loaded).records)
+            // Retrying the same form after the failure saves it once.
+            repository.pruneHook = null
+            val second = (repository.save(editor) as MealSave.Saved).record
+            assertEquals(2L, second.revision)
+            assertEquals(listOf(2L), revisions(name, "rollback"))
+        }
+    }
+
+    @Test fun aFailureWhileMigratingLeavesTheOldFileUntouchedAndTheNextOpeningMigrates() = withDatabase { name ->
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { db ->
+            createV2(db)
+            db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('m',1,1,'DRAFT','UNSPECIFIED','0')")
+            db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('m',2,1,'DRAFT','UNSPECIFIED','1')")
+            db.version = 2
+        }
+        SqliteMealRepository(context, name).use { failing ->
+            failing.pruneHook = { throw IllegalStateException("synthetic prune failure") }
+            assertTrue(failing.read(MealKind.DRAFT) is MealRead.Failed)
+        }
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            assertEquals(2, db.version)
+            db.rawQuery("SELECT * FROM meal_revisions", null).use {
+                assertEquals(2, it.count); assertEquals(-1, it.getColumnIndex("restored_from"))
             }
-            val third = (repository.save(editor) as MealSave.Saved).record
-            assertEquals(3L, third.revision); assertEquals(1L, third.restoredFrom)
-            assertEquals(MealSelection.Reviewed(second, third), repository.readSelection())
+        }
+        SqliteMealRepository(context, name).use { migrated ->
+            assertEquals(2L, (migrated.read(MealKind.DRAFT) as MealRead.Loaded).records.single().revision)
+        }
+        assertEquals(listOf(2L), revisions(name, "m"))
+    }
+
+    @Test fun copiedDraftKeepsItsDishProvenanceAfterTheDishRevisionIsRemoved() = withDatabase { name ->
+        SqliteMealRepository(context, name).use { repository ->
+            val drafts = MealDrafts(repository, MealIds { "copied-draft" })
+            val dish = (repository.save(MealRecord("source-dish", 0, MealKind.DISH,
+                MealContent(name = draftField("Plato"), carbs = draftField("40")))) as MealSave.Saved).record
+            val copy = (drafts.save(drafts.copyDish(dish)) as MealSave.Saved).record
+            assertEquals(DishReference("source-dish", 1), copy.copiedFrom)
+            val newerDish = (repository.save(dish.copy(content = dish.content.copy(carbs = draftField("45")))) as MealSave.Saved).record
+            assertEquals(listOf(2L), revisions(name, "source-dish"))
+            // The reference is a recorded fact: it still names revision 1 and nothing resolves it.
+            val stored = (repository.read(MealKind.DRAFT) as MealRead.Loaded).records.single()
+            assertEquals(copy, stored)
+            assertEquals(draftField("40"), stored.content.carbs)
+            val edited = (repository.save(stored.copy(content = stored.content.copy(notes = draftField("nota"))))
+                as MealSave.Saved).record
+            assertEquals(DishReference("source-dish", 1), edited.copiedFrom)
+            assertEquals(MealSelection.Reviewed(edited, edited), repository.select(edited))
+            assertEquals(listOf(newerDish), (repository.read(MealKind.DISH) as MealRead.Loaded).records)
         }
     }
 }

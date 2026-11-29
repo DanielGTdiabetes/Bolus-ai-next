@@ -45,14 +45,13 @@ internal class MealSelectionScreen(
             }
             is MealSelection.Reviewed -> {
                 val record = state.snapshot
+                // ADR 0034: no revision number is shown; a later save of the meal is named as a change.
                 label(context.getString(if (state.obsolete) R.string.meal_selection_obsolete
-                    else R.string.meal_selection_pinned, record.revision, state.latest.revision), "selection:status")
-                label(context.getString(R.string.meal_selection_identity, record.id, record.revision,
-                    context.getString(if (record.kind == MealKind.DISH) R.string.dish_library else R.string.draft_library)),
+                    else R.string.meal_selection_pinned), "selection:status")
+                label(context.getString(if (record.kind == MealKind.DISH) R.string.dish_library else R.string.draft_library),
                     "selection:identity")
-                label(record.copiedFrom?.let {
-                    context.getString(R.string.meal_selection_copy, it.id, it.revision)
-                } ?: context.getString(R.string.meal_selection_manual), "selection:origin")
+                label(context.getString(if (record.copiedFrom != null) R.string.meal_selection_copy
+                    else R.string.meal_selection_manual), "selection:origin")
                 val labels = listOf(R.string.draft_name, R.string.draft_carbs, R.string.draft_fat,
                     R.string.draft_protein, R.string.draft_fiber, R.string.draft_notes)
                 val tags = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
@@ -68,7 +67,7 @@ internal class MealSelectionScreen(
                 // Owner decision 2026-11-28: the code stays in the view for traceability; only a real cause is visible.
                 label(state.blockCode, "selection:block").isVisible = state.obsolete
                 action(R.string.meal_selection_edit, "selection:edit") {
-                    // The editor reviews the latest record; the pinned snapshot stays unchanged.
+                    // The form opens the latest saved record; the pinned snapshot stays unchanged.
                     edit(state.latest)
                 }
                 action(R.string.meal_selection_clear, "selection:clear") { model.clearSelection() }

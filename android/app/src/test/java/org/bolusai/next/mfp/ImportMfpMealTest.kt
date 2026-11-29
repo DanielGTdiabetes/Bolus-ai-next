@@ -3,8 +3,8 @@ package org.bolusai.next.mfp
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealContent
 import org.bolusai.meals.MealFailure
-import org.bolusai.meals.MealHistory
 import org.bolusai.meals.MealKind
+import org.bolusai.meals.MealRead
 import org.bolusai.meals.MealRecord
 import org.bolusai.meals.MealSave
 import org.bolusai.meals.NutritionBasis
@@ -24,30 +24,30 @@ import org.junit.Test
 
 /** ADR 0032, second delivery: a diary meal becomes a draft; unknown stays missing and a re-import writes nothing. */
 class ImportMfpMealTest {
-    /** In-memory drafts with the same rules as the device store: append-only, compare revision, idempotent retry. */
+    /**
+     * In-memory drafts with the same rules as the device store: compare revision, idempotent retry and, since ADR 0034,
+     * only the current revision of each draft kept. [saved] counts the revisions written.
+     */
     private class Drafts {
         val revisions = mutableListOf<MealRecord>()
+        var saved = 0
         var failRead: MealFailure? = null
         var failSave: MealFailure? = null
 
-        fun history(id: String): MealHistory {
-            failRead?.let { return MealHistory.Failed(it) }
-            val own = revisions.filter { it.id == id }.sortedByDescending { it.revision }
-            return if (own.isEmpty()) MealHistory.Missing else MealHistory.Loaded(id, MealKind.DRAFT, own)
-        }
+        fun read(): MealRead = failRead?.let { MealRead.Failed(it) } ?: MealRead.Loaded(revisions.toList())
 
         fun save(editor: MealRecord): MealSave {
             failSave?.let { return MealSave.Failed(it) }
-            val previous = revisions.filter { it.id == editor.id }.maxByOrNull { it.revision }
+            val previous = revisions.singleOrNull { it.id == editor.id }
             val next = editor.copy(revision = editor.revision + 1)
             return when {
                 previous == next -> MealSave.Saved(previous)
                 (previous?.revision ?: 0) != editor.revision -> MealSave.Failed(MealFailure.CONFLICT)
-                else -> MealSave.Saved(next.also { revisions += it })
+                else -> MealSave.Saved(next.also { revisions.remove(previous); revisions += it; saved++ })
             }
         }
 
-        val import get() = ImportMfpMeal(::history, ::save)
+        val import get() = ImportMfpMeal(::read, ::save)
     }
 
     private val readAt = 1_768_478_400_000 // 2026-01-15T12:00:00Z
@@ -115,22 +115,22 @@ class ImportMfpMealTest {
         val again = drafts.import.import(meal, readAt + 60_000)
 
         assertEquals(MfpImportOutcome.AlreadyImported(drafts.revisions.single()), again)
-        assertEquals(1, drafts.revisions.size)
+        assertEquals(1, drafts.saved)
     }
 
-    @Test fun editedMealBecomesANewRevisionOfTheSameDraftAndKeepsTheOldOne() {
+    @Test fun editedMealBecomesTheNextRevisionOfTheSameDraft() {
         val drafts = Drafts()
         val first = MfpTestData.meal(MfpTestData.oats)
         val second = MfpTestData.meal(MfpTestData.oats, MfpTestData.milk)
-        drafts.import.import(first, readAt)
+        val imported = (drafts.import.import(first, readAt) as MfpImportOutcome.Imported).record
+        assertEquals(draftField("27"), imported.content.carbs)
 
         val outcome = drafts.import.import(second, readAt + 1) as MfpImportOutcome.Imported
 
         assertEquals(MfpImportKind.NEW_REVISION, outcome.kind)
-        assertEquals(listOf(1L, 2L), drafts.revisions.map { it.revision })
-        assertEquals(setOf("mfp:2026-01-15:breakfast"), drafts.revisions.map { it.id }.toSet())
-        assertEquals(draftField("27"), drafts.revisions[0].content.carbs)
-        assertEquals(draftField("36.6"), drafts.revisions[1].content.carbs)
+        assertEquals(listOf(2L), drafts.revisions.map { it.revision })
+        assertEquals(listOf("mfp:2026-01-15:breakfast"), drafts.revisions.map { it.id })
+        assertEquals(draftField("36.6"), drafts.revisions.single().content.carbs)
     }
 
     @Test fun theUsersOwnEditOfTheDraftIsNotOverwrittenByTheSameRevision() {
@@ -142,8 +142,8 @@ class ImportMfpMealTest {
         val again = drafts.import.import(meal, readAt + 1)
 
         assertTrue(again is MfpImportOutcome.AlreadyImported)
-        assertEquals(draftField("30"), drafts.revisions.last().content.carbs)
-        assertEquals(2, drafts.revisions.size)
+        assertEquals(draftField("30"), drafts.revisions.single().content.carbs)
+        assertEquals(2, drafts.saved)
     }
 
     @Test fun aMealThatGoesBackToAnEarlierContentIsImportedAgain() {
@@ -177,6 +177,7 @@ class ImportMfpMealTest {
         val unwritable = Drafts().apply { failSave = MealFailure.SAVE_FAILED }
         assertEquals(MfpImportOutcome.Failed("meal.storage.save_failed"), unwritable.import.import(meal, readAt))
         assertTrue(unreadable.revisions.isEmpty() && unwritable.revisions.isEmpty())
+        assertEquals(0, unreadable.saved + unwritable.saved)
     }
 
     @Test fun decimalsDropTrailingZerosOnly() {

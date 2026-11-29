@@ -2,8 +2,8 @@ package org.bolusai.next.application
 
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealContent
-import org.bolusai.meals.MealHistory
 import org.bolusai.meals.MealKind
+import org.bolusai.meals.MealRead
 import org.bolusai.meals.MealRecord
 import org.bolusai.meals.MealSave
 import org.bolusai.meals.NutritionBasis
@@ -20,8 +20,9 @@ import java.time.Instant
  *
  * The draft identity is the MyFitnessPal identity (`mfp:<date>:<meal>`), so importing the same meal again always
  * reaches the same draft and a retry after an interrupted import cannot create a second one. The revision already
- * imported is the `mfp-revision=` line of the newest saved revision that carries one, which survives the user's own
- * edits of the draft. The meal store stays the only source of truth; its schema does not change.
+ * imported is the `mfp-revision=` line of the draft as it is saved now: since ADR 0034 only the current revision of a
+ * meal is stored, so the line survives the user's own edits while the notes keep it. The meal store stays the only
+ * source of truth.
  */
 internal object MfpDraftImport {
     /** Line of the notes that states which MyFitnessPal revision a draft revision was imported from. */
@@ -75,12 +76,11 @@ internal object MfpDraftImport {
         }
     }.joinToString("\n")
 
-    /** The MyFitnessPal revision of the newest saved revision that states one; `null` when none does. */
-    fun storedRevision(history: MealHistory.Loaded): String? = history.revisions.firstNotNullOfOrNull { record ->
+    /** The MyFitnessPal revision the saved draft states; `null` when its notes do not state a valid one. */
+    fun storedRevision(record: MealRecord): String? =
         (record.content.notes as? DraftField.Entered)?.text?.lineSequence()
             ?.firstOrNull { it.startsWith(REVISION_MARKER) }?.removePrefix(REVISION_MARKER)
             ?.takeIf { sha -> sha.length == 64 && sha.all { it in '0'..'9' || it in 'a'..'f' } }
-    }
 }
 
 internal sealed interface MfpImportOutcome {
@@ -94,23 +94,26 @@ internal sealed interface MfpImportOutcome {
     data class Failed(val code: String) : MfpImportOutcome
 }
 
-/** Imports one meal of a stable reading into its draft. Ports are functions so tests need no storage. */
+/**
+ * Imports one meal of a stable reading into its draft. Ports are functions so tests need no storage: [drafts] reads the
+ * saved drafts (the current revision of each) and [save] is the usual compare-revision save.
+ */
 internal class ImportMfpMeal(
-    private val history: (String) -> MealHistory,
+    private val drafts: () -> MealRead,
     private val save: (MealRecord) -> MealSave,
 ) {
     fun import(meal: MfpMeal, readAtEpochMs: Long): MfpImportOutcome {
         val id = MfpDraftImport.draftId(meal)
         val content = MfpDraftImport.content(meal, readAtEpochMs)
-        val (editor, kind) = when (val known = history(id)) {
-            is MealHistory.Failed -> return MfpImportOutcome.Failed(known.reason.code)
-            MealHistory.Missing -> MealRecord(id, 0, MealKind.DRAFT, content) to MfpImportKind.NEW_MEAL
-            is MealHistory.Loaded -> {
-                if (MfpDraftImport.storedRevision(known) == meal.revision.sha256) {
-                    return MfpImportOutcome.AlreadyImported(known.latest)
-                }
-                known.latest.copy(content = content, restoredFrom = null) to MfpImportKind.NEW_REVISION
-            }
+        val current = when (val read = drafts()) {
+            is MealRead.Failed -> return MfpImportOutcome.Failed(read.reason.code)
+            is MealRead.Loaded -> read.records.singleOrNull { it.id == id }
+        }
+        val (editor, kind) = when {
+            current == null -> MealRecord(id, 0, MealKind.DRAFT, content) to MfpImportKind.NEW_MEAL
+            MfpDraftImport.storedRevision(current) == meal.revision.sha256 ->
+                return MfpImportOutcome.AlreadyImported(current)
+            else -> current.copy(content = content, restoredFrom = null) to MfpImportKind.NEW_REVISION
         }
         return when (val saved = save(editor)) {
             is MealSave.Saved -> MfpImportOutcome.Imported(saved.record, kind)

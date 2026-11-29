@@ -158,7 +158,10 @@ fail-closed ni la ausencia de valores por defecto, y no concede autoridad
 clínica. §5 («cambios de perfil como nuevas versiones») se cumple por dentro:
 cada guardado es una versión nueva con número nunca reutilizado, pero solo se
 conserva la actual con su estado de uso (base de datos v5, ADR 0034); nunca se
-muestra.
+muestra. Lo mismo rige para Mis platos y Comidas: se toca la tarjeta, se edita
+y «Guardar» guarda; sin historial, restauración ni números de revisión, y solo
+se conserva la revisión actual de cada comida y la elegida para Bolo mientras
+lo esté (`meal-drafts.db` v4, ADR 0034, «Comidas»).
 
 ## 4. Arquitectura obligatoria
 

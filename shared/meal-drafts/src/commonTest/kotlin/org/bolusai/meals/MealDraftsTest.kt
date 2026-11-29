@@ -4,7 +4,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MealDraftsTest {
@@ -70,5 +72,40 @@ class MealDraftsTest {
         assertEquals(MealFailure.CONFLICT, assertIs<MealSave.Failed>(
             meals.save(editor.copy(content = MealContent(name = draftField("otro"))))).reason)
         assertEquals(1, saved.revision)
+    }
+
+    @Test fun missingCaptureFieldsAreNamedInFormOrderAndNotesAreOptional() {
+        assertEquals(MealCaptureField.entries, MealContent().missingCaptureFields)
+        val complete = MealContent(draftField("Plato"), draftField("0"), draftField("1"), draftField("2"),
+            draftField("3"), basis = NutritionBasis.TOTAL_GRAMS)
+        assertEquals(emptyList(), complete.missingCaptureFields)
+        assertFalse(complete.hasMissingCaptureFields)
+        assertEquals(listOf(MealCaptureField.FIBER), complete.copy(fiber = draftField(" ")).missingCaptureFields)
+        assertEquals(listOf(MealCaptureField.BASIS), complete.copy(basis = NutritionBasis.UNSPECIFIED).missingCaptureFields)
+    }
+
+    @Test fun formChangesReturnToTheOpenedRecordAndNeverCarryLegacyProvenance() {
+        val meals = MealDrafts(MemoryRepository(), MealIds { "unused" })
+        // A revision saved from a restoration before ADR 0034 keeps its legacy provenance only while untouched.
+        val legacy = MealRecord("legacy", 4, MealKind.DRAFT, MealContent(carbs = draftField("0")),
+            DishReference("dish", 2), restoredFrom = 2)
+        val changed = MealContent(name = draftField("cambio"))
+        val edited = meals.change(legacy, changed, legacy)
+        assertNull(edited.restoredFrom)
+        assertEquals(DishReference("dish", 2), edited.copiedFrom)
+        assertEquals(legacy, meals.change(edited, legacy.content, legacy))
+        // A new form returns to its untouched state, so it is not dirty.
+        val fresh = meals.new(MealKind.DISH)
+        val typed = meals.change(fresh, changed, fresh)
+        assertNotEquals(fresh, typed)
+        assertEquals(fresh, meals.change(typed, MealContent(), fresh))
+        assertNull(meals.change(fresh, changed, null).restoredFrom)
+    }
+
+    @Test fun legacyProvenanceInvariantsStillFailClosed() {
+        assertFailsWith<IllegalArgumentException> { MealRecord("a", 1, MealKind.DRAFT, MealContent(), restoredFrom = 1) }
+        assertFailsWith<IllegalArgumentException> { MealRecord("a", 2, MealKind.DRAFT, MealContent(), restoredFrom = 0) }
+        assertFalse(MealRecord("a", 2, MealKind.DRAFT, MealContent(), restoredFrom = 1).hasValidSavedProvenance)
+        assertTrue(MealRecord("a", 3, MealKind.DRAFT, MealContent(), restoredFrom = 1).hasValidSavedProvenance)
     }
 }

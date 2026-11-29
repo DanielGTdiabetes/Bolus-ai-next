@@ -29,19 +29,35 @@ data class MealContent(
     val basis: NutritionBasis = NutritionBasis.UNSPECIFIED,
 ) {
     val fields: List<DraftField> get() = listOf(name, carbs, fat, protein, fiber, notes)
-    val hasMissingCaptureFields: Boolean get() = basis == NutritionBasis.UNSPECIFIED ||
-        listOf(name, carbs, fat, protein, fiber).any { it == DraftField.Missing }
+
+    /** What the form still lacks, in form order. Notes are optional; nothing is ever filled in. */
+    val missingCaptureFields: List<MealCaptureField> get() = buildList {
+        listOf(MealCaptureField.NAME to name, MealCaptureField.CARBS to carbs, MealCaptureField.FAT to fat,
+            MealCaptureField.PROTEIN to protein, MealCaptureField.FIBER to fiber)
+            .forEach { (field, value) -> if (value == DraftField.Missing) add(field) }
+        if (basis == NutritionBasis.UNSPECIFIED) add(MealCaptureField.BASIS)
+    }
+    val hasMissingCaptureFields: Boolean get() = missingCaptureFields.isNotEmpty()
 }
 
+/** A capture field the incomplete-state line names. [BASIS] is the declaration that the macros are total grams. */
+enum class MealCaptureField { NAME, CARBS, FAT, PROTEIN, FIBER, BASIS }
+
+/**
+ * Provenance of a copied draft: the dish and the revision it was copied from, kept as a recorded fact. It is never a
+ * foreign key: since ADR 0034 only the current revision of a dish is stored, so the named revision may no longer exist
+ * and nothing resolves or validates it against stored revisions.
+ */
 data class DishReference(val id: String, val revision: Long) {
     init { require(id.isNotBlank() && revision > 0) }
 }
 
 /**
- * Revision zero is an unsaved editor. Persisted revisions start at one. No consumption time exists.
- * [restoredFrom] is the earlier revision of this same record whose content was loaded as the starting
- * point (ADR 0011); null means the revision was not created from a restoration. In an editor, [revision]
- * is the latest saved revision it will replace, so the source is always older than that one.
+ * Revision zero is an unsaved form. Persisted revisions start at one and are never reused: the next one is always the
+ * latest plus one (ADR 0034). Since ADR 0034 only the current revision of each meal is stored (plus the one pinned for
+ * Bolo, while it stays pinned) and no revision number is shown. [restoredFrom] is a legacy fact only: revisions saved
+ * from a restoration (ADR 0011, withdrawn by ADR 0034) keep the number they were restored from; it names a revision that
+ * may no longer exist and no new save carries it.
  */
 data class MealRecord(
     val id: String,
@@ -82,7 +98,10 @@ sealed interface MealSave {
 
 interface MealRepository {
     fun read(kind: MealKind): MealRead
-    /** Compare revision, append atomically, return only after commit; identical retries are idempotent. */
+    /**
+     * Compare revision, append atomically and keep only the current revision (ADR 0034), return only after commit;
+     * identical retries are idempotent.
+     */
     fun save(editor: MealRecord): MealSave
 }
 
@@ -99,39 +118,10 @@ class MealDrafts(private val repository: MealRepository, private val ids: MealId
     }
 
     /**
-     * Pure: loads an older saved revision as the editor's starting content. Nothing is read or written;
-     * saving goes through [save] with the usual revision conflict control (ADR 0011).
+     * Applies a form change. Returning to the content the form was opened with yields exactly that record again, so an
+     * untouched form is never dirty; any other content is a new unsaved state without legacy restoration provenance.
      */
-    fun restore(history: MealHistory.Loaded, revision: Long): MealRestore {
-        val latest = history.latest
-        val source = history.revisions.firstOrNull { it.revision == revision }
-        if (source == null || revision >= latest.revision) return MealRestore.Rejected(MealFailure.INVALID_RECORD)
-        return MealRestore.Ready(latest.copy(content = source.content, restoredFrom = revision), latest)
-    }
-
-    /**
-     * Applies an editor change. Provenance is kept only while the editor started from a restoration
-     * ([restoreSource]); an editor opened on a saved revision drops inherited provenance once it changes,
-     * and returning to the saved content yields exactly the saved revision again.
-     */
-    fun change(editor: MealRecord, content: MealContent, baseline: MealRecord?, restoreSource: Long?): MealRecord =
-        if (restoreSource == null && baseline != null && baseline.id == editor.id && content == baseline.content) baseline
-        else editor.copy(content = content, restoredFrom = restoreSource)
-}
-
-/** Outcome of preparing a restoration. Never a write, intake, recommendation or selection. */
-sealed interface MealRestore {
-    val allowsCalculation: Boolean get() = false
-    val allowsTreatment: Boolean get() = false
-
-    /** [editor] carries the older content; [baseline] is the latest saved revision it will replace. */
-    data class Ready(val editor: MealRecord, val baseline: MealRecord) : MealRestore {
-        init {
-            val source = requireNotNull(editor.restoredFrom)
-            require(editor.id == baseline.id && editor.kind == baseline.kind && editor.copiedFrom == baseline.copiedFrom)
-            require(editor.revision == baseline.revision && source < baseline.revision)
-        }
-    }
-
-    data class Rejected(val reason: MealFailure) : MealRestore
+    fun change(editor: MealRecord, content: MealContent, opened: MealRecord?): MealRecord =
+        if (opened != null && opened.id == editor.id && content == opened.content) opened
+        else editor.copy(content = content, restoredFrom = null)
 }
