@@ -873,10 +873,20 @@ desconocidos sin dato, nunca `0`. Probada en JVM y en el Pixel con datos sintét
 del propietario: inicio de sesión, lectura, importación y Hermes leyendo
 después ([validación](validation/mfp-link-real-session-2026-11-28.md)). El día
 se confirma con la dirección o con el campo de fecha de la propia página, y se
-admite `challenges.cloudflare.com` solo como recurso. **Sin hacer todavía:**
-la página real saneada como fixture, la decisión del propietario sobre la
-fibra ausente y un equivalente del disparo automático y del aviso remoto de
-Legacy. Hasta entonces la fase 8 no está cubierta.
+admite `challenges.cloudflare.com` solo como recurso.
+
+Tercera entrega escrita el 2026-11-29
+([ADR 0035](adr/0035-mfp-read-on-exit-and-review-notice.md)): equivalente del
+disparo automático y del aviso de revisión de Legacy. Con su propio
+interruptor, apagado por defecto, un servicio de accesibilidad que solo recibe
+cambios de ventana y no puede leer contenido detecta la salida de la app de
+MyFitnessPal; Next lee el día actual con la misma sesión y la misma lectura
+estable, guarda cada comida en su borrador y lanza una notificación local que
+abre ese borrador. Pruebas JVM en verde; las de dispositivo están escritas y
+sin ejecutar. **Sin hacer todavía:** la validación en el Pixel de esta entrega
+(pruebas de dispositivo y recorrido real con el servicio activado), la página
+real saneada como fixture y la decisión del propietario sobre la fibra ausente.
+Hasta entonces la fase 8 no está cubierta.
 
 ### Entrega de modo sombra por repetición — 2026-11-28
 

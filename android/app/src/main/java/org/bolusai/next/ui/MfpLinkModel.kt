@@ -12,6 +12,7 @@ import org.bolusai.mfp.MfpSha256
 import org.bolusai.mfp.MfpStableReading
 import org.bolusai.mfp.ReadStableMfpDiary
 import org.bolusai.next.application.MfpImportOutcome
+import org.bolusai.next.mfp.MfpExitNote
 import org.bolusai.next.mfp.MfpLinkSwitch
 import java.security.MessageDigest
 import java.util.concurrent.Executors
@@ -64,6 +65,17 @@ internal class MfpLinkModel(
         notice = null
         if (!enabled) leave()
         return true
+    }
+
+    /** ADR 0035: whether leaving the MyFitnessPal app starts a reading. Only counts while the link is on. */
+    val readOnExit: Boolean get() = switch.readOnExit
+    val lastExitRead: MfpExitNote? get() = switch.lastExitRead
+
+    /** Returns false when the choice could not be stored. */
+    fun setReadOnExit(enabled: Boolean): Boolean {
+        val stored = switch.setReadOnExit(enabled)
+        notice = if (stored) null else MfpExitText.SWITCH_NOT_STORED
+        return stored
     }
 
     /** Reads the diary until two loads agree, on a worker thread. [reader] is not kept after the reading. */

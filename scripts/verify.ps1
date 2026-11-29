@@ -45,8 +45,9 @@ try {
         throw "Release manifest must stay isolated from fixtures"
     }
     # ADR 0032, second delivery: the Internet permission exists for the MyFitnessPal link alone. The app requests no
-    # other Android permission than that one and QUERY_ALL_PACKAGES (ADR 0023), allows no cleartext traffic and
-    # declares exactly the network security configuration checked below, which narrows the trust and never widens it.
+    # other Android permission than that one, QUERY_ALL_PACKAGES (ADR 0023) and POST_NOTIFICATIONS for the local review
+    # notice of a meal read on leaving MyFitnessPal (ADR 0035), allows no cleartext traffic and declares exactly the
+    # network security configuration checked below, which narrows the trust and never widens it.
     foreach ($manifest in @($mergedManifest, $releaseManifest)) {
         [xml]$permissionXml = Get-Content -Raw -LiteralPath $manifest
         $permissionNs = "http://schemas.android.com/apk/res/android"
@@ -54,10 +55,10 @@ try {
             ForEach-Object { $_.GetAttribute("name", $permissionNs) } |
             Where-Object { $_.StartsWith("android.permission.") } | Sort-Object)
         $permissionApplication = $permissionXml.SelectSingleNode("/manifest/application")
-        if (($androidPermissions -join ",") -cne "android.permission.INTERNET,android.permission.QUERY_ALL_PACKAGES" -or
+        if (($androidPermissions -join ",") -cne "android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.QUERY_ALL_PACKAGES" -or
                 $permissionApplication.GetAttribute("usesCleartextTraffic", $permissionNs) -cne "false" -or
                 $permissionApplication.GetAttribute("networkSecurityConfig", $permissionNs) -cne "@xml/network_security_config") {
-            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
+            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032), POST_NOTIFICATIONS (its review notice, ADR 0035) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
         }
     }
     # ADR 0032, "Limite de red impuesto por el sistema": the request filter of the session runs in a web view callback
@@ -103,6 +104,38 @@ try {
         Select-String -Pattern 'onReceivedSslError|SslErrorHandler|TrustManager|HostnameVerifier|SSLContext' -List)
     if ($certificateOverrides.Count -gt 0) {
         throw "Production code must not handle certificate errors nor build its own trust (ADR 0032): $($certificateOverrides.Path -join ', ')"
+    }
+    # ADR 0035: the only service is the one that notices the user leaving the MyFitnessPal app. Only the system can
+    # bind to it, it receives window state changes alone and it cannot retrieve the content of any window.
+    foreach ($manifest in @($mergedManifest, $releaseManifest)) {
+        [xml]$serviceXml = Get-Content -Raw -LiteralPath $manifest
+        $serviceNs = "http://schemas.android.com/apk/res/android"
+        $services = @($serviceXml.SelectNodes("//service"))
+        $service = if ($services.Count -eq 1) { $services[0] } else { $null }
+        $serviceActions = @(if ($null -ne $service) { $service.SelectNodes("intent-filter/*") | ForEach-Object { $_.GetAttribute("name", $serviceNs) } })
+        $serviceMeta = @(if ($null -ne $service) { $service.SelectNodes("meta-data") })
+        if ($null -eq $service -or
+                $service.GetAttribute("name", $serviceNs) -cne "org.bolusai.next.mfp.MfpExitWatchService" -or
+                $service.GetAttribute("permission", $serviceNs) -cne "android.permission.BIND_ACCESSIBILITY_SERVICE" -or
+                ($serviceActions -join ",") -cne "android.accessibilityservice.AccessibilityService" -or
+                $serviceMeta.Count -ne 1 -or
+                $serviceMeta[0].GetAttribute("name", $serviceNs) -cne "android.accessibilityservice" -or
+                $serviceMeta[0].GetAttribute("resource", $serviceNs) -cne "@xml/mfp_exit_watch_service") {
+            throw "The only service must be the MyFitnessPal exit watch, bindable by the system alone (ADR 0035): $manifest"
+        }
+    }
+    $exitWatchFiles = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android") -Recurse -File -Filter "mfp_exit_watch_service.xml" |
+        Where-Object { $_.FullName -notmatch '[\\/]build[\\/]' })
+    $exitWatchSource = Join-Path $repositoryRoot "android\app\src\main\res\xml\mfp_exit_watch_service.xml"
+    if ($exitWatchFiles.Count -ne 1 -or $exitWatchFiles[0].FullName -ne $exitWatchSource) {
+        throw "Only android\app\src\main\res\xml\mfp_exit_watch_service.xml may exist: a variant could widen the service (ADR 0035)"
+    }
+    [xml]$exitWatch = Get-Content -Raw -LiteralPath $exitWatchSource
+    $exitWatchShape = @($exitWatch.DocumentElement.Attributes | Where-Object { $_.Prefix -eq "android" } |
+        Sort-Object LocalName | ForEach-Object { "$($_.LocalName)=$($_.Value)" }) -join ","
+    if ($exitWatch.DocumentElement.LocalName -cne "accessibility-service" -or $exitWatch.DocumentElement.SelectNodes("*").Count -ne 0 -or
+            $exitWatchShape -cne "accessibilityEventTypes=typeWindowStateChanged,accessibilityFeedbackType=feedbackGeneric,canRetrieveWindowContent=false,description=@string/mfp_exit_watch_description,notificationTimeout=0") {
+        throw "The MyFitnessPal exit watch may receive window state changes only and never retrieve window content (ADR 0035). Found: $exitWatchShape"
     }
     # ADR 0022 R1 and ADR 0023: the only receiver is the Dexcom one, declared disabled and exported, guarded by the
     # producer's permission (ADR 0023, part I, point 1), with a single intent filter holding only the observed action.
@@ -366,6 +399,9 @@ try {
         "android\app\build.gradle.kts",
         "android\app\src\main\java\org\bolusai\next\MainActivity.kt",
         "android\app\src\main\java\org\bolusai\next\application\ImportMfpMeal.kt",
+        "android\app\src\main\java\org\bolusai\next\application\ReadMfpOnExit.kt",
+        "android\app\src\main\java\org\bolusai\next\mfp\MfpExitWatchService.kt",
+        "android\app\src\main\java\org\bolusai\next\ui\MfpExitText.kt",
         "android\app\src\main\java\org\bolusai\next\mfp\MfpHosts.kt",
         "android\app\src\main\java\org\bolusai\next\mfp\MfpExtraction.kt",
         "android\app\src\main\java\org\bolusai\next\mfp\MfpWebSession.kt",
@@ -373,6 +409,7 @@ try {
         "android\app\src\main\java\org\bolusai\next\ui\MfpLinkScreen.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\MfpTestData.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\ImportMfpMealTest.kt",
+        "android\app\src\test\java\org\bolusai\next\mfp\ReadMfpOnExitTest.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\MfpHostsTest.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\MfpExtractionTest.kt",
         "android\app\src\test\java\org\bolusai\next\mfp\MfpLinkTextTest.kt",
@@ -424,6 +461,16 @@ try {
             -Pattern 'preferences.getBoolean(KEY, false)')) {
         throw "The MyFitnessPal link must be off by default (ADR 0032)"
     }
+    # ADR 0035: reading on leaving MyFitnessPal is born off too, never outlives the link, and the service checks the
+    # switch on every event and before every reading.
+    $exitSwitchText = Get-Content -Raw -LiteralPath (Join-Path $appMain "org\bolusai\next\mfp\MfpLinkSwitch.kt")
+    $exitServiceText = Get-Content -Raw -LiteralPath (Join-Path $appMain "org\bolusai\next\mfp\MfpExitWatchService.kt")
+    if (-not $exitSwitchText.Contains('enabled && preferences.getBoolean(READ_ON_EXIT_KEY, false)') -or
+            -not $exitSwitchText.Contains('if (!enabled) putBoolean(READ_ON_EXIT_KEY, false)') -or
+            ([regex]::Matches($exitServiceText, 'MainActivity\.mfpSwitch\(applicationContext\)')).Count -ne 2 -or
+            ([regex]::Matches($exitServiceText, '\.readOnExit')).Count -ne 2) {
+        throw "Reading on leaving MyFitnessPal must be off by default, end with the link and be checked by the service on every event and reading (ADR 0035)"
+    }
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'MfpLinkGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the MyFitnessPal barrier (ADR 0032)"
@@ -431,6 +478,12 @@ try {
     # A MyFitnessPal meal reaches a calculation only as a reviewed draft: the import writes drafts and nothing else.
     if (Select-String -LiteralPath (Join-Path $appMain "org\bolusai\next\application\ImportMfpMeal.kt") -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation' -Quiet) {
         throw "The MyFitnessPal import must only write meal drafts (ADR 0032)"
+    }
+    # ADR 0035: the reading on leaving MyFitnessPal and its notice do the same and nothing more.
+    $exitWriters = @("application\ReadMfpOnExit.kt", "mfp\MfpExitWatchService.kt", "mfp\MfpReviewNotifier.kt", "mfp\MfpExitTracker.kt") |
+        ForEach-Object { Join-Path $appMain "org\bolusai\next\$_" }
+    if (@(Select-String -LiteralPath $exitWriters -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation|sendBroadcast|rootInActiveWindow|\.windows\b|performAction|performGlobalAction' -List).Count -gt 0) {
+        throw "The reading on leaving MyFitnessPal must only write meal drafts and never read or act on a screen (ADR 0035)"
     }
     # ADR 0030: the shadow replay is offline and read-only. Its engine package, tool and extractor never open a
     # connection, send a broadcast or touch a database, and no export of real Legacy rows is ever committed.

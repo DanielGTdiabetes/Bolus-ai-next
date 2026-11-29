@@ -35,6 +35,12 @@ versión de tratamiento y no debe distribuirse como tal.
   y limitado por código a los hosts de MyFitnessPal
   ([ADR 0032](../docs/adr/0032-myfitnesspal-session-on-device.md)). El cálculo
   local no usa la red.
+- Declara `POST_NOTIFICATIONS` y un servicio de accesibilidad
+  (`MfpExitWatchService`, solo cambios de ventana y sin acceso al contenido)
+  para leer MyFitnessPal al salir de su app y avisar de la comida a revisar
+  ([ADR 0035](../docs/adr/0035-mfp-read-on-exit-and-review-notice.md)). Tiene
+  su propio interruptor, apagado por defecto, y el servicio lo activa el
+  usuario en los ajustes del sistema.
 - No interpreta broadcasts, notificaciones ni datos de otros proveedores.
 - No contiene lecturas de ejemplo ni valores clínicos sustitutivos.
 - Incluye un verificador puro y todavía no conectado para futura identidad del

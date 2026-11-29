@@ -1,6 +1,8 @@
 package org.bolusai.next
 
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.os.Build
 import android.os.Bundle
 import android.view.View
@@ -81,9 +83,11 @@ import org.bolusai.mfp.MfpDate
 import org.bolusai.mfp.MfpDiaryReader
 import org.bolusai.mfp.MfpMeal
 import org.bolusai.next.application.ImportMfpMeal
+import org.bolusai.next.mfp.MfpExitWatchService
 import org.bolusai.next.mfp.MfpHosts
 import org.bolusai.next.mfp.MfpLinkGuard
 import org.bolusai.next.mfp.MfpLinkSwitch
+import org.bolusai.next.mfp.MfpReviewNotifier
 import org.bolusai.next.mfp.MfpWebSession
 import org.bolusai.next.mfp.StoredMfpLinkSwitch
 import org.bolusai.next.mfp.VolatileMfpLinkSwitch
@@ -132,6 +136,8 @@ class MainActivity : ComponentActivity() {
      */
     private var mfpSession: MfpWebSession? = null
     private var mfpSignedOut = false
+    /** ADR 0035: Android shows its permission dialog once; after that the button opens the notification settings. */
+    private var mfpNoticesAsked = false
     private val overview = ReadOverview(ReadLocalGlucoseStatus(PendingDexcomSource))
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = goBack()
@@ -220,6 +226,43 @@ class MainActivity : ComponentActivity() {
         findViewById<Button>(R.id.back_button).setOnClickListener { goBack() }
         onBackPressedDispatcher.addCallback(this, backCallback)
         render()
+        if (savedInstanceState == null) openFromNotice(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openFromNotice(intent)
+    }
+
+    /**
+     * ADR 0035: a notice of the reading on leaving MyFitnessPal opens the draft to review, or the link screen when the
+     * reading failed. Navigation only: nothing is read from MyFitnessPal, calculated or selected for Bolo, whoever
+     * sends the intent.
+     */
+    private fun openFromNotice(intent: Intent?) {
+        when (intent?.action) {
+            MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
+            MfpReviewNotifier.ACTION_REVIEW -> {
+                open(Destination.MEALS)
+                val draft = intent.getStringExtra(MfpReviewNotifier.EXTRA_DRAFT)
+                    ?.takeIf { it.startsWith("mfp:") && it.length <= MAX_DRAFT_ID }
+                if (draft != null) meals.openDraft(draft) { if (navigation.current == Destination.MEALS) render() }
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() }
+    }
+
+    /** Opens a screen of the system settings. Nothing is changed there by Next; the user decides. */
+    private fun openSystemSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            // This phone has no such screen; the state shown in Next stays as it is.
+        }
     }
 
     private fun rememberScroll() {
@@ -245,6 +288,8 @@ class MainActivity : ComponentActivity() {
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         dexcomRefreshHandler.postDelayed(dexcomRefresh, DexcomReadingModel.REFRESH_INTERVAL_MS)
         mfpSession?.resume()
+        // ADR 0035: the service and the notices are switched in the system settings; show what they are now.
+        if (navigation.current == Destination.MOBILE_SETTINGS && mfp.readOnExit) render()
         val position = pausedPosition
         pausedPosition = null
         if (!isReviewDestination(navigation.current) && position != null) {
@@ -491,6 +536,25 @@ class MainActivity : ComponentActivity() {
                     render()
                 }
             },
+            watchEnabled = MfpExitWatchService.enabledBySystem(this),
+            noticesAllowed = MfpReviewNotifier(this).allowed,
+            toggleExit = { enabled ->
+                mfp.setReadOnExit(enabled)
+                rememberScroll()
+                render()
+            },
+            openWatchSettings = { openSystemSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+            allowNotices = {
+                if (Build.VERSION.SDK_INT >= 33 && !mfpNoticesAsked &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    mfpNoticesAsked = true
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
+                } else {
+                    openSystemSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+            },
         ).render()
     }
 
@@ -606,6 +670,9 @@ class MainActivity : ComponentActivity() {
         internal fun mfpSwitch(context: Context): MfpLinkSwitch =
             mfpSwitchFactory?.invoke(context) ?: if (MfpLinkGuard.active) VolatileMfpLinkSwitch()
             else StoredMfpLinkSwitch(context)
+
+        /** Longest draft identity a notice may ask to open; a technical bound, far above any real one. */
+        private const val MAX_DRAFT_ID = 200
 
         /** Wall clock of the presentation and the test calculation; injectable for deterministic tests. */
         var clock: () -> Long = { System.currentTimeMillis() }

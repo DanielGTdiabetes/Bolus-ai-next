@@ -253,3 +253,12 @@ esquema; el motor, el perfil, el registro de dosis y Dexcom no ven datos de
 MyFitnessPal. El camino local de cálculo no depende de este enlace. Detalle y
 pendientes de dispositivo en el
 [ADR 0032](adr/0032-myfitnesspal-session-on-device.md).
+
+Con un segundo interruptor, también apagado por defecto, la lectura puede
+empezar sola al salir de la app de MyFitnessPal
+([ADR 0035](adr/0035-mfp-read-on-exit-and-review-notice.md)).
+`MfpExitWatchService` es un servicio de accesibilidad que solo recibe cambios
+de ventana, sin acceso al contenido; `MfpExitTracker` (puro) decide cuándo hay
+salida; `ReadMfpOnExit` reutiliza la sesión, la lectura estable y
+`ImportMfpMeal`, y `MfpReviewNotifier` lanza una notificación local que abre el
+borrador en Comidas. Solo escribe borradores: nada se calcula ni se selecciona.

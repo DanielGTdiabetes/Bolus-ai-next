@@ -6,7 +6,10 @@
   con la sesión real del propietario: inicio de sesión, lectura de dos días,
   importación de una comida y comprobación de que Hermes sigue leyendo. El
   límite de red lo impone además el sistema («Límite de red impuesto por el
-  sistema»). Falta la página real saneada como fixture
+  sistema»). Falta la página real saneada como fixture. El disparo al salir
+  de MyFitnessPal y el aviso de revisión están en el
+  [ADR 0035](0035-mfp-read-on-exit-and-review-notice.md), con interruptor
+  propio y apagado: «solo a petición» sigue siendo el comportamiento por defecto
 - Fecha: 2026-11-28
 - Fase y criterio de aceptación: fase 8 (enlace MyFitnessPal con independencia
   del cálculo local)
@@ -371,10 +374,11 @@ Decisiones tomadas al implementar:
    El filtro de `MfpHosts` sigue siendo el límite: ninguna dirección de la red
    local es de MyFitnessPal, así que todas se bloquean.
 
-No cubierto por esta entrega y pendiente de decisión o de trabajo posterior: el
-disparo automático al cerrar MyFitnessPal que hace Legacy (aquí la lectura es
-solo a petición, por la condición de no interferir) y el aviso remoto de
-revisión que Legacy da por Telegram.
+No cubierto por esta entrega: el disparo automático al cerrar MyFitnessPal que
+hace Legacy (aquí la lectura es solo a petición, por la condición de no
+interferir) y el aviso remoto de revisión que Legacy da por Telegram. Los dos
+se implementaron después en el
+[ADR 0035](0035-mfp-read-on-exit-and-review-notice.md).
 
 Pruebas JVM (`android/app/src/test/.../mfp`): importación (nueva, idéntica,
 revisión, edición del usuario conservada, vuelta a un contenido anterior,

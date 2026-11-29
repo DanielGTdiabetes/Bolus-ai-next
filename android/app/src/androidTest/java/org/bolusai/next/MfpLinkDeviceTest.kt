@@ -8,12 +8,17 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.bolusai.meals.DraftField
+import org.bolusai.meals.MealContent
 import org.bolusai.meals.MealKind
 import org.bolusai.meals.MealRead
+import org.bolusai.meals.MealRecord
+import org.bolusai.meals.NutritionBasis
 import org.bolusai.meals.draftField
 import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.mfp.MfpReviewNotifier
 import org.bolusai.next.mfp.SyntheticMfpDiary
 import org.bolusai.next.mfp.VolatileMfpLinkSwitch
+import org.bolusai.next.ui.MfpExitText
 import org.bolusai.next.ui.MfpLinkText
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -169,5 +174,83 @@ class MfpLinkDeviceTest {
                 listOf("mfp:web", "mfp:meal:0", "mfp:read").forEach { assertNull(it, viewOrNull(activity, it)) }
             }
         }
+    }
+
+    @Test fun readingOnExitIsBornOffHasItsOwnSwitchAndNeverOutlivesTheLink() {
+        MainActivity.mfpSwitchFactory = { VolatileMfpLinkSwitch() }
+        launch().use { scenario ->
+            openLinkScreen(scenario)
+            // While the link is off the block does not exist.
+            scenario.onActivity { assertNull(viewOrNull(it, "mfp:exit:status")) }
+            scenario.onActivity { view(it, "mfp:toggle").performClick() }
+            await(scenario, "mfp:exit:toggle")
+            scenario.onActivity { activity ->
+                assertEquals(MfpExitText.OFF, text(activity, "mfp:exit:status"))
+                assertEquals(MfpExitText.TURN_ON, text(activity, "mfp:exit:toggle"))
+                listOf("mfp:exit:watch", "mfp:exit:notices", "mfp:exit:last").forEach {
+                    assertNull(it, viewOrNull(activity, it))
+                }
+                view(activity, "mfp:exit:toggle").performClick()
+            }
+            await(scenario, "mfp:exit:last")
+            scenario.onActivity { activity ->
+                assertEquals(MfpExitText.ON, text(activity, "mfp:exit:status"))
+                assertEquals(MfpExitText.NEVER_READ, text(activity, "mfp:exit:last"))
+                // Whatever the system says about the service and the notices, each state is shown with its words.
+                assertTrue(text(activity, "mfp:exit:watch") in listOf(MfpExitText.WATCH_ON, MfpExitText.WATCH_OFF))
+                assertTrue(text(activity, "mfp:exit:notices") in listOf(MfpExitText.NOTICES_ON, MfpExitText.NOTICES_OFF))
+                // Switching the link off and on again leaves reading on exit off.
+                view(activity, "mfp:toggle").performClick()
+            }
+            scenario.onActivity { view(it, "mfp:toggle").performClick() }
+            await(scenario, "mfp:exit:toggle")
+            scenario.onActivity { assertEquals(MfpExitText.OFF, text(it, "mfp:exit:status")) }
+        }
+        // Switching anything on connects to nothing.
+        assertTrue(answers.asked.isEmpty())
+    }
+
+    private fun launchFromNotice(action: String, draft: String? = null): ActivityScenario<MainActivity> =
+        ActivityScenario.launch(android.content.Intent(context, MainActivity::class.java).setAction(action)
+            .apply { if (draft != null) putExtra(MfpReviewNotifier.EXTRA_DRAFT, draft) })
+
+    @Test fun aMealNoticeOpensItsDraftToReviewAndNothingElse() {
+        val id = "mfp:2026-01-15:breakfast"
+        SqliteMealRepository(context, mealsName).use { repository ->
+            repository.save(MealRecord(id, 0, MealKind.DRAFT, MealContent(draftField("MyFitnessPal · breakfast"),
+                draftField("36.6"), draftField("5.5"), draftField("11.2"), DraftField.Missing, DraftField.Missing,
+                NutritionBasis.TOTAL_GRAMS)))
+        }
+        launchFromNotice(MfpReviewNotifier.ACTION_REVIEW, id).use { scenario ->
+            await(scenario, "meal:carbs")
+            scenario.onActivity { activity ->
+                assertEquals("native/meals", activity.findViewById<View>(R.id.screen_title).tag)
+                assertEquals("36.6", (view(activity, "meal:carbs") as EditText).text.toString())
+                assertEquals("", (view(activity, "meal:fiber") as EditText).text.toString())
+            }
+        }
+        // Opening the draft saved nothing, selected nothing for Bolo and read nothing from MyFitnessPal.
+        SqliteMealRepository(context, mealsName).use { repository ->
+            assertEquals(1L, (repository.read(MealKind.DRAFT) as MealRead.Loaded).records.single().revision)
+            assertTrue(repository.readSelection() is org.bolusai.meals.MealSelection.Missing)
+        }
+        assertTrue(answers.asked.isEmpty())
+    }
+
+    @Test fun aNoticeForADraftThatIsNotThereShowsTheListOfDrafts() {
+        for (draft in listOf("mfp:2026-01-15:dinner", "not-a-myfitnesspal-draft", null)) {
+            launchFromNotice(MfpReviewNotifier.ACTION_REVIEW, draft).use { scenario ->
+                await(scenario, "meal:empty")
+                scenario.onActivity { assertNull(viewOrNull(it, "meal:carbs")) }
+            }
+        }
+    }
+
+    @Test fun aProblemNoticeOpensTheLinkScreen() {
+        launchFromNotice(MfpReviewNotifier.ACTION_OPEN_LINK).use { scenario ->
+            await(scenario, "mfp:status")
+            scenario.onActivity { assertEquals(MfpLinkText.OFF, text(it, "mfp:status")) }
+        }
+        assertTrue(answers.asked.isEmpty())
     }
 }
