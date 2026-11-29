@@ -565,6 +565,8 @@ internal class ClinicalProfileModel(
                     }
                     // Nothing changed and nothing was stored: the use stays pending with the same identity.
                     is PendingResolution.Open -> Unit
+                    // ADR 0034: it concerned settings a later save replaced and removed; nothing is claimed about it.
+                    is PendingResolution.Superseded -> pending = null
                 }
                 autoOpen()
                 changed?.invoke()

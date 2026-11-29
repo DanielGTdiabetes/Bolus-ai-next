@@ -180,7 +180,16 @@ internal object TestCalculation {
      * can show the breakdown the request used. Anything absent blocks; it never becomes `0 U`.
      */
     fun iob(atEpochMs: Long, profile: ProfileGateState?, doses: LedgerRead?): IobResult =
-        CandidateIob.calculate(IobRequest(atEpochMs, insulinAction(profile), doseHistory(atEpochMs, doses)))
+        iob(iobRequest(atEpochMs, profile, doses))
+
+    /**
+     * The exact IOB request [iob] computes from. The screen keeps it next to its result so the audit record of a noted
+     * dose names the insulin action used (ADR 0034, «Copias antiguas de los ajustes»).
+     */
+    fun iobRequest(atEpochMs: Long, profile: ProfileGateState?, doses: LedgerRead?): IobRequest =
+        IobRequest(atEpochMs, insulinAction(profile), doseHistory(atEpochMs, doses))
+
+    fun iob(request: IobRequest): IobResult = CandidateIob.calculate(request)
 
     /** DIA, curve and peak of the latest profile version (ADR 0027), copied without defaults. */
     fun insulinAction(state: ProfileGateState?): Input<InsulinAction> = when (state) {

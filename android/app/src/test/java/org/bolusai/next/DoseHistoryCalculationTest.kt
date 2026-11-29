@@ -287,16 +287,29 @@ class DoseHistoryCalculationTest {
         log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
         val request = TestCalculation.request(at, profile(), null, null, form, log.read())
         val result = TestCalculation.calculate(request)
-        val iob = TestCalculation.iob(at, profile(), log.read())
-        val audit = CalculationAudit.record(request, result, iob)
+        val iobRequest = TestCalculation.iobRequest(at, profile(), log.read())
+        val iob = TestCalculation.iob(iobRequest)
+        assertEquals(TestCalculation.iob(at, profile(), log.read()), iob)
+        val audit = CalculationAudit.record(request, result, iob, iobRequest)
         assertEquals(result.inputFingerprintSha256, audit.inputSha256)
         assertEquals(audit.inputSha256, java.security.MessageDigest.getInstance("SHA-256")
             .digest(audit.requestText.toByteArray()).joinToString("") { "%02x".format(it) })
         for (line in listOf("usable_for_treatment=false", "validation=pending", "input_sha256=${audit.inputSha256}",
             "total=7.0", "step.meal=6.0", "step.iob.fact.iob_u=1.0", "warning=iob.calculated_candidate_unverified",
-            "iob.input_sha256=${iob.inputFingerprintSha256}", "iob.units=1.0", "iob.dose.d1=units:2.0;elapsed_min:120.0;remaining:1.0")) {
+            "iob.input_sha256=${iob.inputFingerprintSha256}", "iob.units=1.0", "iob.dose.d1=units:2.0;elapsed_min:120.0;remaining:1.0",
+            "codec=bolus-ai-next/calculation-audit-result/v2")) {
             assertTrue(line, line in audit.resultText.lines())
         }
+        // ADR 0034: the insulin action used is written in the record, so it explains itself without the stored settings.
+        val version = (profile() as ProfileGateState.Evaluated).latest
+        for (line in listOf("iob.action.profile_version=1", "iob.action.profile_sha256=${version.contentSha256}",
+            "iob.action.data_confirmed=true", "iob.action.curve=linear", "iob.action.dia_h=4")) {
+            assertTrue(line, line in audit.resultText.lines())
+        }
+        assertTrue(audit.resultText, audit.resultText.lines().any {
+            it.startsWith("iob.history=${TestCalculation.DOSE_LEDGER_SOURCE}:") && it.endsWith("-$at:max_ext_min=0")
+        })
+        assertTrue(audit.resultText, audit.resultText.lines().any { it.startsWith("iob.action.peak_min=unavailable:") })
         assertTrue("carbs=60:manual_entry" in audit.requestText.lines())
         now = at
         assertEquals(AppendOutcome.Appended, log.noteDose("d2", "7", DoseOrigin.TEST_CALCULATION, audit))
@@ -308,11 +321,40 @@ class DoseHistoryCalculationTest {
         val request = TestCalculation.request(at, profile(), null, null, form, log.read())
         val other = TestCalculation.calculate(TestCalculation.request(at + 1, profile(), null, null, form, log.read()))
         try {
-            CalculationAudit.record(request, other, null)
+            CalculationAudit.record(request, other, null, null)
             org.junit.Assert.fail("a result must match its request")
         } catch (expected: IllegalStateException) {
             assertEquals("calculation_audit.request_does_not_match_result", expected.message)
         }
+    }
+
+    @Test fun anAuditRecordNeverCombinesAnIobResultWithAnotherIobRequest() {
+        log.startTracking("t1")
+        val request = TestCalculation.request(at, profile(), null, null, form, log.read())
+        val result = TestCalculation.calculate(request)
+        val iobRequest = TestCalculation.iobRequest(at, profile(), log.read())
+        val iob = TestCalculation.iob(iobRequest)
+        val otherRequest = TestCalculation.iobRequest(at + 1, profile(), log.read())
+        for ((givenIob, givenRequest) in listOf(iob to otherRequest, iob to null, null to iobRequest)) {
+            try {
+                CalculationAudit.record(request, result, givenIob, givenRequest)
+                org.junit.Assert.fail("an IOB result must match its IOB request")
+            } catch (expected: IllegalStateException) {
+                assertEquals("calculation_audit.iob_request_does_not_match_iob_result", expected.message)
+            }
+        }
+        // Without the IOB from the history nothing about it is written.
+        assertTrue(CalculationAudit.record(request, result, null, null).resultText.lines().none { it.startsWith("iob.") })
+    }
+
+    @Test fun anUnavailableInsulinActionIsWrittenWithItsCause() {
+        log.startTracking("t1")
+        val request = TestCalculation.request(at, profile(action = false), null, null, form, log.read())
+        val iobRequest = TestCalculation.iobRequest(at, profile(action = false), log.read())
+        val audit = CalculationAudit.record(request, TestCalculation.calculate(request), TestCalculation.iob(iobRequest),
+            iobRequest)
+        assertTrue(audit.resultText, "iob.action=unavailable:profile.insulin_curve.not_configured" in audit.resultText.lines())
+        assertTrue(audit.resultText.lines().none { it.startsWith("iob.action.") })
     }
 
     @Test fun theIobBreakdownNeverShowsABlockedIobAsZero() {

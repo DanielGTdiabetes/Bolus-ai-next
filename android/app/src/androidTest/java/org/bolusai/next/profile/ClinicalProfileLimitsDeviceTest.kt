@@ -11,8 +11,9 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * ADR 0025 on SQLite: `clinical-profile.db` (v3, now v4) stores the profile-wide limits of content schema 2. Migrations from v1
- * and v2 keep every row, fingerprint and confirmation, and fill in no limit. Synthetic isolated files only.
+ * ADR 0025 on SQLite: `clinical-profile.db` (v3, now v5) stores the profile-wide limits of content schema 2. Migrations
+ * from v1 and v2 keep the latest version with its rows, fingerprint and confirmation (ADR 0034 removes the older
+ * copies), and fill in no limit. Synthetic isolated files only.
  */
 @RunWith(AndroidJUnit4::class)
 class ClinicalProfileLimitsDeviceTest {
@@ -77,7 +78,7 @@ class ClinicalProfileLimitsDeviceTest {
         return versions
     }
 
-    @Test fun migrationsFromV1AndV2KeepRowsAndConfirmationAndFillInNoLimit() {
+    @Test fun migrationsFromV1AndV2KeepTheLatestRowsAndConfirmationAndFillInNoLimit() {
         listOf(
             Triple(ClinicalProfileSchema.SCHEMA_V1, ClinicalProfileSchema.V1, false),
             Triple(ClinicalProfileSchema.SCHEMA_V2, ClinicalProfileSchema.V2, true),
@@ -85,14 +86,14 @@ class ClinicalProfileLimitsDeviceTest {
             withDatabase { name ->
                 val versions = olderFile(name, statements, version, confirmed)
                 SqliteClinicalProfileRepository(context, name).use { repository ->
-                    assertEquals(ProfileRead.Loaded(versions), repository.readVersions())
+                    assertEquals(ProfileRead.Loaded(listOf(versions.last())), repository.readVersions())
                     val state = ProfileGateState.of(repository.readRecord(), AndroidTimeZoneRules) as ProfileGateState.Evaluated
                     assertEquals(confirmed, state.confirmation is VersionConfirmation.Active)
                     ProfileLimit.entries.forEach { assertNull(state.latest.content.limit(it)) }
                 }
-                assertEquals(ClinicalProfileSchema.V4, userVersion(name))
+                assertEquals(ClinicalProfileSchema.V5, userVersion(name))
                 assertEquals(emptyList<String>(), limitRows(name))
-                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V4) }
+                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V5) }
             }
         }
     }
@@ -105,10 +106,10 @@ class ClinicalProfileLimitsDeviceTest {
         assertEquals(listOf("2:max_bolus:0", "2:max_correction:NULL", "2:round_step:0.5"), limitRows(name))
         SqliteClinicalProfileRepository(context, name).use { repository ->
             val read = (repository.readVersions() as ProfileRead.Loaded).versions.sortedBy { it.version }
-            assertEquals(saved, read.last())
+            // ADR 0034: the schema 1 version went with the save; only the version with its limits is kept.
+            assertEquals(listOf(saved), read)
             assertEquals(entered("0"), read.last().content.limit(ProfileLimit.MAX_BOLUS))
             assertEquals(ProfileValue.NotConfigured, read.last().content.limit(ProfileLimit.MAX_CORRECTION))
-            assertNull(read.first().content.limit(ProfileLimit.MAX_BOLUS))
             // A later edit carries the stored limits; nothing has to be typed again.
             val next = read.last().content.withDayValue(ProfileParameter.CARB_RATIO, entered("11"))
             val v3 = (repository.save(ProfileWrite(2, next, ProfileOrigin.MANUAL, null), 3, writer) as ProfileSave.Saved).version
@@ -117,13 +118,13 @@ class ClinicalProfileLimitsDeviceTest {
             assertEquals(ProfileSave.Failed(ProfileFailure.SCHEMA_DOWNGRADE),
                 repository.save(ProfileWrite(3, schemaOne("13"), ProfileOrigin.MANUAL, null), 4, writer))
         }
-        assertEquals(6, limitRows(name).size)
+        assertEquals(listOf("3:max_bolus:0", "3:max_correction:NULL", "3:round_step:0.5"), limitRows(name))
     }
 
     private fun ProfileContent.withDayValue(parameter: ProfileParameter, value: ProfileValue): ProfileContent =
         (edited(SegmentOperation.SetValue(parameter, SegmentRef(0, ProfileCatalog.MINUTES_PER_DAY), value)) as ProfileEdit.Changed).content
 
-    @Test fun limitRowsAreAppendOnlyAndOnlyForTheLatestVersion() = withDatabase { name ->
+    @Test fun limitRowsAreNeverRewrittenAndOnlyForTheLatestVersion() = withDatabase { name ->
         SqliteClinicalProfileRepository(context, name).use {
             it.save(ProfileWrite(0, limited(), ProfileOrigin.MANUAL, null), 1, writer)
             it.save(ProfileWrite(1, limited(step = entered("0.1")), ProfileOrigin.MANUAL, null), 2, writer)
@@ -131,11 +132,11 @@ class ClinicalProfileLimitsDeviceTest {
         raw(name) { db ->
             listOf(
                 "UPDATE profile_limits SET value = '1' WHERE version = 2 AND limit_code = 'max_bolus'",
-                "DELETE FROM profile_limits WHERE version = 1",
+                "DELETE FROM profile_limits WHERE version = 2",
                 "INSERT INTO profile_limits(version, limit_code, value) VALUES (1, 'other', '1')",
             ).forEach { sql -> assertThrows(SQLiteConstraintException::class.java) { db.execSQL(sql) } }
         }
-        assertEquals(6, limitRows(name).size)
+        assertEquals(3, limitRows(name).size)
     }
 
     @Test fun tamperedLimitRowsFailClosedOnRead() {
@@ -145,10 +146,11 @@ class ClinicalProfileLimitsDeviceTest {
                 it.save(ProfileWrite(1, limited(), ProfileOrigin.MANUAL, null), 2, writer)
             }
             raw(name) { db ->
-                listOf("profile_limits_immutable_update", "profile_limits_immutable_delete", "profile_limits_latest_only")
-                    .forEach { db.execSQL("DROP TRIGGER $it") }
+                val triggers = listOf("profile_limits_immutable_update", "profile_limits_delete_removed_only",
+                    "profile_limits_latest_only")
+                triggers.forEach { db.execSQL("DROP TRIGGER $it") }
                 change(db)
-                ClinicalProfileSchema.V3_ADDITIONS.filter { it.startsWith("CREATE TRIGGER ") }.forEach(db::execSQL)
+                triggers.forEach { trigger -> db.execSQL(ClinicalProfileSchema.SCHEMA_V5.single { it.startsWith("CREATE TRIGGER $trigger ") }) }
             }
             SqliteClinicalProfileRepository(context, name).use {
                 assertEquals(ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD), it.readRecord())
@@ -160,7 +162,7 @@ class ClinicalProfileLimitsDeviceTest {
         tampered { it.execSQL("UPDATE profile_limits SET value = '5' WHERE version = 2 AND limit_code = 'max_bolus'") }
         // A schema 2 version without one of its limits.
         tampered { it.execSQL("DELETE FROM profile_limits WHERE version = 2 AND limit_code = 'round_step'") }
-        // A schema 1 version may not hold limits: they are never backfilled.
+        // A limit row of a version that is not stored (ADR 0034 removed version 1) is corruption, never ignored.
         tampered { it.execSQL("INSERT INTO profile_limits(version, limit_code, value) VALUES (1, 'round_step', '0.5')") }
         // Unknown code and non-canonical text.
         tampered { it.execSQL("UPDATE profile_limits SET limit_code = 'not_a_limit' WHERE version = 2 AND limit_code = 'max_bolus'") }

@@ -15,9 +15,10 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * ADR 0012, kept valid on schema v2 (ADR 0014). Synthetic, isolated database files only; the app's clinical-profile.db
- * is never opened. Tampering drops a trigger and recreates it with its exact frozen definition, so the file keeps the
- * approved schema and the row-level validation is what fails; an altered definition is covered separately.
+ * ADR 0012, kept valid on schema v5 (ADR 0014 and ADR 0034: a save keeps only the new version). Synthetic, isolated
+ * database files only; the app's clinical-profile.db is never opened. Tampering drops a trigger and recreates it with
+ * its exact frozen definition, so the file keeps the approved schema and the row-level validation is what fails; an
+ * altered definition is covered separately.
  */
 @RunWith(AndroidJUnit4::class)
 class SqliteClinicalProfileRepositoryDeviceTest {
@@ -51,12 +52,12 @@ class SqliteClinicalProfileRepositoryDeviceTest {
     private fun raw(name: String, run: (SQLiteDatabase) -> Unit) =
         SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use(run)
 
-    /** Drops [triggers], applies [change] and recreates them with the exact frozen v2 text. */
+    /** Drops [triggers], applies [change] and recreates them with the exact frozen v5 text. */
     private fun SQLiteDatabase.withoutTriggers(vararg triggers: String, change: (SQLiteDatabase) -> Unit) {
         triggers.forEach { execSQL("DROP TRIGGER $it") }
         change(this)
         triggers.forEach { trigger ->
-            execSQL(ClinicalProfileSchema.SCHEMA_V3.single { it.startsWith("CREATE TRIGGER $trigger ") })
+            execSQL(ClinicalProfileSchema.SCHEMA_V5.single { it.startsWith("CREATE TRIGGER $trigger ") })
         }
     }
 
@@ -103,7 +104,9 @@ class SqliteClinicalProfileRepositoryDeviceTest {
             assertEquals(ProfileSave.Saved(v2), repository.save(second, 99_999, "otro/escritor"))
             assertEquals(ProfileSave.Failed(ProfileFailure.CONFLICT), repository.save(write(1, content(ratio = entered("12"))), 1, "w"))
             assertEquals(ProfileSave.Failed(ProfileFailure.UNCHANGED), repository.save(write(2, content(ratio = entered("11"))), 1, "w"))
-            assertEquals(listOf(v1, v2), repository.all())
+            // ADR 0034: version 1 went with the save of version 2; the number is never reused.
+            assertNotEquals(v1.version, v2.version)
+            assertEquals(listOf(v2), repository.all())
         }
     }
 
@@ -122,43 +125,42 @@ class SqliteClinicalProfileRepositoryDeviceTest {
             val failed = results.filterIsInstance<ProfileSave.Failed>().single()
             assertTrue(failed.reason in setOf(ProfileFailure.CONFLICT, ProfileFailure.SAVE_FAILED))
             val winner = (results.first { it is ProfileSave.Saved } as ProfileSave.Saved).version
-            assertEquals(listOf(1L, 2L), first.all().map { it.version })
-            assertEquals(winner, first.all().last())
+            assertEquals(listOf(winner), first.all())
         } finally {
             pool.shutdownNow(); first.close(); second.close()
         }
     }
 
-    @Test fun triggersKeepEveryVersionImmutable() = withDatabase { name ->
+    @Test fun triggersKeepTheKeptVersionImmutable() = withDatabase { name ->
         SqliteClinicalProfileRepository(context, name).use {
             it.saved(write(0, content())); it.saved(write(1, content(ratio = entered("11"))))
         }
         val before = dump(name)
         raw(name) { db ->
             listOf(
-                "UPDATE profile_versions SET glucose_unit = 'mmol/L' WHERE version = 1",
-                "UPDATE profile_segments SET value = '12' WHERE version = 1",
+                "UPDATE profile_versions SET glucose_unit = 'mmol/L' WHERE version = 2",
+                "UPDATE profile_segments SET value = '12' WHERE version = 2",
                 "DELETE FROM profile_versions WHERE version = 2",
-                "DELETE FROM profile_segments WHERE version = 1",
+                "DELETE FROM profile_segments WHERE version = 2",
                 "INSERT INTO profile_segments(version, parameter, start_minute, end_minute, value) VALUES (1, 'carb_ratio', 0, 60, '9')",
             ).forEach { sql -> assertThrows(sql, android.database.SQLException::class.java) { db.execSQL(sql) } }
         }
         assertEquals(before, dump(name))
     }
 
-    @Test fun restorationPersistsProvenanceAndStorageRejectsImpossibleOnes() = withDatabase { name ->
+    /** Restored provenance kept from before ADR 0034 is covered by ClinicalProfileRetentionDeviceTest. */
+    @Test fun aRemovedVersionCannotBeRestoredAndStorageRejectsImpossibleProvenance() = withDatabase { name ->
         SqliteClinicalProfileRepository(context, name).use { repository ->
             val v1 = repository.saved(write(0, content(ratio = entered("0"))))
             val v2 = repository.saved(write(1, content(ratio = entered("12"))))
-            val v3 = repository.saved(write(2, v1.content, ProfileOrigin.RESTORED, 1))
-            assertEquals(v1.contentSha256, v3.contentSha256)
-            assertEquals(ProfileSave.Failed(ProfileFailure.INVALID_ORIGIN),
-                repository.save(write(3, content(ratio = entered("13")), ProfileOrigin.RESTORED, 2), 1, "w"))
-            assertEquals(ProfileSave.Failed(ProfileFailure.ORIGIN_NOT_ENABLED),
-                repository.save(write(3, content(ratio = entered("13")), ProfileOrigin.SYSTEM_PROPOSAL_ACCEPTED), 1, "w"))
+            // ADR 0034: version 1 went with the save of version 2, so there is nothing to restore from.
             assertEquals(ProfileSave.Failed(ProfileFailure.INVALID_RECORD),
-                repository.save(write(3, content(ratio = entered("14")), ProfileOrigin.MANUAL, 9), 1, "w"))
-            assertEquals(listOf(v1, v2, v3), repository.all())
+                repository.save(write(2, v1.content, ProfileOrigin.RESTORED, 1), 1, "w"))
+            assertEquals(ProfileSave.Failed(ProfileFailure.ORIGIN_NOT_ENABLED),
+                repository.save(write(2, content(ratio = entered("13")), ProfileOrigin.SYSTEM_PROPOSAL_ACCEPTED), 1, "w"))
+            assertEquals(ProfileSave.Failed(ProfileFailure.INVALID_RECORD),
+                repository.save(write(2, content(ratio = entered("14")), ProfileOrigin.MANUAL, 9), 1, "w"))
+            assertEquals(listOf(v2), repository.all())
         }
         val sha = "a".repeat(64)
         raw(name) { db ->
@@ -240,9 +242,10 @@ class SqliteClinicalProfileRepositoryDeviceTest {
                 else ParameterSchedule(it.parameter, (0 until 60).map { i -> TimeSegment(i * 24, (i + 1) * 24, entered("${i + 1}")) })
             })
             val v4 = repository.saved(write(3, many))
-            assertEquals(listOf(v1, v2, v3, v4), repository.all())
+            // ADR 0034: each save keeps only itself.
+            assertEquals(listOf(v4), repository.all())
         }
-        SqliteClinicalProfileRepository(context, name).use { assertEquals(4, it.all().size) }
+        SqliteClinicalProfileRepository(context, name).use { assertEquals(4L, it.all().single().version) }
     }
 
     @Test fun unitChangeNeverReinterpretsStoredValues() = withDatabase { name ->
@@ -257,11 +260,13 @@ class SqliteClinicalProfileRepositoryDeviceTest {
             assertEquals(v1Rows, dump(name))
             val unitOnly = content(unit = mmol, sensitivity = ProfileValue.NotConfigured, target = ProfileValue.NotConfigured)
             val v2 = repository.saved(write(1, unitOnly))
+            assertEquals(listOf(v2), repository.all())
             val v3 = repository.saved(write(2, content(unit = mmol, sensitivity = ProfileValue.NotConfigured, target = entered("6.1"))))
-            assertEquals(listOf(v1, v2, v3), repository.all())
-            // Version 1 rows are byte-for-byte what they were before any unit change.
-            assertEquals(v1Rows, dump(name).filter { it.startsWith("1:1|") })
-            assertEquals(mgdl, repository.all().first().content.glucoseUnit)
+            // ADR 0034: only the last save is kept, with the values typed in its own unit; nothing was converted.
+            assertEquals(listOf(v3), repository.all())
+            assertEquals(mgdl, v1.content.glucoseUnit)
+            assertEquals(entered("6.1"), v3.content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
+            assertEquals(ProfileValue.NotConfigured, v3.content.schedule(ProfileParameter.INSULIN_SENSITIVITY).segments.single().value)
         }
     }
 
@@ -269,8 +274,8 @@ class SqliteClinicalProfileRepositoryDeviceTest {
         fun forged(setup: (SQLiteDatabase) -> Unit, expected: ProfileFailure) = withDatabase { name ->
             SqliteClinicalProfileRepository(context, name).use { it.saved(write(0, content())) }
             raw(name) { db ->
-                db.withoutTriggers("profile_versions_immutable_update", "profile_versions_immutable_delete",
-                    "profile_segments_immutable_update", "profile_segments_immutable_delete", "profile_segments_latest_only",
+                db.withoutTriggers("profile_versions_immutable_update", "profile_versions_delete_removed_only",
+                    "profile_segments_immutable_update", "profile_segments_delete_removed_only", "profile_segments_latest_only",
                     change = setup)
             }
             SqliteClinicalProfileRepository(context, name).use {
@@ -320,33 +325,34 @@ class SqliteClinicalProfileRepositoryDeviceTest {
                 it.saved(write(0, content())); it.saved(write(1, content(ratio = entered("11"))))
             }
             raw(name) { db ->
-                db.withoutTriggers("profile_versions_immutable_update", "profile_versions_immutable_delete",
-                    "profile_segments_immutable_update", "profile_segments_immutable_delete", change = setup)
+                db.withoutTriggers("profile_versions_immutable_update", "profile_versions_delete_removed_only",
+                    "profile_segments_immutable_update", "profile_segments_delete_removed_only", change = setup)
             }
             val before = dump(name)
             SqliteClinicalProfileRepository(context, name).use {
-                // The latest row still decodes, but an older one does not: nothing may be appended.
+                // The kept version does not decode, or is gone below its mark: nothing may be appended or removed.
                 assertEquals(ProfileSave.Failed(ProfileFailure.INVALID_RECORD),
                     it.save(write(2, content(ratio = entered("12"))), 3, "w"))
             }
             assertEquals(before, dump(name))
         }
-        damaged { it.execSQL("UPDATE profile_segments SET value = '9' WHERE version = 1 AND parameter = 'carb_ratio'") }
+        damaged { it.execSQL("UPDATE profile_segments SET value = '9' WHERE version = 2 AND parameter = 'carb_ratio'") }
         damaged {
-            it.execSQL("DELETE FROM profile_segments WHERE version = 1")
-            it.execSQL("DELETE FROM profile_versions WHERE version = 1")
+            it.execSQL("DELETE FROM profile_segments WHERE version = 2")
+            it.execSQL("DELETE FROM profile_versions WHERE version = 2")
         }
-        damaged { it.execSQL("UPDATE profile_versions SET glucose_unit = 'mmol/L' WHERE version = 1") }
+        damaged { it.execSQL("UPDATE profile_versions SET glucose_unit = 'mmol/L' WHERE version = 2") }
     }
 
-    @Test fun historyGapsAreRejectedByTheUseCase() = withDatabase { name ->
+    /** ADR 0034: the retention mark proves which version is the oldest kept one; a missing kept version is detected. */
+    @Test fun aMissingKeptVersionIsRejectedByTheUseCase() = withDatabase { name ->
         SqliteClinicalProfileRepository(context, name).use {
             it.saved(write(0, content())); it.saved(write(1, content(ratio = entered("11"))))
         }
         raw(name) { db ->
-            db.withoutTriggers("profile_versions_immutable_delete", "profile_segments_immutable_delete") {
-                it.execSQL("DELETE FROM profile_segments WHERE version = 1")
-                it.execSQL("DELETE FROM profile_versions WHERE version = 1")
+            db.withoutTriggers("profile_versions_delete_removed_only", "profile_segments_delete_removed_only") {
+                it.execSQL("DELETE FROM profile_segments WHERE version = 2")
+                it.execSQL("DELETE FROM profile_versions WHERE version = 2")
             }
         }
         SqliteClinicalProfileRepository(context, name).use {
@@ -395,8 +401,9 @@ class SqliteClinicalProfileRepositoryDeviceTest {
                 val saved = (it.save(MealRecord("meal", 0, MealKind.DISH, MealContent(carbs = draftField("0")))) as MealSave.Saved).record
                 it.select(saved); saved
             }
+            // ADR 0034: only the second save is kept.
             val versions = SqliteClinicalProfileRepository(context, name).use {
-                listOf(it.saved(write(0, content())), it.saved(write(1, content(ratio = entered("0")))))
+                listOf(it.saved(write(0, content())), it.saved(write(1, content(ratio = entered("0"))))).takeLast(1)
             }
             // Copy only while every connection is closed, as a manual file backup would.
             context.getDatabasePath(name).copyTo(context.getDatabasePath(backup))

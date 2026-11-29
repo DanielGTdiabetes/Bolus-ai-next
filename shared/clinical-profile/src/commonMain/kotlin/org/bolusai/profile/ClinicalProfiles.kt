@@ -12,15 +12,21 @@ sealed interface ProfileSave {
 }
 
 /**
- * Local persistence port. Implementations append only and evaluate [ProfileWritePolicy] and [ConfirmationPolicy]
- * inside one exclusive transaction, after validating every version and every confirmation event (ADR 0014, 7.1, 7.5).
+ * Local persistence port. Implementations never rewrite a row and evaluate [ProfileWritePolicy] and
+ * [ConfirmationPolicy] inside one exclusive transaction, after validating every version and every confirmation event
+ * (ADR 0014, 7.1, 7.5). The only removal is the one [ProfileRetention] plans after a save, in the same transaction
+ * (ADR 0034).
  */
 interface ClinicalProfileRepository {
     /** One consistent read of every version; fails when the versions or the confirmation events cannot be proven. */
     fun readVersions(): ProfileRead
     /** One consistent read of versions and confirmation events, validated by [ProfileRecord.validate]. */
     fun readRecord(): ProfileRecordRead
-    /** Returns only after commit; identical retries are idempotent; never updates or deletes a version. */
+    /**
+     * Returns only after commit; identical retries are idempotent while the committed version is the latest one. Never
+     * updates a version; after inserting one it removes what [ProfileRetention.plan] drops and proves the result, all
+     * in the same transaction, so a failure leaves the store exactly as it was.
+     */
     fun save(write: ProfileWrite, createdAtEpochMs: Long, writer: String): ProfileSave
     /**
      * Appends one confirmation or revocation event, or replays the one already stored under the same operation
@@ -36,8 +42,12 @@ fun interface ProfileClock { fun nowEpochMs(): Long }
 fun interface TimeZoneRules { fun exists(id: String): Boolean }
 
 /**
- * Stored history, newest first and contiguous down to version 1. Every transition is re-validated on read,
- * so a tampered row fails the whole history instead of showing a partial or reinterpreted profile.
+ * Stored history, newest first and contiguous down to the oldest kept version. Since ADR 0034 a save removes the
+ * versions no calculation needs ([ProfileRetention]), so the oldest kept version is usually the latest; it is validated
+ * without a previous version, and a version that names a restored source must still hold that source. Every
+ * transition is re-validated on read, so a tampered row fails the whole history instead of showing a partial or
+ * reinterpreted profile. Which version is the oldest kept one is proven by [ProfileRecord.validate] with the stored
+ * [RetentionMark].
  */
 sealed interface ProfileHistory {
     val allowsCalculation: Boolean get() = false
@@ -47,7 +57,7 @@ sealed interface ProfileHistory {
     data class Loaded(val versions: List<ProfileVersion>) : ProfileHistory {
         init {
             require(versions.isNotEmpty())
-            require(versions.first().version == versions.size.toLong() && versions.last().version == 1L)
+            // Contiguous: no gap between the latest and the oldest kept version.
             require(versions.zipWithNext().all { (newer, older) -> newer.version - 1 == older.version })
             val byNumber = versions.associateBy { it.version }
             versions.forEach { version ->
@@ -58,6 +68,7 @@ sealed interface ProfileHistory {
             require(versions.zipWithNext().all { (newer, older) -> newer.contentSha256 != older.contentSha256 })
         }
         val latest: ProfileVersion get() = versions.first()
+        val oldest: ProfileVersion get() = versions.last()
         fun version(number: Long): ProfileVersion? = versions.firstOrNull { it.version == number }
         override val blockCode: String get() = ProfileVersion.NOT_APPROVED_CODE
     }

@@ -6,8 +6,9 @@ import org.junit.Test
 import java.security.MessageDigest
 
 /**
- * Change detector for the frozen schema text (ADR 0014, section 8.4, ADR 0025 and ADR 0027). The v1 digest was computed from the
- * SCHEMA list at e78563a and ddee402 (identical); editing any list breaks the verification of files already on devices.
+ * Change detector for the frozen schema text (ADR 0014, section 8.4, ADR 0025, ADR 0027 and ADR 0034). The v1 digest was
+ * computed from the SCHEMA list at e78563a and ddee402 (identical); editing any list breaks the verification of files
+ * already on devices.
  */
 class ClinicalProfileSchemaTextTest {
     private fun digest(statements: List<String>) = MessageDigest.getInstance("SHA-256")
@@ -51,5 +52,30 @@ class ClinicalProfileSchemaTextTest {
         assertEquals("3e83172d0b53370ffced94f3cc36444bc785f9f127b09bb034a18efac6461aba", digest(ClinicalProfileSchema.V2_ADDITIONS))
         assertEquals("fa4510b5a1340e7b4ac3438ed09218e3c2d115a4b047d0a2ec815345c065052d", digest(ClinicalProfileSchema.V3_ADDITIONS))
         assertEquals("4bc0475501b47b4114b9da1042bdb5f9afc13759d3540554524c3020bba0bb6f", digest(additions))
+    }
+
+    @Test fun v5ReplacesTheDeleteAndContiguityTriggersAndAddsTheRetentionMark() {
+        // Frozen when v5 was introduced (ADR 0034); files written by builds with v5 are verified against it.
+        val dropped = ClinicalProfileSchema.V5_DROPPED_TRIGGERS
+        assertEquals(6, dropped.size)
+        dropped.forEach { name -> assertEquals(name, 1, ClinicalProfileSchema.SCHEMA_V4.count { it.startsWith("CREATE TRIGGER $name ") }) }
+        assertEquals(ClinicalProfileSchema.SCHEMA_V4.filterNot { sql -> dropped.any { sql.startsWith("CREATE TRIGGER $it ") } } +
+            ClinicalProfileSchema.V5_ADDITIONS, ClinicalProfileSchema.SCHEMA_V5)
+        val additions = ClinicalProfileSchema.V5_ADDITIONS
+        assertEquals(1, additions.count { it.startsWith("CREATE TABLE profile_retention (") })
+        assertEquals(0, additions.count { it.contains(" INDEX ") })
+        assertEquals(9, additions.count { it.startsWith("CREATE TRIGGER ") })
+        // Every UPDATE trigger stays and no DELETE is left without a guard.
+        assertEquals(ClinicalProfileSchema.SCHEMA_V4.filter { it.contains(" BEFORE UPDATE ON ") },
+            ClinicalProfileSchema.SCHEMA_V5.filter { it.contains(" BEFORE UPDATE ON ") && !it.contains(" ON profile_retention ") })
+        listOf("profile_versions", "profile_segments", "profile_limits", "profile_insulin_curve", "profile_confirmation_events",
+            "profile_retention").forEach { table ->
+            assertEquals(table, 1, ClinicalProfileSchema.SCHEMA_V5.count { it.contains(" BEFORE DELETE ON $table ") })
+        }
+        assertEquals("077195d2b5c56e06cf65c45fdadfa989eda4209f652a1237221d3dad2f41dbb8", digest(ClinicalProfileSchema.SCHEMA_V1))
+        assertEquals("3e83172d0b53370ffced94f3cc36444bc785f9f127b09bb034a18efac6461aba", digest(ClinicalProfileSchema.V2_ADDITIONS))
+        assertEquals("fa4510b5a1340e7b4ac3438ed09218e3c2d115a4b047d0a2ec815345c065052d", digest(ClinicalProfileSchema.V3_ADDITIONS))
+        assertEquals("4bc0475501b47b4114b9da1042bdb5f9afc13759d3540554524c3020bba0bb6f", digest(ClinicalProfileSchema.V4_ADDITIONS))
+        assertEquals("37bd7efe9a80c6a197012da06cbdf67023d3518669e7b27031f7705c2d6b8e52", digest(additions))
     }
 }

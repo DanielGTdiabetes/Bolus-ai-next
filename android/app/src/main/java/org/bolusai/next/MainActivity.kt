@@ -379,11 +379,12 @@ class MainActivity : ComponentActivity() {
                 val doses = doseHistory.state
                 val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
                     testCalculation.form, doses)
-                val iob = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
-                    TestCalculation.iob(now, profile.gate, doses)
+                val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
+                    TestCalculation.iobRequest(now, profile.gate, doses)
                 } else null
                 testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
-                    profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses), iob, request)
+                    profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
+                    iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest)
                 rememberScroll()
                 render()
             },
@@ -429,7 +430,8 @@ class MainActivity : ComponentActivity() {
                 }
             },
             registerTotal = { units ->
-                val audit = CalculationAudit.record(checkNotNull(request), checkNotNull(result), testCalculation.iob)
+                val audit = CalculationAudit.record(checkNotNull(request), checkNotNull(result), testCalculation.iob,
+                    testCalculation.iobRequest)
                 confirmed(DoseHistoryText.noteQuestion(units),
                     { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit) }) {
                     testCalculation.discard()

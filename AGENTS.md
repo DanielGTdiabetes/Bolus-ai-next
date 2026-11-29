@@ -155,8 +155,10 @@ historial o restauración a la vista. Las copias antiguas de los ajustes que
 ningún cálculo usa no se conservan: cada cálculo registrado guarda su propia
 copia de los valores. La decisión no cambia la validación, los bloqueos
 fail-closed ni la ausencia de valores por defecto, y no concede autoridad
-clínica. §5 («cambios de perfil como nuevas versiones») se cumple por dentro
-mientras exista ese almacenamiento; nunca se muestra.
+clínica. §5 («cambios de perfil como nuevas versiones») se cumple por dentro:
+cada guardado es una versión nueva con número nunca reutilizado, pero solo se
+conserva la actual con su estado de uso (base de datos v5, ADR 0034); nunca se
+muestra.
 
 ## 4. Arquitectura obligatoria
 

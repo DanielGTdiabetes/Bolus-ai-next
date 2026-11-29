@@ -353,7 +353,10 @@ data class ConfirmationEvent(
   «Confirmar» o «Retirar», se conserva en el estado guardado de la actividad y
   se reutiliza en cualquier reintento de esa misma intención.
 - `seq` es el **orden autoritativo**. Es contiguo desde 1 y lo asigna la
-  transacción. No se usa el instante como orden.
+  transacción. No se usa el instante como orden. Desde el ADR 0034 los eventos
+  sobre versiones eliminadas se borran con ellas: los conservados son contiguos
+  desde la marca de conservación y el siguiente número sigue al mayor usado
+  alguna vez, nunca se reutiliza.
 - `recorded_at_ms` es informativo. Si el reloj del dispositivo está mal, la fecha
   lo refleja, pero no altera el orden ni el estado vigente.
 - `writer` identifica cliente y build (`android/0.1.0-dev(1)`), sin identificadores

@@ -104,6 +104,11 @@ object ProfileWritePolicy {
     /**
      * [latest] is the newest stored version, [atBasePlusOne] the stored version numbered baseVersion + 1 (if any) and
      * [source] the stored version named by restoredFrom (if any). All three must come from the same transaction.
+     *
+     * Version numbers are never reused: the next one is always latest + 1 and the latest is never removed. Since ADR
+     * 0034 a save removes the earlier versions, so an identical retry finds its committed version only while it is
+     * still the latest one; once another save replaced it, the retry is a [ProfileFailure.CONFLICT], never a new
+     * version over settings it did not start from.
      */
     fun evaluate(
         write: ProfileWrite,
