@@ -18,7 +18,6 @@ import org.bolusai.next.profile.ControlledProfileRepository
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
 import org.bolusai.next.ui.BlockingDetails
 import org.bolusai.next.ui.ClinicalProfileModel
-import org.bolusai.next.ui.ClinicalProfileModel.Decision
 import org.bolusai.profile.*
 import org.junit.After
 import org.junit.Assert.*
@@ -286,7 +285,8 @@ class BolusProfileDetailsDeviceTest {
             repositories.last().readFailure = null
             openProfile(scenario)
             click(scenario, "profile:retry")
-            await(scenario, "profile read again") { viewOrNull(it, "profile:retry") == null && viewOrNull(it, "profile:review:open") != null }
+            // The form opens on the stored settings once the read is proven.
+            await(scenario, "profile read again") { viewOrNull(it, "profile:retry") == null && viewOrNull(it, "profile:save") != null }
             openBolus(scenario)
             shows(scenario, policy, missing)
             scenario.onActivity { assertFalse(lines(it).contains(failed)) }
@@ -315,9 +315,12 @@ class BolusProfileDetailsDeviceTest {
         configure = { it.writeFailure = ProfileFailure.SAVE_FAILED }
         launch().use { scenario ->
             openProfile(scenario)
-            click(scenario, "profile:review:open")
-            click(scenario, "profile:review:confirm")
-            await(scenario, "failed attempt kept pending") { viewOrNull(it, "profile:confirmation:notice") != null && viewOrNull(it, "profile:review:recording") == null }
+            // «Guardar» on the stored complete settings asks to put them in use; the write fails and stays pending.
+            await(scenario, "Guardar enabled") { viewOrNull(it, "profile:save")?.isEnabled == true }
+            click(scenario, "profile:save")
+            await(scenario, "failed attempt kept pending") {
+                viewOrNull(it, "profile:confirmation:notice") != null && viewOrNull(it, "profile:save")?.isEnabled == true
+            }
             val attempts = writes()
             assertEquals(1, attempts)
             openBolus(scenario)
@@ -366,10 +369,8 @@ class BolusProfileDetailsDeviceTest {
     /** Leaves a confirmation whose write failed pending in [model] and returns its saved state. */
     private fun failedConfirmation(model: ClinicalProfileModel): Bundle {
         instrumentation.runOnMainSync { model.ensureLoaded() }
-        awaitModel(model) { it.evaluated != null }
-        instrumentation.runOnMainSync { model.openReview() }
-        awaitModel(model) { (it.decision as? Decision.Review)?.target != null && it.evaluated != null }
-        instrumentation.runOnMainSync { model.confirm() }
+        awaitModel(model) { it.evaluated != null && it.editor != null }
+        instrumentation.runOnMainSync { assertTrue(model.canUseStored); model.saveAndUse() }
         awaitModel(model) { it.pending != null && it.recording == null }
         lateinit var state: Bundle
         instrumentation.runOnMainSync { state = model.snapshot() }

@@ -11,8 +11,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Lifecycle state and worker dispatch for the clinical profile screen (ADR 0012, 0013 and 0014). Shared use cases,
- * segment operations and the confirmation gate own every rule; this model only keeps what the user sees and decided.
+ * Lifecycle state and worker dispatch for the settings form of Settings → Cálculo (ADR 0012, 0013, 0014 and 0034: the
+ * form is always open and «Guardar» saves and puts complete settings in use). Shared use cases, segment operations and
+ * the confirmation gate own every rule; this model only keeps what the user sees and decided.
  * Nothing here reads the profile for calculation, recommendation or treatment, and no state allows either.
  */
 internal class ClinicalProfileModel(
@@ -80,16 +81,6 @@ internal class ClinicalProfileModel(
     var lastSaved: Long? = null
         private set
 
-    var historyOpen = false
-        private set
-    var restoreCandidate: Long? = null
-        private set
-    var restoreFailure: ProfileFailure? = null
-        private set
-
-    /** What the user is deciding on: a review bound to a fresh read, or the question before revoking. */
-    var decision: Decision? = null
-        private set
     /** The whole request of the current intention: created once, reused by every retry and kept across recreation. */
     var pending: PendingOperation? = null
         private set
@@ -154,68 +145,45 @@ internal class ClinicalProfileModel(
                 if (disposed.get() || token != stateToken) return@post
                 reading = false
                 applyState(result)
+                useAfterSave()
+                autoOpen()
                 changed?.invoke()
             }
         }
     }
 
-    /**
-     * Applies a proven state and checks an open decision against it. A review without a target binds to this fresh
-     * read. A review or revocation question whose stored state changed is closed visibly; nothing is recorded.
-     */
+    /** Set by [saveAndUse] until the read after the save shows the saved settings; then they are put in use. */
+    private var useSaved: Long? = null
+
+    private fun useAfterSave() {
+        val version = useSaved ?: return
+        useSaved = null
+        val state = evaluated ?: return
+        // Only the settings this save wrote, read back from storage, complete and not yet in use.
+        if (state.latest.version != version || !state.canConfirm || pending != null) return
+        record(PendingOperation(useCases.confirmRequest(state, ids.next()), version), notify = false)
+    }
+
+    /** Applies a proven state. Nothing is open against it: the form reopens from it and a pending use resolves by identity. */
     private fun applyState(state: ProfileGateState) {
         gate = state
-        if (pending != null) return
-        val record = when (state) {
-            is ProfileGateState.Evaluated -> state.record
-            is ProfileGateState.Missing -> state.record
-            else -> return
-        }
-        val latest = record.latest
-        when (val open = decision) {
-            null -> Unit
-            is Decision.Review -> {
-                val target = open.target
-                if (target == null) {
-                    val current = state as? ProfileGateState.Evaluated ?: return
-                    decision = Decision.Review(ReviewTarget(current.latest.version, current.latest.contentSha256,
-                        record.lastEventSeq))
-                } else if (latest == null || latest.version != target.version || latest.contentSha256 != target.contentSha256) {
-                    closeDecision(ConfirmationEventKind.CONFIRM, target.version, ProfileFailure.CONFIRMATION_STALE_VERSION)
-                } else if (record.lastEventSeq != target.observedEventSeq) {
-                    closeDecision(ConfirmationEventKind.CONFIRM, target.version, ProfileFailure.CONFIRMATION_STATE_CHANGED)
-                }
-            }
-            is Decision.Revoke -> {
-                val active = (state as? ProfileGateState.Evaluated)?.activeConfirmation
-                if (active?.seq != open.confirmationSeq) {
-                    closeDecision(ConfirmationEventKind.REVOKE, open.version, ProfileFailure.CONFIRMATION_NOT_ACTIVE)
-                } else if (record.lastEventSeq != open.observedEventSeq) {
-                    closeDecision(ConfirmationEventKind.REVOKE, open.version, ProfileFailure.CONFIRMATION_STATE_CHANGED)
-                }
-            }
+    }
+
+    /**
+     * ADR 0034: the settings are always a form. Once a read settles and nothing is being saved or recorded, the form
+     * opens on the stored settings (empty when there are none). Notices of the last save stay visible.
+     */
+    private fun autoOpen() {
+        // A pending use does not hide the form: «Guardar» is how it is retried.
+        if (editor != null || recording != null || saving) return
+        when (val stored = history) {
+            ProfileHistory.Missing -> load(useCases.newProfile())
+            is ProfileHistory.Loaded -> load(useCases.edit(stored))
+            else -> Unit
         }
     }
 
-    private fun closeDecision(kind: ConfirmationEventKind, version: Long, reason: ProfileFailure) {
-        decision = null
-        notice = ConfirmationNotice.Failed(kind, version, reason)
-    }
-
-    fun startNew() {
-        if (busy || pending != null || history != ProfileHistory.Missing) return
-        open(useCases.newProfile())
-    }
-
-    fun startEdit() {
-        val loaded = history as? ProfileHistory.Loaded ?: return
-        if (busy || pending != null) return
-        open(useCases.edit(loaded))
-    }
-
-    private fun open(next: ProfileEditor) {
-        decision = null
-        notice = null
+    private fun load(next: ProfileEditor) {
         editor = next
         inputs.clear()
         errors.clear()
@@ -229,11 +197,6 @@ internal class ClinicalProfileModel(
         // A schema 1 version has no limits: its fields start empty and stay unknown unless the user types a value.
         ProfileLimit.entries.forEach { inputs[limitKey(it)] = canonicalText(next.content.limit(it) ?: ProfileValue.NotConfigured) }
         failure = null
-        lastSaved = null
-        historyOpen = false
-        restoreCandidate = null
-        restoreFailure = null
-        changed?.invoke()
     }
 
     /**
@@ -465,9 +428,12 @@ internal class ClinicalProfileModel(
                         closePanel()
                         editFailure = null
                         lastSaved = result.version.version
+                        if (useRequested) useSaved = result.version.version
+                        useRequested = false
                         read(notify = false)
                     }
                     is ProfileSave.Failed -> {
+                        useRequested = false
                         // The editor keeps every field; a conflict also refreshes the stored history for review.
                         failure = result.reason
                         if (result.reason == ProfileFailure.CONFLICT) read(notify = false)
@@ -486,140 +452,53 @@ internal class ClinicalProfileModel(
         closePanel()
         editFailure = null
         failure = null
+        // ADR 0034: closing the form means discarding its changes; it opens again on the stored settings.
+        autoOpen()
         changed?.invoke()
     }
 
-    fun openHistory() {
-        if (busy || pending != null) return
-        decision = null
-        historyOpen = true
-        restoreCandidate = null
-        restoreFailure = null
-        read(notify = true)
-    }
+    private var useRequested = false
 
-    fun closeHistory() {
-        historyOpen = false
-        restoreCandidate = null
-        restoreFailure = null
-        changed?.invoke()
-    }
-
-    fun proposeRestore(version: Long) {
-        if (busy || history !is ProfileHistory.Loaded) return
-        restoreCandidate = version
-        restoreFailure = null
-        changed?.invoke()
-    }
-
-    fun cancelRestore() {
-        restoreCandidate = null
-        restoreFailure = null
-        changed?.invoke()
-    }
-
-    /** Loads the confirmed version into a new editor. Nothing is written until an explicit save. */
-    fun confirmRestore() {
-        val version = restoreCandidate ?: return
-        val loaded = history as? ProfileHistory.Loaded ?: return
-        if (busy) return
-        when (val result = useCases.restore(loaded, version)) {
-            is ProfileRestore.Rejected -> {
-                restoreCandidate = null
-                restoreFailure = result.reason
-                changed?.invoke()
+    /**
+     * ADR 0034, the single «Guardar» of the settings form (owner decision 2026-11-29): saves the form when it changed
+     * and then puts exactly the saved settings in use, read back from storage. Without changes it puts the stored
+     * settings in use when they are complete and not in use yet. Incomplete settings are saved but never put in use.
+     */
+    fun saveAndUse() {
+        when {
+            canSave -> {
+                // New values replace a use proven not to be stored; it concerned settings that are no longer current.
+                if (retryable != null) pending = null
+                useRequested = true
+                save()
             }
-            is ProfileRestore.Ready -> open(result.editor)
+            // A use whose write failed is retried with the same identity, never as a second intention.
+            retryable != null -> record(retryable!!)
+            else -> useStored()
         }
     }
 
-    // ADR 0014: review, confirmation and revocation of the saved data. Confirming never allows calculation.
+    /** A pending use that recorded nothing and whose outcome is proven: «Guardar» retries exactly that request. */
+    private val retryable: PendingOperation?
+        get() = pending?.takeIf { !busy && undetermined == null && !reading }
 
-    /**
-     * ADR 0014 section 5.4: the review is unavailable while an editor holds unsaved changes, pending text, an open
-     * time panel or a pending unit change. Only saved versions are confirmed.
-     */
-    val reviewBlocked: Boolean
-        get() = editor?.let { dirty || errors.isNotEmpty() || panel != null || it.glucoseDependentValuesLocked } == true
+    /** «Guardar» has something to do without saving: retry a pending use, or use complete stored settings. */
+    val canUseStored: Boolean
+        get() = retryable != null || (!busy && pending == null && !dirty && evaluated?.canConfirm == true)
 
-    val canOpenReview: Boolean
-        get() = !busy && pending == null && !reviewBlocked && evaluated?.canConfirm == true
-
-    /**
-     * Opens the read-only review of the latest saved version. It is built from a new read of the database, never from
-     * the editor or an older read, and there is no "save and confirm".
-     */
-    fun openReview() {
-        if (!canOpenReview) return
-        // An editor without changes holds nothing to lose.
-        editor = null
-        inputs.clear()
-        errors.clear()
-        closePanel()
-        editFailure = null
-        failure = null
-        historyOpen = false
-        restoreCandidate = null
-        restoreFailure = null
-        notice = null
-        lastSaved = null
-        decision = Decision.Review(null)
-        read(notify = true)
-    }
-
-    /** Explicit confirmation of exactly the version, fingerprint and observed state shown by the review. */
-    fun confirm() {
-        val review = decision as? Decision.Review ?: return
-        val target = review.target ?: return
+    private fun useStored() {
+        if (!canUseStored) return
         val state = evaluated ?: return
-        if (busy || reviewBlocked || undetermined != null) return
-        if (state.latest.version != target.version || state.latest.contentSha256 != target.contentSha256 ||
-            state.record.lastEventSeq != target.observedEventSeq) return
-        val operation = pending?.takeIf { it.request is ConfirmationRequest.Confirm }
-            ?: if (state.canConfirm) PendingOperation(useCases.confirmRequest(state, ids.next()), target.version) else return
-        record(operation)
+        record(PendingOperation(useCases.confirmRequest(state, ids.next()), state.latest.version))
     }
 
-    /** Asks before revoking the active confirmation shown now. Completeness and zone are not required (E11). */
-    fun proposeRevoke() {
-        val state = evaluated ?: return
-        val active = state.activeConfirmation ?: return
-        if (busy || pending != null) return
-        notice = null
-        lastSaved = null
-        decision = Decision.Revoke(state.latest.version, active.seq, state.record.lastEventSeq)
-        changed?.invoke()
-    }
-
-    fun revoke() {
-        val question = decision as? Decision.Revoke ?: return
-        val state = evaluated ?: return
-        if (busy || undetermined != null) return
-        val operation = pending?.takeIf { it.request is ConfirmationRequest.Revoke } ?: run {
-            if (state.activeConfirmation?.seq != question.confirmationSeq ||
-                state.record.lastEventSeq != question.observedEventSeq) return
-            PendingOperation(useCases.revokeRequest(state, ids.next()) ?: return, question.version)
-        }
-        record(operation)
-    }
-
-    /** Leaves the review or the question. A pending operation is dropped and the stored state is read again. */
-    fun cancelDecision() {
-        if (recording != null) return
-        val hadPending = pending != null
-        decision = null
-        pending = null
-        undetermined = null
-        if (hadPending || gate !is ProfileGateState.Evaluated) read(notify = true) else changed?.invoke()
-    }
-
-    private fun record(operation: PendingOperation) {
+    private fun record(operation: PendingOperation, notify: Boolean = true) {
         if (disposed.get()) return
         pending = operation
         recording = operation
         notice = null
         val token = ++stateToken
-        changed?.invoke()
+        if (notify) changed?.invoke()
         worker.execute {
             val outcome = useCases.record(operation.request)
             main.post {
@@ -629,7 +508,6 @@ internal class ClinicalProfileModel(
                     is ConfirmationOutcome.Recorded -> {
                         // Only the committed result is shown; replayed means "registered before", never "again".
                         pending = null
-                        decision = null
                         undetermined = null
                         notice = ConfirmationNotice.Recorded(outcome.event.kind, operation.version, outcome.event.seq,
                             outcome.replayed)
@@ -640,12 +518,12 @@ internal class ClinicalProfileModel(
                         if (outcome.reason in OPERATION_REJECTIONS) {
                             // The stored state differs from what was decided on: close and show the stored state.
                             pending = null
-                            decision = null
                             read(notify = false)
                         }
                         // A storage failure recorded nothing: the same intention may be retried with the same identity.
                     }
                 }
+                autoOpen()
                 changed?.invoke()
             }
         }
@@ -679,25 +557,22 @@ internal class ClinicalProfileModel(
                         undetermined = (resolution.state as? ProfileGateState.Unreadable)?.reason ?: ProfileFailure.READ_FAILED
                     is PendingResolution.Recorded -> {
                         pending = null
-                        decision = null
                         notice = ConfirmationNotice.Recorded(resolution.event.kind, operation.version, resolution.event.seq, true)
                     }
                     is PendingResolution.Closed -> {
                         pending = null
-                        decision = null
                         notice = ConfirmationNotice.Failed(operation.kind, operation.version, resolution.reason)
                     }
-                    // Nothing changed and nothing was stored: the decision stays open with the same identity.
+                    // Nothing changed and nothing was stored: the use stays pending with the same identity.
                     is PendingResolution.Open -> Unit
                 }
+                autoOpen()
                 changed?.invoke()
             }
         }
     }
 
     fun snapshot(): Bundle = Bundle().apply {
-        putBoolean("historyOpen", historyOpen)
-        restoreCandidate?.let { putLong("restoreCandidate", it) }
         lastSaved?.let { putLong("lastSaved", it) }
         editor?.let {
             putLong("base", it.baseVersion)
@@ -719,23 +594,6 @@ internal class ClinicalProfileModel(
     }
 
     private fun putConfirmation(out: Bundle) = with(out) {
-        when (val open = decision) {
-            null -> Unit
-            is Decision.Review -> {
-                putString("decision", "review")
-                open.target?.let {
-                    putLong("reviewVersion", it.version)
-                    putString("reviewSha", it.contentSha256)
-                    putLong("reviewObserved", it.observedEventSeq)
-                }
-            }
-            is Decision.Revoke -> {
-                putString("decision", "revoke")
-                putLong("revokeVersion", open.version)
-                putLong("revokeSeq", open.confirmationSeq)
-                putLong("revokeObserved", open.observedEventSeq)
-            }
-        }
         // The complete request, including an operation still in flight: its commit may finish before recreation.
         pending?.let { operation ->
             val request = operation.request
@@ -758,17 +616,10 @@ internal class ClinicalProfileModel(
     }
 
     private fun restoreConfirmation(bundle: Bundle) {
-        if (!bundle.containsKey("decision") && !bundle.containsKey("pendingId") && !bundle.containsKey("noticeKind")) return
+        if (!bundle.containsKey("pendingId") && !bundle.containsKey("noticeKind")) return
         try {
             fun long(key: String): Long = if (bundle.containsKey(key)) bundle.getLong(key) else throw IllegalArgumentException(key)
             fun text(key: String): String = requireNotNull(bundle.getString(key)) { key }
-            decision = when (bundle.getString("decision")) {
-                null -> null
-                "review" -> Decision.Review(if (bundle.containsKey("reviewVersion")) ReviewTarget(long("reviewVersion"),
-                    text("reviewSha"), long("reviewObserved")) else null)
-                "revoke" -> Decision.Revoke(long("revokeVersion"), long("revokeSeq"), long("revokeObserved"))
-                else -> throw IllegalArgumentException("decision")
-            }
             pending = if (!bundle.containsKey("pendingId")) null else {
                 val id = OperationId(text("pendingId"))
                 val request = when (bundle.getString("pendingKind")) {
@@ -778,9 +629,6 @@ internal class ClinicalProfileModel(
                 }
                 PendingOperation(request, long("pendingVersion"))
             }
-            // A pending operation always belongs to the decision it was made in.
-            require(pending == null || (pending!!.request is ConfirmationRequest.Confirm && decision is Decision.Review) ||
-                (pending!!.request is ConfirmationRequest.Revoke && decision is Decision.Revoke))
             notice = bundle.getString("noticeKind")?.let { code ->
                 val kind = requireNotNull(ConfirmationEventKind.fromCode(code))
                 if (bundle.containsKey("noticeSeq")) ConfirmationNotice.Recorded(kind, long("noticeVersion"), long("noticeSeq"),
@@ -790,7 +638,6 @@ internal class ClinicalProfileModel(
             }
         } catch (_: IllegalArgumentException) {
             // Never repaired or guessed: the next read shows the stored state, whatever happened to the operation.
-            decision = null
             pending = null
             notice = null
             confirmationRecoveryFailure = ProfileFailure.INVALID_RECORD
@@ -799,8 +646,6 @@ internal class ClinicalProfileModel(
 
     private fun restore(bundle: Bundle) {
         restoreConfirmation(bundle)
-        historyOpen = bundle.getBoolean("historyOpen")
-        restoreCandidate = bundle.getLong("restoreCandidate", 0L).takeIf { it > 0 && historyOpen }
         lastSaved = bundle.getLong("lastSaved", 0L).takeIf { it > 0 }
         editFailure = bundle.getString("editFailure")?.let { code -> ProfileFailure.entries.firstOrNull { it.code == code } }
         recoveryFailure = bundle.getString("recoveryFailure")?.let { code -> ProfileFailure.entries.firstOrNull { it.code == code } }
@@ -865,16 +710,6 @@ internal class ClinicalProfileModel(
      * [REMOVE] hands a segment's interval to [SegmentPanel.other] and discards its value.
      */
     enum class PanelKind { ADD, MOVE_START, REMOVE }
-
-    /** The exact saved version, fingerprint and last event a review was built from. */
-    data class ReviewTarget(val version: Long, val contentSha256: String, val observedEventSeq: Long)
-
-    sealed interface Decision {
-        /** Read-only review of the latest saved version; [target] is null until the fresh read arrives. */
-        data class Review(val target: ReviewTarget?) : Decision
-        /** Question before revoking confirmation [confirmationSeq] of [version], as observed at [observedEventSeq]. */
-        data class Revoke(val version: Long, val confirmationSeq: Long, val observedEventSeq: Long) : Decision
-    }
 
     /** One intention: the request sent on every retry and the version it concerns, for the texts. */
     data class PendingOperation(val request: ConfirmationRequest, val version: Long) {

@@ -145,6 +145,19 @@ similares). La decisión solo cambia la presentación:
 Las reglas de este archivo y de los ADR que pedían esos textos en pantalla
 (§7, ADR 0014 §9.1, ADR 0023 B1 y C5, ADR 0024 §4) se leen con esta decisión.
 
+### Ajustes como formulario — 2026-11-29
+
+Decisión del propietario (ADR 0034): toda pantalla editable de Next es un
+formulario como el de bolus_ai: se toca el dato, se cambia y un único
+«Guardar» lo guarda. En Ajustes → Cálculo, «Guardar» además deja en uso los
+ajustes completos; no hay revisión ni confirmación aparte, ni versiones,
+historial o restauración a la vista. Las copias antiguas de los ajustes que
+ningún cálculo usa no se conservan: cada cálculo registrado guarda su propia
+copia de los valores. La decisión no cambia la validación, los bloqueos
+fail-closed ni la ausencia de valores por defecto, y no concede autoridad
+clínica. §5 («cambios de perfil como nuevas versiones») se cumple por dentro
+mientras exista ese almacenamiento; nunca se muestra.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

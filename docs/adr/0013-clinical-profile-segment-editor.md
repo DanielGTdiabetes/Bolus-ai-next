@@ -512,3 +512,8 @@ Pruebas: las de dispositivo del perfil comprueban ahora el valor de cada fila
 («12 g/U») en lugar de la línea completa, y el resumen del parámetro («Todo el
 día · …» o «Franjas: N»). Las pruebas de ajuste a pantalla (840 y 411 dp, letra
 1,8, temas claro y oscuro) cubren la nueva disposición.
+
+Nota (2026-11-29): la vista de solo lectura, la revisión y el historial de esta
+sección quedan sustituidos por el formulario directo del ADR 0034. Siguen
+vigentes las tarjetas, la barra del día, el selector de hora y el editor de
+franjas.

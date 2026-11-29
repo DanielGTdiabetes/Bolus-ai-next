@@ -17,7 +17,6 @@ import org.bolusai.next.profile.ControlledProfileRepository
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
 import org.bolusai.next.ui.ClinicalProfileModel
 import org.bolusai.next.ui.ClinicalProfileModel.ConfirmationNotice
-import org.bolusai.next.ui.ClinicalProfileModel.Decision
 import org.bolusai.next.ui.ClinicalProfileScreen
 import org.bolusai.profile.*
 import org.junit.After
@@ -31,9 +30,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * ADR 0014 part 2: review, confirmation and revocation of the saved profile data on screen (section 9) and the UI
- * tests of section 10. Synthetic, isolated database files only; the app's own clinical-profile.db is never opened,
- * nothing touches the network and calculation stays blocked in every state.
+ * ADR 0014 and ADR 0034: putting the saved settings in use through the single «Guardar» of the settings form. The
+ * safety properties of ADR 0014 sections 9 and 10 still hold for that one action: one identity per intention, an
+ * operation in flight blocks the form and survives recreation, a commit is never repeated, an unproven read claims
+ * nothing, failures record nothing and changes by another writer are visible. Revocation has no screen any more and
+ * stays tested at repository and use-case level (androidTest/.../profile). Synthetic, isolated database files only; the
+ * app's own clinical-profile.db is never opened, nothing touches the network and calculation stays blocked.
  */
 @RunWith(AndroidJUnit4::class)
 class ClinicalProfileConfirmationUiDeviceTest {
@@ -95,6 +97,11 @@ class ClinicalProfileConfirmationUiDeviceTest {
         (it.save(ProfileWrite(base, body, ProfileOrigin.MANUAL, null), 1_780_000_000_000, "test/seed") as ProfileSave.Saved).version
     }
 
+    private fun stored(): List<ProfileVersion> = SqliteClinicalProfileRepository(context, name).use {
+        (it.readVersions() as ProfileRead.Loaded).versions.sortedBy { v -> v.version }
+    }
+
+    /** Another writer: the screen never sees these operations being decided. */
     private fun externalConfirm(): ConfirmationEvent = useCases { profiles ->
         val state = profiles.readState() as ProfileGateState.Evaluated
         (profiles.record(profiles.confirmRequest(state, OperationId(UUID.randomUUID().toString()))) as ConfirmationOutcome.Recorded).event
@@ -114,6 +121,9 @@ class ClinicalProfileConfirmationUiDeviceTest {
         android.database.DatabaseUtils.longForQuery(it, "SELECT count(*) FROM profile_confirmation_events", null)
     }
 
+    private fun withDatabase(sql: String) = android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(name).path,
+        null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
+
     private fun launch(): ActivityScenario<MainActivity> =
         ActivityScenario.launch(MainActivity::class.java).also { scenario ->
             scenario.onActivity { activity ->
@@ -130,14 +140,25 @@ class ClinicalProfileConfirmationUiDeviceTest {
     private fun view(activity: MainActivity, tag: String): View = requireNotNull(viewOrNull(activity, tag)) { tag }
     private fun text(activity: MainActivity, tag: String) = (view(activity, tag) as TextView).text.toString()
     private fun type(activity: MainActivity, tag: String, value: String) = (view(activity, tag) as EditText).setText(value)
-    /** Waits for asynchronous reads to render the control before clicking it. */
+    /**
+     * Waits for asynchronous reads to render the control enabled before clicking it; a control that never becomes
+     * enabled fails the test instead of being clicked.
+     */
     private fun click(scenario: ActivityScenario<MainActivity>, tag: String) {
-        awaitView(scenario, tag)
-        scenario.onActivity {
-            val target = view(it, tag)
-            assertTrue("Disabled: $tag", target.isEnabled)
-            target.performClick()
+        val limit = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < limit) {
+            var clicked = false
+            scenario.onActivity {
+                val target = viewOrNull(it, tag)
+                if (target != null && target.isEnabled) {
+                    target.performClick()
+                    clicked = true
+                }
+            }
+            if (clicked) return
+            SystemClock.sleep(25)
         }
+        fail("Missing or disabled: $tag")
     }
 
     private fun awaitView(scenario: ActivityScenario<MainActivity>, tag: String, expected: String? = null) {
@@ -171,6 +192,11 @@ class ClinicalProfileConfirmationUiDeviceTest {
     private fun descendants(root: View): List<View> = listOf(root) + if (root is android.view.ViewGroup)
         (0 until root.childCount).flatMap { descendants(root.getChildAt(it)) } else emptyList()
 
+    /** Texts that state what the stored settings are. None of them may be shown without a proven read. */
+    private fun stateClaims(): List<String> = listOf(s(R.string.profile_form_in_use), s(R.string.profile_form_not_in_use),
+        s(R.string.profile_form_incomplete), s(R.string.profile_form_saved_in_use),
+        s(R.string.profile_form_zone_unrecognized, "Europe/Madrid"))
+
     /**
      * ADR 0014, section 9.1: nothing claims approval. Since the owner decision of 2026-11-28 the status lines no longer
      * repeat that the calculation is blocked.
@@ -178,8 +204,7 @@ class ClinicalProfileConfirmationUiDeviceTest {
     private fun assertNeverApproved(activity: MainActivity) {
         val all = texts(activity.findViewById(R.id.screen_content))
         assertFalse(all.any { it.contains("Cálculo todavía bloqueado") })
-        listOf("perfil válido", "perfil aprobado", "apto para dosificar", "listo para calcular", "perfil activo",
-            "Guardar y confirmar").forEach { forbidden ->
+        listOf("perfil válido", "perfil aprobado", "apto para dosificar", "listo para calcular", "perfil activo").forEach { forbidden ->
             assertFalse(forbidden, all.any { it.contains(forbidden, ignoreCase = true) })
         }
         assertEquals(ProfileVersion.NOT_APPROVED_CODE, text(activity, "profile:block"))
@@ -190,19 +215,21 @@ class ClinicalProfileConfirmationUiDeviceTest {
         scenario.onActivity { assertNeverApproved(it) }
     }
 
-    // States E5 to E11.
+    private fun saveEnabled(activity: MainActivity): Boolean {
+        val top = view(activity, "profile:save").isEnabled
+        assertEquals("Both «Guardar» buttons agree", top, view(activity, "profile:save:bottom").isEnabled)
+        return top
+    }
 
-    @Test fun everyStateHasItsTextAndConfirmedDataAlwaysComesWithTheCalculationBlock() {
+    // States E5 to E11 as one line at the top of the form.
+
+    @Test fun everyStateHasItsOwnLineAndGuardarIsOfferedOnlyWhenItCanAct() {
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:status", s(R.string.profile_missing))
-            scenario.onActivity {
-                assertNull(viewOrNull(it, "profile:review:open"))
-                assertNull(viewOrNull(it, "profile:revoke:open"))
-                assertNeverApproved(it)
-            }
+            gateIs(scenario, s(R.string.profile_form_empty))
+            scenario.onActivity { assertFalse(saveEnabled(it)) }
         }
-        // E6: every missing value is listed and nothing can be confirmed.
+        // E6: every missing value is listed and nothing can be put in use.
         save(0, content(sensitivity = ProfileValue.NotConfigured).copy(schedules = listOf(
             ParameterSchedule.allDay(ratio, entered("10")),
             ParameterSchedule(isf, listOf(seg(0, 360, entered("40")), seg(360, 720, ProfileValue.NotConfigured),
@@ -210,222 +237,141 @@ class ClinicalProfileConfirmationUiDeviceTest {
             ParameterSchedule.allDay(target, ProfileValue.NotConfigured))))
         launch().use { scenario ->
             openProfile(scenario)
-            gateIs(scenario, s(R.string.profile_gate_incomplete, 1))
+            gateIs(scenario, s(R.string.profile_form_incomplete))
             scenario.onActivity {
-                assertEquals(s(R.string.profile_gaps_title), text(it, "profile:gate:gaps"))
-                assertEquals(s(R.string.profile_gap_value, s(R.string.profile_param_insulin_sensitivity), "06:00–12:00"),
-                    text(it, "profile:gate:gaps:0"))
-                assertEquals(s(R.string.profile_gap_value, s(R.string.profile_param_glucose_target), "00:00–24:00"),
-                    text(it, "profile:gate:gaps:1"))
-                assertNull(viewOrNull(it, "profile:review:open"))
+                assertEquals("• " + s(R.string.profile_gap_value, s(R.string.profile_param_insulin_sensitivity),
+                    s(R.string.profile_segment_range, "06:00", "12:00")), text(it, "profile:gate:gaps:0"))
+                assertEquals("• " + s(R.string.profile_gap_value, s(R.string.profile_param_glucose_target),
+                    s(R.string.profile_segment_range, "00:00", "24:00")), text(it, "profile:gate:gaps:1"))
+                assertNull(viewOrNull(it, "profile:gate:gaps:2"))
+                assertFalse(saveEnabled(it))
             }
         }
         // E7, then E9, E10 and E8 through the same screen after each external fact.
         save(1, content())
         launch().use { scenario ->
             openProfile(scenario)
-            gateIs(scenario, s(R.string.profile_gate_unconfirmed, 2))
-            scenario.onActivity { assertTrue(view(it, "profile:review:open").isEnabled) }
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
+            scenario.onActivity {
+                assertTrue(saveEnabled(it))
+                assertNull(viewOrNull(it, "profile:gate:gaps:0"))
+            }
         }
         externalConfirm()
         launch().use { scenario ->
             openProfile(scenario)
-            gateIs(scenario, s(R.string.profile_gate_confirmed, 2))
-            scenario.onActivity {
-                assertNull(viewOrNull(it, "profile:review:open"))
-                assertTrue(view(it, "profile:revoke:open").isEnabled)
-            }
+            gateIs(scenario, s(R.string.profile_form_in_use))
+            scenario.onActivity { assertFalse(saveEnabled(it)) }
         }
         externalRevoke()
         launch().use { scenario ->
             openProfile(scenario)
-            gateIs(scenario, s(R.string.profile_gate_revoked, 2))
-            scenario.onActivity { assertTrue(view(it, "profile:review:open").isEnabled) }
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
+            scenario.onActivity { assertTrue(saveEnabled(it)) }
         }
+        // A confirmation of an older version never puts the newer one in use.
         externalConfirm()
         save(2, content(ratioValue = entered("12")))
         launch().use { scenario ->
             openProfile(scenario)
-            gateIs(scenario, s(R.string.profile_gate_superseded, 3, 2))
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
+            scenario.onActivity { assertTrue(saveEnabled(it)) }
         }
+        // Opening the screen never recorded anything by itself.
+        assertTrue(issued.isEmpty())
     }
 
-    @Test fun retiredTimeZoneKeepsTheConfirmationAllowsRevokingAndThenBlocksConfirming() {
+    @Test fun retiredTimeZoneWithAnActiveConfirmationShowsItsLineAndOnlyARecognizedZoneIsPutInUse() {
         save(0, content())
         externalConfirm()
         retired = setOf("Europe/Madrid")
         launch().use { scenario ->
             openProfile(scenario)
-            gateIs(scenario, s(R.string.profile_gate_confirmed_zone, 1, "Europe/Madrid"))
-            scenario.onActivity { assertNull(viewOrNull(it, "profile:review:open")) }
-            click(scenario, "profile:revoke:open")
-            awaitView(scenario, "profile:revoke:question", s(R.string.profile_revoke_question, 1))
-            click(scenario, "profile:revoke:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_revoked, 1))
-            gateIs(scenario, s(R.string.profile_gate_revoked, 1))
+            gateIs(scenario, s(R.string.profile_form_zone_unrecognized, "Europe/Madrid"))
             scenario.onActivity {
-                assertEquals(s(R.string.profile_gap_zone_unrecognized, "Europe/Madrid"), text(it, "profile:gate:gaps:0"))
-                // Revoked and incomplete on this device: confirming again needs a recognized zone first.
-                assertNull(viewOrNull(it, "profile:review:open"))
-                assertNull(viewOrNull(it, "profile:revoke:open"))
+                // In use: no gap list, nothing to put in use again.
+                assertNull(viewOrNull(it, "profile:gate:gaps:0"))
+                assertFalse(saveEnabled(it))
+                // The same zone typed again is refused, never accepted on trust.
+                type(it, "profile:time_zone", "Europe/Madrid")
+                assertEquals(s(R.string.profile_preview_error, ProfileFailure.INVALID_TIME_ZONE.code),
+                    text(it, "profile:preview:time_zone"))
+                assertFalse(saveEnabled(it))
+                type(it, "profile:time_zone", "Europe/Paris")
+                assertTrue(saveEnabled(it))
             }
+            click(scenario, "profile:save")
+            gateIs(scenario, s(R.string.profile_form_in_use))
         }
-        assertEquals(listOf(ConfirmationEventKind.CONFIRM, ConfirmationEventKind.REVOKE), events().map { it.kind })
-    }
-
-    // Review from a fresh read.
-
-    @Test fun reviewIsBuiltFromAFreshReadShowsEverySegmentAndHighlightsExplicitZeros() {
-        save(0, content())
-        launch().use { scenario ->
-            openProfile(scenario)
-            gateIs(scenario, s(R.string.profile_gate_unconfirmed, 1))
-            // The screen still shows version 1 while another writer saves version 2 and adds events.
-            val v2 = save(1, ProfileContent(1, mgdl, madrid, listOf(
-                ParameterSchedule(ratio, listOf(seg(0, 360, entered("12")), seg(360, 1440, entered("0")))),
-                ParameterSchedule.allDay(isf, entered("0")),
-                ParameterSchedule(target, listOf(seg(0, 600, entered("110")), seg(600, 1440, entered("110")))))))
-            externalConfirm()
-            externalRevoke()
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:title", s(R.string.profile_review_title, 2))
-            scenario.onActivity {
-                assertEquals(s(R.string.profile_review_explanation), text(it, "profile:review:explanation"))
-                assertTrue(text(it, "profile:review:identity").startsWith("Versión 2 · guardada el "))
-                assertTrue(text(it, "profile:review:identity").endsWith(
-                    "· huella ${v2.contentSha256.take(4)}…${v2.contentSha256.takeLast(4)}"))
-                assertEquals("mg/dL", text(it, "profile:review:unit"))
-                assertEquals("Europe/Madrid", text(it, "profile:review:zone"))
-                assertEquals(s(R.string.profile_param_with_unit, s(R.string.profile_param_insulin_sensitivity), "mg/dL/U"),
-                    text(it, "profile:review:param:insulin_sensitivity"))
-                assertEquals("12 g/U", text(it, "profile:review:segment:carb_ratio@0-360"))
-                assertEquals(s(R.string.profile_review_zero_value, "0 g/U"), text(it, "profile:review:segment:carb_ratio@360-1440"))
-                assertEquals(s(R.string.profile_review_zero_value, "0 mg/dL/U"),
-                    text(it, "profile:review:segment:insulin_sensitivity@0-1440"))
-                // Adjacent equal segments are shown as stored, never summarized.
-                assertEquals("110 mg/dL", text(it, "profile:review:segment:glucose_target@0-600"))
-                assertEquals("110 mg/dL", text(it, "profile:review:segment:glucose_target@600-1440"))
-                // Read-only: nothing editable, no save and no editor actions.
-                assertTrue(descendants(it.findViewById(R.id.screen_content)).none { v -> v is EditText })
-                assertNull(viewOrNull(it, "profile:save"))
-                assertNull(viewOrNull(it, "profile:edit"))
-                assertNeverApproved(it)
-            }
-            click(scenario, "profile:review:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_confirmed, 2))
-            gateIs(scenario, s(R.string.profile_gate_confirmed, 2))
-            val confirmation = events().last()
-            assertEquals(2L, confirmation.profileVersion)
-            assertEquals(v2.contentSha256, confirmation.contentSha256)
-            assertEquals(2L, confirmation.observedEventSeq)
-            assertEquals(listOf(confirmation.operationId), issued)
-        }
-    }
-
-    @Test fun reviewIsBlockedByUnsavedChangesPendingTextOpenPanelOrPendingUnitChange() {
-        save(0, content())
-        launch().use { scenario ->
-            openProfile(scenario)
-            awaitView(scenario, "profile:edit")
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:save")
-            // The editor itself never offers confirming.
-            scenario.onActivity { assertNull(viewOrNull(it, "profile:review:open")) }
-            fun assertBlocked(change: (MainActivity) -> Unit, undo: (MainActivity) -> Unit) {
-                scenario.onActivity(change)
-                click(scenario, "profile:history")
-                awaitView(scenario, "profile:review:blocked", s(R.string.profile_review_blocked))
-                scenario.onActivity { assertFalse(view(it, "profile:review:open").isEnabled) }
-                click(scenario, "profile:history:close")
-                awaitView(scenario, "profile:save")
-                scenario.onActivity(undo)
-            }
-            val value = "profile:value:carb_ratio@0-1440"
-            assertBlocked({ type(it, value, "11") }, { type(it, value, "10") })
-            assertBlocked({ type(it, value, "1.000") }, { type(it, value, "10") })
-            assertBlocked({ view(it, "profile:add:carb_ratio").performClick() },
-                { view(it, "profile:panel:cancel").performClick() })
-            assertBlocked({ view(it, "profile:unit:mmol_l").performClick() }, { view(it, "profile:unit:mg_dl").performClick() })
-        }
-        assertTrue(events().isEmpty())
-        // An editor without changes holds nothing to lose: the review opens from the saved version.
-        launch().use { scenario ->
-            openProfile(scenario)
-            awaitView(scenario, "profile:edit")
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:history")
-            click(scenario, "profile:history")
-            awaitView(scenario, "profile:review:open")
-            scenario.onActivity { assertNull(viewOrNull(it, "profile:review:blocked")) }
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:title", s(R.string.profile_review_title, 1))
-            scenario.onActivity { assertNull(viewOrNull(it, "profile:save")) }
-            click(scenario, "profile:review:back")
-            gateIs(scenario, s(R.string.profile_gate_unconfirmed, 1))
-        }
-        assertTrue(events().isEmpty())
+        assertEquals(Setting.Declared(ProfileTimeZone("Europe/Paris")), stored().last().content.timeZone)
+        assertEquals(listOf(1L to ConfirmationEventKind.CONFIRM, 2L to ConfirmationEventKind.CONFIRM),
+            events().map { it.profileVersion to it.kind })
+        assertEquals(issued.single(), events().last().operationId)
     }
 
     // Identity, double tap and operations in flight.
 
-    @Test fun doubleTapRecordsOneConfirmationAndOneRevocationEachWithOneIdentity() {
+    @Test fun doubleTapOnGuardarRecordsOneConfirmationWithOneIdentity() {
         save(0, content())
         launch().use { scenario ->
             openProfile(scenario)
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:confirm")
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
             scenario.onActivity {
-                val button = view(it, "profile:review:confirm")
+                val button = view(it, "profile:save")
                 button.performClick()
                 button.performClick()
-                // In flight: the stale reference is ignored and the new screen blocks every action.
-                assertEquals(s(R.string.profile_review_recording), text(it, "profile:review:recording"))
-                assertFalse(view(it, "profile:review:confirm").isEnabled)
-                assertFalse(view(it, "profile:review:back").isEnabled)
+                // In flight: the stale reference is ignored and the new form blocks «Guardar».
+                assertEquals(s(R.string.profile_form_saving), text(it, "profile:gate"))
+                assertFalse(saveEnabled(it))
             }
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_confirmed, 1))
-            click(scenario, "profile:revoke:open")
-            awaitView(scenario, "profile:revoke:confirm")
+            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_saved_in_use))
+            gateIs(scenario, s(R.string.profile_form_in_use))
+            assertEquals(1, screenRepository().requests.size)
+            // A changed value: one double tap saves one version and puts it in use once.
             scenario.onActivity {
-                val button = view(it, "profile:revoke:confirm")
+                type(it, "profile:value:carb_ratio@0-1440", "12")
+                val button = view(it, "profile:save:bottom")
                 button.performClick()
                 button.performClick()
-                assertEquals(s(R.string.profile_revoke_recording), text(it, "profile:revoke:recording"))
+                assertFalse(saveEnabled(it))
             }
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_revoked, 1))
-            gateIs(scenario, s(R.string.profile_gate_revoked, 1))
+            gateIs(scenario, s(R.string.profile_form_in_use))
+            assertEquals(1, screenRepository().saves.get())
         }
-        val stored = events()
-        assertEquals(listOf(ConfirmationEventKind.CONFIRM, ConfirmationEventKind.REVOKE), stored.map { it.kind })
-        assertEquals(issued.toList(), stored.map { it.operationId })
-        assertEquals(2, screenRepository().requests.size)
+        assertEquals(2, stored().size)
+        val recorded = events()
+        assertEquals(listOf(1L, 2L), recorded.map { it.profileVersion })
+        assertEquals(issued.toList(), recorded.map { it.operationId })
+        assertEquals(issued.toList(), screenRepository().requests.map { it.operationId })
     }
 
-    @Test fun operationInFlightBlocksOtherActionsAndSurvivesRecreation() {
+    @Test fun operationInFlightBlocksGuardarAndSurvivesRecreation() {
         save(0, content())
         launch().use { scenario ->
             openProfile(scenario)
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
             val hold = CountDownLatch(1)
             screenRepository().holdBeforeWrite = hold
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:confirm")
-            click(scenario, "profile:review:confirm")
-            awaitView(scenario, "profile:review:recording")
+            click(scenario, "profile:save")
+            awaitView(scenario, "profile:gate", s(R.string.profile_form_saving))
             scenario.recreate()
-            awaitView(scenario, "profile:review:recording", s(R.string.profile_review_recording))
+            awaitView(scenario, "profile:gate", s(R.string.profile_form_saving))
             scenario.onActivity {
-                // The previous state is shown, never the expected result.
-                assertEquals(s(R.string.profile_gate_unconfirmed, 1), text(it, "profile:review:gate"))
-                assertFalse(view(it, "profile:review:confirm").isEnabled)
-                assertFalse(view(it, "profile:review:back").isEnabled)
+                // The expected result is never shown before it is recorded, and nothing can be changed meanwhile.
+                assertFalse(saveEnabled(it))
                 assertNull(viewOrNull(it, "profile:confirmation:notice"))
+                assertFalse(view(it, "profile:value:carb_ratio@0-1440").isEnabled)
+                assertFalse(view(it, "profile:unit:mmol_l").isEnabled)
+                assertFalse(view(it, "profile:discard").isVisible)
+                assertFalse(texts(it.findViewById(R.id.screen_content)).contains(s(R.string.profile_form_in_use)))
             }
             hold.countDown()
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_confirmed, 1))
-            gateIs(scenario, s(R.string.profile_gate_confirmed, 1))
+            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_saved_in_use))
+            gateIs(scenario, s(R.string.profile_form_in_use))
         }
         assertEquals(1, events().size)
         assertEquals(1, issued.size)
+        assertEquals(issued.single(), events().single().operationId)
     }
 
     // Recreation from saved state (process death): ADR 0014, section 9.3.
@@ -450,12 +396,13 @@ class ClinicalProfileConfirmationUiDeviceTest {
         assertTrue("Model condition not reached", done)
     }
 
-    /** Opens the review on [model] and starts confirming; returns the saved state taken while the write is in flight. */
-    private fun confirmInFlight(model: ClinicalProfileModel): Bundle {
-        awaitModel(model) { it.evaluated != null }
-        instrumentation.runOnMainSync { model.openReview() }
-        awaitModel(model) { (it.decision as? Decision.Review)?.target != null && it.evaluated != null }
-        instrumentation.runOnMainSync { model.confirm() }
+    /** Presses «Guardar» on the stored complete settings of [model]; returns the saved state taken while the write is in flight. */
+    private fun useInFlight(model: ClinicalProfileModel): Bundle {
+        awaitModel(model) { it.evaluated != null && it.editor != null }
+        instrumentation.runOnMainSync {
+            assertTrue(model.canUseStored)
+            model.saveAndUse()
+        }
         awaitModel(model) { it.recording != null }
         lateinit var state: Bundle
         instrumentation.runOnMainSync { state = model.snapshot() }
@@ -472,6 +419,7 @@ class ClinicalProfileConfirmationUiDeviceTest {
     }
 
     private fun shown(panel: View, tag: String): String = (panel.findViewWithTag<TextView>(tag)!!).text.toString()
+    private fun enabled(panel: View, tag: String): Boolean = panel.findViewWithTag<View>(tag)?.isEnabled == true
 
     @Test fun commitFinishedBeforeRecreationIsShownAsRecordedNeverAsConflictOrReconfirmation() {
         save(0, content())
@@ -479,83 +427,88 @@ class ClinicalProfileConfirmationUiDeviceTest {
         val hold = CountDownLatch(1)
         first.holdAfterCommit = hold
         val a = model(first, null)
-        val state = confirmInFlight(a)
+        val state = useInFlight(a)
         assertTrue(first.committed.await(8, TimeUnit.SECONDS))
         val confirmation = events().single()
         // B: same operation stored, nothing else changed.
-        val b = model(controlled(), Bundle(state))
+        val bRepository = controlled()
+        val b = model(bRepository, Bundle(state))
         awaitModel(b) { it.notice != null }
         instrumentation.runOnMainSync {
             assertEquals(ConfirmationNotice.Recorded(ConfirmationEventKind.CONFIRM, 1, confirmation.seq, true), b.notice)
             assertNull(b.pending)
-            assertNull(b.decision)
+            assertFalse(b.canUseStored)
         }
         rendered(b).let {
-            assertEquals(s(R.string.profile_notice_confirm_replayed, 1), shown(it, "profile:confirmation:notice"))
-            assertEquals(s(R.string.profile_gate_confirmed, 1), shown(it, "profile:gate"))
+            assertEquals(s(R.string.profile_form_saved_in_use), shown(it, "profile:confirmation:notice"))
+            assertEquals(s(R.string.profile_form_in_use), shown(it, "profile:gate"))
+            assertFalse(enabled(it, "profile:save"))
         }
-        // C: another connection revoked after the commit, so the observed event is behind. Still "registered", with the
-        // current state, and never reactivated or retried.
+        // C: another connection revoked after the commit, so the observed event is behind. The current state is shown
+        // and the operation is never reactivated or retried.
         externalRevoke()
-        val c = model(controlled(), Bundle(state))
+        val cRepository = controlled()
+        val c = model(cRepository, Bundle(state))
         awaitModel(c) { it.notice != null }
-        rendered(c).let {
-            assertEquals(s(R.string.profile_notice_confirm_replayed_revoked), shown(it, "profile:confirmation:notice"))
-            assertEquals(s(R.string.profile_gate_revoked, 1), shown(it, "profile:gate"))
-            assertNull(it.findViewWithTag<View>("profile:confirmation:code"))
-        }
+        instrumentation.runOnMainSync { assertNull(c.pending) }
+        rendered(c).let { assertEquals(s(R.string.profile_form_not_in_use), shown(it, "profile:gate")) }
         hold.countDown()
         awaitModel(a) { it.recording == null }
         instrumentation.runOnMainSync {
             assertEquals(ConfirmationNotice.Recorded(ConfirmationEventKind.CONFIRM, 1, confirmation.seq, false), a.notice)
             listOf(a, b, c).forEach { it.dispose() }
         }
+        assertTrue(bRepository.requests.isEmpty())
+        assertTrue(cRepository.requests.isEmpty())
         assertEquals(listOf(ConfirmationEventKind.CONFIRM, ConfirmationEventKind.REVOKE), events().map { it.kind })
         assertEquals(1, issued.size)
     }
 
-    @Test fun unprovenReadKeepsTheOperationAndTheRetryReusesItsIdentity() {
+    @Test fun unprovenReadKeepsTheOperationAndGuardarRetriesWithTheSameIdentity() {
         save(0, content())
         val first = controlled()
         val hold = CountDownLatch(1)
         first.holdBeforeWrite = hold
         val a = model(first, null)
-        val state = confirmInFlight(a)
+        val state = useInFlight(a)
         val failing = controlled().apply { readFailure = ProfileFailure.READ_FAILED }
         val b = model(failing, Bundle(state))
         awaitModel(b) { it.undetermined != null }
         instrumentation.runOnMainSync {
             assertEquals(ProfileFailure.READ_FAILED, b.undetermined)
             assertNotNull(b.pending)
-            assertTrue(b.decision is Decision.Review)
             assertNull(b.notice)
+            assertFalse(b.canSave)
+            assertFalse(b.canUseStored)
             // Still kept for a later recreation.
             assertEquals(state.getString("pendingId"), b.snapshot().getString("pendingId"))
         }
         rendered(b).let {
-            assertEquals(s(R.string.profile_review_undetermined, ProfileFailure.READ_FAILED.code), shown(it, "profile:undetermined"))
-            assertNull(it.findViewWithTag<View>("profile:review:confirm"))
-            assertTrue(it.findViewWithTag<View>("profile:review:retry").isEnabled)
-            assertFalse(texts(it).any { t -> t.contains("datos sin confirmar") || t.contains("Datos confirmados") })
+            assertEquals(s(R.string.profile_form_use_undetermined, ProfileFailure.READ_FAILED.code), shown(it, "profile:undetermined"))
+            assertFalse(enabled(it, "profile:save"))
+            assertFalse(enabled(it, "profile:save:bottom"))
+            assertTrue(texts(it).none { t -> t in stateClaims() })
         }
-        // A proven read finds nothing stored and nothing changed: the review stays open with the same identity.
+        // A proven read finds nothing stored and nothing changed: «Guardar» retries the same request.
         failing.readFailure = null
         instrumentation.runOnMainSync { b.retry() }
         awaitModel(b) { it.evaluated != null }
         instrumentation.runOnMainSync {
             assertNull(b.undetermined)
             assertNull(b.notice)
+            assertTrue(b.canUseStored)
         }
-        assertTrue(rendered(b).findViewWithTag<View>("profile:review:confirm").isEnabled)
-        instrumentation.runOnMainSync { b.confirm() }
+        assertTrue(enabled(rendered(b), "profile:save"))
+        instrumentation.runOnMainSync { b.saveAndUse() }
         awaitModel(b) { it.notice != null }
-        val stored = events().single()
-        assertEquals(issued.single(), stored.operationId)
+        val recorded = events().single()
+        assertEquals(issued.single(), recorded.operationId)
+        assertEquals(issued.single(), failing.requests.single().operationId)
         // The first write finally runs and finds its own operation: a replay, nothing inserted.
         hold.countDown()
         awaitModel(a) { it.recording == null }
         instrumentation.runOnMainSync {
-            assertEquals(ConfirmationNotice.Recorded(ConfirmationEventKind.CONFIRM, 1, stored.seq, true), a.notice)
+            assertEquals(ConfirmationNotice.Recorded(ConfirmationEventKind.CONFIRM, 1, recorded.seq, true), a.notice)
             a.dispose(); b.dispose()
         }
         assertEquals(1, events().size)
@@ -567,77 +520,47 @@ class ClinicalProfileConfirmationUiDeviceTest {
         first.holdBeforeWrite = CountDownLatch(1)
         first.writeFailure = ProfileFailure.SAVE_FAILED
         val a = model(first, null)
-        val state = confirmInFlight(a)
+        val state = useInFlight(a)
         // Another connection confirmed and revoked: same version, other events.
         externalConfirm()
         externalRevoke()
         val b = model(controlled(), Bundle(state))
         awaitModel(b) { it.notice != null }
+        instrumentation.runOnMainSync { assertNull(b.pending) }
         rendered(b).let {
-            assertEquals(s(R.string.profile_notice_state_changed), shown(it, "profile:confirmation:notice"))
-            assertEquals(s(R.string.profile_notice_code, ProfileFailure.CONFIRMATION_STATE_CHANGED.code),
-                shown(it, "profile:confirmation:code"))
-            assertEquals(s(R.string.profile_gate_revoked, 1), shown(it, "profile:gate"))
+            assertEquals(s(R.string.profile_form_use_failed, ProfileFailure.CONFIRMATION_STATE_CHANGED.code),
+                shown(it, "profile:confirmation:notice"))
+            assertEquals(s(R.string.profile_form_not_in_use), shown(it, "profile:gate"))
         }
-        // A newer version saved meanwhile: stale.
+        // A newer version saved meanwhile: stale, and never shown as in use.
         save(1, content(ratioValue = entered("11")))
         val c = model(controlled(), Bundle(state))
         awaitModel(c) { it.notice != null }
+        instrumentation.runOnMainSync { assertNull(c.pending) }
         rendered(c).let {
-            assertEquals(s(R.string.profile_notice_stale, 2), shown(it, "profile:confirmation:notice"))
-            // The confirmation of version 1 was revoked, so nothing is superseded.
-            assertEquals(s(R.string.profile_gate_unconfirmed, 2), shown(it, "profile:gate"))
+            assertEquals(s(R.string.profile_form_use_failed, ProfileFailure.CONFIRMATION_STALE_VERSION.code),
+                shown(it, "profile:confirmation:notice"))
+            assertNotEquals(s(R.string.profile_form_in_use), shown(it, "profile:gate"))
         }
-        instrumentation.runOnMainSync {
-            assertNull(c.pending); assertNull(c.decision)
-            a.dispose(); b.dispose(); c.dispose()
-        }
+        instrumentation.runOnMainSync { a.dispose(); b.dispose(); c.dispose() }
         assertEquals(2, events().size)
-    }
-
-    /** No success or failure outcome is on screen: only the state of the read and, if any, the undetermined notice. */
-    private fun assertNoOutcome(panel: View) {
-        assertNull(panel.findViewWithTag<View>("profile:confirmation:notice"))
-        assertNull(panel.findViewWithTag<View>("profile:confirmation:code"))
-        val outcomes = listOf(R.string.profile_notice_confirmed, R.string.profile_notice_revoked,
-            R.string.profile_notice_confirm_replayed, R.string.profile_notice_revoke_replayed).map { s(it, 1) } +
-            listOf(s(R.string.profile_notice_write_failed, ProfileFailure.SAVE_FAILED.code),
-                s(R.string.profile_notice_revoke_failed, ProfileFailure.SAVE_FAILED.code),
-                s(R.string.profile_notice_confirm_replayed_revoked))
-        val all = texts(panel)
-        outcomes.forEach { outcome -> assertFalse(outcome, all.contains(outcome)) }
-        assertFalse(all.any { it.contains("No se pudo registrar") })
-    }
-
-    /** While the read is pending or unproven no state of the version is shown either: nothing confirmed or unconfirmed. */
-    private fun assertNoState(panel: View) {
-        assertNull(panel.findViewWithTag<View>("profile:gate"))
-        assertNull(panel.findViewWithTag<View>("profile:review:gate"))
-        assertFalse(texts(panel).any { it.contains("Datos confirmados") || it.contains("datos sin confirmar") ||
-            it.contains("Confirmación retirada") })
     }
 
     /**
      * Regression: write failure, saved state, recreation, read failure and recovery. The failure notice saved with the
      * state must not stay on screen while the read is pending or unproven, and the retry keeps the operation identity.
      */
-    private fun failedWriteThenUnprovenReadThenRecovery(open: (ClinicalProfileModel) -> Unit,
-                                                       act: (ClinicalProfileModel) -> Unit,
-                                                       failure: ConfirmationNotice.Failed,
-                                                       undeterminedText: Int,
-                                                       pendingTag: String): ClinicalProfileModel {
+    @Test fun failedWriteThenUnprovenReadKeepsTheIdentityWithoutStaleOutcomes() {
+        save(0, content())
         val first = controlled().apply { writeFailure = ProfileFailure.SAVE_FAILED }
         val a = model(first, null)
-        awaitModel(a) { it.evaluated != null }
-        instrumentation.runOnMainSync { open(a) }
-        // A review is bound to its fresh read before acting; a revocation question is bound at once.
-        awaitModel(a) { it.evaluated != null && (it.decision as? Decision.Review)?.target != null || it.decision is Decision.Revoke }
-        instrumentation.runOnMainSync { act(a) }
+        awaitModel(a) { it.evaluated != null && it.editor != null }
+        instrumentation.runOnMainSync { a.saveAndUse() }
         awaitModel(a) { it.recording == null && it.notice != null }
         lateinit var saved: Bundle
         lateinit var request: ConfirmationRequest
         instrumentation.runOnMainSync {
-            assertEquals(failure, a.notice)
+            assertEquals(ConfirmationNotice.Failed(ConfirmationEventKind.CONFIRM, 1, ProfileFailure.SAVE_FAILED), a.notice)
             request = a.pending!!.request
             saved = a.snapshot()
             a.dispose()
@@ -645,7 +568,16 @@ class ClinicalProfileConfirmationUiDeviceTest {
         // The saved state carries the failed attempt's notice and the complete request.
         assertEquals(request.operationId.value, saved.getString("pendingId"))
         assertNotNull(saved.getString("noticeKind"))
-        val eventsBefore = events()
+        assertTrue(events().isEmpty())
+
+        fun assertNoOutcomeOrState(panel: View) {
+            assertNull(panel.findViewWithTag<View>("profile:confirmation:notice"))
+            val all = texts(panel)
+            assertFalse(all.contains(s(R.string.profile_form_use_failed, ProfileFailure.SAVE_FAILED.code)))
+            assertTrue(all.none { it in stateClaims() })
+            assertFalse(enabled(panel, "profile:save"))
+            assertFalse(enabled(panel, "profile:save:bottom"))
+        }
 
         // Recreation: the read is first pending, then fails.
         val hold = CountDownLatch(1)
@@ -658,8 +590,7 @@ class ClinicalProfileConfirmationUiDeviceTest {
             assertEquals(request, b.pending!!.request)
         }
         rendered(b).let {
-            assertNoOutcome(it)
-            assertNoState(it)
+            assertNoOutcomeOrState(it)
             assertNull(it.findViewWithTag<View>("profile:undetermined"))
         }
         hold.countDown()
@@ -674,14 +605,12 @@ class ClinicalProfileConfirmationUiDeviceTest {
             assertNull(again.getString("noticeKind"))
         }
         rendered(b).let {
-            assertNoOutcome(it)
-            assertNoState(it)
-            assertEquals(s(undeterminedText, ProfileFailure.READ_FAILED.code), shown(it, "profile:undetermined"))
-            assertNull(it.findViewWithTag<View>(pendingTag))
+            assertNoOutcomeOrState(it)
+            assertEquals(s(R.string.profile_form_use_undetermined, ProfileFailure.READ_FAILED.code), shown(it, "profile:undetermined"))
         }
-        assertEquals(eventsBefore, events())
+        assertTrue(events().isEmpty())
 
-        // Recovery: nothing was stored and nothing changed, so the decision reopens with the same identity.
+        // Recovery: nothing was stored and nothing changed, so «Guardar» retries with the same identity.
         second.holdBeforeRead = null
         second.readFailure = null
         instrumentation.runOnMainSync { b.retry() }
@@ -692,140 +621,66 @@ class ClinicalProfileConfirmationUiDeviceTest {
             assertEquals(request, b.pending!!.request)
         }
         rendered(b).let {
-            assertNoOutcome(it)
-            assertTrue(it.findViewWithTag<View>(pendingTag).isEnabled)
+            assertNull(it.findViewWithTag<View>("profile:confirmation:notice"))
+            assertTrue(enabled(it, "profile:save"))
         }
-        instrumentation.runOnMainSync { act(b) }
+        instrumentation.runOnMainSync { b.saveAndUse() }
         awaitModel(b) { it.recording == null && it.notice != null }
-        assertEquals(request, second.requests.single())
-        assertEquals(request.operationId, events().last().operationId)
-        assertEquals(eventsBefore.size + 1, events().size)
-        return b
-    }
-
-    @Test fun confirmationAfterFailedWriteAndUnprovenReadKeepsItsIdentityWithoutStaleOutcomes() {
-        save(0, content())
-        val b = failedWriteThenUnprovenReadThenRecovery(
-            open = { it.openReview() },
-            act = { it.confirm() },
-            failure = ConfirmationNotice.Failed(ConfirmationEventKind.CONFIRM, 1, ProfileFailure.SAVE_FAILED),
-            undeterminedText = R.string.profile_review_undetermined,
-            pendingTag = "profile:review:confirm")
         instrumentation.runOnMainSync {
             assertEquals(ConfirmationNotice.Recorded(ConfirmationEventKind.CONFIRM, 1, 1, false), b.notice)
             b.dispose()
         }
+        assertEquals(request, second.requests.single())
         assertEquals(1, issued.size)
         assertEquals(issued.single(), events().single().operationId)
     }
 
-    @Test fun revocationAfterFailedWriteAndUnprovenReadKeepsItsIdentityWithoutStaleOutcomes() {
+    // Failures.
+
+    @Test fun failedWritesConfirmNothingAndTheSameIntentionSucceedsThroughGuardar() {
         save(0, content())
-        externalConfirm()
-        val b = failedWriteThenUnprovenReadThenRecovery(
-            open = { it.proposeRevoke() },
-            act = { it.revoke() },
-            failure = ConfirmationNotice.Failed(ConfirmationEventKind.REVOKE, 1, ProfileFailure.SAVE_FAILED),
-            undeterminedText = R.string.profile_revoke_undetermined,
-            pendingTag = "profile:revoke:confirm")
-        instrumentation.runOnMainSync {
-            assertEquals(ConfirmationNotice.Recorded(ConfirmationEventKind.REVOKE, 1, 2, false), b.notice)
-            b.dispose()
-        }
-        assertEquals(1, issued.size)
-        assertEquals(listOf(ConfirmationEventKind.CONFIRM, ConfirmationEventKind.REVOKE), events().map { it.kind })
-        assertEquals(issued.single(), events().last().operationId)
-    }
-
-    // Revocation, reconfirmation and history.
-
-    @Test fun revokeAndReconfirmAreSeparateActionsAndHistoryShowsEveryFact() {
-        save(0, content(sensitivity = entered("0")))
         launch().use { scenario ->
             openProfile(scenario)
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:confirm")
-            click(scenario, "profile:review:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_confirmed, 1))
-            click(scenario, "profile:revoke:open")
-            awaitView(scenario, "profile:revoke:question")
-            // Cancelling records nothing.
-            click(scenario, "profile:revoke:cancel")
-            gateIs(scenario, s(R.string.profile_gate_confirmed, 1))
-            assertEquals(1, events().size)
-            click(scenario, "profile:revoke:open")
-            awaitView(scenario, "profile:revoke:confirm")
-            click(scenario, "profile:revoke:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_revoked, 1))
-            // Reconfirming needs a new review and a new operation.
-            scenario.onActivity { assertNull(viewOrNull(it, "profile:review:confirm")) }
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:confirm")
-            click(scenario, "profile:review:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_confirmed, 1))
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:value:carb_ratio@0-1440")
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
+            withDatabase("CREATE TRIGGER synthetic_failure AFTER INSERT ON profile_confirmation_events " +
+                "BEGIN SELECT RAISE(ABORT, 'synthetic'); END")
+            click(scenario, "profile:save")
+            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_use_failed, ProfileFailure.SAVE_FAILED.code))
+            scenario.onActivity {
+                // Nothing is claimed and «Guardar» stays available for the same intention.
+                assertEquals(s(R.string.profile_form_not_in_use), text(it, "profile:gate"))
+                assertTrue(saveEnabled(it))
+            }
+            // The synthetic trigger is not part of the frozen schema, so count the rows directly.
+            assertEquals(0L, rawEventCount())
+            withDatabase("DROP TRIGGER synthetic_failure")
+            click(scenario, "profile:save")
+            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_saved_in_use))
+            gateIs(scenario, s(R.string.profile_form_in_use))
+            assertEquals(1, issued.size)
+            // A changed value is saved even when putting it in use fails; the retry reuses that use's identity.
+            screenRepository().writeFailure = ProfileFailure.SAVE_FAILED
             scenario.onActivity { type(it, "profile:value:carb_ratio@0-1440", "12") }
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            gateIs(scenario, s(R.string.profile_gate_superseded, 2, 1))
-            click(scenario, "profile:history")
-            awaitView(scenario, "profile:history:1:event:1")
-            scenario.onActivity {
-                assertTrue(text(it, "profile:history:1:event:1").startsWith("Confirmada el "))
-                assertTrue(text(it, "profile:history:1:event:2").startsWith("Confirmación retirada el "))
-                assertTrue(text(it, "profile:history:1:event:3").startsWith("Confirmada el "))
-                assertEquals(s(R.string.profile_history_superseded, 2), text(it, "profile:history:1:event:3:superseded"))
-                assertNull(viewOrNull(it, "profile:history:2:event:1"))
-                assertNeverApproved(it)
-            }
-            // Restoring a confirmed version says the new version will not inherit its confirmation.
-            click(scenario, "profile:history:1:restore")
-            awaitView(scenario, "profile:restore:question")
-            scenario.onActivity {
-                assertTrue(text(it, "profile:restore:question").contains(s(R.string.profile_restore_no_inherit, 1)))
-            }
+            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_use_failed, ProfileFailure.SAVE_FAILED.code))
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
+            scenario.onActivity { assertEquals("12", text(it, "profile:value:carb_ratio@0-1440")) }
+            assertEquals(2, stored().size)
+            assertEquals(1, events().size)
+            screenRepository().writeFailure = null
+            click(scenario, "profile:save")
+            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_form_saved_in_use))
+            gateIs(scenario, s(R.string.profile_form_in_use))
         }
-        val stored = events()
-        assertEquals(3, stored.size)
-        assertEquals(3, stored.map { it.operationId }.toSet().size)
-        assertEquals(issued.toList(), stored.map { it.operationId })
+        assertEquals(2, stored().size)
+        val recorded = events()
+        assertEquals(listOf(1L, 2L), recorded.map { it.profileVersion })
+        // One identity per intention, reused by its retry.
+        assertEquals(issued.toList(), recorded.map { it.operationId })
+        assertEquals(listOf(issued[0], issued[0], issued[1], issued[1]), screenRepository().requests.map { it.operationId })
     }
 
-    // Conflicts and failures.
-
-    @Test fun conflictsWhileReviewingAreVisibleAndRecordNothing() {
-        save(0, content())
-        launch().use { scenario ->
-            openProfile(scenario)
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:confirm")
-            save(1, content(ratioValue = entered("11")))
-            click(scenario, "profile:review:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_stale, 2))
-            gateIs(scenario, s(R.string.profile_gate_unconfirmed, 2))
-            scenario.onActivity {
-                assertEquals(s(R.string.profile_notice_code, ProfileFailure.CONFIRMATION_STALE_VERSION.code),
-                    text(it, "profile:confirmation:code"))
-            }
-            assertTrue(events().isEmpty())
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:confirm")
-            externalConfirm()
-            click(scenario, "profile:review:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_state_changed))
-            gateIs(scenario, s(R.string.profile_gate_confirmed, 2))
-            click(scenario, "profile:revoke:open")
-            awaitView(scenario, "profile:revoke:confirm")
-            externalRevoke()
-            click(scenario, "profile:revoke:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_revoke_state_changed))
-            gateIs(scenario, s(R.string.profile_gate_revoked, 2))
-        }
-        assertEquals(2, events().size)
-    }
-
-    @Test fun readFailuresAreNeverShownAsUnconfirmed() {
+    @Test fun readFailuresAreNeverShownAsNotInUse() {
         save(0, content())
         for (reason in listOf(ProfileFailure.READ_FAILED, ProfileFailure.INVALID_RECORD, ProfileFailure.UNSUPPORTED_SCHEMA,
             ProfileFailure.CORRUPT_STORAGE)) {
@@ -834,58 +689,71 @@ class ClinicalProfileConfirmationUiDeviceTest {
                 openProfile(scenario)
                 awaitView(scenario, "profile:status", s(R.string.profile_read_failed, reason.code))
                 scenario.onActivity {
-                    assertNull(viewOrNull(it, "profile:review:open"))
-                    assertNull(viewOrNull(it, "profile:revoke:open"))
+                    // The failure says so explicitly; no form, no state line and nothing to save or put in use.
                     assertNull(viewOrNull(it, "profile:gate"))
-                    // The failure says so explicitly; no state of the version is shown.
-                    assertFalse(texts(it.findViewById(R.id.screen_content)).any { t -> t.contains("datos sin confirmar") })
+                    assertNull(viewOrNull(it, "profile:save"))
+                    assertTrue(view(it, "profile:retry").isEnabled)
+                    assertTrue(texts(it.findViewById(R.id.screen_content)).none { t -> t in stateClaims() })
                     assertNeverApproved(it)
                 }
             }
         }
+        MainActivity.profileRepositoryFactory = { controlled() }
+        // After process death the form comes back from the saved state; a failed read still claims nothing.
+        val a = model(controlled(), null)
+        awaitModel(a) { it.evaluated != null && it.editor != null }
+        lateinit var state: Bundle
+        instrumentation.runOnMainSync { state = a.snapshot(); a.dispose() }
+        val b = model(controlled().apply { readFailure = ProfileFailure.READ_FAILED }, state)
+        awaitModel(b) { it.gate is ProfileGateState.Unreadable }
+        instrumentation.runOnMainSync {
+            assertFalse(b.canSave)
+            assertFalse(b.canUseStored)
+        }
+        rendered(b).let {
+            assertTrue(texts(it).none { t -> t in stateClaims() })
+            assertFalse(enabled(it, "profile:save"))
+            assertFalse(enabled(it, "profile:save:bottom"))
+        }
+        instrumentation.runOnMainSync { b.dispose() }
+        assertTrue(events().isEmpty())
     }
 
-    @Test fun failedWritesConfirmNothingAndTheSameIntentionSucceedsAfterwards() {
+    // Another writer changed the stored state under the form.
+
+    @Test fun changesByAnotherWriterUnderTheFormAreVisibleAndRecordNothingOfTheirOwn() {
         save(0, content())
         launch().use { scenario ->
             openProfile(scenario)
-            click(scenario, "profile:review:open")
-            awaitView(scenario, "profile:review:confirm")
-            android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-                it.execSQL("CREATE TRIGGER synthetic_failure AFTER INSERT ON profile_confirmation_events " +
-                    "BEGIN SELECT RAISE(ABORT, 'synthetic'); END")
-            }
-            click(scenario, "profile:review:confirm")
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
+            // A newer version saved elsewhere: the form's settings are no longer the latest.
+            save(1, content(ratioValue = entered("11")))
+            click(scenario, "profile:save")
             awaitView(scenario, "profile:confirmation:notice",
-                s(R.string.profile_notice_write_failed, ProfileFailure.SAVE_FAILED.code))
-            scenario.onActivity {
-                // Nothing is claimed and the review stays open on the same version.
-                assertEquals(s(R.string.profile_gate_unconfirmed, 1), text(it, "profile:review:gate"))
-                assertTrue(view(it, "profile:review:confirm").isEnabled)
-            }
-            // The synthetic trigger is not part of the frozen schema, so count the rows directly.
-            assertEquals(0L, rawEventCount())
-            android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("DROP TRIGGER synthetic_failure") }
-            click(scenario, "profile:review:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_confirmed, 1))
-            // Revocation write failure through the controlled port.
-            screenRepository().writeFailure = ProfileFailure.SAVE_FAILED
-            click(scenario, "profile:revoke:open")
-            awaitView(scenario, "profile:revoke:confirm")
-            click(scenario, "profile:revoke:confirm")
-            awaitView(scenario, "profile:confirmation:notice",
-                s(R.string.profile_notice_revoke_failed, ProfileFailure.SAVE_FAILED.code))
-            scenario.onActivity { assertEquals(s(R.string.profile_gate_confirmed, 1), text(it, "profile:gate")) }
-            screenRepository().writeFailure = null
-            click(scenario, "profile:revoke:confirm")
-            awaitView(scenario, "profile:confirmation:notice", s(R.string.profile_notice_revoked, 1))
+                s(R.string.profile_form_use_failed, ProfileFailure.CONFIRMATION_STALE_VERSION.code))
+            assertTrue(events().isEmpty())
+            scenario.onActivity { assertNotEquals(s(R.string.profile_form_in_use), text(it, "profile:gate")) }
+            // Saving the older form over it is a visible conflict and overwrites nothing.
+            click(scenario, "profile:save")
+            gateIs(scenario, s(R.string.profile_status_conflict, ProfileFailure.CONFLICT.code))
+            scenario.onActivity { assertEquals("10", text(it, "profile:value:carb_ratio@0-1440")) }
         }
-        val stored = events()
-        assertEquals(2, stored.size)
-        // One identity per intention, reused by its retry.
-        assertEquals(issued.toList(), stored.map { it.operationId })
+        assertEquals(listOf(1L, 2L), stored().map { it.version })
+        assertTrue(events().isEmpty())
+        launch().use { scenario ->
+            openProfile(scenario)
+            gateIs(scenario, s(R.string.profile_form_not_in_use))
+            // Put in use elsewhere while the form shows it as not in use: refused, then the stored state is shown.
+            externalConfirm()
+            click(scenario, "profile:save")
+            awaitView(scenario, "profile:confirmation:notice",
+                s(R.string.profile_form_use_failed, ProfileFailure.CONFIRMATION_STATE_CHANGED.code))
+            gateIs(scenario, s(R.string.profile_form_in_use))
+            scenario.onActivity { assertFalse(saveEnabled(it)) }
+        }
+        // Only the other writer's confirmation is stored; the refused intentions left nothing behind.
+        assertEquals(1, events().size)
+        assertFalse(events().single().operationId in issued)
     }
 
     // Bolo.
@@ -952,7 +820,7 @@ class ClinicalProfileConfirmationUiDeviceTest {
         }
     }
 
-    @Test fun confirmationScreensFitExpandedLayoutsAtLargeFontInBothThemes() {
+    @Test fun formStatesFitExpandedLayoutsAtLargeFontInBothThemes() {
         fun eight(value: (Int) -> ProfileValue) = (0 until 8).map { seg(it * 180, (it + 1) * 180, value(it)) }
         save(0, ProfileContent(1, mgdl, madrid, listOf(ParameterSchedule(ratio, eight { entered("${10 + it}") }),
             ParameterSchedule(isf, eight { if (it % 2 == 0) entered("0") else entered("40") }),
@@ -961,40 +829,44 @@ class ClinicalProfileConfirmationUiDeviceTest {
             fun fits(model: ClinicalProfileModel, tag: String) = scenario.onActivity { assertFits(it, model, tag) }
             val model = model(controlled(), null)
             try {
-                awaitModel(model) { it.evaluated != null }
-                instrumentation.runOnMainSync { model.openReview() }
-                awaitModel(model) { (it.decision as? Decision.Review)?.target != null && it.evaluated != null }
-                fits(model, "profile:review:segment:insulin_sensitivity@0-180")
-                instrumentation.runOnMainSync { model.confirm() }
-                awaitModel(model) { it.notice != null }
+                awaitModel(model) { it.evaluated != null && it.editor != null }
+                fits(model, "profile:value:insulin_sensitivity@0-180")
+                fits(model, "profile:save:bottom")
+                instrumentation.runOnMainSync { model.saveAndUse() }
+                awaitModel(model) { it.recording == null && it.notice != null }
                 fits(model, "profile:confirmation:notice")
-                instrumentation.runOnMainSync { model.proposeRevoke() }
-                fits(model, "profile:revoke:question")
-                instrumentation.runOnMainSync { model.cancelDecision() }
                 retired = setOf("Europe/Madrid")
                 instrumentation.runOnMainSync { model.retry() }
                 awaitModel(model) { it.evaluated != null }
                 fits(model, "profile:gate")
-                instrumentation.runOnMainSync { model.proposeRevoke(); model.revoke() }
-                awaitModel(model) { it.recording == null && it.evaluated != null && it.evaluated?.activeConfirmation == null }
-                fits(model, "profile:gate:gaps:0")
-                instrumentation.runOnMainSync { model.openHistory() }
-                awaitModel(model) { it.evaluated != null }
-                fits(model, "profile:history:1:event:2")
+                // Unsaved changes with an invalid value: the discard buttons and the field error.
+                instrumentation.runOnMainSync {
+                    model.setInput(ClinicalProfileModel.valueKey(ratio, SegmentRef(0, 180)), "1.000")
+                    assertTrue(model.dirty)
+                }
+                fits(model, "profile:discard:bottom")
             } finally { instrumentation.runOnMainSync { model.dispose() } }
-            // An undetermined pending operation and a write failure.
+            // Incomplete settings with their gaps.
             retired = emptySet()
-            save(1, content())
+            save(1, content(sensitivity = ProfileValue.NotConfigured, targetValue = ProfileValue.NotConfigured))
+            val incomplete = model(controlled(), null)
+            try {
+                awaitModel(incomplete) { it.evaluated != null && it.editor != null }
+                fits(incomplete, "profile:gate:gaps:1")
+            } finally { instrumentation.runOnMainSync { incomplete.dispose() } }
+            // An operation in flight, an undetermined pending operation and a write failure.
+            save(2, content())
             val holder = controlled().apply { holdBeforeWrite = CountDownLatch(1); writeFailure = ProfileFailure.SAVE_FAILED }
             val a = model(holder, null)
-            val state = confirmInFlight(a)
+            val state = useInFlight(a)
             val b = model(controlled().apply { readFailure = ProfileFailure.READ_FAILED }, Bundle(state))
             try {
+                fits(a, "profile:gate")
                 awaitModel(b) { it.undetermined != null }
                 fits(b, "profile:undetermined")
                 holder.holdBeforeWrite!!.countDown()
-                awaitModel(a) { it.notice != null }
-                fits(a, "profile:confirmation:code")
+                awaitModel(a) { it.recording == null && it.notice != null }
+                fits(a, "profile:confirmation:notice")
             } finally { instrumentation.runOnMainSync { a.dispose(); b.dispose() } }
         }
     }

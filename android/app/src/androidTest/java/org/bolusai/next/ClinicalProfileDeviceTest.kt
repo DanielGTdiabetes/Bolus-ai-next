@@ -24,7 +24,11 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Clinical profile capture and segment editing UI (ADR 0012 and 0013). Synthetic isolated databases; the app's own files are never opened. */
+/**
+ * Clinical profile capture and segment editing UI (ADR 0012, 0013 and 0034). Settings → Cálculo is a plain form that opens
+ * on the stored settings; «Guardar» saves them and puts complete settings in use. Synthetic isolated databases; the app's
+ * own files are never opened.
+ */
 @RunWith(AndroidJUnit4::class)
 class ClinicalProfileDeviceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -61,6 +65,17 @@ class ClinicalProfileDeviceTest {
 
     private fun stored(): List<ProfileVersion> = SqliteClinicalProfileRepository(context, name).use {
         (it.readVersions() as ProfileRead.Loaded).versions.sortedBy { v -> v.version }
+    }
+
+    private fun events(): List<ConfirmationEvent> = SqliteClinicalProfileRepository(context, name).use {
+        (it.readRecord() as ProfileRecordRead.Loaded).record.events
+    }
+
+    /** A confirmation recorded outside the screen, as another writer would. */
+    private fun externalConfirm(): ConfirmationEvent = SqliteClinicalProfileRepository(context, name).use { repo ->
+        val profiles = ClinicalProfiles(repo, ProfileClock { 1_780_000_000_000 }, "test/seed", AndroidTimeZoneRules)
+        val state = profiles.readState() as ProfileGateState.Evaluated
+        (profiles.record(profiles.confirmRequest(state, OperationId(UUID.randomUUID().toString()))) as ConfirmationOutcome.Recorded).event
     }
 
     private fun launch(): ActivityScenario<MainActivity> =
@@ -105,16 +120,40 @@ class ClinicalProfileDeviceTest {
     }
 
     private fun s(id: Int, vararg args: Any) = context.getString(id, *args)
-    private fun allDay(value: String) = s(R.string.profile_all_day, value)
+    private fun gate(scenario: ActivityScenario<MainActivity>, state: Int, vararg args: Any) =
+        awaitView(scenario, "profile:gate", s(state, *args))
+
+    /**
+     * Answers the discard dialog through the accessibility tree of the active window (no extra test library). Waits until
+     * the dialog's question is on screen, so the click can only reach the dialog's own button.
+     */
+    private fun answerDiscardDialog(button: Int) {
+        val question = s(R.string.profile_discard_question)
+        val label = s(button)
+        val limit = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < limit) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            if (root != null && root.findAccessibilityNodeInfosByText(question).isNotEmpty()) {
+                val target = root.findAccessibilityNodeInfosByText(label).firstOrNull { it.isClickable && it.text?.toString() == label }
+                if (target != null) {
+                    assertTrue(target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+                    instrumentation.waitForIdleSync()
+                    return
+                }
+            }
+            SystemClock.sleep(25)
+        }
+        fail("Discard dialog with '$label' not shown")
+    }
 
     @Test fun createFirstVersionKeepsZeroDistinctFromAbsentAndSurvivesRecreation() {
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:status", s(R.string.profile_missing))
-            scenario.onActivity { assertEquals(ProfileVersion.NOT_APPROVED_CODE, text(it, "profile:block")) }
-            click(scenario, "profile:new")
-            awaitView(scenario, "profile:save")
+            // Nothing stored: the empty form opens by itself.
+            gate(scenario, R.string.profile_form_empty)
             scenario.onActivity {
+                assertEquals(ProfileVersion.NOT_APPROVED_CODE, text(it, "profile:block"))
+                assertFalse(isShown(it, "profile:discard"))
                 // Nothing is configured and nothing can be saved yet.
                 assertEquals("", text(it, "profile:value:carb_ratio@0-1440"))
                 assertFalse(view(it, "profile:save").isEnabled)
@@ -148,16 +187,19 @@ class ClinicalProfileDeviceTest {
             }
             assertEquals(emptyList<ProfileVersion>(), stored())
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 1))
-            awaitView(scenario, "profile:current:carb_ratio", allDay("0 g/U"))
+            // Saved, but the sensitivity is missing: never put in use.
+            gate(scenario, R.string.profile_form_incomplete)
             scenario.onActivity {
-                assertEquals(allDay(s(R.string.profile_not_configured)),
-                    text(it, "profile:current:insulin_sensitivity"))
-                assertEquals(s(R.string.profile_origin_manual), text(it, "profile:current:origin"))
+                // The form reopens on what was stored, in canonical form.
+                assertEquals("0", text(it, "profile:value:carb_ratio@0-1440"))
+                assertEquals("", text(it, "profile:value:insulin_sensitivity@0-1440"))
+                assertEquals("110.5", text(it, "profile:value:glucose_target@0-1440"))
             }
             scenario.recreate()
-            awaitView(scenario, "profile:current:glucose_target", allDay("110.5 mg/dL"))
+            gate(scenario, R.string.profile_form_incomplete)
+            awaitView(scenario, "profile:value:glucose_target@0-1440", "110.5")
         }
+        assertTrue(events().isEmpty())
         val v1 = stored().single()
         assertEquals(ProfileValue.Entered(CanonicalDecimal("0")), v1.content.schedule(ProfileParameter.CARB_RATIO).segments.single().value)
         assertEquals(ProfileValue.NotConfigured, v1.content.schedule(ProfileParameter.INSULIN_SENSITIVITY).segments.single().value)
@@ -167,19 +209,20 @@ class ClinicalProfileDeviceTest {
 
     @Test fun limitsAreTypedOnceSavedInANewVersionAndOlderVersionsStayUnknown() {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
-        val unknown = s(R.string.profile_limit_not_in_schema)
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:current:limit:max_bolus", unknown)
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:limit:round_step")
+            gate(scenario, R.string.profile_form_not_in_use)
             scenario.onActivity {
                 assertNotNull(viewOrNull(it, "profile:limits:not_in_schema"))
                 ProfileLimit.entries.forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
                 assertEquals(s(R.string.profile_preview_unknown), text(it, "profile:preview:limit:round_step"))
-                assertFalse(view(it, "profile:save").isEnabled)
+                // Untouched values do not repeat themselves.
+                assertFalse(isShown(it, "profile:preview:limit:round_step"))
+                // Complete stored settings not in use: «Guardar» would put them in use.
+                assertTrue(view(it, "profile:save").isEnabled)
                 type(it, "profile:limit:round_step", "0,5")
                 assertEquals(s(R.string.profile_preview_value, "0.5 U"), text(it, "profile:preview:limit:round_step"))
+                assertTrue(isShown(it, "profile:preview:limit:round_step"))
                 // The other limits of the new schema start not configured, never copied or suggested.
                 assertEquals(s(R.string.profile_preview_missing), text(it, "profile:preview:limit:max_bolus"))
                 type(it, "profile:limit:max_bolus", "1.234,5")
@@ -196,17 +239,12 @@ class ClinicalProfileDeviceTest {
                 assertTrue(view(it, "profile:save").isEnabled)
             }
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            awaitView(scenario, "profile:current:limit:round_step",
-                "0.5 U")
+            gate(scenario, R.string.profile_form_in_use)
+            // The form reopens on the stored limits: nothing has to be typed for the next version.
             scenario.onActivity {
-                assertEquals(s(R.string.profile_not_configured), text(it, "profile:current:limit:max_correction"))
-            }
-            // Editing again shows the stored limits: nothing has to be typed for the next version.
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:limit:max_bolus")
-            scenario.onActivity {
+                assertEquals("0.5", text(it, "profile:limit:round_step"))
                 assertEquals("8", text(it, "profile:limit:max_bolus"))
+                assertEquals("", text(it, "profile:limit:max_correction"))
                 assertNull(viewOrNull(it, "profile:limits:not_in_schema"))
             }
         }
@@ -222,12 +260,9 @@ class ClinicalProfileDeviceTest {
         // ADR 0027: a schema 2 version has no insulin action; it stays unknown until the user declares it.
         val limited = content().withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.5")))
         seed(ProfileWrite(0, limited, ProfileOrigin.MANUAL, null))
-        val unknown = s(R.string.profile_action_not_in_schema)
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:current:limit:insulin_dia", unknown)
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:limit:insulin_dia")
+            gate(scenario, R.string.profile_form_not_in_use)
             scenario.onActivity {
                 assertNotNull(viewOrNull(it, "profile:action:explanation"))
                 assertNotNull(viewOrNull(it, "profile:action:not_in_schema"))
@@ -253,8 +288,12 @@ class ClinicalProfileDeviceTest {
                 assertTrue(view(it, "profile:save").isEnabled)
             }
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            awaitView(scenario, "profile:current:action:curve", s(R.string.profile_curve_walsh))
+            gate(scenario, R.string.profile_form_in_use)
+            scenario.onActivity {
+                assertTrue((view(it, "profile:curve:walsh") as android.widget.RadioButton).isChecked)
+                assertEquals("4.5", text(it, "profile:limit:insulin_dia"))
+                assertNull(viewOrNull(it, "profile:action:not_in_schema"))
+            }
         }
         val (v1, v2) = stored()
         assertNull(v1.content.insulinCurve)
@@ -272,8 +311,6 @@ class ClinicalProfileDeviceTest {
         val (v1) = seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:edit")
-            click(scenario, "profile:edit")
             awaitView(scenario, "profile:unit:mmol_l")
             click(scenario, "profile:unit:mmol_l")
             awaitView(scenario, "profile:unit_lock", s(R.string.profile_unit_lock, 1, 1))
@@ -297,32 +334,28 @@ class ClinicalProfileDeviceTest {
             awaitView(scenario, "profile:unit_lock")
             scenario.onActivity { assertTrue(view(it, "profile:save").isEnabled) }
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            awaitView(scenario, "profile:current:unit", "mmol/L")
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:value:glucose_target@0-1440")
+            // The new unit has no values yet: saved, not in use.
+            gate(scenario, R.string.profile_form_incomplete)
             scenario.onActivity {
+                assertTrue((view(it, "profile:unit:mmol_l") as RadioButton).isChecked)
                 assertNull(viewOrNull(it, "profile:unit_lock"))
                 assertTrue(view(it, "profile:value:glucose_target@0-1440").isEnabled)
                 type(it, "profile:value:glucose_target@0-1440", "6,1")
                 assertEquals(s(R.string.profile_preview_value, "6.1 mmol/L"), text(it, "profile:preview:glucose_target@0-1440"))
             }
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 3))
-            click(scenario, "profile:history")
-            awaitView(scenario, "profile:history:1:glucose_target",
-                allDay("110 mg/dL"))
-            scenario.onActivity {
-                assertEquals("mg/dL", text(it, "profile:history:1:unit"))
-                assertEquals(allDay(s(R.string.profile_not_configured)),
-                    text(it, "profile:history:2:glucose_target"))
-                assertEquals(allDay("6.1 mmol/L"), text(it, "profile:history:3:glucose_target"))
-            }
+            gate(scenario, R.string.profile_form_incomplete)
+            awaitView(scenario, "profile:value:glucose_target@0-1440", "6.1")
         }
         val versions = stored()
         assertEquals(v1, versions[0])
         assertEquals(listOf(mgdl, mmol, mmol), versions.map { it.content.glucoseUnit })
         assertFalse(versions[1].content.hasGlucoseDependentValues)
+        // Every version keeps the values of its own unit.
+        assertEquals(entered("110"), versions[0].content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
+        assertEquals(ProfileValue.NotConfigured, versions[1].content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
+        assertEquals(entered("6.1"), versions[2].content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.single().value)
+        assertTrue(events().isEmpty())
     }
 
     @Test fun concurrentWriteIsAVisibleConflictAndNothingIsOverwritten() {
@@ -330,95 +363,136 @@ class ClinicalProfileDeviceTest {
         lateinit var external: ProfileVersion
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:edit")
-            click(scenario, "profile:edit")
             awaitView(scenario, "profile:value:carb_ratio@0-1440")
             scenario.onActivity { type(it, "profile:value:carb_ratio@0-1440", "12") }
             external = seed(ProfileWrite(1, content(ratio = entered("15")), ProfileOrigin.MANUAL, null)).single()
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:editor:status", s(R.string.profile_status_conflict, ProfileFailure.CONFLICT.code))
+            gate(scenario, R.string.profile_status_conflict, ProfileFailure.CONFLICT.code)
             scenario.onActivity { assertEquals("12", text(it, "profile:value:carb_ratio@0-1440")) }
         }
         assertEquals(listOf(1L, 2L), stored().map { it.version })
         assertEquals(external, stored().last())
+        // Nothing was put in use: neither the refused values nor the other writer's version.
+        assertTrue(events().isEmpty())
     }
 
-    @Test fun restoreNeedsConfirmationKeepsOriginalUnitAndSavesExactCopy() {
-        val (v1, _) = seed(ProfileWrite(0, content(ratio = entered("0")), ProfileOrigin.MANUAL, null),
-            ProfileWrite(1, content(unit = mmol, sensitivity = ProfileValue.NotConfigured, target = ProfileValue.NotConfigured),
-                ProfileOrigin.MANUAL, null))
+    /** ADR 0034: one «Guardar» saves the typed value and puts exactly that stored version in use. */
+    @Test fun typedValueIsSavedAndPutInUseByOneGuardar() {
+        seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:history")
-            click(scenario, "profile:history")
-            awaitView(scenario, "profile:history:1:restore")
-            scenario.onActivity { assertNull(viewOrNull(it, "profile:history:2:restore")) }
-            click(scenario, "profile:history:1:restore")
-            val question = s(R.string.profile_restore_question, 1, 3) + "\n" +
-                s(R.string.profile_restore_unit_warning, 1, "mg/dL", "mmol/L")
-            awaitView(scenario, "profile:restore:question", question)
-            scenario.recreate()
-            awaitView(scenario, "profile:restore:question", question)
-            click(scenario, "profile:restore:cancel")
-            awaitView(scenario, "profile:history:1:restore")
-            assertEquals(2, stored().size)
-            click(scenario, "profile:history:1:restore")
-            awaitView(scenario, "profile:restore:confirm", s(R.string.profile_restore_confirm, 1))
-            click(scenario, "profile:restore:confirm")
-            awaitView(scenario, "profile:editor:origin", s(R.string.profile_editor_origin_restored, 1))
+            gate(scenario, R.string.profile_form_not_in_use)
             scenario.onActivity {
-                assertTrue((view(it, "profile:unit:mg_dl") as RadioButton).isChecked)
-                assertEquals("110", text(it, "profile:value:glucose_target@0-1440"))
-                assertEquals("0", text(it, "profile:value:carb_ratio@0-1440"))
-                assertNull(viewOrNull(it, "profile:unit_lock"))
-                // Editing turns the exact restoration into a manual edit; undoing brings it back.
-                type(it, "profile:value:carb_ratio@0-1440", "1")
-                assertEquals(s(R.string.profile_editor_origin_manual_from, 1), text(it, "profile:editor:origin"))
-                type(it, "profile:value:carb_ratio@0-1440", "0")
-                assertEquals(s(R.string.profile_editor_origin_restored, 1), text(it, "profile:editor:origin"))
+                assertFalse(isShown(it, "profile:discard"))
+                assertFalse(isShown(it, "profile:discard:bottom"))
+                assertNull(viewOrNull(it, "profile:confirmation:notice"))
+                type(it, "profile:value:carb_ratio@0-1440", "12")
+                assertEquals(s(R.string.profile_form_dirty), text(it, "profile:gate"))
+                assertTrue(isShown(it, "profile:discard"))
+                assertTrue(view(it, "profile:save").isEnabled)
+                assertTrue(view(it, "profile:save:bottom").isEnabled)
             }
-            assertEquals(2, stored().size)
+            assertTrue(events().isEmpty())
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 3))
-            awaitView(scenario, "profile:current:origin", s(R.string.profile_origin_restored, 1))
+            gate(scenario, R.string.profile_form_in_use)
+            scenario.onActivity {
+                assertEquals(s(R.string.profile_form_saved_in_use), text(it, "profile:confirmation:notice"))
+                assertEquals("12", text(it, "profile:value:carb_ratio@0-1440"))
+                // In use and unchanged: nothing left to save or discard.
+                assertFalse(view(it, "profile:save").isEnabled)
+                assertFalse(isShown(it, "profile:discard"))
+                // No gaps are listed for settings in use.
+                assertNull(viewOrNull(it, "profile:gate:gaps:0"))
+            }
+            // Recreation shows the stored state again and never records a second confirmation.
+            scenario.recreate()
+            gate(scenario, R.string.profile_form_in_use)
         }
-        val v3 = stored().last()
-        assertEquals(ProfileOrigin.RESTORED, v3.origin)
-        assertEquals(1L, v3.restoredFrom)
-        assertEquals(v1.content, v3.content)
-        assertEquals(v1.contentSha256, v3.contentSha256)
+        val (v1, v2) = stored()
+        assertEquals(entered("10"), v1.content.schedule(ProfileParameter.CARB_RATIO).segments.single().value)
+        assertEquals(entered("12"), v2.content.schedule(ProfileParameter.CARB_RATIO).segments.single().value)
+        val confirmation = events().single()
+        assertEquals(ConfirmationEventKind.CONFIRM, confirmation.kind)
+        assertEquals(2L, confirmation.profileVersion)
+        assertEquals(v2.contentSha256, confirmation.contentSha256)
+        SqliteClinicalProfileRepository(context, name).use {
+            val state = ClinicalProfiles(it, ProfileClock { 0 }, "test/check", AndroidTimeZoneRules).readState()
+            assertEquals(confirmation, (state as ProfileGateState.Evaluated).activeConfirmation)
+        }
     }
 
-    @Test fun pendingEditorIsOnlyDiscardedAfterExplicitConfirmation() {
-        seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null), ProfileWrite(1, content(ratio = entered("12")), ProfileOrigin.MANUAL, null))
+    /** Incomplete settings are saved as typed but never put in use; every gap is listed (fail closed). */
+    @Test fun incompleteSettingsAreSavedButNotPutInUse() {
+        seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
             openProfile(scenario)
-            awaitView(scenario, "profile:edit")
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:value:carb_ratio@0-1440")
+            gate(scenario, R.string.profile_form_not_in_use)
+            scenario.onActivity {
+                type(it, "profile:value:insulin_sensitivity@0-1440", "")
+                assertEquals(s(R.string.profile_preview_missing), text(it, "profile:preview:insulin_sensitivity@0-1440"))
+                assertTrue(isShown(it, "profile:preview:insulin_sensitivity@0-1440"))
+            }
+            click(scenario, "profile:save")
+            gate(scenario, R.string.profile_form_incomplete)
+            scenario.onActivity {
+                assertEquals("• " + s(R.string.profile_gap_value, s(R.string.profile_param_insulin_sensitivity),
+                    s(R.string.profile_segment_range, "00:00", "24:00")), text(it, "profile:gate:gaps:0"))
+                assertTrue(view(it, "profile:gate:gaps:0").isShown)
+                assertNull(viewOrNull(it, "profile:gate:gaps:1"))
+                assertNull(viewOrNull(it, "profile:confirmation:notice"))
+                // Nothing to save and nothing that can be put in use; a forced click records nothing.
+                assertFalse(view(it, "profile:save").isEnabled)
+                view(it, "profile:save").performClick()
+                assertEquals(s(R.string.profile_form_incomplete), text(it, "profile:gate"))
+                // Typing hides the gaps of the stored settings until the form is saved or discarded.
+                type(it, "profile:value:insulin_sensitivity@0-1440", "4")
+                assertFalse(view(it, "profile:gate:gaps:0").isShown)
+                type(it, "profile:value:insulin_sensitivity@0-1440", "")
+                assertTrue(view(it, "profile:gate:gaps:0").isShown)
+            }
+        }
+        val versions = stored()
+        assertEquals(2, versions.size)
+        assertEquals(ProfileValue.NotConfigured, versions[1].content.schedule(ProfileParameter.INSULIN_SENSITIVITY).segments.single().value)
+        assertTrue(events().isEmpty())
+    }
+
+    /** «Descartar cambios» asks first; keeping edits changes nothing, discarding reopens the stored values and state. */
+    @Test fun discardThroughTheDialogRestoresStoredValuesAndState() {
+        seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
+        externalConfirm()
+        launch().use { scenario ->
+            openProfile(scenario)
+            gate(scenario, R.string.profile_form_in_use)
             scenario.onActivity {
                 type(it, "profile:value:carb_ratio@0-1440", "14")
-                view(it, "profile:history").performClick()
+                type(it, "profile:value:glucose_target@0-1440", "1.000")
+                assertEquals(s(R.string.profile_form_dirty), text(it, "profile:gate"))
+                assertTrue(isShown(it, "profile:discard:bottom"))
             }
-            awaitView(scenario, "profile:history:1:restore")
-            click(scenario, "profile:history:1:restore")
-            awaitView(scenario, "profile:restore:question",
-                s(R.string.profile_restore_question, 1, 3) + "\n" + s(R.string.profile_restore_discard_warning))
-            scenario.onActivity { assertEquals(s(R.string.profile_restore_confirm_discard, 1), text(it, "profile:restore:confirm")) }
-            click(scenario, "profile:restore:cancel")
-            click(scenario, "profile:history:close")
-            awaitView(scenario, "profile:value:carb_ratio@0-1440", "14")
-            scenario.onActivity { view(it, "profile:history").performClick() }
-            awaitView(scenario, "profile:history:1:restore")
-            click(scenario, "profile:history:1:restore")
-            awaitView(scenario, "profile:restore:confirm")
-            click(scenario, "profile:restore:confirm")
-            awaitView(scenario, "profile:value:carb_ratio@0-1440", "10")
+            click(scenario, "profile:discard")
+            answerDiscardDialog(R.string.draft_keep)
+            scenario.onActivity {
+                assertEquals("14", text(it, "profile:value:carb_ratio@0-1440"))
+                assertEquals("1.000", text(it, "profile:value:glucose_target@0-1440"))
+                assertEquals(s(R.string.profile_form_dirty), text(it, "profile:gate"))
+            }
+            click(scenario, "profile:discard:bottom")
+            answerDiscardDialog(R.string.draft_discard)
+            gate(scenario, R.string.profile_form_in_use)
+            scenario.onActivity {
+                assertEquals("10", text(it, "profile:value:carb_ratio@0-1440"))
+                assertEquals("110", text(it, "profile:value:glucose_target@0-1440"))
+                assertFalse(isShown(it, "profile:preview:glucose_target@0-1440"))
+                assertFalse(isShown(it, "profile:discard"))
+                assertFalse(view(it, "profile:save").isEnabled)
+            }
         }
-        assertEquals(2, stored().size)
+        assertEquals(1, stored().size)
+        assertEquals(1, events().size)
     }
 
-    @Test fun restoredEditorCannotSaveWhenTheStoredHistoryFailsToRead() {
+    @Test fun recreatedFormCannotSaveOrPutInUseWhenTheStoredHistoryFailsToRead() {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null), ProfileWrite(1, content(ratio = entered("12")), ProfileOrigin.MANUAL, null))
         lateinit var snapshot: android.os.Bundle
         val first = SqliteClinicalProfileRepository(context, name)
@@ -429,7 +503,9 @@ class ClinicalProfileDeviceTest {
         }
         awaitHistory(model)
         instrumentation.runOnMainSync {
-            model.startEdit(); model.setInput(ClinicalProfileModel.valueKey(ProfileParameter.CARB_RATIO, SegmentRef(0, 1440)), "13")
+            // The form opens on the stored settings without any edit action.
+            assertNotNull(model.editor)
+            model.setInput(ClinicalProfileModel.valueKey(ProfileParameter.CARB_RATIO, SegmentRef(0, 1440)), "13")
             assertTrue(model.canSave)
             snapshot = model.snapshot()
             model.dispose()
@@ -452,6 +528,7 @@ class ClinicalProfileDeviceTest {
             assertNotNull(restored.editor)
             // Nothing is proven yet: no save while the read is pending.
             assertFalse(restored.canSave)
+            assertFalse(restored.canUseStored)
             restored.ensureLoaded()
         }
         val limit = SystemClock.uptimeMillis() + 5_000
@@ -464,7 +541,9 @@ class ClinicalProfileDeviceTest {
             assertEquals(ProfileHistory.Failed(ProfileFailure.INVALID_RECORD), state)
             instrumentation.runOnMainSync {
                 assertFalse(restored.canSave)
+                assertFalse(restored.canUseStored)
                 restored.save()
+                restored.saveAndUse()
                 assertFalse(restored.busy)
             }
             // Even bypassing the model, storage refuses to append to the damaged history.
@@ -493,10 +572,9 @@ class ClinicalProfileDeviceTest {
 
     private fun isShown(activity: MainActivity, tag: String) = viewOrNull(activity, tag)?.visibility == View.VISIBLE
 
+    /** The form opens on the stored settings by itself (ADR 0034). */
     private fun editLatest(scenario: ActivityScenario<MainActivity>) {
         openProfile(scenario)
-        awaitView(scenario, "profile:edit")
-        click(scenario, "profile:edit")
         awaitView(scenario, "profile:save")
     }
 
@@ -568,9 +646,10 @@ class ClinicalProfileDeviceTest {
             panelAction(scenario, "profile:remove:${key(ratio, 420, 1440)}", null)
             awaitView(scenario, "profile:segment:${key(ratio, 0, 1440)}", s(R.string.profile_segment_row, "00:00", "24:00"))
             scenario.onActivity {
-                // Back to the starting interval and value: not modified, nothing to save.
+                // Back to the starting interval and value: not modified, nothing to discard.
                 assertFalse(isShown(it, "profile:modified:${key(ratio, 0, 1440)}"))
-                assertFalse(view(it, "profile:save").isEnabled)
+                assertFalse(isShown(it, "profile:discard"))
+                assertEquals(s(R.string.profile_form_not_in_use), text(it, "profile:gate"))
             }
             panelAction(scenario, "profile:add:${ratio.code}", "12:07")
             awaitView(scenario, "profile:value:${key(ratio, 727, 1440)}")
@@ -581,13 +660,16 @@ class ClinicalProfileDeviceTest {
                 assertEquals(s(R.string.profile_preview_missing), text(it, "profile:preview:${key(ratio, 0, 727)}"))
             }
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            awaitView(scenario, "profile:current:carb_ratio", s(R.string.profile_segment_count, 2))
+            // A segment without value: saved, never put in use.
+            gate(scenario, R.string.profile_form_incomplete)
             scenario.onActivity {
-                assertEquals(s(R.string.profile_not_configured), text(it, "profile:current:segment:${key(ratio, 0, 727)}"))
-                assertEquals("0 g/U", text(it, "profile:current:segment:${key(ratio, 727, 1440)}"))
+                assertEquals("", text(it, "profile:value:${key(ratio, 0, 727)}"))
+                assertEquals("0", text(it, "profile:value:${key(ratio, 727, 1440)}"))
+                assertEquals("• " + s(R.string.profile_gap_value, s(R.string.profile_param_carb_ratio),
+                    s(R.string.profile_segment_range, "00:00", "12:07")), text(it, "profile:gate:gaps:0"))
             }
         }
+        assertTrue(events().isEmpty())
         assertEquals(listOf(seg(0, 727), seg(727, 1440, entered("0"))), stored().last().content.schedule(ratio).segments)
         assertEquals(content().schedule(isf), stored().last().content.schedule(isf))
     }
@@ -622,7 +704,7 @@ class ClinicalProfileDeviceTest {
             click(scenario, "profile:panel:apply")
             awaitView(scenario, "profile:value:${key(ratio, 420, 1440)}", "12")
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
+            gate(scenario, R.string.profile_form_in_use)
         }
         assertEquals(listOf(seg(0, 420, entered("10")), seg(420, 1440, entered("12"))), stored().last().content.schedule(ratio).segments)
     }
@@ -635,12 +717,12 @@ class ClinicalProfileDeviceTest {
             awaitView(scenario, "profile:save")
             scenario.onActivity { assertTrue(view(it, "profile:save").isEnabled) }
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
+            gate(scenario, R.string.profile_form_in_use)
             scenario.recreate()
-            awaitView(scenario, "profile:current:carb_ratio", s(R.string.profile_segment_count, 2))
+            gate(scenario, R.string.profile_form_in_use)
             scenario.onActivity {
-                assertEquals("10 g/U", text(it, "profile:current:segment:${key(ratio, 0, 360)}"))
-                assertEquals("10 g/U", text(it, "profile:current:segment:${key(ratio, 360, 1440)}"))
+                assertEquals("10", text(it, "profile:value:${key(ratio, 0, 360)}"))
+                assertEquals("10", text(it, "profile:value:${key(ratio, 360, 1440)}"))
             }
         }
         val versions = stored()
@@ -671,9 +753,7 @@ class ClinicalProfileDeviceTest {
             scenario.recreate()
             awaitView(scenario, "profile:unit_lock", s(R.string.profile_unit_lock, 3, 1))
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
-            click(scenario, "profile:edit")
-            awaitView(scenario, "profile:save")
+            gate(scenario, R.string.profile_form_incomplete)
             scenario.onActivity {
                 assertNull(viewOrNull(it, "profile:unit_lock"))
                 // Same boundaries, all "Sin configurar": equal neighbours were not joined.
@@ -713,7 +793,7 @@ class ClinicalProfileDeviceTest {
             click(scenario, "profile:panel:apply")
             awaitView(scenario, "profile:segment:${key(ratio, 570, 1440)}", s(R.string.profile_segment_row, "09:30", "24:00"))
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
+            gate(scenario, R.string.profile_form_in_use)
         }
         assertEquals(listOf(seg(0, 360, entered("0")), seg(360, 570, entered("10")), seg(570, 1440, entered("10"))),
             stored().last().content.schedule(ratio).segments)
@@ -730,7 +810,7 @@ class ClinicalProfileDeviceTest {
         awaitHistory(first)
         try {
             instrumentation.runOnMainSync {
-                first.startEdit()
+                assertNotNull(first.editor)
                 first.openPanel(ClinicalProfileModel.PanelKind.ADD, ratio, SegmentRef(0, 1440))
                 first.setPanelText("06:00"); first.applyPanel()
                 first.setInput(ClinicalProfileModel.valueKey(ratio, SegmentRef(360, 1440)), "10")
@@ -767,7 +847,7 @@ class ClinicalProfileDeviceTest {
             panelAction(scenario, "profile:add:${ratio.code}", "06:00")
             seed(ProfileWrite(1, content(ratio = entered("15")), ProfileOrigin.MANUAL, null))
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:editor:status", s(R.string.profile_status_conflict, ProfileFailure.CONFLICT.code))
+            gate(scenario, R.string.profile_status_conflict, ProfileFailure.CONFLICT.code)
             scenario.onActivity {
                 assertEquals("10", text(it, "profile:value:${key(ratio, 0, 360)}"))
                 assertEquals("10", text(it, "profile:value:${key(ratio, 360, 1440)}"))
@@ -775,38 +855,7 @@ class ClinicalProfileDeviceTest {
         }
         assertEquals(listOf(1L, 2L), stored().map { it.version })
         assertEquals(listOf(seg(0, 1440, entered("15"))), stored().last().content.schedule(ratio).segments)
-    }
-
-    @Test fun restoredMultiSegmentVersionIsEditableAndAddThenRemoveStaysExact() {
-        val multi = content().with(ratio, seg(0, 360, entered("8")), seg(360, 720, entered("8")), seg(720, 1440))
-            .with(target, seg(0, 600, entered("0")), seg(600, 1440, entered("110")))
-        val (v1) = seed(ProfileWrite(0, multi, ProfileOrigin.MANUAL, null), ProfileWrite(1, content(), ProfileOrigin.MANUAL, null))
-        launch().use { scenario ->
-            openProfile(scenario)
-            awaitView(scenario, "profile:history")
-            click(scenario, "profile:history")
-            awaitView(scenario, "profile:history:1:restore")
-            click(scenario, "profile:history:1:restore")
-            awaitView(scenario, "profile:restore:confirm")
-            click(scenario, "profile:restore:confirm")
-            awaitView(scenario, "profile:editor:origin", s(R.string.profile_editor_origin_restored, 1))
-            scenario.onActivity {
-                assertEquals("8", text(it, "profile:value:${key(ratio, 360, 720)}"))
-                assertEquals("", text(it, "profile:value:${key(ratio, 720, 1440)}"))
-                assertEquals("0", text(it, "profile:value:${key(target, 0, 600)}"))
-                assertNotNull(viewOrNull(it, "profile:remove:${key(ratio, 360, 720)}"))
-            }
-            panelAction(scenario, "profile:add:${ratio.code}", "20:00")
-            awaitView(scenario, "profile:editor:origin", s(R.string.profile_editor_origin_manual_from, 1))
-            panelAction(scenario, "profile:remove:${key(ratio, 1200, 1440)}", null)
-            awaitView(scenario, "profile:editor:origin", s(R.string.profile_editor_origin_restored, 1))
-            click(scenario, "profile:save")
-            awaitView(scenario, "profile:current:origin", s(R.string.profile_origin_restored, 1))
-        }
-        val v3 = stored().last()
-        assertEquals(ProfileOrigin.RESTORED, v3.origin)
-        assertEquals(v1.contentSha256, v3.contentSha256)
-        assertEquals(multi, v3.content)
+        assertTrue(events().isEmpty())
     }
 
     @Test fun splitLimitOnlyBlocksSplittingAndNeverForcesAReduction() {
@@ -825,7 +874,7 @@ class ClinicalProfileDeviceTest {
             panelAction(scenario, "profile:move_start:${key(ratio, 48, 72)}", "00:50")
             awaitView(scenario, "profile:segment:${key(ratio, 24, 50)}")
             click(scenario, "profile:save")
-            awaitView(scenario, "profile:saved", s(R.string.profile_saved, 2))
+            gate(scenario, R.string.profile_form_in_use)
         }
         val saved = stored().last().content.schedule(ratio).segments
         assertEquals(60, saved.size)
@@ -897,7 +946,7 @@ class ClinicalProfileDeviceTest {
         assertTrue(loaded)
     }
 
-    @Test fun editorAndRestoreFitExpandedLayoutsAtLargeFontInBothThemes() {
+    @Test fun formFitsExpandedLayoutsAtLargeFontInBothThemes() {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null),
             ProfileWrite(1, content(unit = mmol, sensitivity = ProfileValue.NotConfigured, target = ProfileValue.NotConfigured),
                 ProfileOrigin.MANUAL, null))
@@ -911,17 +960,20 @@ class ClinicalProfileDeviceTest {
         try {
             awaitHistory(model)
             launch().use { scenario ->
-                // Editor with the unit-change notice open (latest is mmol/L, switching back to mg/dL).
                 scenario.onActivity {
-                    model.startEdit(); model.setUnit(mgdl)
+                    // The stored settings are incomplete: the state line lists every gap.
+                    assertFits(it, model, "profile:gate:gaps:1")
+                    assertFits(it, model, "profile:save:bottom")
+                    // Unit-change notice open (latest is mmol/L, switching back to mg/dL) with the discard buttons.
+                    model.setUnit(mgdl)
                     assertTrue(model.editor!!.glucoseDependentValuesLocked)
+                    assertTrue(model.dirty)
                     assertFits(it, model, "profile:unit_lock")
-                }
-                instrumentation.runOnMainSync { model.closeEditor(); model.openHistory() }
-                awaitHistory(model)
-                scenario.onActivity {
-                    model.proposeRestore(1)
-                    assertFits(it, model, "profile:restore:question")
+                    assertFits(it, model, "profile:discard:bottom")
+                    // Discarding reopens the stored settings.
+                    model.closeEditor()
+                    assertFalse(model.dirty)
+                    assertFits(it, model, "profile:gate")
                 }
             }
         } finally { instrumentation.runOnMainSync { model.dispose() } }
@@ -944,7 +996,7 @@ class ClinicalProfileDeviceTest {
             awaitHistory(model)
             launch().use { scenario ->
                 scenario.onActivity {
-                    model.startEdit()
+                    assertNotNull(model.editor)
                     model.openPanel(ClinicalProfileModel.PanelKind.MOVE_START, ratio, SegmentRef(360, 540))
                     model.setPanelText("04:30")
                     assertFits(it, model, "profile:panel:result")

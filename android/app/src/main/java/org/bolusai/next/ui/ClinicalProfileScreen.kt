@@ -18,18 +18,12 @@ import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import org.bolusai.next.R
 import org.bolusai.profile.*
-import java.text.DateFormat
-import java.util.Date
 
 /**
- * Settings → Cálculo: local clinical profile capture (ADR 0012) with time segment editing (ADR 0013) and the review,
- * confirmation and revocation of saved data (ADR 0014). Appends to [content]; never clears the settings shell. It shows
- * values exactly with the unit of their own version, changes segments only through explicit actions and exposes no
- * calculation path: the status lines state what is saved and confirmed, nothing else (owner decision 2026-11-28).
- *
- * Layout (ADR 0013, section 19): one card per topic, values as name/value rows, each parameter's day as a bar with its
- * segments, one main action per screen and explanations as small text. Presentation only: the model, the rules and
- * what is saved or confirmed do not depend on it.
+ * Settings → Cálculo as a plain form (ADR 0034, owner decision 2026-11-29): the stored settings open ready to edit, every
+ * value is changed in place and one «Guardar» saves them and puts them in use. There is no edit mode, no review screen,
+ * no history and no version shown. Segment editing keeps its explicit actions with a preview (ADR 0013); missing values
+ * stay «Sin configurar» and block the step that needs them. Calculations keep their own copy of the values they used.
  */
 internal class ClinicalProfileScreen(
     private val context: Context,
@@ -56,52 +50,25 @@ internal class ClinicalProfileScreen(
         }
         model.ensureLoaded()
         val editor = model.editor
-        val decision = model.decision
         when {
-            decision is ClinicalProfileModel.Decision.Review -> review(decision)
-            model.historyOpen -> history()
-            editor != null -> editor(editor)
-            else -> current()
-        }
-        // The contract code stays in the view tree for traceability, inside the technical details (owner decision 2026-11-28).
-        ui.text(content, ProfileVersion.NOT_APPROVED_CODE, "profile:block", 12f, ink = R.color.secondary_text).isVisible = detailsOpen
-    }
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // Overview of the saved profile
-
-    private fun current() {
-        model.lastSaved?.let { ui.notice(content, s(R.string.profile_saved, it), "profile:saved") }
-        confirmationNotice(content)
-        when (val state = model.gate) {
-            null, ProfileGateState.ReadPending -> {
-                ui.text(content, s(R.string.profile_loading), "profile:status")
-                undetermined(content)
-            }
-            is ProfileGateState.Missing -> {
-                ui.text(content, s(R.string.profile_missing), "profile:status")
-                ui.primary(content, s(R.string.profile_create), "profile:new", !model.busy) { model.startNew() }
-            }
-            is ProfileGateState.Unreadable -> {
-                ui.notice(content, s(R.string.profile_read_failed, state.reason.code), "profile:status")
+            editor != null -> form(editor)
+            model.gate is ProfileGateState.Unreadable -> {
+                ui.notice(content, s(R.string.profile_read_failed, (model.gate as ProfileGateState.Unreadable).reason.code),
+                    "profile:status")
                 undetermined(content)
                 ui.secondary(content, s(R.string.profile_retry), "profile:retry", !model.busy && model.recording == null) {
                     model.retry()
                 }
             }
-            is ProfileGateState.Evaluated -> {
-                val status = ui.card(content, "profile:status_card")
-                gateStatus(status, state, "profile:gate")
-                confirmationActions(status, state)
-                ui.secondary(content, s(R.string.profile_edit, state.latest.version + 1), "profile:edit",
-                    !model.busy && model.pending == null) { model.startEdit() }
-                summary(state.latest.content, "profile:current")
-                versionMeta(state.latest, "profile:current", latest = true)
-                ui.secondary(content, s(R.string.profile_history_open), "profile:history",
-                    !model.busy && model.pending == null) { model.openHistory() }
+            model.busy -> ui.text(content, s(R.string.profile_form_saving), "profile:status")
+            else -> {
+                ui.text(content, s(R.string.profile_loading), "profile:status")
+                undetermined(content)
             }
         }
         unavailabilityBlock()
+        // The contract code stays in the view tree for traceability, inside the technical details (owner decision 2026-11-28).
+        ui.text(content, ProfileVersion.NOT_APPROVED_CODE, "profile:block", 12f, ink = R.color.secondary_text).isVisible = detailsOpen
     }
 
     /**
@@ -121,269 +88,115 @@ internal class ClinicalProfileScreen(
         }
     }
 
-    // ADR 0014, section 9: states, actions and outcomes of the data confirmation. Never clinical approval.
+    // ---------------------------------------------------------------------------------------------------------------
+    // State of the form: one line that says whether the settings are saved, in use, changed or incomplete
 
-    private fun gateText(state: ProfileGateState.Evaluated): String {
-        val version = state.latest.version
-        val complete = state.completeness == ProfileCompleteness.Complete
-        return when (state.confirmation) {
-            is VersionConfirmation.Active -> state.gaps.filterIsInstance<CompletenessGap.TimeZoneUnrecognized>().firstOrNull()
-                ?.let { s(R.string.profile_gate_confirmed_zone, version, it.id) }
-                ?: s(R.string.profile_gate_confirmed, version)
-            is VersionConfirmation.Revoked -> s(R.string.profile_gate_revoked, version)
-            VersionConfirmation.Unconfirmed -> {
-                val earlier = state.superseded.mapNotNull { it.profileVersion }.distinct().sorted()
-                when {
-                    earlier.isEmpty() -> s(if (complete) R.string.profile_gate_unconfirmed else R.string.profile_gate_incomplete, version)
-                    earlier.size == 1 -> s(if (complete) R.string.profile_gate_superseded
-                        else R.string.profile_gate_superseded_incomplete, version, earlier.single())
-                    else -> s(if (complete) R.string.profile_gate_superseded_many
-                        else R.string.profile_gate_superseded_many_incomplete, version, earlier.joinToString(", "))
-                }
-            }
+    /** The state line, from the form and the last proven read. Never claims «en uso» for anything not stored in use. */
+    private fun stateText(): String {
+        val state = model.evaluated
+        return when {
+            model.busy -> s(R.string.profile_form_saving)
+            model.failure == ProfileFailure.CONFLICT -> s(R.string.profile_status_conflict, ProfileFailure.CONFLICT.code)
+            model.failure != null -> s(R.string.profile_status_failed, model.failure!!.code)
+            model.dirty -> s(R.string.profile_form_dirty)
+            state == null -> s(R.string.profile_form_empty)
+            state.confirmation is VersionConfirmation.Active ->
+                state.gaps.filterIsInstance<CompletenessGap.TimeZoneUnrecognized>().firstOrNull()
+                    ?.let { s(R.string.profile_form_zone_unrecognized, it.id) } ?: s(R.string.profile_form_in_use)
+            state.completeness != ProfileCompleteness.Complete -> s(R.string.profile_form_incomplete)
+            else -> s(R.string.profile_form_not_in_use)
         }
     }
 
-    /** Current state of the latest version and, unless a confirmation is active, every missing item. */
-    private fun gateStatus(parent: LinearLayout, state: ProfileGateState.Evaluated, tag: String) {
-        val confirmed = state.confirmation is VersionConfirmation.Active && state.gaps.isEmpty()
-        if (confirmed) ui.title(parent, gateText(state), tag, 16f) else ui.notice(parent, gateText(state), tag)
-        if (state.confirmation !is VersionConfirmation.Active) gaps(parent, state, "$tag:gaps")
-    }
-
-    private fun gaps(parent: LinearLayout, state: ProfileGateState.Evaluated, tag: String) {
-        if (state.gaps.isEmpty()) return
-        ui.text(parent, s(R.string.profile_gaps_title), tag, bold = true)
+    /** Missing data of the stored settings, one line each; shown while the form has no unsaved changes. */
+    private fun gaps(parent: LinearLayout, tag: String): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+        val state = model.evaluated ?: return@apply
+        if (state.confirmation is VersionConfirmation.Active) return@apply
         state.gaps.forEachIndexed { index, gap ->
-            ui.text(parent, when (gap) {
+            ui.text(this, "• " + when (gap) {
                 CompletenessGap.UnitNotDeclared -> s(R.string.profile_gap_unit)
                 CompletenessGap.TimeZoneNotDeclared -> s(R.string.profile_gap_zone)
                 is CompletenessGap.TimeZoneUnrecognized -> s(R.string.profile_gap_zone_unrecognized, gap.id)
                 is CompletenessGap.ValueNotConfigured -> s(R.string.profile_gap_value,
                     parameterName(gap.parameter), s(R.string.profile_segment_range, minutes(gap.startMinute), minutes(gap.endMinute)))
-            }, "$tag:$index", 14f).setPadding(dp(12), dp(2), 0, dp(2))
-        }
-    }
-
-    /** Explicit, separate actions on the saved version; never inside the editor and never "save and confirm". */
-    private fun confirmationActions(parent: LinearLayout, state: ProfileGateState.Evaluated) {
-        val version = state.latest.version
-        if (state.canConfirm) {
-            ui.primary(parent, s(R.string.profile_review_open, version), "profile:review:open", model.canOpenReview) {
-                model.openReview()
-            }
-            if (model.reviewBlocked) ui.notice(parent, s(R.string.profile_review_blocked), "profile:review:blocked")
-        }
-        val question = model.decision as? ClinicalProfileModel.Decision.Revoke
-        if (question == null) {
-            if (state.canRevoke) {
-                ui.secondary(parent, s(R.string.profile_revoke_open, version), "profile:revoke:open",
-                    !model.busy && model.pending == null) { model.proposeRevoke() }
-            }
-            return
-        }
-        ui.notice(parent, s(R.string.profile_revoke_question, question.version), "profile:revoke:question")
-        if (model.recording != null) ui.text(parent, s(R.string.profile_revoke_recording), "profile:revoke:recording")
-        ui.primary(parent, s(R.string.profile_revoke_confirm), "profile:revoke:confirm",
-            !model.busy && model.undetermined == null) { model.revoke() }
-        ui.secondary(parent, s(R.string.profile_revoke_cancel), "profile:revoke:cancel", !model.busy && model.recording == null) {
-            model.cancelDecision()
+            }, "$tag:$index", 14f)
         }
     }
 
     /** A pending operation whose outcome cannot be proven yet: neither success nor failure is shown. */
     private fun undetermined(parent: LinearLayout) {
         val reason = model.undetermined ?: return
-        val kind = model.pending?.kind ?: return
-        ui.notice(parent, s(if (kind == ConfirmationEventKind.CONFIRM) R.string.profile_review_undetermined
-            else R.string.profile_revoke_undetermined, reason.code), "profile:undetermined")
+        ui.notice(parent, s(R.string.profile_form_use_undetermined, reason.code), "profile:undetermined")
     }
 
-    private fun confirmationNotice(parent: LinearLayout) {
-        val outcome = model.notice ?: return
-        val state = model.evaluated
-        val text = when (outcome) {
-            is ClinicalProfileModel.ConfirmationNotice.Recorded -> when (outcome.kind) {
-                ConfirmationEventKind.CONFIRM -> when {
-                    !outcome.replayed -> s(R.string.profile_notice_confirmed, outcome.version)
-                    // A historical retry is never presented as a new confirmation.
-                    state?.record?.revocationOf(outcome.seq) != null -> s(R.string.profile_notice_confirm_replayed_revoked)
-                    else -> s(R.string.profile_notice_confirm_replayed, outcome.version)
+    /** Outcome of putting the settings in use. A replayed write is the same fact, never a second one. */
+    private fun useNotice(parent: LinearLayout) {
+        when (val outcome = model.notice) {
+            null -> Unit
+            // Only while the stored state proves it: a use recorded earlier and withdrawn since is never shown as current.
+            is ClinicalProfileModel.ConfirmationNotice.Recorded ->
+                if (outcome.kind == ConfirmationEventKind.CONFIRM &&
+                    model.evaluated?.confirmation is VersionConfirmation.Active) {
+                    ui.help(parent, s(R.string.profile_form_saved_in_use), "profile:confirmation:notice")
                 }
-                ConfirmationEventKind.REVOKE -> s(if (outcome.replayed) R.string.profile_notice_revoke_replayed
-                    else R.string.profile_notice_revoked, outcome.version)
-            }
-            is ClinicalProfileModel.ConfirmationNotice.Failed -> failureText(outcome, state)
-        }
-        ui.notice(parent, text, "profile:confirmation:notice")
-        if (outcome is ClinicalProfileModel.ConfirmationNotice.Failed) {
-            ui.help(parent, s(R.string.profile_notice_code, outcome.reason.code), "profile:confirmation:code")
-            if (outcome.reason == ProfileFailure.CONFIRMATION_INCOMPLETE && state != null) gaps(parent, state, "profile:confirmation:gaps")
-        }
-    }
-
-    private fun failureText(notice: ClinicalProfileModel.ConfirmationNotice.Failed, state: ProfileGateState.Evaluated?): String {
-        val confirm = notice.kind == ConfirmationEventKind.CONFIRM
-        val newer = state?.latest?.version?.takeIf { it > notice.version }
-        return when (notice.reason) {
-            ProfileFailure.CONFIRMATION_STALE_VERSION -> when {
-                newer == null -> s(R.string.profile_notice_stale_unknown)
-                confirm -> s(R.string.profile_notice_stale, newer)
-                else -> s(R.string.profile_notice_revoke_stale, newer)
-            }
-            ProfileFailure.CONFIRMATION_STATE_CHANGED -> s(if (confirm) R.string.profile_notice_state_changed
-                else R.string.profile_notice_revoke_state_changed)
-            ProfileFailure.CONFIRMATION_ALREADY_ACTIVE -> s(R.string.profile_notice_already_active, notice.version)
-            ProfileFailure.CONFIRMATION_INCOMPLETE -> s(R.string.profile_notice_incomplete, notice.version)
-            ProfileFailure.CONFIRMATION_NOT_ACTIVE -> s(R.string.profile_notice_not_active)
-            ProfileFailure.CONFIRMATION_OPERATION_MISMATCH -> s(R.string.profile_notice_mismatch)
-            else -> s(if (confirm) R.string.profile_notice_write_failed else R.string.profile_notice_revoke_failed,
-                notice.reason.code)
+            is ClinicalProfileModel.ConfirmationNotice.Failed ->
+                ui.notice(parent, s(R.string.profile_form_use_failed, outcome.reason.code), "profile:confirmation:notice")
         }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Read-only content of one version, shared by the overview, the review and the history
+    // The form
 
-    /**
-     * Every value of [body] grouped in cards. Each parameter shows its day as a bar and one row per segment; nothing is
-     * summarised away. In the review an explicit 0 is highlighted without being judged.
-     */
-    private fun summary(body: ProfileContent, prefix: String, review: Boolean = false) {
-        body.schedules.forEach { schedule -> scheduleCard(body, schedule, prefix, review) }
-
-        val general = ui.card(content, "$prefix:general")
-        ui.title(general, s(R.string.profile_general_title))
-        ui.row(general, s(R.string.profile_unit_label), unitText(body.glucoseUnit), "$prefix:unit")
-        ui.row(general, s(R.string.profile_zone_short), when (val zone = body.timeZone) {
-            Setting.NotConfigured -> s(R.string.profile_not_configured)
-            is Setting.Declared -> zone.value.id
-        }, "$prefix:zone")
-
-        limitCard(body, prefix, R.string.profile_limits_title, "$prefix:limits", ProfileFieldGroup.CALCULATION_LIMITS)
-        limitCard(body, prefix, R.string.profile_action_title, "$prefix:action", ProfileFieldGroup.INSULIN_ACTION) { card ->
-            ui.row(card, s(R.string.profile_action_curve_label), body.insulinCurve?.let(::curveSettingText)
-                ?: s(R.string.profile_action_not_in_schema), "$prefix:action:curve")
+    private fun form(editor: ProfileEditor) {
+        refreshers.clear()
+        val top = ui.card(content, "profile:state")
+        val state = ui.text(top, stateText(), "profile:gate", 16f, bold = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        limitCard(body, prefix, R.string.profile_nutrition_title, "$prefix:nutrition", ProfileFieldGroup.NUTRITION_RULES)
-        limitCard(body, prefix, R.string.profile_stacking_title, "$prefix:stacking", ProfileFieldGroup.STACKING_SAFETY)
-    }
-
-    private fun scheduleCard(body: ProfileContent, schedule: ParameterSchedule, prefix: String, review: Boolean) {
-        val parameter = schedule.parameter
-        val unit = parameter.unitLabel(body.glucoseUnit)
-        val card = ui.card(content, "$prefix:card:${parameter.code}")
-        val header = ui.horizontal(card)
-        TextView(context).apply {
-            text = unit?.let { s(R.string.profile_param_with_unit, parameterName(parameter), it) } ?: parameterName(parameter)
-            tag = "$prefix:param:${parameter.code}"
-            textSize = 17f
-            setTextColor(context.getColor(R.color.primary_text))
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            header.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        val missing = gaps(top, "profile:gate:gaps")
+        useNotice(top)
+        undetermined(top)
+        // A form recreated over a failed read keeps its text, but the cause is shown and the read can be retried.
+        (model.gate as? ProfileGateState.Unreadable)?.let { failed ->
+            ui.notice(top, s(R.string.profile_read_failed, failed.reason.code), "profile:status")
         }
-        TextView(context).apply {
-            text = schedule.singleAllDay?.let { s(R.string.profile_all_day, valueText(it.value, unit)) }
-                ?: s(R.string.profile_segment_count, schedule.segments.size)
-            tag = "$prefix:${parameter.code}"
-            textSize = 14f
-            gravity = Gravity.END
-            setTextColor(context.getColor(R.color.secondary_text))
-            header.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        if (model.gate is ProfileGateState.Unreadable || model.undetermined != null) {
+            ui.secondary(top, s(R.string.profile_retry), "profile:retry", !model.busy && model.recording == null) { model.retry() }
         }
-        dayBar(card, schedule.segments)
-        // A single all-day value is already in the header; the review still lists it to be read and confirmed.
-        if (!review && schedule.singleAllDay != null) return
-        schedule.segments.forEach { segment ->
-            val key = ClinicalProfileModel.valueKey(parameter, SegmentRef.of(segment))
-            val value = segment.value
-            val zero = review && value is ProfileValue.Entered && value.decimal.text == "0"
-            ui.row(card, s(R.string.profile_segment_range, minutes(segment.startMinute), minutes(segment.endMinute)),
-                if (zero) s(R.string.profile_review_zero_value, valueText(value, unit)) else valueText(value, unit),
-                "$prefix:segment:$key", strong = zero)
-        }
-    }
+        model.editFailure?.let { ui.notice(top, s(R.string.profile_edit_failed, it.code), "profile:edit_failure") }
 
-    private fun dayBar(parent: LinearLayout, segments: List<TimeSegment>): DayBarView = DayBarView(context).apply {
-        this.segments = blocks(segments)
-        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
-    }
-
-    private fun blocks(segments: List<TimeSegment>) = segments.map {
-        DayBarView.Block(it.startMinute, it.endMinute, (it.value as? ProfileValue.Entered)?.decimal?.text)
-    }
-
-    private fun limitCard(body: ProfileContent, prefix: String, title: Int, tag: String, group: ProfileFieldGroup,
-                          first: (LinearLayout) -> Unit = {}) {
-        val card = ui.card(content, tag)
-        ui.title(card, s(title))
-        first(card)
-        ProfileLimit.of(group).forEach { limit -> ui.row(card, limitName(limit), limitValue(body, limit), "$prefix:limit:${limit.code}") }
-    }
-
-    /** Version, date, origin, writer and fingerprint: small, at the end, for traceability. */
-    private fun versionMeta(version: ProfileVersion, prefix: String, latest: Boolean): LinearLayout {
-        val card = ui.card(content, "$prefix:meta", R.color.page_background)
-        ui.text(card, s(if (latest) R.string.profile_history_latest else R.string.profile_history_version, version.version),
-            "$prefix:version", 14f, bold = true)
-        ui.help(card, s(R.string.profile_created_at, DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.MEDIUM)
-            .format(Date(version.createdAtEpochMs))), "$prefix:created")
-        ui.help(card, when (version.origin) {
-            ProfileOrigin.RESTORED -> s(R.string.profile_origin_restored, version.restoredFrom!!)
-            else -> version.restoredFrom?.let { s(R.string.profile_origin_manual_from, it) } ?: s(R.string.profile_origin_manual)
-        }, "$prefix:origin")
-        ui.help(card, s(R.string.profile_writer, version.writer), "$prefix:writer")
-        ui.help(card, s(R.string.profile_fingerprint, version.contentSha256.take(16)), "$prefix:sha")
-        return card
-    }
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // Review and confirmation
-
-    /**
-     * Read-only review built from a fresh read: version, short fingerprint, unit, zone and every segment of every
-     * parameter, with explicit zeros highlighted. Confirming sends exactly this version and fingerprint.
-     */
-    private fun review(review: ClinicalProfileModel.Decision.Review) {
-        confirmationNotice(content)
-        val state = model.gate
-        val target = review.target
-        when {
-            state == null || state == ProfileGateState.ReadPending -> {
-                ui.text(content, s(R.string.profile_loading), "profile:review:status")
-                undetermined(content)
+        val saves = mutableListOf<Button>()
+        val discards = mutableListOf<Button>()
+        fun actions(parent: LinearLayout, suffix: String) {
+            saves += ui.primary(parent, s(R.string.profile_form_save), "profile:save$suffix", false) { model.saveAndUse() }
+            discards += ui.secondary(parent, s(R.string.profile_form_discard), "profile:discard$suffix", true) {
+                AlertDialog.Builder(context).setMessage(R.string.profile_discard_question)
+                    .setNegativeButton(R.string.draft_keep, null)
+                    .setPositiveButton(R.string.draft_discard) { _, _ -> model.closeEditor() }.show()
             }
-            state is ProfileGateState.Unreadable -> {
-                ui.notice(content, s(R.string.profile_read_failed, state.reason.code), "profile:review:status")
-                undetermined(content)
-                ui.secondary(content, s(R.string.profile_retry), "profile:review:retry", !model.busy && model.recording == null) {
-                    model.retry()
-                }
-            }
-            state is ProfileGateState.Missing -> ui.text(content, s(R.string.profile_missing), "profile:review:status")
-            state is ProfileGateState.Evaluated && target != null && state.latest.version == target.version -> {
-                val version = state.latest
-                ui.title(content, s(R.string.profile_review_title, version.version), "profile:review:title", 18f)
-                val intro = ui.card(content, "profile:review:intro")
-                ui.text(intro, s(R.string.profile_review_explanation), "profile:review:explanation")
-                gateStatus(intro, state, "profile:review:gate")
-                val sha = version.contentSha256
-                ui.help(intro, s(R.string.profile_review_identity, version.version, DateFormat.getDateTimeInstance(
-                    DateFormat.MEDIUM, DateFormat.SHORT).format(Date(version.createdAtEpochMs)), "${sha.take(4)}…${sha.takeLast(4)}"),
-                    "profile:review:identity")
-                summary(version.content, "profile:review", review = true)
-                val retrying = model.pending != null
-                if (model.recording != null) ui.text(content, s(R.string.profile_review_recording), "profile:review:recording")
-                ui.primary(content, s(R.string.profile_review_confirm, target.version), "profile:review:confirm",
-                    !model.busy && !model.reviewBlocked && model.undetermined == null && (state.canConfirm || retrying)) {
-                    model.confirm()
-                }
-            }
-            else -> ui.text(content, s(R.string.profile_loading), "profile:review:status")
         }
-        ui.secondary(content, s(R.string.profile_review_back), "profile:review:back", !model.busy && model.recording == null) {
-            model.cancelDecision()
+        actions(top, "")
+
+        fun refresh() {
+            state.text = stateText()
+            missing.isVisible = !model.dirty
+            saves.forEach { ui.enable(it, model.canSave || model.canUseStored) }
+            discards.forEach { it.isVisible = model.dirty && !model.busy }
+            refreshers.forEach { it() }
         }
+
+        general(editor, ::refresh)
+        ui.title(content, s(R.string.profile_segments_title), "profile:segments:title", 18f)
+        ui.help(content, s(R.string.profile_segments_help), "profile:segments:help")
+        editor.content.schedules.forEach { schedule -> schedule(editor, schedule, ::refresh) }
+        limits(editor, ::refresh)
+        insulinAction(editor, ::refresh)
+        nutritionRules(editor, ::refresh)
+        stackingSafety(editor, ::refresh)
+        actions(ui.card(content, "profile:actions", R.color.page_background), ":bottom")
+        refresh()
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -412,19 +225,6 @@ internal class ClinicalProfileScreen(
         ProfileLimit.MIN_BOLUS_INTERVAL -> R.string.profile_stacking_min_interval
     })
 
-    /** A version without the field has it "unknown", never "not configured" and never a value from another version. */
-    private fun limitValue(body: ProfileContent, limit: ProfileLimit): String = when (val value = body.limit(limit)) {
-        null -> s(notInSchema(limit))
-        else -> valueText(value, limit.unitLabel)
-    }
-
-    private fun notInSchema(limit: ProfileLimit): Int = when (limit.group) {
-        ProfileFieldGroup.CALCULATION_LIMITS -> R.string.profile_limit_not_in_schema
-        ProfileFieldGroup.INSULIN_ACTION -> R.string.profile_action_not_in_schema
-        ProfileFieldGroup.NUTRITION_RULES -> R.string.profile_nutrition_not_in_schema
-        ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_not_in_schema
-    }
-
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
         InsulinCurveCode.WALSH -> R.string.profile_curve_walsh
         InsulinCurveCode.BILINEAR -> R.string.profile_curve_bilinear
@@ -440,7 +240,7 @@ internal class ClinicalProfileScreen(
 
     private fun valueText(value: ProfileValue, unit: String?): String = when (value) {
         ProfileValue.NotConfigured -> s(R.string.profile_not_configured)
-        // A value is only ever shown with the unit of the version that stores it.
+        // A value is only ever shown with the unit of the settings that store it.
         is ProfileValue.Entered -> unit?.let { s(R.string.profile_value_with_unit, value.decimal.text, it) } ?: value.decimal.text
     }
 
@@ -449,52 +249,13 @@ internal class ClinicalProfileScreen(
         is Setting.Declared -> unit.value.code
     }
 
-    // ---------------------------------------------------------------------------------------------------------------
-    // Editor
+    private fun dayBar(parent: LinearLayout, segments: List<TimeSegment>): DayBarView = DayBarView(context).apply {
+        this.segments = blocks(segments)
+        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
+    }
 
-    private fun editor(editor: ProfileEditor) {
-        ui.title(content, s(R.string.profile_editor_title, editor.nextVersion), "profile:editor:title", 18f)
-        val origin = ui.help(content, "", "profile:editor:origin")
-        fun originText() = editor.restoredFrom?.let {
-            val current = model.editor ?: editor
-            s(if (current.origin == ProfileOrigin.RESTORED) R.string.profile_editor_origin_restored
-                else R.string.profile_editor_origin_manual_from, it)
-        }.orEmpty()
-        origin.text = originText()
-        origin.visibility = if (editor.restoredFrom == null) View.GONE else View.VISIBLE
-        val status = ui.help(content, statusText(), "profile:editor:status").apply {
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        model.editFailure?.let { ui.notice(content, s(R.string.profile_edit_failed, it.code), "profile:edit_failure") }
-
-        var save: Button? = null
-        refreshers.clear()
-        fun refresh() {
-            status.text = statusText()
-            origin.text = originText()
-            save?.let { ui.enable(it, model.canSave) }
-            refreshers.forEach { it() }
-        }
-
-        general(editor, ::refresh)
-        ui.title(content, s(R.string.profile_segments_title), "profile:segments:title", 18f)
-        ui.help(content, s(R.string.profile_segments_help), "profile:segments:help")
-        editor.content.schedules.forEach { schedule -> schedule(editor, schedule, ::refresh) }
-        limits(editor, ::refresh)
-        insulinAction(editor, ::refresh)
-        nutritionRules(editor, ::refresh)
-        stackingSafety(editor, ::refresh)
-
-        save = ui.primary(content, s(R.string.profile_save, editor.nextVersion), "profile:save", model.canSave) { model.save() }
-        ui.secondary(content, s(R.string.profile_discard), "profile:discard", !model.busy) {
-            if (model.dirty) AlertDialog.Builder(context).setMessage(R.string.profile_discard_question)
-                .setNegativeButton(R.string.draft_keep, null)
-                .setPositiveButton(R.string.draft_discard) { _, _ -> model.closeEditor() }.show()
-            else model.closeEditor()
-        }
-        if (model.latest != null) ui.inline(content, s(R.string.profile_history_open), "profile:history", !model.busy) {
-            model.openHistory()
-        }
+    private fun blocks(segments: List<TimeSegment>) = segments.map {
+        DayBarView.Block(it.startMinute, it.endMinute, (it.value as? ProfileValue.Entered)?.decimal?.text)
     }
 
     /** Unit and time zone: they decide how every other value is read, so they come first. */
@@ -934,85 +695,4 @@ internal class ClinicalProfileScreen(
         }
     }
 
-    private fun statusText(): String = when {
-        model.saving -> s(R.string.profile_status_saving)
-        model.failure == ProfileFailure.CONFLICT -> s(R.string.profile_status_conflict, ProfileFailure.CONFLICT.code)
-        model.failure != null -> s(R.string.profile_status_failed, model.failure!!.code)
-        else -> s(R.string.profile_status_unsaved)
-    }
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // History
-
-    private fun history() {
-        when (val state = model.gate) {
-            null, ProfileGateState.ReadPending -> ui.text(content, s(R.string.profile_loading), "profile:history:status")
-            is ProfileGateState.Missing -> ui.text(content, s(R.string.profile_missing), "profile:history:status")
-            is ProfileGateState.Unreadable -> {
-                ui.notice(content, s(R.string.profile_read_failed, state.reason.code), "profile:history:status")
-                ui.secondary(content, s(R.string.profile_retry), "profile:retry", true) { model.retry() }
-            }
-            is ProfileGateState.Evaluated -> {
-                val loaded = state.record.history as ProfileHistory.Loaded
-                ui.title(content, s(R.string.profile_history_title, loaded.versions.size), "profile:history:status", 18f)
-                val status = ui.card(content, "profile:history:status_card")
-                gateStatus(status, state, "profile:history:gate")
-                // Reachable from an open editor: the review action stays visible but blocked while it has changes.
-                if (state.canConfirm) {
-                    ui.primary(status, s(R.string.profile_review_open, state.latest.version), "profile:review:open",
-                        model.canOpenReview) { model.openReview() }
-                    if (model.reviewBlocked) ui.notice(status, s(R.string.profile_review_blocked), "profile:review:blocked")
-                }
-                model.restoreFailure?.let { ui.notice(content, s(R.string.profile_restore_failed, it.code), "profile:restore:failure") }
-                loaded.versions.forEach { version ->
-                    val prefix = "profile:history:${version.version}"
-                    confirmationHistory(versionMeta(version, prefix, version == loaded.latest), state.record, version, loaded.latest)
-                    summary(version.content, prefix)
-                    if (version != loaded.latest) restoreAction(version, loaded.latest, state.record)
-                }
-            }
-        }
-        ui.secondary(content, s(if (model.editor != null) R.string.profile_history_back_editor else R.string.profile_history_close),
-            "profile:history:close", true) { model.closeHistory() }
-    }
-
-    /** Confirmations and revocations of [version] in seq order; dates are device time and only informative. */
-    private fun confirmationHistory(parent: LinearLayout, record: ProfileRecord, version: ProfileVersion, latest: ProfileVersion) {
-        val prefix = "profile:history:${version.version}:event"
-        fun date(event: ConfirmationEvent) =
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(event.recordedAtEpochMs))
-        record.events.filter { it.kind == ConfirmationEventKind.CONFIRM && it.profileVersion == version.version }.forEach { event ->
-            ui.text(parent, s(R.string.profile_history_confirmed, date(event)), "$prefix:${event.seq}", 14f)
-            val revocation = record.revocationOf(event.seq)
-            when {
-                revocation != null -> ui.text(parent, s(R.string.profile_history_revoked, date(revocation)),
-                    "$prefix:${revocation.seq}", 14f)
-                version != latest -> ui.text(parent, s(R.string.profile_history_superseded, latest.version),
-                    "$prefix:${event.seq}:superseded", 14f)
-            }
-        }
-    }
-
-    private fun restoreAction(version: ProfileVersion, latest: ProfileVersion, record: ProfileRecord) {
-        if (model.restoreCandidate != version.version) {
-            ui.secondary(content, s(R.string.profile_history_restore, version.version),
-                "profile:history:${version.version}:restore", true) { model.proposeRestore(version.version) }
-            return
-        }
-        val lines = mutableListOf(s(R.string.profile_restore_question, version.version, latest.version + 1))
-        if (version.content.glucoseUnit != latest.content.glucoseUnit) {
-            lines.add(s(R.string.profile_restore_unit_warning, version.version,
-                unitText(version.content.glucoseUnit), unitText(latest.content.glucoseUnit)))
-        }
-        // A restored version is new and never inherits the confirmation of its source (ADR 0014, C5).
-        if (record.confirmationOf(version.version) is VersionConfirmation.Active) {
-            lines.add(s(R.string.profile_restore_no_inherit, version.version))
-        }
-        val pending = model.dirty
-        if (pending) lines.add(s(R.string.profile_restore_discard_warning))
-        ui.notice(content, lines.joinToString("\n"), "profile:restore:question")
-        ui.primary(content, s(if (pending) R.string.profile_restore_confirm_discard else R.string.profile_restore_confirm,
-            version.version), "profile:restore:confirm", true) { model.confirmRestore() }
-        ui.secondary(content, s(R.string.profile_restore_cancel), "profile:restore:cancel", true) { model.cancelRestore() }
-    }
 }

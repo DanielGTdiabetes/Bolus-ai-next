@@ -168,8 +168,11 @@ class ClinicalProfileUnavailabilityDeviceTest {
         launch().use { scenario ->
             openProfile(scenario)
             shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
+            // E9 through the form: «Guardar» on complete stored settings puts them in use; the block follows the state.
+            await(scenario, "Guardar enabled") { viewOrNull(it, "profile:save")?.isEnabled == true }
+            click(scenario, "profile:save")
+            shows(scenario, policy)
         }
-        confirm()
         launch().use { scenario -> openProfile(scenario); shows(scenario, policy) }
         revoke()
         launch().use { scenario ->
@@ -213,8 +216,8 @@ class ClinicalProfileUnavailabilityDeviceTest {
             openProfile(scenario)
             shows(scenario, rejected)
             scenario.onActivity { activity ->
-                assertNull(viewOrNull(activity, "profile:review:open"))
-                assertNull(viewOrNull(activity, "profile:revoke:open"))
+                // No form opens on an unproven read: nothing to save or put in use, and no state line.
+                assertNull(viewOrNull(activity, "profile:save"))
                 assertNull(viewOrNull(activity, "profile:gate"))
             }
         }
