@@ -343,7 +343,7 @@ class ClinicalProfileConfirmationUiDeviceTest {
             val value = "profile:value:carb_ratio@0-1440"
             assertBlocked({ type(it, value, "11") }, { type(it, value, "10") })
             assertBlocked({ type(it, value, "1.000") }, { type(it, value, "10") })
-            assertBlocked({ view(it, "profile:split:carb_ratio@0-1440").performClick() },
+            assertBlocked({ view(it, "profile:add:carb_ratio").performClick() },
                 { view(it, "profile:panel:cancel").performClick() })
             assertBlocked({ view(it, "profile:unit:mmol_l").performClick() }, { view(it, "profile:unit:mg_dl").performClick() })
         }

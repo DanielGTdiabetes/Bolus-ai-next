@@ -45,7 +45,7 @@ sealed interface TimeInput {
 }
 
 /**
- * Editing operations on one parameter's schedule. Three are structural and one changes a value. None of them can
+ * Editing operations on one parameter's schedule. Four are structural and one changes a value. None of them can
  * leave a gap, an overlap or a disordered schedule, and none normalizes anything the user did not act on.
  */
 sealed interface SegmentOperation {
@@ -66,6 +66,16 @@ sealed interface SegmentOperation {
     /** Moves the boundary shared by [before] and [after]. Values do not move. */
     data class MoveBoundary(override val parameter: ProfileParameter, val before: SegmentRef, val after: SegmentRef,
                             val toMinute: Int) : SegmentOperation {
+        override val structural get() = true
+    }
+
+    /**
+     * Removes [segment]: [absorbedBy], the segment right before or right after it, covers its interval and keeps its
+     * own value. The value of the removed segment is discarded. That is the explicit decision of this operation and
+     * the difference with a merge, which never discards a value. The only segment of a schedule cannot be removed.
+     */
+    data class Remove(override val parameter: ProfileParameter, val segment: SegmentRef, val absorbedBy: SegmentRef) :
+        SegmentOperation {
         override val structural get() = true
     }
 
@@ -127,6 +137,16 @@ fun ProfileContent.edited(operation: SegmentOperation): ProfileEdit {
                 TimeSegment(operation.toMinute, after.endMinute, after.value),
             ) + segments.subList(index + 2, segments.size))
         }
+        is SegmentOperation.Remove -> {
+            val index = indexOf(operation.segment)
+            val neighbour = indexOf(operation.absorbedBy)
+            if (index < 0 || neighbour < 0 || (neighbour != index - 1 && neighbour != index + 1)) {
+                return ProfileEdit.Rejected(ProfileFailure.STALE_SEGMENT)
+            }
+            val first = minOf(index, neighbour)
+            replaced(segments.subList(0, first) + TimeSegment(segments[first].startMinute, segments[first + 1].endMinute,
+                segments[neighbour].value) + segments.subList(first + 2, segments.size))
+        }
         is SegmentOperation.SetValue -> {
             val index = indexOf(operation.segment)
             if (index < 0) return ProfileEdit.Rejected(ProfileFailure.STALE_SEGMENT)
@@ -146,3 +166,13 @@ fun ParameterSchedule.canMergeWithNext(segment: SegmentRef): Boolean {
 }
 
 val ParameterSchedule.canSplit: Boolean get() = segments.size < ProfileTimes.MAX_SEGMENTS_FOR_SPLIT
+
+/** The segment a new one starting at [minute] would be cut from: the one that holds it strictly inside, or null. */
+fun ParameterSchedule.segmentToSplitAt(minute: Int): TimeSegment? =
+    segments.firstOrNull { minute > it.startMinute && minute < it.endMinute }
+
+/** The segment that takes over when [segment] is removed: the one before it, or the next one for the first. */
+fun ParameterSchedule.absorberOf(segment: SegmentRef): TimeSegment? {
+    val index = segments.indexOfFirst { it.startMinute == segment.startMinute && it.endMinute == segment.endMinute }
+    return if (index < 0) null else segments.getOrNull(index - 1) ?: segments.getOrNull(index + 1)
+}

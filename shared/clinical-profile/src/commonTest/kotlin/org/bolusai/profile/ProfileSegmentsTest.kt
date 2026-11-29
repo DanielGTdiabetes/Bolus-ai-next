@@ -120,6 +120,69 @@ class ProfileSegmentsTest {
 
     // Boundaries
 
+    private fun remove(content: ProfileContent, parameter: ProfileParameter, ref: SegmentRef, absorbedBy: SegmentRef) =
+        content.edited(SegmentOperation.Remove(parameter, ref, absorbedBy))
+
+    /** Three segments 0-420 = 10, 420-840 = 8, 840-1440 = 12 in the carb ratio. */
+    private fun three(): ProfileContent {
+        var content = (split(ProfileContent.empty(), ratio, day, 420) as ProfileEdit.Changed).content
+        content = (split(content, ratio, SegmentRef(420, 1440), 840) as ProfileEdit.Changed).content
+        listOf(SegmentRef(0, 420) to "10", SegmentRef(420, 840) to "8", SegmentRef(840, 1440) to "12").forEach { (ref, v) ->
+            content = (set(content, ratio, ref, ProfileValue.Entered(CanonicalDecimal(v))) as ProfileEdit.Changed).content
+        }
+        return content
+    }
+
+    private fun values(content: ProfileContent) = content.schedule(ratio).segments.map {
+        Triple(it.startMinute, it.endMinute, (it.value as? ProfileValue.Entered)?.decimal?.text)
+    }
+
+    @Test fun removingASegmentLetsItsNeighbourCoverItAndDiscardsOnlyTheRemovedValue() {
+        // The middle one goes to the segment before it, which keeps its own value.
+        val middle = (remove(three(), ratio, SegmentRef(420, 840), SegmentRef(0, 420)) as ProfileEdit.Changed).content
+        assertEquals(listOf(Triple(0, 840, "10"), Triple(840, 1440, "12")), values(middle))
+        assertInvariants(middle)
+        // The first one can only go to the next one, which then starts at midnight.
+        val first = (remove(three(), ratio, SegmentRef(0, 420), SegmentRef(420, 840)) as ProfileEdit.Changed).content
+        assertEquals(listOf(Triple(0, 840, "8"), Triple(840, 1440, "12")), values(first))
+        // The last one goes to the one before it.
+        val last = (remove(three(), ratio, SegmentRef(840, 1440), SegmentRef(420, 840)) as ProfileEdit.Changed).content
+        assertEquals(listOf(Triple(0, 420, "10"), Triple(420, 1440, "8")), values(last))
+        // Other parameters are untouched.
+        assertEquals(three().schedule(isf), middle.schedule(isf))
+        // An absorbing segment that is not configured stays not configured: nothing is copied from the removed one.
+        val blank = (set(three(), ratio, SegmentRef(0, 420), ProfileValue.NotConfigured) as ProfileEdit.Changed).content
+        val kept = (remove(blank, ratio, SegmentRef(420, 840), SegmentRef(0, 420)) as ProfileEdit.Changed).content
+        assertEquals(ProfileValue.NotConfigured, kept.schedule(ratio).segments.first().value)
+    }
+
+    @Test fun aSegmentIsOnlyRemovedIntoAnAdjacentOneThatStillExists() {
+        val content = three()
+        val stale = ProfileEdit.Rejected(ProfileFailure.STALE_SEGMENT)
+        // Not adjacent, itself, an interval that does not exist and the only segment of a schedule.
+        assertEquals(stale, remove(content, ratio, SegmentRef(0, 420), SegmentRef(840, 1440)))
+        assertEquals(stale, remove(content, ratio, SegmentRef(420, 840), SegmentRef(420, 840)))
+        assertEquals(stale, remove(content, ratio, SegmentRef(420, 800), SegmentRef(0, 420)))
+        assertEquals(stale, remove(content, ratio, SegmentRef(420, 840), SegmentRef(0, 400)))
+        assertEquals(stale, remove(ProfileContent.empty(), ratio, day, day))
+        // Repeating a removal on the interval that no longer exists changes nothing.
+        val once = (remove(content, ratio, SegmentRef(420, 840), SegmentRef(0, 420)) as ProfileEdit.Changed).content
+        assertEquals(stale, remove(once, ratio, SegmentRef(420, 840), SegmentRef(0, 420)))
+    }
+
+    @Test fun theHelpersNameTheSegmentToCutAndTheOneThatTakesOver() {
+        val schedule = three().schedule(ratio)
+        assertEquals(SegmentRef(420, 840), schedule.segmentToSplitAt(600)?.let(SegmentRef::of))
+        assertEquals(SegmentRef(0, 420), schedule.segmentToSplitAt(1)?.let(SegmentRef::of))
+        // An existing boundary, midnight and the end of the day are not inside any segment.
+        listOf(0, 420, 840, 1440).forEach { assertNull(schedule.segmentToSplitAt(it), "$it") }
+        assertEquals(SegmentRef(420, 840), schedule.absorberOf(SegmentRef(0, 420))?.let(SegmentRef::of))
+        assertEquals(SegmentRef(0, 420), schedule.absorberOf(SegmentRef(420, 840))?.let(SegmentRef::of))
+        assertEquals(SegmentRef(420, 840), schedule.absorberOf(SegmentRef(840, 1440))?.let(SegmentRef::of))
+        assertNull(schedule.absorberOf(SegmentRef(1, 2)))
+        assertNull(ProfileContent.empty().schedule(ratio).absorberOf(day))
+    }
+
     @Test fun movingABoundaryMovesBothSidesAndKeepsValues() {
         val base = content().withSchedule(ratio, segment(0, 360, entered("8")), segment(360, 720, entered("9")),
             segment(720, 1440))
@@ -184,8 +247,9 @@ class ProfileSegmentsTest {
             val index = random.nextInt(segments.size)
             val ref = SegmentRef.of(segments[index])
             val next = segments.getOrNull(index + 1)?.let { SegmentRef.of(it) } ?: SegmentRef(1440, 1441)
-            val operation = when (random.nextInt(4)) {
+            val operation = when (random.nextInt(5)) {
                 0 -> SegmentOperation.Split(parameter, ref, random.nextInt(-2, 1443))
+                3 -> SegmentOperation.Remove(parameter, ref, next)
                 1 -> SegmentOperation.MergeWithNext(parameter, ref, next)
                 2 -> SegmentOperation.MoveBoundary(parameter, ref, next, random.nextInt(-2, 1443))
                 else -> SegmentOperation.SetValue(parameter, ref,
