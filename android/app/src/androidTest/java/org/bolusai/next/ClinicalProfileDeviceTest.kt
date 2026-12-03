@@ -892,8 +892,6 @@ class ClinicalProfileDeviceTest {
             scenario.onActivity { it.findViewById<View>(R.id.bottom_navigation).findViewWithTag<View>("tab:/bolus").performClick() }
             instrumentation.waitForIdleSync()
             scenario.onActivity { activity ->
-                assertFalse(view(activity, "blocked:calculate").isEnabled)
-                assertFalse(view(activity, "blocked:confirm").isEnabled)
                 val views = mutableListOf<View>()
                 fun walk(root: View) {
                     views.add(root)

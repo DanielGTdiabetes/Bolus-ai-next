@@ -139,8 +139,6 @@ class DarkThemeDeviceTest {
                                 for (line in 0 until it.layout.lineCount) assertEquals(0, it.layout.getEllipsisCount(line))
                             }
                             if (destination == Destination.BOLUS) {
-                                assertFalse(panel.findViewWithTag<View>("blocked:calculate").isEnabled)
-                                assertFalse(panel.findViewWithTag<View>("blocked:confirm").isEnabled)
                                 assertEquals(context.getString(R.string.draft_missing),
                                     panel.findViewWithTag<TextView>("selection:fat").text.toString())
                             }

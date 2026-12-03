@@ -112,7 +112,6 @@ class TestCalculationDeviceTest {
                 assertNull(view(it, "test_calc:banner"))
                 assertNull(view(it, "test_calc:warning:${Warnings.TEST_ONLY}"))
                 assertNotNull(view(it, "test_calc:fingerprint"))
-                assertFalse(requireNotNull(view(it, "blocked:confirm")).isEnabled)
             }
             enter(scenario, "carbs", "61")
             scenario.onActivity {

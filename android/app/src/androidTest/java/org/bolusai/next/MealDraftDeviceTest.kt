@@ -165,8 +165,6 @@ class MealDraftDeviceTest {
                         (view(activity, "selection:origin") as TextView).text.toString())
                     assertEquals(context.getString(R.string.meal_selection_pinned),
                         (view(activity, "selection:status") as TextView).text.toString())
-                    assertFalse(view(activity, "blocked:calculate").isEnabled)
-                    assertFalse(view(activity, "blocked:confirm").isEnabled)
                 }
                 scenario.recreate()
                 awaitView(scenario, "selection:carbs", "0")
@@ -220,8 +218,6 @@ class MealDraftDeviceTest {
                     scenario.onActivity {
                         assertNull(viewOrNull(it, "selection:carbs"))
                         assertNull(viewOrNull(it, "selection:clear"))
-                        assertFalse(view(it, "blocked:calculate").isEnabled)
-                        assertFalse(view(it, "blocked:confirm").isEnabled)
                     }
                     scenario.recreate()
                     awaitView(scenario, "selection:status", context.getString(R.string.meal_selection_missing))
@@ -235,8 +231,6 @@ class MealDraftDeviceTest {
                     scenario.onActivity { view(it, "meal:select:clear-ui").performClick() }
                     awaitView(scenario, "selection:carbs", if (obsolete) "nuevo" else "0")
                     scenario.onActivity {
-                        assertFalse(view(it, "blocked:calculate").isEnabled)
-                        assertFalse(view(it, "blocked:confirm").isEnabled)
                     }
                 }
                 SqliteMealRepository(context, name).use {
@@ -270,8 +264,6 @@ class MealDraftDeviceTest {
                 awaitView(scenario, "selection:status", context.getString(R.string.meal_selection_failed, MealFailure.SAVE_FAILED.code))
                 scenario.onActivity {
                     assertNull(viewOrNull(it, "selection:carbs"))
-                    assertFalse(view(it, "blocked:calculate").isEnabled)
-                    assertFalse(view(it, "blocked:confirm").isEnabled)
                 }
                 SqliteMealRepository(context, name).use {
                     assertEquals(MealSelection.Reviewed(record, record), it.readSelection())
@@ -362,8 +354,6 @@ class MealDraftDeviceTest {
                 awaitView(scenario, "selection:status", context.getString(R.string.meal_selection_failed, MealFailure.READ_FAILED.code))
                 scenario.onActivity {
                     assertNull(viewOrNull(it, "selection:carbs"))
-                    assertFalse(view(it, "blocked:calculate").isEnabled)
-                    assertFalse(view(it, "blocked:confirm").isEnabled)
                     view(it, "selection:retry").performClick()
                 }
                 awaitView(scenario, "selection:retry")
@@ -539,8 +529,6 @@ class MealDraftDeviceTest {
                                     for (line in 0 until it.layout.lineCount) assertEquals(0, it.layout.getEllipsisCount(line))
                                 }
                                 if (!editor) {
-                                    assertFalse(panel.findViewWithTag<View>("blocked:calculate").isEnabled)
-                                    assertFalse(panel.findViewWithTag<View>("blocked:confirm").isEnabled)
                                     assertEquals("0", panel.findViewWithTag<TextView>("selection:carbs").text.toString())
                                 }
                                 if (widthDp == 840) {

@@ -145,6 +145,25 @@ similares). La decisión solo cambia la presentación:
 Las reglas de este archivo y de los ADR que pedían esos textos en pantalla
 (§7, ADR 0014 §9.1, ADR 0023 B1 y C5, ADR 0024 §4) se leen con esta decisión.
 
+### Uso en paralelo sin bloqueos de pantalla — 2026-12-03
+
+Decisión del propietario: usa Next y `bolus_ai` a la vez para comparar
+resultados y funciones, y pide ir quitando los bloqueos de las pantallas («ves
+desactivando todos los bloqueos; la intención es ir utilizando las dos en
+paralelo para comparar resultados y funciones»). En consecuencia:
+
+- Bolo no muestra el aviso «Cálculo bloqueado» ni botones desactivados de
+  «Calcular» y «Confirmar»; el cálculo del motor único es «Cálculo del bolo».
+  Una función que aún no existe lo dice como causa real, sin botón bloqueado.
+- No cambian los bloqueos fail-closed por datos ausentes, caducados o
+  inválidos, los códigos estables, lo que se persiste ni el motor
+  (`usableForTreatment` sigue en `false` y las reglas, candidatas).
+- Durante la comparación `bolus_ai` conserva la autoridad de tratamiento y es
+  el único que escribe en Dexcom y Nightscout. Next sigue sin emitir ni
+  sincronizar nada; anotar una dosis o una comida en Next es una nota local.
+- La promoción de Next a autoridad (y el relevo de la escritura externa) sigue
+  exigiendo la autorización expresa del propietario; esta decisión no la da.
+
 ### Ajustes como formulario — 2026-11-29
 
 Decisión del propietario (ADR 0034): toda pantalla editable de Next es un

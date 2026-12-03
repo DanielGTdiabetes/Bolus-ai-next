@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ADR 0024: test calculation in Bolo. It never registers or syncs a treatment by itself. -->
-    <string name="test_calc_title">Cálculo de prueba</string>
+    <string name="test_calc_title">Cálculo del bolo</string>
     <string name="test_calc_carbs_source">Hidratos</string>
     <string name="test_calc_carbs_manual">Introducir a mano</string>
     <string name="test_calc_carbs_meal">Usar la comida seleccionada</string>
@@ -15,9 +15,9 @@
     <string name="test_calc_glucose">Glucosa (mg/dL)</string>
     <string name="test_calc_iob">IOB manual (U). Vacío = desconocido, nunca 0</string>
     <string name="test_calc_limits">Límites del perfil (se editan y confirman en Perfil)</string>
-    <string name="test_calc_run">Calcular prueba</string>
+    <string name="test_calc_run">Calcular bolo</string>
     <string name="test_calc_invalidated">Los datos cambiaron: el resultado anterior se ha descartado</string>
-    <string name="test_calc_total">Total de prueba: %1$s U</string>
+    <string name="test_calc_total">Total: %1$s U</string>
     <string name="test_calc_total_blocked">Total bloqueado</string>
     <string name="test_calc_step_computed">%1$s: %2$s U</string>
     <string name="test_calc_step_blocked">%1$s: bloqueado (%2$s)</string>
