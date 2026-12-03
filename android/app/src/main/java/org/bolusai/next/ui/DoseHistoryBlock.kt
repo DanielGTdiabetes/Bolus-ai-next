@@ -125,6 +125,8 @@ internal class DoseHistoryScreen(
     private val zone: ZoneId,
     /** Canonical units of the current test total, when there is one the user may confirm as administered. */
     private val totalUnits: String?,
+    /** What else is stored when the total is registered (ADR 0037: the meal of the calculation), or null. */
+    private val totalNote: String?,
     private val start: () -> Unit,
     private val note: (String) -> Unit,
     private val registerTotal: (String) -> Unit,
@@ -167,7 +169,10 @@ internal class DoseHistoryScreen(
                     return
                 }
                 label(DoseHistoryText.since(since, zone), "doses:state")
-                totalUnits?.let { units -> button(DoseHistoryText.registerTotal(units), "doses:register_total") { registerTotal(units) } }
+                totalUnits?.let { units ->
+                    button(DoseHistoryText.registerTotal(units), "doses:register_total") { registerTotal(units) }
+                    totalNote?.let { label(it, "doses:register_total_note", 13f, ink = R.color.secondary_text) }
+                }
                 label(DoseHistoryText.UNITS_HINT, size = 13f, ink = R.color.secondary_text)
                 EditText(context).apply {
                     tag = "doses:units"

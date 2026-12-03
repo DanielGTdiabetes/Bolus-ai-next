@@ -522,3 +522,16 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/pages/HistoryPage.jsx` | `HistoryPage`, `fetchTreatments`, estado `stats` | el Historial lee los tratamientos del backend y suma insulina, hidratos, proteína, grasa y fibra del periodo |
 | `frontend/src/pages/HistoryPage.jsx` | `rangeMode` (`7days`, `custom`), `dateFrom`, `dateTo` | el periodo es de 7 días o a medida |
 | `frontend/src/pages/HistoryPage.jsx` | `updateTreatment`, `deleteTreatment`, `addFavorite`, diálogo «Editar Registro» | un registro se puede editar, borrar y guardar como favorito |
+
+## 12. Fuentes del COB — lote 2026-12-03
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0037](adr/0037-meal-log-and-candidate-cob.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/iob.py` | `compute_cob_linear` | cada entrada conserva `gramos × (1 − minutos/240)`; `0` desde la duración; hora futura cuenta entera; total no negativo |
+| `backend/app/services/iob.py` | `compute_cob_from_sources`, `COB_MODEL` (por defecto `linear`), `duration_hours=4.0` | modelo y duración en uso; fuentes (eventos locales, entradas extra, `treatments` de 6 h); orden por hora; fusión de duplicados; sin entradas no hay total |
+| `backend/app/services/iob.py` | `_carbcurves_remaining`, `compute_cob` | variante `carbcurves`, no activa por defecto y no portada |
+| `backend/app/api/bolus.py` | `get_iob`, `cob_total = round(total_cob, 0)` | el COB se entrega en gramos enteros y no entra en el cálculo del bolo |
+| `frontend/src/pages/HomePage.jsx` | `iobData.cob_total ?? 0`, tesela «COB» | Inicio muestra el COB en gramos enteros |

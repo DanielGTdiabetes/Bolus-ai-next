@@ -351,9 +351,26 @@ de insulina por día y de 7 días, anuladas marcadas y el registro del cálculo
 desplegable; anotar y anular siguen en Bolo. Sin esquema ni regla nuevos.
 Legacy `e48c4ab` (`HistoryPage.jsx`, LEGACY_SOURCE_MAP §11). Falta frente a
 Legacy: macronutrientes y notas por registro, periodo a medida, edición y
-«Guardar como favorito». El paso natural siguiente es guardar la comida (hidratos,
-fibra, grasa, proteína) con su hora junto a la dosis anotada: lo necesitan el
-Historial completo, el COB y el pronóstico (LF-015).
+«Guardar como favorito». La comida con su hora y el COB llegaron en la
+entrega siguiente (ADR 0037).
+
+ENTREGA 2026-12-03 — REGISTRO DE COMIDAS Y COB (ADR 0037)
+Decisión del propietario: «el COB debe de estar igual que en bolus_ai»; no
+volver a preguntar qué regla. `engine.cob.CandidateCob`: lineal de 4 h de
+Legacy `e48c4ab` (`compute_cob_linear`), 10 vectores
+(`capture_cob_vectors.py`, reproducidos por verify). Bloquea si el historial no
+cubre 4 h, hay entrada futura o es desconocido; nunca 0 g por ausencia. No se
+portan la fusión de duplicados ni `carbcurves` (el propietario confirmó que
+producción no define `COB_MODEL`: es el lineal por defecto). `shared/meal-log` y
+`meallog/SqliteMealLog` (`meal-log.db` v1): inicio del registro, comida
+(hidratos obligatorios, fibra/grasa/proteína/nombre opcionales y desconocidos
+si faltan) y anulación. `MealActivity` traduce el registro a `CarbHistory` y la
+comida de un cálculo a una nota. Bolo: bloque «Registro de comidas (local)» y
+la comida del cálculo se anota tras su dosis (`m-<id de la dosis>`). Inicio:
+COB en gramos enteros. Historial: comidas por día y totales del periodo, sin
+sumas parciales. El paso siguiente de esta línea es el pronóstico (LF-015),
+que sigue esperando las decisiones del §14 de su informe; fuera de ella,
+entrega dual o extendida.
 
 SIGUIENTE
 - Teléfono: cálculo con perfil real confirmado (P6) y actualización sobre un

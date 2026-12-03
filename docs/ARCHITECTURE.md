@@ -240,8 +240,18 @@ Inicio e Historial leen ese registro en solo lectura
 compone IOB (el del motor único, por `TestCalculation.iob`), último bolo y
 actividad reciente; `HistoryText` lo lista por días con totales exactos. Los
 dos son texto puro en `ui/ActivityBlock.kt`: un registro desconocido nunca se
-muestra como `0` ni como «sin dosis», y el COB queda sin dato porque Next no
-tiene regla de COB.
+muestra como `0` ni como «sin dosis».
+
+## Registro local de comidas y COB (ADR 0037)
+
+`shared/meal-log` es el gemelo del registro de dosis para lo que se come:
+eventos append-only (inicio, comida, anulación), sin dependencias. El adaptador
+Android (`meallog/SqliteMealLog`, `meal-log.db` v1) los guarda con triggers que
+impiden modificar o borrar. `MealActivity` lo traduce a un `CarbHistory`
+explícito y el motor único calcula el COB candidato (`engine.cob.CandidateCob`,
+modelo lineal de 4 h observado en Legacy). El motor no conoce el registro y el
+COB no entra en ninguna dosis. Detalle en el
+[ADR 0037](adr/0037-meal-log-and-candidate-cob.md).
 
 ## Importación de MyFitnessPal (ADR 0032)
 

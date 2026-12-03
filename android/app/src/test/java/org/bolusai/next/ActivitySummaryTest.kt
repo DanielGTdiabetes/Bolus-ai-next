@@ -5,6 +5,11 @@ import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.InMemoryDoseLedger
 import org.bolusai.insulin.LedgerRead
+import org.bolusai.meallog.InMemoryMealLog
+import org.bolusai.meallog.MealHistoryLog
+import org.bolusai.meallog.MealLogRead
+import org.bolusai.meallog.MealNote
+import org.bolusai.next.application.MealActivity
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.ui.HistoryText
 import org.bolusai.next.ui.HistoryView
@@ -51,6 +56,9 @@ class ActivitySummaryTest {
     private var now = at - 5 * hour
     private val ledger = InMemoryDoseLedger()
     private val log = DoseHistoryLog(ledger, { now }, "test/synthetic")
+    private val mealStore = InMemoryMealLog()
+    private val mealLog = MealHistoryLog(mealStore, { now }, "test/synthetic")
+    private val mealsNotStarted = "COB: registro de comidas sin empezar; se empieza en Bolo"
 
     private fun entered(text: String) = ProfileValue.Entered(CanonicalDecimal(text))
 
@@ -74,9 +82,10 @@ class ActivitySummaryTest {
             TimeZoneRules { true })
     }
 
-    private fun home(doses: LedgerRead? = log.read(), profile: ProfileGateState? = profile(), atMs: Long = at): HomeSummary =
+    private fun home(doses: LedgerRead? = log.read(), profile: ProfileGateState? = profile(), atMs: Long = at,
+                     meals: MealLogRead? = mealStore.read()): HomeSummary =
         HomeSummaryText.compose(atMs, TestCalculation.iob(atMs, profile, doses), TestCalculation.lastBolus(atMs, doses), doses,
-            zone)
+            MealActivity.cob(atMs, meals), meals, zone)
 
     @Test fun anUnknownLedgerIsNeverShownAsZeroOrAsNoDoses() {
         for (doses in listOf(null, LedgerRead.Failed("dose_ledger.read_failed"), log.read())) {
@@ -88,7 +97,7 @@ class ActivitySummaryTest {
             assertFalse(summary.recentEmpty == HomeSummaryText.NO_RECENT)
             assertFalse((summary.notes + summary.recentEmpty).any { "0 U" in it })
         }
-        assertEquals(listOf("IOB y Último bolo: leyendo los datos", "COB: ${HomeSummaryText.COB_CAUSE}"), home(null).notes)
+        assertEquals(listOf("IOB y Último bolo: leyendo los datos", mealsNotStarted), home(null).notes)
         val failed = home(LedgerRead.Failed("dose_ledger.read_failed"))
         assertEquals("IOB y Último bolo: registro de dosis no disponible (dose_ledger.read_failed)", failed.notes.first())
         assertEquals("Registro de dosis no disponible (dose_ledger.read_failed)", failed.recentEmpty)
@@ -107,8 +116,8 @@ class ActivitySummaryTest {
         assertNull(summary.iob.detail)
         assertEquals("2 U", summary.lastBolus.value)
         assertEquals("hace 2 h 0 min", summary.lastBolus.detail)
-        // Only the COB has no value: Next has no rule for it.
-        assertEquals(listOf("COB: ${HomeSummaryText.COB_CAUSE}"), summary.notes)
+        // Only the COB has no value: its own log is not started.
+        assertEquals(listOf(mealsNotStarted), summary.notes)
         assertEquals(listOf("12/10 08:30 · 2 U · anotada a mano", "12/10 07:30 · 1,5 U · anotada a mano"), summary.recent)
         // A voided dose is neither on board nor the last bolus.
         now = at - hour
@@ -161,14 +170,18 @@ class ActivitySummaryTest {
     }
 
     private fun loaded(limit: Int = HistoryText.PAGE, atMs: Long = at) =
-        HistoryText.view(log.read(), zone, atMs, limit) as HistoryView.Loaded
+        HistoryText.view(log.read(), mealStore.read(), zone, atMs, limit) as HistoryView.Loaded
 
     @Test fun anUnknownHistoryIsNotAnEmptyHistory() {
         assertEquals(HistoryView.Unavailable("Historial no disponible (dose_ledger.read_pending)"),
-            HistoryText.view(null, zone, at, HistoryText.PAGE))
+            HistoryText.view(null, mealStore.read(), zone, at, HistoryText.PAGE))
         assertEquals(HistoryView.Unavailable("Historial no disponible (dose_ledger.read_failed)"),
-            HistoryText.view(LedgerRead.Failed("dose_ledger.read_failed"), zone, at, HistoryText.PAGE))
-        assertEquals(HistoryView.NotStarted, HistoryText.view(log.read(), zone, at, HistoryText.PAGE))
+            HistoryText.view(LedgerRead.Failed("dose_ledger.read_failed"), mealStore.read(), zone, at, HistoryText.PAGE))
+        assertEquals(HistoryView.NotStarted, HistoryText.view(log.read(), mealStore.read(), zone, at, HistoryText.PAGE))
+        // An unknown meal log is not a log that was never started.
+        val unknownMeals = HistoryText.view(log.read(), null, zone, at, HistoryText.PAGE) as HistoryView.Loaded
+        assertEquals(HistoryText.DOSES_NOT_STARTED, unknownMeals.since)
+        assertEquals("Comidas no disponibles (meal_log.read_pending)", unknownMeals.meals)
         log.startTracking("t1")
         val empty = loaded()
         assertEquals(0, empty.total)
@@ -176,6 +189,7 @@ class ActivitySummaryTest {
         assertEquals("Registro completo declarado desde 12/10 05:30", empty.since)
         // Five hours of ledger are not seven days.
         assertEquals("Desde el inicio del registro: 0 U en 0 dosis", empty.period)
+        assertEquals(HistoryText.MEALS_NOT_STARTED, empty.meals)
     }
 
     @Test fun dosesAreListedByDayNewestFirstAndVoidedOnesNeverCount() {
@@ -217,5 +231,84 @@ class ActivitySummaryTest {
         // Totals are exact decimal sums.
         assertEquals("3,75", HistoryText.total((log.read() as LedgerRead.Available).state.doses.takeLast(1) +
             (log.read() as LedgerRead.Available).state.doses.take(1) + (log.read() as LedgerRead.Available).state.voided))
+    }
+
+    /** ADR 0037: the COB of Inicio is the engine value from the meal log, in whole grams as Legacy shows it. */
+    @Test fun theCobIsTheEngineValueAndAnUnknownMealLogIsNeverZero() {
+        for (meals in listOf(null, MealLogRead.Failed("meal_log.read_failed"), mealStore.read())) {
+            assertEquals(HomeSummaryText.NO_DATA, home(meals = meals).cob.value)
+        }
+        assertTrue("COB: leyendo los datos" in home(meals = null).notes)
+        assertTrue("COB: registro de comidas no disponible (meal_log.read_failed)" in
+            home(meals = MealLogRead.Failed("meal_log.read_failed")).notes)
+        now = at - hour
+        mealLog.startTracking("t1")
+        assertTrue("COB: el registro de comidas aún no cubre las últimas 4 horas" in home().notes)
+
+        val covering = InMemoryMealLog()
+        var clock = at - 5 * hour
+        val notes = MealHistoryLog(covering, { clock }, "test/synthetic")
+        notes.startTracking("t1")
+        assertEquals("0 g", home(meals = covering.read()).cob.value)
+        // 60 g ninety minutes ago leave 37.5 g: shown as 38 g (half to even), and a later meal adds to it.
+        clock = at - 90 * 60_000
+        notes.noteMeal("m1", MealNote("60", name = "Arroz"))
+        assertEquals("38 g", home(meals = covering.read()).cob.value)
+        // A meal stated without carbohydrates is in the log and adds nothing.
+        clock = at - 30 * 60_000
+        notes.noteMeal("m2", MealNote("0", proteinText = "30"))
+        val summary = home(meals = covering.read())
+        assertEquals("38 g", summary.cob.value)
+        assertFalse(summary.notes.any { it.startsWith("COB") })
+        assertEquals(listOf("12/10 10:00 · 0 g HC · proteína 30 g", "12/10 09:00 · 60 g HC · Arroz"), summary.recent)
+        // 10 g three hours ago leave 2.5 g, shown as 2 g.
+        val half = InMemoryMealLog()
+        clock = at - 5 * hour
+        MealHistoryLog(half, { clock }, "test/synthetic").also { it.startTracking("t1"); clock = at - 3 * hour; it.noteMeal("m1", MealNote("10")) }
+        assertEquals("2 g", home(meals = half.read()).cob.value)
+        // A meal after the instant shown gives no value.
+        clock = at + 60_000
+        notes.noteMeal("m3", MealNote("15"))
+        val future = home(meals = covering.read())
+        assertEquals(HomeSummaryText.NO_DATA, future.cob.value)
+        assertTrue(future.notes.any { "cob.history.future_entry" in it })
+    }
+
+    @Test fun theMealOfACalculationIsNotedOnlyWithKnownCarbohydrates() {
+        fun request(carbs: String, fiber: String = "") = TestCalculation.request(at, profile(), null, null,
+            org.bolusai.next.application.TestCalculationForm(carbs = carbs, fiber = fiber, fat = "10"), log.read())
+        assertEquals(MealNote("45.5", null, "10", null, "Lentejas"), MealActivity.note(request("45.5"), " Lentejas "))
+        assertEquals(MealNote("45", "6", "10", null, null), MealActivity.note(request("45", "6"), " "))
+        // No carbohydrates known, or none declared: there is no meal to note.
+        assertNull(MealActivity.note(request(""), "Lentejas"))
+        assertNull(MealActivity.note(request("0"), "Lentejas"))
+    }
+
+    @Test fun historialListsMealsWithDosesAndNeverShowsAPartialNutrientTotal() {
+        now = at - 10 * day
+        log.startTracking("t1")
+        mealLog.startTracking("t1")
+        now = at - 3 * hour
+        log.noteDose("d1", "3", DoseOrigin.USER_NOTE, null)
+        mealLog.noteMeal("m1", MealNote("45.5", fiberText = "6", name = "Lentejas"), "d1")
+        now = at - 90 * 60_000
+        mealLog.noteMeal("m2", MealNote("20", "2", "10", "5"))
+        now = at - 80 * 60_000
+        mealLog.noteMeal("m3", MealNote("99"))
+        now = at - 70 * 60_000
+        mealLog.voidMeal("v1", "m3")
+
+        val view = loaded()
+        assertEquals("Últimos 7 días: 65,5 g HC en 2 comidas · fibra 8 g · grasa sin dato en alguna comida · " +
+            "proteína sin dato en alguna comida", view.meals)
+        assertEquals(listOf("Hoy · 1 dosis · 3 U · 65,5 g HC"), view.days.map { it.header })
+        assertEquals(listOf("09:10 · Comida · 99 g HC · anulada",
+            "09:00 · Comida · 20 g HC · fibra 2 g · grasa 10 g · proteína 5 g",
+            "07:30 · 3 U · anotada a mano", "07:30 · Comida · 45,5 g HC · fibra 6 g · Lentejas"),
+            view.days.single().entries.map { it.line })
+        assertEquals(listOf(true, false, false, false), view.days.single().entries.map { it.voided })
+        assertEquals(4, view.total)
+        // The same log gives the COB of Inicio: 45.5 g at 180 min leave 11.375 g and 20 g at 90 min leave 12.5 g.
+        assertEquals("24 g", home().cob.value)
     }
 }

@@ -48,6 +48,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/iob/CandidateIob.kt",
     ),
     (
+        "capture_cob_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/cob/CandidateCobLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/cob/CandidateCob.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,

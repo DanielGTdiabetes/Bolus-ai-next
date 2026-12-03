@@ -961,6 +961,20 @@ LF-029 (Legacy `e48c4ab`). Frente al Historial de Legacy faltan los
 macronutrientes por registro, el periodo a medida, la edición y «Guardar como
 favorito»: dependen de guardar la comida con su hora junto a la dosis.
 
+### Entrega de registro de comidas y COB — 2026-12-03
+
+[ADR 0037](adr/0037-meal-log-and-candidate-cob.md). Decisión del propietario
+de ese día: el COB de Next es el de `bolus_ai`. Modelo lineal de 4 h de Legacy
+`e48c4ab` en el motor único (`engine.cob.CandidateCob`), con paridad exacta en
+10 vectores capturados y bloqueo si el historial no cubre las 4 h, tiene una
+entrada futura o es desconocido. Módulo común `shared/meal-log` y `meal-log.db`
+v1: comidas con su hora, append-only, con nutrientes desconocidos como
+desconocidos. En Bolo se empieza el registro, se anota una comida sin bolo y la
+comida de un cálculo se anota con su dosis. Inicio muestra el COB; Historial,
+las comidas y sus totales. No portados: fusión de duplicados entre fuentes y
+`carbcurves` (el propietario confirmó que producción usa el lineal por
+defecto).
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como
