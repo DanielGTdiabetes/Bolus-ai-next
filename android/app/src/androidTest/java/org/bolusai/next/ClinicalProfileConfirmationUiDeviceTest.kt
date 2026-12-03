@@ -780,8 +780,6 @@ class ClinicalProfileConfirmationUiDeviceTest {
                     .findViewWithTag<View>("test_calc:limits"))
                 assertFalse(descendants(activity.findViewById(R.id.screen_content))
                     .any { (it.tag as? String)?.startsWith("profile:") == true })
-                assertFalse(view(activity, "blocked:calculate").isEnabled)
-                assertFalse(view(activity, "blocked:confirm").isEnabled)
             }
         }
         // Bolo reads the profile only for its blocking details (ADR 0017) and never writes to it.

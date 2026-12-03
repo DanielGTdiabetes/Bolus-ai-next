@@ -120,7 +120,7 @@ class DexcomLogDiagnosticsDeviceTest {
     @Test fun onlyDiagnosticsReadsTheLogAndEachEntryReadsAgain() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click(scenario, "tab:/bolus")
-            await(scenario, "Bolo") { viewOrNull(it, "blocked:calculate") != null }
+            await(scenario, "Bolo") { viewOrNull(it, "test_calc:run") != null }
             assertEquals(0, reads.get())
             openDiagnostics(scenario)
             await(scenario, "first read") { reads.get() == 1 && lines(it).text.contains("dexcom_log.messages=0") }

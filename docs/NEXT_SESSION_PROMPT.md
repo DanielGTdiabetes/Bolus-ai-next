@@ -372,6 +372,17 @@ sumas parciales. El paso siguiente de esta línea es el pronóstico (LF-015),
 que sigue esperando las decisiones del §14 de su informe; fuera de ella,
 entrega dual o extendida.
 
+USO EN PARALELO SIN BLOQUEOS DE PANTALLA — DECISIÓN DEL PROPIETARIO 2026-12-03
+«Ves desactivando todos los bloqueos; la intención es ir utilizando las dos en
+paralelo para comparar resultados y funciones». Bolo ya no muestra «Cálculo
+bloqueado» ni los botones desactivados «Calcular bolo»/«Confirmar y registrar»
+(etiquetas `blocked:calculate` y `blocked:confirm` retiradas); el cálculo se
+llama «Cálculo del bolo» y una dosis anotada desde él es «calculada». No cambian
+los bloqueos fail-closed, los códigos, el motor ni `usableForTreatment`.
+`bolus_ai` sigue siendo el único que escribe en Dexcom y Nightscout; el relevo
+exige autorización expresa. Regla en AGENTS.md §3. No volver a añadir botones
+bloqueados ni rótulos «de prueba» a las pantallas.
+
 SIGUIENTE
 - Teléfono: cálculo con perfil real confirmado (P6) y actualización sobre un
   perfil v2 real existente (P7 de la validación de límites). B1 tiene evidencia
