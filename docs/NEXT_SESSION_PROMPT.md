@@ -292,6 +292,20 @@ decida lo del §14 del informe (modelo aceptado, ajustes uno a uno, curva de
 absorción, regla de COB, registro de comidas con hora, incertidumbre, cuándo no
 se dibuja). No portar literales de esa auditoría por semejanza.
 
+REVISIÓN CRÍTICA DEL PRONÓSTICO (LF-015) — 2026-12-03
+Solo lectura, Legacy `e48c4ab8` (main sin cambios desde la auditoría):
+docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md. Explica con números
+dónde la curva de bolus_ai engaña (bolo exacto que predice hipo según la curva
+de insulina, bolo dividido contado dos o tres veces desde la nota, amortiguación
+«anti-pánico» por comidas ya terminadas, multiplicador de sensibilidad doble,
+hidratos inventados, recorte a 20/600, glucosa antigua) y termina en una hoja de
+11 decisiones con la recomendación del agente (núcleo solo, sin parches; curva
+de hidratos elegida midiendo). Casos sintéticos reproducibles con
+`scripts/legacy-vectors/forecast_review_cases.py`. Pendiente del propietario:
+las decisiones del §8 y autorizar la medición contra su historial real (solo
+`SELECT`, solo agregados). NO hay motor de pronóstico en Next y no se escribe
+hasta que decida.
+
 ENTREGA 2026-11-28 — TECHO DE IOB Y AVISO DE APILAMIENTO (ADR 0033)
 Legacy `bcac891`, pasos 4b y 4c de `_calculate_core`, en el motor
 `0.7.0-candidate`, conjunto v4, códec v5, con 28 vectores
