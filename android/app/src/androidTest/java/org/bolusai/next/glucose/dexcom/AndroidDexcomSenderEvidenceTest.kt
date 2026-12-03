@@ -100,7 +100,11 @@ class AndroidDexcomSenderEvidenceTest {
             ),
         )
         // ADR 0022: the only receiver is the Dexcom one, declared disabled; DexcomG7ReceiverDeviceTest covers it.
-        assertEquals(listOf(DexcomG7Receiver::class.java.name to false), info.receivers.orEmpty().map { it.name to it.enabled })
+        // ADR 0038: the reminder of a dual plan takes Next's own alarm; it is no glucose path and is not exported.
+        val reminder = org.bolusai.next.doses.DualReminderReceiver::class.java.name
+        assertEquals(listOf(DexcomG7Receiver::class.java.name to false),
+            info.receivers.orEmpty().filter { it.name != reminder }.map { it.name to it.enabled })
+        assertEquals(listOf(false), info.receivers.orEmpty().filter { it.name == reminder }.map { it.exported })
         // ADR 0032: INTERNET exists for the MyFitnessPal link alone. ADR 0035: POST_NOTIFICATIONS for its local review
         // notice. No other Android permission is declared.
         // Android 17 adds ACCESS_LOCAL_NETWORK by itself to an app with INTERNET that targets an earlier release; the
