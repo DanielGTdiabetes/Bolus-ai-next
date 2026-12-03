@@ -41,6 +41,13 @@
     <string name="profile_stacking_not_in_schema_notice">La versión de partida no tiene techo de IOB ni intervalo entre bolos: siguen desconocidos hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
     <string name="profile_stacking_max_iob">Techo de IOB</string>
     <string name="profile_stacking_min_interval">Intervalo mínimo entre bolos</string>
+    <string name="profile_dual_title">Bolo dual</string>
+    <string name="profile_dual_explanation">Reparte el bolo en una dosis ahora y otra después. Activado por defecto: 1 = sí, 0 = no. Porcentaje ahora: entre 10 y 90. Minutos hasta la segunda dosis: entre 15 y 360. Vacío: Bolo no puede repartir y lo dice.</string>
+    <string name="profile_dual_not_in_schema_notice">Los ajustes guardados no tienen bolo dual: sigue desconocido hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
+    <string name="profile_dual_default">Bolo dual activado por defecto</string>
+    <string name="profile_dual_percent_now">Porcentaje ahora</string>
+    <string name="profile_dual_after">Minutos hasta la segunda dosis</string>
+    <string name="profile_dual_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual)</string>
     <string name="profile_stacking_preview_unknown">Se guardará: desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
     <string name="profile_nutrition_title">Fibra y grasa/proteína (Warsaw)</string>
     <string name="profile_nutrition_explanation">Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína pasan a hidratos equivalentes con el factor simple, o con el dual a partir del umbral de kcal. Factor 0 = regla desactivada; vacío bloquea la comida que la necesite.</string>
