@@ -972,8 +972,8 @@ v1: comidas con su hora, append-only, con nutrientes desconocidos como
 desconocidos. En Bolo se empieza el registro, se anota una comida sin bolo y la
 comida de un cálculo se anota con su dosis. Inicio muestra el COB; Historial,
 las comidas y sus totales. No portados: fusión de duplicados entre fuentes y
-`carbcurves`. Pendiente de confirmar con el propietario que producción no
-define `COB_MODEL`.
+`carbcurves` (el propietario confirmó que producción usa el lineal por
+defecto).
 
 ### Secuencia de capacidades
 

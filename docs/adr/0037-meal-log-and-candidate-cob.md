@@ -59,9 +59,9 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`
    - Historial ilegible, sin leer o sin empezar: sin dato, nunca `0 g`.
    - No se porta la fusión de duplicados: en Next hay un solo registro con
      identidad por anotación, no varias fuentes que se pisan.
-   - `carbcurves` no se porta: no es el modelo en uso según el repositorio. Si
-     la producción real tuviera `COB_MODEL=carbcurves`, hace falta decisión
-     nueva (pendiente de confirmar por el propietario; no bloquea).
+   - `carbcurves` no se porta: no es el modelo en uso. El propietario confirmó
+     el 2026-12-03 que no definió `COB_MODEL` en producción («no toqué
+     COB_MODEL, es el lineal por defecto»).
 3. **Registro local de comidas.** Módulo común `shared/meal-log` sin
    dependencias, a imagen del registro de dosis: eventos append-only (inicio
    del registro, comida, anulación), clave de idempotencia, hora del reloj

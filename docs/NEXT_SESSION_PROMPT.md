@@ -360,8 +360,8 @@ volver a preguntar qué regla. `engine.cob.CandidateCob`: lineal de 4 h de
 Legacy `e48c4ab` (`compute_cob_linear`), 10 vectores
 (`capture_cob_vectors.py`, reproducidos por verify). Bloquea si el historial no
 cubre 4 h, hay entrada futura o es desconocido; nunca 0 g por ausencia. No se
-portan la fusión de duplicados ni `carbcurves` (`COB_MODEL` no aparece en el
-repositorio; falta confirmar que producción no lo define). `shared/meal-log` y
+portan la fusión de duplicados ni `carbcurves` (el propietario confirmó que
+producción no define `COB_MODEL`: es el lineal por defecto). `shared/meal-log` y
 `meallog/SqliteMealLog` (`meal-log.db` v1): inicio del registro, comida
 (hidratos obligatorios, fibra/grasa/proteína/nombre opcionales y desconocidos
 si faltan) y anulación. `MealActivity` traduce el registro a `CarbHistory` y la
