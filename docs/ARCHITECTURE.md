@@ -253,6 +253,16 @@ modelo lineal de 4 h observado en Legacy). El motor no conoce el registro y el
 COB no entra en ninguna dosis. Detalle en el
 [ADR 0037](adr/0037-meal-log-and-candidate-cob.md).
 
+## Bolo dual (ADR 0038)
+
+El motor devuelve cómo se entrega el total (`CandidateResult.delivery`) y
+`DualSplit` el reparto por porcentaje del plan; `DualDelivery` elige entre
+ambos como la web de Legacy. El plan de la segunda dosis vive en
+`shared/insulin-history` (`DualPlan.kt`) y en `doses/SqliteDualPlans`
+(`dual-plans.db` v1, append-only). `DualReminder` avisa a su hora con una
+alarma del sistema y una notificación local. La dosis prevista no es insulina
+puesta: no entra en el IOB hasta que se anota en el registro de dosis.
+
 ## Importación de MyFitnessPal (ADR 0032)
 
 `shared/mfp-import` es un módulo común sin dependencias que interpreta el texto

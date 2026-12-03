@@ -535,3 +535,20 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/services/iob.py` | `_carbcurves_remaining`, `compute_cob` | variante `carbcurves`, no activa por defecto y no portada |
 | `backend/app/api/bolus.py` | `get_iob`, `cob_total = round(total_cob, 0)` | el COB se entrega en gramos enteros y no entra en el cálculo del bolo |
 | `frontend/src/pages/HomePage.jsx` | `iobData.cob_total ?? 0`, tesela «COB» | Inicio muestra el COB en gramos enteros |
+
+## 13. Fuentes del bolo dual — lote 2026-12-03
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0038](adr/0038-dual-delivery-and-second-dose-plan.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/bolus_engine.py` | `_calculate_core`: `dual_bolus_enabled`, `upfront_u`, `later_u`, `duration_min` | el reparto se decide tras reglas y límites, no cambia el total, 240 min para la parte de Warsaw, recorte del bolo máximo |
+| `backend/app/services/bolus_split.py` | `create_plan` (modo `dual`), `round_to_step`, `recalc_second` | reparto por porcentaje redondeado al paso; «recalcular» es un cálculo nuevo que no incluye lo planificado |
+| `backend/app/models/bolus_split.py`; `backend/app/models/settings.py` | `DualSplit`, `DualBolusConfig` | campos, valores por defecto y límites (10–90 %, 15–360 min) |
+| `backend/app/api/bolus.py` | `/plan`, `/active-plans`, `/recalc-second`, `ActivePlan` | plan activo del servidor y su esquema |
+| `frontend/src/lib/api.ts`; `frontend/src/hooks/useBolusCalculator.js` | cálculo con plan dual | la web usa el plan por porcentaje con hidratos y total mayores que cero, y el reparto del motor en otro caso; registra solo la dosis inmediata |
+| `frontend/src/modules/core/store.js`; `frontend/src/lib/dualPlan.js` | `getDualPlan`, `getDualPlanTiming`, `buildPersistentDualPlan` | un plan local, caducidad de 6 h, cuenta atrás |
+| `frontend/src/pages/HomePage.jsx`; `frontend/src/pages/BolusPage.jsx` | panel de la segunda dosis; auto-activación | poner, cancelar y recalcular; grasa ≥ 15 g o proteína ≥ 20 g |
+| `backend/app/bot/proactive.py`; `backend/app/bot/service.py` | `check_active_plans`, `accept_manual`, `accept_dual` | aviso «Es hora de la segunda dosis» y sus botones |
+| `backend/app/services/iob.py` | tratamiento con `duration` | la parte pendiente no cuenta en el IOB hasta registrarse |

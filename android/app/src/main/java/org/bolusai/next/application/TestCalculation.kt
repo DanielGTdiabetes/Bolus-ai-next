@@ -99,6 +99,8 @@ internal data class TestCalculationForm(
     val glucoseEnteredAtEpochMs: Long? = null,
     val iobChoice: IobChoice = IobChoice.MANUAL,
     val iobUnits: String = "",
+    /** Dual delivery (ADR 0038). Null follows the profile default and the meal; the user's choice overrides both. */
+    val dual: Boolean? = null,
 )
 
 /**
@@ -116,7 +118,21 @@ internal object TestCalculation {
         dexcom: LatestReadingPresentation?,
         form: TestCalculationForm,
         doses: LedgerRead? = null,
-    ): CandidateRequest = CandidateRequest(
+    ): CandidateRequest {
+        val nutrition = when (form.carbsChoice) {
+            CarbsChoice.MANUAL -> MealNutrition(quantity(form.fiber, "meal.fiber"), quantity(form.fat, "meal.fat"),
+                quantity(form.protein, "meal.protein"))
+            CarbsChoice.MEAL_SELECTION -> mealNutrition(meal)
+        }
+        return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition)
+    }
+
+    /** Whether the calculation runs with dual delivery: the choice of the form, or what Bolo preselects (ADR 0038). */
+    fun dual(profile: ProfileGateState?, form: TestCalculationForm, nutrition: MealNutrition): Boolean =
+        form.dual ?: DualDelivery.preselected(DualDelivery.settings(profile), nutrition)
+
+    private fun request(atEpochMs: Long, profile: ProfileGateState?, meal: MealSelection?, dexcom: LatestReadingPresentation?,
+                        form: TestCalculationForm, doses: LedgerRead?, nutrition: MealNutrition): CandidateRequest = CandidateRequest(
         calculationAtEpochMs = atEpochMs,
         localMinuteOfDay = localMinute(profile, atEpochMs),
         profile = profile(profile),
@@ -132,14 +148,11 @@ internal object TestCalculation {
             IobChoice.MANUAL -> quantity(form.iobUnits, "iob.manual", absent = "iob.unknown").map { IobValue(it) }
             IobChoice.DOSE_HISTORY -> iob(atEpochMs, profile, doses).asCandidateInput()
         },
-        nutrition = when (form.carbsChoice) {
-            CarbsChoice.MANUAL -> MealNutrition(quantity(form.fiber, "meal.fiber"), quantity(form.fat, "meal.fat"),
-                quantity(form.protein, "meal.protein"))
-            CarbsChoice.MEAL_SELECTION -> mealNutrition(meal)
-        },
+        nutrition = nutrition,
         warsawStrategy = form.warsawStrategy,
         exercise = exercise(form),
         lastBolus = lastBolus(atEpochMs, doses),
+        dualDelivery = dual(profile, form, nutrition),
     )
 
     /**

@@ -82,6 +82,18 @@ import org.bolusai.next.ui.HistoryText
 import org.bolusai.next.ui.HomeSummary
 import org.bolusai.next.ui.HomeSummaryText
 import org.bolusai.next.ui.MealLogModel
+import org.bolusai.next.ui.DualPlanModel
+import org.bolusai.next.ui.DualText
+import org.bolusai.next.ui.SecondDoseScreen
+import org.bolusai.next.application.BolusDelivery
+import org.bolusai.next.application.DualDelivery
+import org.bolusai.next.doses.ClosableDualPlans
+import org.bolusai.next.doses.DualPlanStorageGuard
+import org.bolusai.next.doses.DualReminder
+import org.bolusai.next.doses.SqliteDualPlans
+import org.bolusai.next.doses.UnavailableDualPlans
+import org.bolusai.insulin.DualPlanEvent
+import org.bolusai.insulin.DualPlanOutcome
 import org.bolusai.next.ui.MealLogScreen
 import org.bolusai.next.ui.MealLogText
 import org.bolusai.next.application.MealActivity
@@ -145,6 +157,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var testCalculation: TestCalculationModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
+    private lateinit var dualPlans: DualPlanModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036): entries shown and stored calculations unfolded. Not saved; reset on leaving the screen. */
     private var historyShown = HistoryText.PAGE
@@ -229,6 +242,11 @@ class MainActivity : ComponentActivity() {
                 return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) as T
             }
         })[MealLogModel::class.java]
+        dualPlans = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                DualPlanModel(dualPlanStore(applicationContext)) as T
+        })[DualPlanModel::class.java]
         mfp = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -238,7 +256,7 @@ class MainActivity : ComponentActivity() {
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp, ::renderHistory)
+            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -269,6 +287,8 @@ class MainActivity : ComponentActivity() {
      */
     private fun openFromNotice(intent: Intent?) {
         when (intent?.action) {
+            // ADR 0038: the reminder of a second dose only opens Inicio, where the plan is shown.
+            DualReminder.ACTION_OPEN_HOME -> open(Destination.HOME)
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -316,6 +336,7 @@ class MainActivity : ComponentActivity() {
         if (showsDoseSummary(navigation.current)) {
             doseHistory.load()
             mealLog.load()
+            loadDualPlans()
             if (navigation.current == Destination.HISTORY) render()
         }
         if (showsDexcomReading(navigation.current)) dexcomReading.load()
@@ -464,6 +485,10 @@ class MainActivity : ComponentActivity() {
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT, TestCalculation.profile(profile.gate),
             meals.selection is org.bolusai.meals.MealSelection.Reviewed,
+            dual = TestCalculation.dual(profile.gate, testCalculation.form, testCalculation.request?.nutrition
+                ?: TestCalculation.request(clock(), profile.gate, meals.selection, dexcomReading.state, testCalculation.form,
+                    doseHistory.state).nutrition),
+            delivery = delivery(),
             now = clock,
             calculate = {
                 val now = clock()
@@ -521,11 +546,79 @@ class MainActivity : ComponentActivity() {
      * ADR 0028: the local dose ledger under the test calculation. Every append is confirmed explicitly, uses one event
      * id per intent and is stored durably before the screen repaints. Nothing is synchronised or sent anywhere.
      */
+    /** ADR 0038: how the stored result is delivered, with the dual settings of the profile; null without a total. */
+    private fun delivery(): BolusDelivery? {
+        val request = testCalculation.request ?: return null
+        val result = testCalculation.result ?: return null
+        return DualDelivery.resolve(request, result, DualDelivery.settings(profile.gate))
+    }
+
+    /** Reads the dual plans and keeps the alarm of the pending one, if any, in step with the record. */
+    private fun loadDualPlans() {
+        dualPlans.load()
+        DualReminder.sync(this, DualDelivery.pending(dualPlans.state, clock()))
+    }
+
+    /**
+     * ADR 0038: the pending second dose in Inicio. Giving it notes a dose in the ledger and then closes the plan;
+     * cancelling closes it without insulin. Both are confirmed explicitly. Until then the planned dose is in no IOB.
+     */
+    private fun renderSecondDose() {
+        val failed = dualPlans.state as? org.bolusai.insulin.DualPlanRead.Failed
+        // In instrumentation without a synthetic record nothing is shown; a real unreadable record says so.
+        if (failed != null && failed.code != org.bolusai.insulin.DualPlanCodes.UNAVAILABLE_IN_INSTRUMENTATION) {
+            findViewById<LinearLayout>(R.id.screen_content).addView(TextView(this).apply {
+                text = DualText.unreadable(failed.code)
+                tag = "dual:unreadable"
+                setTextColor(getColor(R.color.error_text))
+            })
+            return
+        }
+        val plan = DualDelivery.pending(dualPlans.state, clock()) ?: return
+        fun confirmed(question: String, run: () -> Unit) {
+            android.app.AlertDialog.Builder(this).setMessage(question)
+                .setNegativeButton(DoseHistoryText.CANCEL, null)
+                .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ ->
+                    run()
+                    doseHistory.load()
+                    loadDualPlans()
+                    rememberScroll()
+                    render()
+                }.show()
+        }
+        fun close(outcome: DualPlanOutcome, secondDose: String?) {
+            val closed = dualPlans.store.append(DualPlanEvent.Closed(doseEventIds(), clock(), writer(), plan.opened.eventId,
+                outcome, secondDose))
+            dualPlans.rejection = (closed as? AppendOutcome.Rejected)?.code
+        }
+        SecondDoseScreen(this, findViewById(R.id.screen_content), plan, clock(), java.time.ZoneId.systemDefault(),
+            dualPlans.rejection,
+            give = {
+                confirmed(DualText.giveQuestion(plan)) {
+                    val doseId = doseEventIds()
+                    val noted = doseHistory.log.noteDose(doseId, plan.opened.laterUnitsText, DoseOrigin.USER_NOTE, null)
+                    // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
+                    if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
+                    else close(DualPlanOutcome.GIVEN, doseId)
+                }
+            },
+            cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
+            recalculate = { open(Destination.BOLUS) },
+        ).render()
+    }
+
     private fun renderDoseHistory() {
         val result = testCalculation.result
         val request = testCalculation.request
+        // ADR 0038: with a dual delivery the dose noted now is its first part; the second stays as a pending plan.
+        val dual = (delivery() as? BolusDelivery.Dual)?.let { plan ->
+            val now = DoseHistoryText.totalUnits(plan.nowUnits)
+            val later = DoseHistoryText.totalUnits(plan.laterUnits)
+            val whole = DoseHistoryText.totalUnits(plan.totalUnits)
+            if (now != null && later != null && whole != null) Triple(Triple(now, later, whole), plan.afterMinutes, plan) else null
+        }
         // A total can be noted only with the request it came from, so its audit record is complete.
-        val total = (result?.total as? StepOutcome.Computed)?.units?.takeIf { request != null }
+        val total = dual?.first?.first ?: (result?.total as? StepOutcome.Computed)?.units?.takeIf { request != null }
             ?.let(DoseHistoryText::totalUnits)
         fun confirmed(question: String, append: (String) -> AppendOutcome, after: (String) -> Unit = {}) {
             val eventId = doseEventIds()
@@ -544,8 +637,10 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MEAL_SELECTION }
         val mealNote = request?.let { MealActivity.note(it, mealName) }
         val mealsStarted = (mealLog.state as? org.bolusai.meallog.MealLogRead.Available)?.state?.trackingSinceEpochMs != null
-        val totalNote = if (total == null || mealNote == null) null
+        val mealLine = if (total == null || mealNote == null) null
             else if (mealsStarted) MealLogText.WITH_DOSE else MealLogText.WITH_DOSE_NOT_STARTED
+        val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
+            .joinToString("\n").ifEmpty { null }
         DoseHistoryScreen(this, findViewById(R.id.screen_content), doseHistory, zone, total, totalNote,
             start = { confirmed(DoseHistoryText.START_QUESTION, { doseHistory.log.startTracking(it) }) },
             note = { typed ->
@@ -569,6 +664,14 @@ class MainActivity : ComponentActivity() {
                     // The dose is stored. The meal is a second, separate note: if it fails, its code is shown.
                     if (mealNote != null && mealsStarted) {
                         mealLog.applied(mealLog.log.noteMeal("m-$doseEventId", mealNote, doseEventId))
+                    }
+                    // The plan of the second dose is a third, separate note, made once the first dose is stored.
+                    if (dual != null) {
+                        val opened = dualPlans.store.append(DualPlanEvent.Opened("p-$doseEventId", clock(), writer(),
+                            doseEventId, dual.first.first, dual.first.second, dual.second, dual.first.third))
+                        dualPlans.rejection = (opened as? AppendOutcome.Rejected)?.code
+                        if (opened is AppendOutcome.Rejected) doseHistory.applied(opened)
+                        loadDualPlans()
                     }
                     testCalculation.discard()
                 }
@@ -706,6 +809,7 @@ class MainActivity : ComponentActivity() {
             if (destination == Destination.BOLUS || showsDoseSummary(destination)) {
                 doseHistory.load()
                 mealLog.load()
+                loadDualPlans()
             }
             historyShown = HistoryText.PAGE
             historyOpen.clear()
@@ -770,6 +874,14 @@ class MainActivity : ComponentActivity() {
         internal fun doseLedger(context: Context): ClosableDoseLedger =
             doseLedgerFactory?.invoke(context) ?: if (DoseStorageGuard.active) UnavailableDoseLedger
             else SqliteDoseLedger(context)
+
+        /** Process-local test seam for the dual plan record (ADR 0038); production uses the app database. */
+        var dualPlanFactory: ((Context) -> ClosableDualPlans)? = null
+
+        /** The record the activity uses; during instrumentation a missing synthetic one is unavailable, never empty. */
+        internal fun dualPlanStore(context: Context): ClosableDualPlans =
+            dualPlanFactory?.invoke(context) ?: if (DualPlanStorageGuard.active) UnavailableDualPlans
+            else SqliteDualPlans(context)
 
         /** Process-local test seam for the meal log (ADR 0037); production uses the app database. */
         var mealLogFactory: ((Context) -> ClosableMealLog)? = null

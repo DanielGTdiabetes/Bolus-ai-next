@@ -975,6 +975,19 @@ las comidas y sus totales. No portados: fusión de duplicados entre fuentes y
 `carbcurves` (el propietario confirmó que producción usa el lineal por
 defecto).
 
+### Entrega de bolo dual y plan de la segunda dosis — 2026-12-03
+
+[ADR 0038](adr/0038-dual-delivery-and-second-dose-plan.md). El motor devuelve
+el reparto como Legacy (16 vectores, `bcac891`; motor `0.8.0-candidate`,
+conjunto v5, códec v6) y `DualSplit` reproduce el plan por porcentaje de la web
+(14 vectores, `e48c4ab`). Decisiones del propietario: reparto por porcentaje,
+un solo tiempo, caducidad de 6 h y auto-activación por grasa y proteína.
+Ajustes de bolo dual en el esquema de contenido 6 del perfil, sin defaults.
+Bolo elige la entrega; al registrar se anota la dosis de ahora y un plan en
+`dual-plans.db`; Inicio muestra la segunda dosis pendiente (poner, cancelar,
+recalcular) y una notificación local avisa a su hora. La dosis prevista no
+entra en el IOB hasta anotarse.
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como

@@ -214,6 +214,10 @@ internal class TestCalculationScreen(
     /** The profile version the calculation will use, as the engine receives it; only its limits are shown. */
     private val profile: Input<ProfileSnapshot>,
     private val mealAvailable: Boolean,
+    /** Whether the calculation will run with dual delivery: the user's choice or what Bolo preselects (ADR 0038). */
+    private val dual: Boolean,
+    /** How the stored result is delivered, or null without a computed total. */
+    private val delivery: org.bolusai.next.application.BolusDelivery?,
     private val now: () -> Long,
     private val calculate: () -> Unit,
     private val changed: () -> Unit,
@@ -349,6 +353,14 @@ internal class TestCalculationScreen(
                 "no cubre toda la acción de la insulina, el IOB se bloquea: nunca se toma como 0.", "test_calc:iob:history_note", 13f)
         }
         label(content, context.getString(R.string.test_calc_limits), bold = true)
+        // ADR 0038: delivery is a declaration of the user; what Bolo preselects is shown as the selected choice.
+        label(content, DualText.CHOICE_TITLE, bold = true)
+        choice(DualText.CHOICE_SINGLE, "test_calc:dual:off", !dual) {
+            model.update(model.form.copy(dual = false)); changed()
+        }
+        choice(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) {
+            model.update(model.form.copy(dual = true)); changed()
+        }
         label(content, TestCalculationText.limits(profile), "test_calc:limits", 13f)
         Button(context).apply {
             setText(R.string.test_calc_run)
@@ -367,6 +379,9 @@ internal class TestCalculationScreen(
             is StepOutcome.Computed -> context.getString(R.string.test_calc_total, TestCalculationText.units(total.units))
             is StepOutcome.Blocked -> context.getString(R.string.test_calc_total_blocked)
         }, "test_calc:total", 20f, true)
+        DualText.delivery(delivery).forEachIndexed { index, line ->
+            label(parent, line, "test_calc:delivery:$index", 17f, true)
+        }
         result.steps.forEach { step ->
             val name = context.getString(TestCalculationText.stepLabel(step.step))
             label(parent, when (val outcome = step.outcome) {
