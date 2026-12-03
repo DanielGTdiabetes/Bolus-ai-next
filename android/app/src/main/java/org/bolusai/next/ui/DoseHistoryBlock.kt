@@ -82,11 +82,13 @@ internal object DoseHistoryText {
 
     fun units(text: String) = text.replace('.', ',')
 
-    fun dose(dose: DoseEvent.Dose, zone: ZoneId) = "${time(dose.atEpochMs, zone)} · ${units(dose.unitsText)} U · " +
-        when (dose.origin) {
-            DoseOrigin.TEST_CALCULATION -> "cálculo de prueba"
-            DoseOrigin.USER_NOTE -> "anotada a mano"
-        }
+    fun origin(origin: DoseOrigin) = when (origin) {
+        DoseOrigin.TEST_CALCULATION -> "cálculo de prueba"
+        DoseOrigin.USER_NOTE -> "anotada a mano"
+    }
+
+    fun dose(dose: DoseEvent.Dose, zone: ZoneId) =
+        "${time(dose.atEpochMs, zone)} · ${units(dose.unitsText)} U · ${origin(dose.origin)}"
 
     fun voided(count: Int) = "Dosis anuladas (se conservan en el registro): $count"
 

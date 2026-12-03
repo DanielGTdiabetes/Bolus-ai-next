@@ -511,3 +511,14 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `android-companion/src/main/java/org/bolusai/companion/accessibility/MyFitnessPalAssistantService.kt` | `fillSearchField`, `startSearch` | ese servicio de accesibilidad escribe búsquedas en MyFitnessPal; no detecta salidas (Next no lo copia) |
 | `scripts/hermes/sync_to_bolus.py` | `dates_to_sync`, `HERMES_MFP_BOLUS_DAYS_BACK` | se lee el día actual por defecto |
 | `backend/app/bot/service.py` | botones `im_refresh` («Actualizar MFP») e `im_discard` («Descartar») | el aviso de revisión llega por Telegram con esas acciones |
+
+## 11. Fuentes del historial — lote 2026-12-03
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0036](adr/0036-home-summary-and-dose-history.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `frontend/src/pages/HistoryPage.jsx` | `HistoryPage`, `fetchTreatments`, estado `stats` | el Historial lee los tratamientos del backend y suma insulina, hidratos, proteína, grasa y fibra del periodo |
+| `frontend/src/pages/HistoryPage.jsx` | `rangeMode` (`7days`, `custom`), `dateFrom`, `dateTo` | el periodo es de 7 días o a medida |
+| `frontend/src/pages/HistoryPage.jsx` | `updateTreatment`, `deleteTreatment`, `addFavorite`, diálogo «Editar Registro» | un registro se puede editar, borrar y guardar como favorito |

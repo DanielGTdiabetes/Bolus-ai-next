@@ -293,7 +293,14 @@ class NavigationDeviceTest {
             scenario.onActivity { activity ->
                 val strings = views(activity.findViewById(R.id.screen_content)).filterIsInstance<TextView>().map { it.text.toString() }
                 assertTrue(strings.contains(activity.getString(R.string.glucose_absent)))
-                assertEquals(2, strings.count { it == activity.getString(R.string.unknown) })
+                // ADR 0036: without a readable dose ledger nothing is shown as a value, and never as zero.
+                val root = activity.findViewById<View>(R.id.screen_content)
+                listOf("home:iob", "home:cob", "home:last_bolus").forEach { tag ->
+                    assertEquals(tag, org.bolusai.next.ui.HomeSummaryText.NO_DATA,
+                        root.findViewWithTag<TextView>(tag).text.toString())
+                }
+                assertTrue(strings.any { org.bolusai.insulin.DoseLedgerCodes.UNAVAILABLE_IN_INSTRUMENTATION in it })
+                assertFalse(strings.any { it.startsWith("0") })
                 assertTrue(strings.contains(activity.getString(R.string.glucose_metadata)))
             }
         }
