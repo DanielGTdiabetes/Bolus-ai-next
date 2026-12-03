@@ -9,7 +9,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.bolusai.insulin.CalculationRecord
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.DoseOrigin
+import org.bolusai.meallog.MealEvent
 import org.bolusai.next.doses.SqliteDoseLedger
+import org.bolusai.next.meallog.SqliteMealLog
 import org.bolusai.next.meals.SqliteMealRepository
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
 import org.bolusai.next.ui.HistoryText
@@ -32,6 +34,7 @@ class ActivityDeviceTest {
     private val at = 1_791_793_800_000L
     private val writer = "test/synthetic"
     @Volatile private var events: List<DoseEvent> = emptyList()
+    @Volatile private var meals: List<MealEvent> = emptyList()
 
     @Before fun isolate() {
         MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
@@ -62,6 +65,9 @@ class ActivityDeviceTest {
         MainActivity.doseLedgerFactory = { context ->
             SqliteDoseLedger(context, null).also { ledger -> events.forEach { ledger.append(it) } }
         }
+        MainActivity.mealLogFactory = { context ->
+            SqliteMealLog(context, null).also { log -> meals.forEach { log.append(it) } }
+        }
         MainActivity.clock = { at }
     }
 
@@ -69,6 +75,7 @@ class ActivityDeviceTest {
         MainActivity.mealRepositoryFactory = null
         MainActivity.profileRepositoryFactory = null
         MainActivity.doseLedgerFactory = null
+        MainActivity.mealLogFactory = null
         MainActivity.clock = { System.currentTimeMillis() }
     }
 
@@ -100,25 +107,34 @@ class ActivityDeviceTest {
             DoseEvent.Dose("d2", at - 2 * hour, writer, "2", DoseOrigin.TEST_CALCULATION, record),
             DoseEvent.Dose("d3", at - hour, writer, "4", DoseOrigin.USER_NOTE, null),
             DoseEvent.Void("v1", at - hour + 1, writer, "d3"))
+        // ADR 0037: 60 g ninety minutes ago leave 37.5 g, shown as 38 g; a voided meal counts nowhere.
+        meals = listOf(MealEvent.TrackingStarted("t1", at - 5 * hour, writer),
+            MealEvent.Meal("m1", at - 90 * 60_000, writer, "60", "6", null, null, "Arroz", "d2"),
+            MealEvent.Meal("m2", at - 30 * 60_000, writer, "25", null, null, null, null, null),
+            MealEvent.Void("mv1", at - 29 * 60_000, writer, "m2"))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             // The profile read is asynchronous: until it ends the IOB has no value, then the engine's.
             await(scenario, "IOB from the engine") { text(it, "home:iob") == "1,375 U" }
             scenario.onActivity { activity ->
                 assertEquals("2 U", text(activity, "home:last_bolus"))
                 assertEquals("hace 2 h 0 min", text(activity, "home:last_bolus:detail"))
-                assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:cob"))
-                assertEquals("COB: ${HomeSummaryText.COB_CAUSE}", text(activity, "home:note:0"))
-                assertNull(view(activity, "home:note:1"))
-                assertTrue(requireNotNull(text(activity, "home:recent:0")).endsWith("2 U · cálculo de prueba"))
-                assertNotNull(view(activity, "home:recent:1"))
-                // The voided dose is not recent activity.
-                assertNull(view(activity, "home:recent:2"))
+                assertEquals("38 g", text(activity, "home:cob"))
+                // Every value is known: no cause is listed.
+                assertNull(view(activity, "home:note:0"))
+                assertTrue(requireNotNull(text(activity, "home:recent:0")).endsWith("60 g HC · fibra 6 g · Arroz"))
+                assertTrue(requireNotNull(text(activity, "home:recent:1")).endsWith("2 U · cálculo de prueba"))
+                // Voided doses and meals are not recent activity.
+                assertTrue(requireNotNull(text(activity, "home:recent:2")).endsWith("1,5 U · anotada a mano"))
             }
             click(scenario, "link:/history")
             await(scenario, "Historial") { view(it, "history:period") != null }
             scenario.onActivity { activity ->
                 assertEquals("Desde el inicio del registro: 3,5 U en 2 dosis", text(activity, "history:period"))
-                assertEquals("Hoy · 2 dosis · 3,5 U", text(activity, "history:day:0"))
+                assertEquals("Desde el inicio del registro de comidas: 60 g HC en 1 comida · fibra 6 g · " +
+                    "grasa sin dato en alguna comida · proteína sin dato en alguna comida", text(activity, "history:meals"))
+                assertEquals("Hoy · 2 dosis · 3,5 U · 60 g HC", text(activity, "history:day:0"))
+                assertTrue(requireNotNull(text(activity, "history:entry:m1")).endsWith("Comida · 60 g HC · fibra 6 g · Arroz"))
+                assertTrue(requireNotNull(text(activity, "history:entry:m2")).endsWith("Comida · 25 g HC · ${HistoryText.VOIDED}"))
                 assertTrue(requireNotNull(text(activity, "history:entry:d3")).endsWith("4 U · anotada a mano · ${HistoryText.VOIDED}"))
                 assertTrue(requireNotNull(text(activity, "history:entry:d1")).endsWith("1,5 U · anotada a mano"))
                 // The stored calculation is folded until asked for, and only the calculated dose has one.
@@ -143,6 +159,10 @@ class ActivityDeviceTest {
                 text(it, "home:note:0") == "IOB y Último bolo: registro de dosis sin empezar; se empieza en Bolo"
             }
             scenario.onActivity { activity ->
+                assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:cob"))
+                assertEquals("COB: registro de comidas sin empezar; se empieza en Bolo", text(activity, "home:note:1"))
+            }
+            scenario.onActivity { activity ->
                 assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:iob"))
                 assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:last_bolus"))
                 assertEquals("Registro de dosis sin empezar; se empieza en Bolo", text(activity, "home:recent:empty"))
@@ -150,7 +170,7 @@ class ActivityDeviceTest {
             click(scenario, "link:/history")
             await(scenario, "Historial without a ledger") { text(it, "history:state") == HistoryText.NOT_STARTED }
             click(scenario, "history:open_bolus")
-            await(scenario, "Bolo") { view(it, "doses:start") != null }
+            await(scenario, "Bolo") { view(it, "doses:start") != null && view(it, "meals_log:start") != null }
         }
     }
 }

@@ -1,0 +1,217 @@
+package org.bolusai.next.meallog
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.DatabaseErrorHandler
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
+import android.database.sqlite.SQLiteOpenHelper
+import org.bolusai.meallog.MealAppendOutcome
+import org.bolusai.meallog.MealEvent
+import org.bolusai.meallog.MealLog
+import org.bolusai.meallog.MealLogCodes
+import org.bolusai.meallog.MealLogRead
+import org.bolusai.meallog.MealLogRules
+import org.bolusai.meallog.MealLogState
+import java.io.Closeable
+
+/** A meal log the activity can close with its view model. */
+internal interface ClosableMealLog : MealLog, Closeable
+
+/**
+ * Barrier for instrumentation, like the dose, profile and Dexcom guards. Once activated by the test runner no code in
+ * the process may open the app's own `meal-log.db`. Production never activates it; it can only be switched on.
+ */
+internal object MealLogStorageGuard {
+    const val REAL_DATABASE_DENIED = "meal_log_storage.real_database_denied_in_instrumentation"
+
+    @Volatile var active: Boolean = false
+        private set
+
+    fun activateForInstrumentation() {
+        active = true
+    }
+
+    fun checkDatabase(context: Context, name: String?) {
+        if (!active || name == null) return
+        val target = context.getDatabasePath(name).canonicalFile
+        val real = context.getDatabasePath(SqliteMealLog.DATABASE_NAME).canonicalFile
+        check(target != real) { REAL_DATABASE_DENIED }
+    }
+}
+
+/** Log used when no synthetic log was injected during instrumentation: unknown history, never empty. */
+internal object UnavailableMealLog : ClosableMealLog {
+    override fun read(): MealLogRead = MealLogRead.Failed(MealLogCodes.UNAVAILABLE_IN_INSTRUMENTATION)
+    override fun append(event: MealEvent): MealAppendOutcome =
+        MealAppendOutcome.Rejected(MealLogCodes.UNAVAILABLE_IN_INSTRUMENTATION)
+    override fun close() = Unit
+}
+
+/** Schema text of `meal-log.db` v1 (ADR 0037), frozen: SQLite keeps it in `sqlite_master.sql`. */
+internal object MealLogSchema {
+    const val VERSION = 1
+
+    val V1: List<String> = listOf(
+        """
+        CREATE TABLE meal_events (
+            seq INTEGER PRIMARY KEY,
+            event_id TEXT NOT NULL UNIQUE CHECK (length(event_id) > 0),
+            kind TEXT NOT NULL CHECK (kind IN ('tracking_started', 'meal', 'void')),
+            at_ms INTEGER NOT NULL,
+            writer TEXT NOT NULL CHECK (length(writer) > 0),
+            carbs TEXT,
+            fiber TEXT,
+            fat TEXT,
+            protein TEXT,
+            name TEXT CHECK (name IS NULL OR length(name) > 0),
+            dose_event_id TEXT CHECK (dose_event_id IS NULL OR length(dose_event_id) > 0),
+            void_of TEXT REFERENCES meal_events(event_id),
+            status TEXT NOT NULL CHECK (status = 'local_note_not_treatment_authority'),
+            CHECK ((kind = 'meal') = (carbs IS NOT NULL)),
+            CHECK (kind = 'meal' OR (fiber IS NULL AND fat IS NULL AND protein IS NULL AND name IS NULL
+                AND dose_event_id IS NULL)),
+            CHECK ((kind = 'void') = (void_of IS NOT NULL))
+        )
+        """.trimIndent(),
+        "CREATE UNIQUE INDEX meal_events_single_tracking ON meal_events (kind) WHERE kind = 'tracking_started'",
+        "CREATE UNIQUE INDEX meal_events_single_void ON meal_events (void_of) WHERE void_of IS NOT NULL",
+        "CREATE TRIGGER meal_events_immutable_update BEFORE UPDATE ON meal_events " +
+            "BEGIN SELECT RAISE(ABORT, 'meal_log.append_only'); END",
+        "CREATE TRIGGER meal_events_immutable_delete BEFORE DELETE ON meal_events " +
+            "BEGIN SELECT RAISE(ABORT, 'meal_log.append_only'); END",
+        "CREATE TRIGGER meal_events_void_target BEFORE INSERT ON meal_events WHEN NEW.void_of IS NOT NULL " +
+            "AND NOT EXISTS (SELECT 1 FROM meal_events m WHERE m.event_id = NEW.void_of AND m.kind = 'meal') " +
+            "BEGIN SELECT RAISE(ABORT, 'meal_log.invalid_void_target'); END",
+    )
+
+    private val CREATE_NAME = Regex("^CREATE (?:TABLE|UNIQUE INDEX|TRIGGER) ([a-z_0-9]+) ")
+
+    /** True when the file holds exactly the v1 objects with identical SQL (plus SQLite's own objects). */
+    fun matches(db: SQLiteDatabase): Boolean {
+        val expected = V1.associateBy { requireNotNull(CREATE_NAME.find(it)).groupValues[1] }
+        val actual = HashMap<String, String?>()
+        db.rawQuery("SELECT name, sql FROM sqlite_master", null).use {
+            while (it.moveToNext()) actual[it.getString(0)] = if (it.isNull(1)) null else it.getString(1)
+        }
+        val own = actual.filterKeys { it != "android_metadata" && !it.startsWith("sqlite_autoindex_") }
+        return own == expected
+    }
+}
+
+/**
+ * Device adapter of the meal log (ADR 0037). Append-only by triggers, `synchronous=FULL`, one exclusive transaction
+ * per append. It never deletes, rewrites or repairs: a file that is not exactly v1 or holds an inconsistent row is
+ * reported as failed and left untouched.
+ */
+internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : ClosableMealLog {
+    private class UnsupportedSchema : RuntimeException()
+
+    init { MealLogStorageGuard.checkDatabase(context, name) }
+
+    private val helper = object : SQLiteOpenHelper(context.applicationContext, name, null, MealLogSchema.VERSION,
+        DatabaseErrorHandler { throw SQLiteDatabaseCorruptException("meal_log.corrupt") }) {
+        override fun onConfigure(db: SQLiteDatabase) {
+            db.execSQL("PRAGMA synchronous=FULL")
+            db.setForeignKeyConstraintsEnabled(true)
+        }
+
+        override fun onCreate(db: SQLiteDatabase) {
+            db.rawQuery("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
+                null).use { if (it.moveToFirst()) throw UnsupportedSchema() }
+            MealLogSchema.V1.forEach(db::execSQL)
+        }
+
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
+        override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
+        override fun onOpen(db: SQLiteDatabase) { if (!MealLogSchema.matches(db)) throw UnsupportedSchema() }
+    }
+
+    override fun read(): MealLogRead = try {
+        events(helper.readableDatabase)?.let(MealLogState::fold)?.let { MealLogRead.Available(it) }
+            ?: MealLogRead.Failed(MealLogCodes.CORRUPT_ROW)
+    } catch (_: UnsupportedSchema) {
+        MealLogRead.Failed(MealLogCodes.UNSUPPORTED_SCHEMA)
+    } catch (_: RuntimeException) {
+        MealLogRead.Failed(MealLogCodes.READ_FAILED)
+    }
+
+    override fun append(event: MealEvent): MealAppendOutcome = try {
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            val events = events(db)
+            val state = events?.let(MealLogState::fold)
+            if (events == null || state == null) {
+                MealAppendOutcome.Rejected(MealLogCodes.CORRUPT_ROW)
+            } else {
+                val outcome = MealLogRules.check(state, events.firstOrNull { it.eventId == event.eventId }, event)
+                if (outcome == MealAppendOutcome.Appended) {
+                    db.insertOrThrow("meal_events", null, row(event))
+                    db.setTransactionSuccessful()
+                }
+                outcome
+            }
+        } finally {
+            db.endTransaction()
+        }
+    } catch (_: UnsupportedSchema) {
+        MealAppendOutcome.Rejected(MealLogCodes.UNSUPPORTED_SCHEMA)
+    } catch (_: RuntimeException) {
+        MealAppendOutcome.Rejected(MealLogCodes.WRITE_FAILED)
+    }
+
+    override fun close() = helper.close()
+
+    /** Every event in append order, or null when a row cannot be decoded strictly. */
+    private fun events(db: SQLiteDatabase): List<MealEvent>? {
+        val events = mutableListOf<MealEvent>()
+        db.rawQuery("SELECT event_id, kind, at_ms, writer, carbs, fiber, fat, protein, name, dose_event_id, void_of, status " +
+            "FROM meal_events ORDER BY seq", null).use {
+            while (it.moveToNext()) events += decode(it) ?: return null
+        }
+        return events
+    }
+
+    private fun decode(c: Cursor): MealEvent? {
+        if (c.getString(11) != MealLogCodes.STATUS) return null
+        fun text(index: Int): String? = if (c.isNull(index)) null else c.getString(index)
+        val id = c.getString(0)
+        val at = c.getLong(2)
+        val writer = c.getString(3)
+        return when (c.getString(1)) {
+            "tracking_started" -> MealEvent.TrackingStarted(id, at, writer)
+            "meal" -> MealEvent.Meal(id, at, writer, c.getString(4), text(5), text(6), text(7), text(8), text(9))
+            "void" -> MealEvent.Void(id, at, writer, c.getString(10))
+            else -> null
+        }
+    }
+
+    private fun row(event: MealEvent) = ContentValues().apply {
+        put("event_id", event.eventId)
+        put("at_ms", event.atEpochMs)
+        put("writer", event.writer)
+        put("status", MealLogCodes.STATUS)
+        when (event) {
+            is MealEvent.TrackingStarted -> put("kind", "tracking_started")
+            is MealEvent.Meal -> {
+                put("kind", "meal")
+                put("carbs", event.carbsText)
+                event.fiberText?.let { put("fiber", it) }
+                event.fatText?.let { put("fat", it) }
+                event.proteinText?.let { put("protein", it) }
+                event.name?.let { put("name", it) }
+                event.doseEventId?.let { put("dose_event_id", it) }
+            }
+            is MealEvent.Void -> {
+                put("kind", "void")
+                put("void_of", event.mealEventId)
+            }
+        }
+    }
+
+    companion object {
+        const val DATABASE_NAME = "meal-log.db"
+    }
+}

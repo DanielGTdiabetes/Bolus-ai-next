@@ -8,12 +8,17 @@ import android.widget.TextView
 import androidx.core.view.isVisible
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.LastBolus
+import org.bolusai.engine.cob.CobOutcome
+import org.bolusai.engine.cob.CobResult
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobResult
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.LedgerRead
+import org.bolusai.meallog.MealEvent
+import org.bolusai.meallog.MealLogRead
 import org.bolusai.next.R
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -43,8 +48,6 @@ internal data class HomeSummary(
 internal object HomeSummaryText {
     const val NO_DATA = "Sin dato"
     const val NO_BOLUS = "Ninguno"
-    /** Next has no COB rule and no record of meals with their time (inventory LF-015): the cause, not a policy notice. */
-    const val COB_CAUSE = "Next todavía no calcula los hidratos activos"
     const val NO_RECENT = "Sin dosis anotadas"
     /** Doses listed under «Actividad reciente»; a display size, not a clinical window. */
     const val RECENT = 3
@@ -52,13 +55,18 @@ internal object HomeSummaryText {
     private const val COB = "COB"
     private const val LAST_BOLUS = "Último bolo"
 
-    fun compose(atEpochMs: Long, iob: IobResult, lastBolus: Input<LastBolus>, doses: LedgerRead?, zone: ZoneId): HomeSummary {
+    fun compose(atEpochMs: Long, iob: IobResult, lastBolus: Input<LastBolus>, doses: LedgerRead?, cob: CobResult,
+                meals: MealLogRead?, zone: ZoneId): HomeSummary {
         val causes = mutableListOf<Pair<String, String>>()
         val iobMetric = when (val outcome = iob.outcome) {
             is IobOutcome.Computed -> HomeMetric("${TestCalculationText.units(outcome.units)} U")
             is IobOutcome.Blocked -> HomeMetric(NO_DATA).also { causes += IOB to cause(outcome.causes.first(), doses) }
         }
-        causes += COB to COB_CAUSE
+        // Whole grams, half to even, as Legacy shows it (`round(total_cob, 0)`); display only.
+        val cobMetric = when (val outcome = cob.outcome) {
+            is CobOutcome.Computed -> HomeMetric("${BigDecimal(outcome.grams).setScale(0, RoundingMode.HALF_EVEN).toPlainString()} g")
+            is CobOutcome.Blocked -> HomeMetric(NO_DATA).also { causes += COB to cobCause(outcome.causes.first(), meals) }
+        }
         val state = (doses as? LedgerRead.Available)?.state
         val newest = state?.doses?.maxByOrNull { it.atEpochMs }
         val since = state?.trackingSinceEpochMs
@@ -74,13 +82,18 @@ internal object HomeSummaryText {
             }
         }
         // One line per cause; values that share it are named together.
-        val notes = causes.groupBy({ it.second }, { it.first }).map { (phrase, labels) -> "${labels.joinToString(" y ")}: $phrase" }
-        val recent = state?.doses.orEmpty().sortedByDescending { it.atEpochMs }.take(RECENT).map { DoseHistoryText.dose(it, zone) }
+        val notes = causes.groupBy({ it.second }, { it.first }).map { (phrase, labels) ->
+            val names = if (labels.size < 2) labels.joinToString() else labels.dropLast(1).joinToString(", ") + " y " + labels.last()
+            "$names: $phrase"
+        }
+        val recent = (state?.doses.orEmpty().map { it.atEpochMs to DoseHistoryText.dose(it, zone) } +
+            (meals as? MealLogRead.Available)?.state?.meals.orEmpty().map { it.atEpochMs to MealLogText.meal(it, zone) })
+            .sortedByDescending { it.first }.take(RECENT).map { it.second }
         val recentEmpty = when {
             doses is LedgerRead.Available && since != null -> NO_RECENT
             else -> cause(ledgerCause(doses), doses).replaceFirstChar { it.uppercase() }
         }
-        return HomeSummary(iobMetric, HomeMetric(NO_DATA), lastMetric, notes, recent, recentEmpty)
+        return HomeSummary(iobMetric, cobMetric, lastMetric, notes, recent, recentEmpty)
     }
 
     /** The stable cause of a ledger that cannot vouch for anything, as the test calculation names it. */
@@ -107,6 +120,16 @@ internal object HomeSummaryText {
         else -> "no se pudo calcular ($code)"
     }
 
+    /** The cause of a missing COB in plain words (ADR 0037). */
+    fun cobCause(code: String, meals: MealLogRead?): String = when {
+        meals is MealLogRead.Failed -> "registro de comidas no disponible (${meals.code})"
+        code.endsWith("read_pending") -> "leyendo los datos"
+        code.endsWith("tracking_not_started") -> "registro de comidas sin empezar; se empieza en Bolo"
+        code == "cob.history.insufficient_window" -> "el registro de comidas aún no cubre las últimas 4 horas"
+        code == "cob.history.future_entry" -> "hay una comida con hora posterior a la del móvil ($code)"
+        else -> "no se pudo calcular ($code)"
+    }
+
     private const val MINUTES_PER_DAY = 24 * 60
 }
 
@@ -118,8 +141,8 @@ internal sealed interface HistoryView {
     /** The ledger is unread or unreadable: the history is unknown, not empty. */
     data class Unavailable(val line: String) : HistoryView
     data object NotStarted : HistoryView
-    data class Loaded(val since: String, val period: String, val days: List<HistoryDay>, val shown: Int, val total: Int) :
-        HistoryView
+    data class Loaded(val since: String, val period: String, val meals: String, val days: List<HistoryDay>,
+                      val shown: Int, val total: Int) : HistoryView
 }
 
 /**
@@ -129,10 +152,12 @@ internal sealed interface HistoryView {
 internal object HistoryText {
     /** Entries per page; a display size, not a clinical window. */
     const val PAGE = 50
-    const val NOT_STARTED = "Registro de dosis sin empezar. Se empieza en Bolo y, desde entonces, cada dosis anotada " +
-        "aparece aquí."
+    const val NOT_STARTED = "Registros de dosis y de comidas sin empezar. Se empiezan en Bolo y, desde entonces, cada " +
+        "dosis y cada comida anotada aparece aquí."
+    const val DOSES_NOT_STARTED = "Registro de dosis sin empezar"
+    const val MEALS_NOT_STARTED = "Registro de comidas sin empezar"
     const val OPEN_BOLUS = "Abrir Bolo"
-    const val EMPTY = "Sin dosis anotadas"
+    const val EMPTY = "Sin dosis ni comidas anotadas"
     const val MORE = "Ver más antiguas"
     const val CALCULATION = "Ver u ocultar el cálculo"
     const val VOIDED = "anulada"
@@ -167,30 +192,73 @@ internal object HistoryText {
         return "$label: ${total(counted)} U en ${counted.size} dosis"
     }
 
-    fun view(read: LedgerRead?, zone: ZoneId, atEpochMs: Long, limit: Int): HistoryView = when (read) {
+    /** Exact sum of canonical decimal texts, or null when any of them is unknown: a partial sum is never shown. */
+    private fun sum(values: List<String?>): String? {
+        if (values.any { it == null }) return null
+        return values.fold(BigDecimal.ZERO) { sum, text -> sum + BigDecimal(text) }.let {
+            if (it.signum() == 0) "0" else it.stripTrailingZeros().toPlainString().replace('.', ',')
+        }
+    }
+
+    fun carbs(meals: List<MealEvent.Meal>): String = checkNotNull(sum(meals.map { it.carbsText }))
+
+    /**
+     * Carbohydrates, fibre, fat and protein of the same period as the insulin total, from the meal log. A nutrient
+     * that some meal did not state has no total.
+     */
+    fun mealPeriod(atEpochMs: Long, meals: MealLogRead?): String = when (meals) {
+        null -> "Comidas no disponibles (meal_log.read_pending)"
+        is MealLogRead.Failed -> "Comidas no disponibles (${meals.code})"
+        is MealLogRead.Available -> run {
+            val since = meals.state.trackingSinceEpochMs ?: return@run MEALS_NOT_STARTED
+            val from = atEpochMs - WEEK_MS
+            val counted = meals.state.meals.filter { it.atEpochMs in from..atEpochMs }
+            val label = if (since <= from) "Últimos 7 días" else "Desde el inicio del registro de comidas"
+            fun nutrient(name: String, read: (MealEvent.Meal) -> String?) =
+                sum(counted.map(read))?.let { "$name $it g" } ?: "$name sin dato en alguna comida"
+            "$label: ${carbs(counted)} g HC en ${counted.size} ${if (counted.size == 1) "comida" else "comidas"}" + if (counted.isEmpty()) "" else
+                " · " + listOf(nutrient("fibra") { it.fiberText }, nutrient("grasa") { it.fatText },
+                    nutrient("proteína") { it.proteinText }).joinToString(" · ")
+        }
+    }
+
+    private class Item(val eventId: String, val atEpochMs: Long, val text: String, val voided: Boolean, val calculation: String?)
+
+    fun view(read: LedgerRead?, meals: MealLogRead?, zone: ZoneId, atEpochMs: Long, limit: Int): HistoryView = when (read) {
         null -> HistoryView.Unavailable(unavailable("dose_ledger.read_pending"))
         is LedgerRead.Failed -> HistoryView.Unavailable(unavailable(read.code))
         is LedgerRead.Available -> run {
-            val since = read.state.trackingSinceEpochMs ?: return@run HistoryView.NotStarted
-            fun date(dose: DoseEvent.Dose) = Instant.ofEpochMilli(dose.atEpochMs).atZone(zone).toLocalDate()
-            val today = Instant.ofEpochMilli(atEpochMs).atZone(zone).toLocalDate()
-            val voided = read.state.voided.map { it.eventId }.toSet()
-            val all = (read.state.doses + read.state.voided).sortedByDescending { it.atEpochMs }
-            // Day totals count every active dose of the day, also those beyond the page.
-            val active = read.state.doses.groupBy(::date)
-            val days = all.take(limit).groupBy(::date).map { (date, entries) ->
-                val counted = active[date].orEmpty()
-                HistoryDay("${day(date, today)} · ${counted.size} dosis · ${total(counted)} U", entries.map { dose ->
-                    val isVoided = dose.eventId in voided
-                    HistoryEntry(dose.eventId, "${CLOCK.format(Instant.ofEpochMilli(dose.atEpochMs).atZone(zone))} · " +
-                        "${DoseHistoryText.units(dose.unitsText)} U · ${DoseHistoryText.origin(dose.origin)}" +
-                        if (isVoided) " · $VOIDED" else "", isVoided, dose.calculation?.resultText)
+            val mealState = (meals as? MealLogRead.Available)?.state
+            val since = read.state.trackingSinceEpochMs
+            if (since == null && mealState?.trackingSinceEpochMs == null && meals is MealLogRead.Available) {
+                return@run HistoryView.NotStarted
+            }
+            fun date(epochMs: Long) = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+            val today = date(atEpochMs)
+            val items = read.state.doses.map { Item(it.eventId, it.atEpochMs, dose(it), false, it.calculation?.resultText) } +
+                read.state.voided.map { Item(it.eventId, it.atEpochMs, dose(it), true, it.calculation?.resultText) } +
+                mealState?.meals.orEmpty().map { Item(it.eventId, it.atEpochMs, "Comida · ${MealLogText.content(it)}", false, null) } +
+                mealState?.voided.orEmpty().map { Item(it.eventId, it.atEpochMs, "Comida · ${MealLogText.content(it)}", true, null) }
+            val all = items.sortedByDescending { it.atEpochMs }
+            // Day totals count every active dose and meal of the day, also those beyond the page.
+            val activeDoses = read.state.doses.groupBy { date(it.atEpochMs) }
+            val activeMeals = mealState?.meals.orEmpty().groupBy { date(it.atEpochMs) }
+            val days = all.take(limit).groupBy { date(it.atEpochMs) }.map { (date, entries) ->
+                val counted = activeDoses[date].orEmpty()
+                val eaten = activeMeals[date]
+                HistoryDay("${day(date, today)} · ${counted.size} dosis · ${total(counted)} U" +
+                    (eaten?.let { " · ${carbs(it)} g HC" } ?: ""), entries.map { item ->
+                    HistoryEntry(item.eventId, "${CLOCK.format(Instant.ofEpochMilli(item.atEpochMs).atZone(zone))} · ${item.text}" +
+                        if (item.voided) " · $VOIDED" else "", item.voided, item.calculation)
                 })
             }
-            HistoryView.Loaded(DoseHistoryText.since(since, zone), period(atEpochMs, since, read.state.doses), days,
+            HistoryView.Loaded(since?.let { DoseHistoryText.since(it, zone) } ?: DOSES_NOT_STARTED,
+                since?.let { period(atEpochMs, it, read.state.doses) } ?: DOSES_NOT_STARTED, mealPeriod(atEpochMs, meals), days,
                 minOf(limit, all.size), all.size)
         }
     }
+
+    private fun dose(dose: DoseEvent.Dose) = "${DoseHistoryText.units(dose.unitsText)} U · ${DoseHistoryText.origin(dose.origin)}"
 }
 
 /** Views of Historial. Read-only: it builds views from a composed [HistoryView] and never touches the ledger. */
@@ -235,6 +303,7 @@ internal class HistoryScreen(
             is HistoryView.Loaded -> {
                 label(view.since, "history:since", 13f, ink = R.color.secondary_text)
                 label(view.period, "history:period", bold = true)
+                label(view.meals, "history:meals", bold = true)
                 if (view.total == 0) label(HistoryText.EMPTY, "history:empty", 13f, ink = R.color.secondary_text)
                 view.days.forEachIndexed { index, day ->
                     label(day.header, "history:day:$index", 17f, bold = true)

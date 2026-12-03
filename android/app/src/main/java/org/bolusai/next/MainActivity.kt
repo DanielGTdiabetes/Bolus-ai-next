@@ -81,6 +81,17 @@ import org.bolusai.next.ui.HistoryScreen
 import org.bolusai.next.ui.HistoryText
 import org.bolusai.next.ui.HomeSummary
 import org.bolusai.next.ui.HomeSummaryText
+import org.bolusai.next.ui.MealLogModel
+import org.bolusai.next.ui.MealLogScreen
+import org.bolusai.next.ui.MealLogText
+import org.bolusai.next.application.MealActivity
+import org.bolusai.next.meallog.ClosableMealLog
+import org.bolusai.next.meallog.MealLogStorageGuard
+import org.bolusai.next.meallog.SqliteMealLog
+import org.bolusai.next.meallog.UnavailableMealLog
+import org.bolusai.meallog.MealAppendOutcome
+import org.bolusai.meallog.MealClock
+import org.bolusai.meallog.MealHistoryLog
 import org.bolusai.profile.DecimalInput
 import org.bolusai.profile.DecimalInputs
 import org.bolusai.mfp.MfpDate
@@ -133,6 +144,7 @@ class MainActivity : ComponentActivity() {
     }
     private lateinit var testCalculation: TestCalculationModel
     private lateinit var doseHistory: DoseHistoryModel
+    private lateinit var mealLog: MealLogModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036): entries shown and stored calculations unfolded. Not saved; reset on leaving the screen. */
     private var historyShown = HistoryText.PAGE
@@ -210,6 +222,13 @@ class MainActivity : ComponentActivity() {
                 return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) as T
             }
         })[DoseHistoryModel::class.java]
+        mealLog = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val store = mealLogStore(applicationContext)
+                return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) as T
+            }
+        })[MealLogModel::class.java]
         mfp = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -296,6 +315,7 @@ class MainActivity : ComponentActivity() {
         // ADR 0036: Inicio and Historial show the ledger as it is stored now.
         if (showsDoseSummary(navigation.current)) {
             doseHistory.load()
+            mealLog.load()
             if (navigation.current == Destination.HISTORY) render()
         }
         if (showsDexcomReading(navigation.current)) dexcomReading.load()
@@ -415,14 +435,17 @@ class MainActivity : ComponentActivity() {
         profile.ensureLoaded()
         val now = clock()
         val doses = doseHistory.state
+        // ADR 0037: the COB is the candidate COB of the single engine from the local meal log.
         return HomeSummaryText.compose(now, TestCalculation.iob(now, profile.gate, doses),
-            TestCalculation.lastBolus(now, doses), doses, java.time.ZoneId.systemDefault())
+            TestCalculation.lastBolus(now, doses), doses, MealActivity.cob(now, mealLog.state), mealLog.state,
+            java.time.ZoneId.systemDefault())
     }
 
     /** ADR 0036: Historial lists the local dose ledger by day. It only reads; doses are noted and voided in Bolo. */
     private fun renderHistory() {
         HistoryScreen(this, findViewById(R.id.screen_content),
-            HistoryText.view(doseHistory.state, java.time.ZoneId.systemDefault(), clock(), historyShown), historyOpen,
+            HistoryText.view(doseHistory.state, mealLog.state, java.time.ZoneId.systemDefault(), clock(), historyShown),
+            historyOpen,
             more = { historyShown += HistoryText.PAGE; rememberScroll(); render() },
             openBolus = { open(Destination.BOLUS) }).render()
     }
@@ -434,6 +457,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun renderTestCalculation() {
         if (doseHistory.state == null) doseHistory.load()
+        if (mealLog.state == null) mealLog.load()
         testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
             dexcomReading.state, testCalculation.form, doseHistory.state))
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
@@ -460,6 +484,37 @@ class MainActivity : ComponentActivity() {
             changed = { rememberScroll(); render() },
         ).render()
         renderDoseHistory()
+        renderMealLog()
+    }
+
+    /**
+     * ADR 0037: the local meal log under the dose ledger. Every append is confirmed explicitly, uses one event id per
+     * intent and is stored durably before the screen repaints. Nothing is synchronised or sent anywhere.
+     */
+    private fun renderMealLog() {
+        fun confirmed(question: String, append: (String) -> MealAppendOutcome, after: () -> Unit = {}) {
+            val eventId = mealEventIds()
+            android.app.AlertDialog.Builder(this).setMessage(question)
+                .setNegativeButton(DoseHistoryText.CANCEL, null)
+                .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ ->
+                    if (mealLog.applied(append(eventId))) after()
+                    rememberScroll()
+                    render()
+                }.show()
+        }
+        val zone = java.time.ZoneId.systemDefault()
+        MealLogScreen(this, findViewById(R.id.screen_content), mealLog, zone,
+            start = { confirmed(MealLogText.START_QUESTION, { mealLog.log.startTracking(it) }) },
+            note = {
+                val note = MealLogText.note(mealLog.typedCarbs, mealLog.typedFiber, mealLog.typedFat, mealLog.typedProtein)
+                if (note == null) {
+                    mealLog.applied(MealAppendOutcome.Rejected(MealLogText.INVALID))
+                    rememberScroll()
+                    render()
+                } else confirmed(MealLogText.noteQuestion(note), { mealLog.log.noteMeal(it, note) }) { mealLog.clearTyped() }
+            },
+            void = { meal -> confirmed(MealLogText.voidQuestion(meal, zone), { mealLog.log.voidMeal(it, meal.eventId) }) },
+        ).render()
     }
 
     /**
@@ -472,23 +527,31 @@ class MainActivity : ComponentActivity() {
         // A total can be noted only with the request it came from, so its audit record is complete.
         val total = (result?.total as? StepOutcome.Computed)?.units?.takeIf { request != null }
             ?.let(DoseHistoryText::totalUnits)
-        fun confirmed(question: String, append: (String) -> AppendOutcome, after: () -> Unit = {}) {
+        fun confirmed(question: String, append: (String) -> AppendOutcome, after: (String) -> Unit = {}) {
             val eventId = doseEventIds()
             android.app.AlertDialog.Builder(this).setMessage(question)
                 .setNegativeButton(DoseHistoryText.CANCEL, null)
                 .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ ->
-                    if (doseHistory.applied(append(eventId))) after()
+                    if (doseHistory.applied(append(eventId))) after(eventId)
                     rememberScroll()
                     render()
                 }.show()
         }
         val zone = java.time.ZoneId.systemDefault()
-        DoseHistoryScreen(this, findViewById(R.id.screen_content), doseHistory, zone, total,
+        // ADR 0037: the meal of the calculation is noted with its dose, when there is one and its log is started.
+        val mealName = ((meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot?.content?.name
+            as? org.bolusai.meals.DraftField.Entered)?.text
+            ?.takeIf { testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MEAL_SELECTION }
+        val mealNote = request?.let { MealActivity.note(it, mealName) }
+        val mealsStarted = (mealLog.state as? org.bolusai.meallog.MealLogRead.Available)?.state?.trackingSinceEpochMs != null
+        val totalNote = if (total == null || mealNote == null) null
+            else if (mealsStarted) MealLogText.WITH_DOSE else MealLogText.WITH_DOSE_NOT_STARTED
+        DoseHistoryScreen(this, findViewById(R.id.screen_content), doseHistory, zone, total, totalNote,
             start = { confirmed(DoseHistoryText.START_QUESTION, { doseHistory.log.startTracking(it) }) },
             note = { typed ->
                 when (val parsed = DecimalInputs.parse(typed)) {
                     is DecimalInput.Valid -> confirmed(DoseHistoryText.noteQuestion(parsed.value.text),
-                        { doseHistory.log.noteDose(it, parsed.value.text, DoseOrigin.USER_NOTE, null) }) {
+                        { doseHistory.log.noteDose(it, parsed.value.text, DoseOrigin.USER_NOTE, null) }) { _ ->
                         doseHistory.typedUnits = ""
                     }
                     else -> {
@@ -502,7 +565,11 @@ class MainActivity : ComponentActivity() {
                 val audit = CalculationAudit.record(checkNotNull(request), checkNotNull(result), testCalculation.iob,
                     testCalculation.iobRequest)
                 confirmed(DoseHistoryText.noteQuestion(units),
-                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit) }) {
+                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit) }) { doseEventId ->
+                    // The dose is stored. The meal is a second, separate note: if it fails, its code is shown.
+                    if (mealNote != null && mealsStarted) {
+                        mealLog.applied(mealLog.log.noteMeal("m-$doseEventId", mealNote, doseEventId))
+                    }
                     testCalculation.discard()
                 }
             },
@@ -636,7 +703,10 @@ class MainActivity : ComponentActivity() {
             if (destination == Destination.DIAGNOSTICS) dexcomLog.load()
             if (showsDexcomReading(destination)) dexcomReading.load()
             // ADR 0028: each entry into Bolo reads the local dose ledger afresh.
-            if (destination == Destination.BOLUS || showsDoseSummary(destination)) doseHistory.load()
+            if (destination == Destination.BOLUS || showsDoseSummary(destination)) {
+                doseHistory.load()
+                mealLog.load()
+            }
             historyShown = HistoryText.PAGE
             historyOpen.clear()
         }
@@ -700,6 +770,18 @@ class MainActivity : ComponentActivity() {
         internal fun doseLedger(context: Context): ClosableDoseLedger =
             doseLedgerFactory?.invoke(context) ?: if (DoseStorageGuard.active) UnavailableDoseLedger
             else SqliteDoseLedger(context)
+
+        /** Process-local test seam for the meal log (ADR 0037); production uses the app database. */
+        var mealLogFactory: ((Context) -> ClosableMealLog)? = null
+        var mealEventIds: () -> String = { UUID.randomUUID().toString() }
+
+        /**
+         * The meal log the activity uses. During instrumentation a missing synthetic factory gives an unavailable
+         * log, so the app's own file is never opened and the history is unknown, not empty.
+         */
+        internal fun mealLogStore(context: Context): ClosableMealLog =
+            mealLogFactory?.invoke(context) ?: if (MealLogStorageGuard.active) UnavailableMealLog
+            else SqliteMealLog(context)
 
         /** Process-local test seams of the MyFitnessPal link (ADR 0032); production uses the stored switch and the network. */
         var mfpSwitchFactory: ((Context) -> MfpLinkSwitch)? = null

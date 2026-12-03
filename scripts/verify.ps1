@@ -319,7 +319,8 @@ try {
     # both rule sets keep their validation pending; promoting either requires approval and a change here.
     foreach ($engineResult in @(
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\candidate\CandidateEngine.kt"; Rules = "CandidateRuleSet" },
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\iob\CandidateIob.kt"; Rules = "CandidateIobRules" })) {
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\iob\CandidateIob.kt"; Rules = "CandidateIobRules" },
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\cob\CandidateCob.kt"; Rules = "CandidateCobRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
         if (-not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public val usableForTreatment: Boolean get() = false') -or
                 -not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public const val VALIDATION: String = "pending"') -or
@@ -379,6 +380,31 @@ try {
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast' -List)
     if ($doseNetwork.Count -gt 0) {
         throw "The dose ledger must not send or synchronise anything (ADR 0028): $($doseNetwork.Path -join ', ')"
+    }
+    # ADR 0037: the meal log module is self-contained and the engine never depends on it; the app translates the log
+    # into an explicit CarbHistory. Entries stay local notes without authority, append-only, never sent anywhere.
+    $mealLogReferences = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\meal-log") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|meals|dexcomg7|insulin|next)|^import (android|java)\.' -List)
+    if ($mealLogReferences.Count -gt 0) {
+        throw "The meal log module must stay self-contained (ADR 0037): $($mealLogReferences.Path -join ', ')"
+    }
+    $engineMealLog = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\bolus-engine") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'meal-log|org\.bolusai\.meallog' -List)
+    if ($engineMealLog.Count -gt 0) {
+        throw "The bolus engine must not depend on the meal log (ADR 0037): $($engineMealLog.Path -join ', ')"
+    }
+    $mealLogSource = Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\meallog\SqliteMealLog.kt")
+    if ($mealLogSource -notmatch "status = 'local_note_not_treatment_authority'" -or
+        $mealLogSource -notmatch 'meal_events_immutable_update' -or $mealLogSource -notmatch 'meal_events_immutable_delete') {
+        throw "The meal log must stay append-only and without treatment authority (ADR 0037)"
+    }
+    $mealLogNetwork = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\meallog"),
+            (Join-Path $repositoryRoot "shared\meal-log\src\commonMain") -Recurse -File |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast' -List)
+    if ($mealLogNetwork.Count -gt 0) {
+        throw "The meal log must not send or synchronise anything (ADR 0037): $($mealLogNetwork.Path -join ', ')"
     }
     # ADR 0032: the MyFitnessPal import module only interprets the text it is handed. It depends on no other module
     # and on no platform API, opens no connection and holds no session.
