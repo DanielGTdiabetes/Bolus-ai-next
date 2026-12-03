@@ -1,10 +1,7 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.graphics.Typeface
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.lifecycle.ViewModel
 import org.bolusai.insulin.DualPlan
 import org.bolusai.insulin.DualPlanRead
@@ -103,35 +100,21 @@ internal class SecondDoseScreen(
     private val cancel: () -> Unit,
     private val recalculate: () -> Unit,
 ) {
-    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+    private val kit = FormKit(context)
+    private lateinit var box: LinearLayout
 
     private fun label(text: String, tag: String, size: Float = 15f, bold: Boolean = false, ink: Int = R.color.primary_text) =
-        TextView(context).apply {
-            this.text = text
-            this.tag = tag
-            textSize = size
-            setTextColor(context.getColor(ink))
-            if (bold) setTypeface(typeface, Typeface.BOLD)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
-            content.addView(this)
-        }
-
-    private fun button(text: String, tag: String, run: () -> Unit) = Button(context).apply {
-        this.text = text
-        this.tag = tag
-        isAllCaps = false
-        setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
+        kit.views.text(box, text, tag, size, bold, ink)
 
     fun render() {
-        label(DualText.PANEL_TITLE, "dual:title", 20f, true)
+        box = kit.views.card(content, "dual:card", R.color.accent_surface)
+        kit.views.title(box, DualText.PANEL_TITLE, "dual:title")
         rejection?.let { label(DualText.rejected(it), "dual:rejected", ink = R.color.error_text) }
         label(DualText.timing(plan, atEpochMs), "dual:timing", 17f, true)
         label(DualText.planned(plan), "dual:planned")
         label(DualText.origin(plan, zone), "dual:origin", 13f, ink = R.color.secondary_text)
-        button(DualText.give(plan), "dual:give", give)
-        button(DualText.RECALCULATE, "dual:recalculate", recalculate)
-        button(DualText.CANCEL, "dual:cancel", cancel)
+        kit.views.primary(box, DualText.give(plan), "dual:give", true, give)
+        kit.views.secondary(box, DualText.RECALCULATE, "dual:recalculate", true, recalculate)
+        kit.views.secondary(box, DualText.CANCEL, "dual:cancel", true, cancel)
     }
 }

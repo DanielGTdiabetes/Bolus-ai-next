@@ -1,9 +1,7 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.core.view.isVisible
 import org.bolusai.meals.*
 import org.bolusai.next.R
@@ -15,26 +13,16 @@ internal class MealSelectionScreen(
     private val model: MealDraftModel,
     private val edit: (MealRecord) -> Unit,
 ) {
-    private fun label(text: String, tag: String) = TextView(context).apply {
-        this.text = text
-        this.tag = tag
-        textSize = 16f
-        setTextColor(context.getColor(R.color.primary_text))
-        val padding = (12 * context.resources.displayMetrics.density).toInt()
-        setPadding(padding, padding, padding, padding)
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
+    private val kit = FormKit(context)
+    private lateinit var box: LinearLayout
 
-    private fun action(resource: Int, tag: String, run: () -> Unit) = Button(context).apply {
-        setText(resource)
-        this.tag = tag
-        isAllCaps = false
-        isEnabled = !model.busy
-        setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
+    private fun label(text: String, tag: String) = kit.views.text(box, text, tag)
+
+    private fun action(resource: Int, tag: String, run: () -> Unit) =
+        kit.views.secondary(box, context.getString(resource), tag, !model.busy, run)
 
     fun render() {
+        box = kit.views.card(content, "selection:card")
         when (val state = model.selection) {
             null -> label(context.getString(if (model.busy) R.string.draft_saving
                 else R.string.draft_loading), "selection:loading")
@@ -56,8 +44,8 @@ internal class MealSelectionScreen(
                     R.string.draft_protein, R.string.draft_fiber, R.string.draft_notes)
                 val tags = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
                 record.content.fields.forEachIndexed { index, field ->
-                    label(context.getString(labels[index]), "selection:label:${tags[index]}")
-                    label(when (field) {
+                    // Name on the left and the exact captured text on the right.
+                    kit.views.row(box, context.getString(labels[index]), when (field) {
                         DraftField.Missing -> context.getString(R.string.draft_missing)
                         is DraftField.Entered -> field.text
                     }, "selection:${tags[index]}")

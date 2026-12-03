@@ -49,6 +49,8 @@ internal class TestCalculationModel : ViewModel() {
     /** The exact request [result] was computed from, kept to build the audit record of a noted dose (ADR 0028). */
     var request: CandidateRequest? = null
         private set
+    /** Whether the breakdown under the result is unfolded; kept while the screen repaints, not saved. */
+    var detailsOpen: Boolean = false
     /** The candidate IOB the result used, when the form takes the IOB from the dose history (ADR 0028). */
     var iob: IobResult? = null
         private set
@@ -222,193 +224,179 @@ internal class TestCalculationScreen(
     private val calculate: () -> Unit,
     private val changed: () -> Unit,
 ) {
-    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+    private val kit = FormKit(context)
+    private fun s(id: Int) = context.getString(id)
 
     private fun label(parent: LinearLayout, text: String, tag: String? = null, size: Float = 15f, bold: Boolean = false,
-                      ink: Int = R.color.primary_text) = TextView(context).apply {
-        this.text = text
-        this.tag = tag
-        textSize = size
-        setTextColor(context.getColor(ink))
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+                      ink: Int = R.color.primary_text) = kit.views.text(parent, text, tag, size, bold, ink).apply {
         setTextIsSelectable(true)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
-        parent.addView(this)
     }
 
-    private fun choice(label: String, tag: String, selected: Boolean, run: () -> Unit) = Button(context).apply {
-        text = label
-        this.tag = tag
-        isAllCaps = false
-        isSelected = selected
-        setTypeface(typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-        setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
+    private fun option(label: String, tag: String, selected: Boolean, enabled: Boolean = true, next: () -> TestCalculationForm) =
+        FormKit.Option(label, tag, selected, enabled) { model.update(next()); changed() }
 
-    private fun choice(label: Int, tag: String, selected: Boolean, enabled: Boolean, run: () -> Unit) = Button(context).apply {
-        setText(label)
-        this.tag = tag
-        isAllCaps = false
-        isSelected = selected
-        isEnabled = enabled
-        setTypeface(typeface, if (selected) Typeface.BOLD else Typeface.NORMAL)
-        setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
-
-    private fun field(hint: Int, tag: String, value: String, result: LinearLayout, update: (String) -> TestCalculationForm) {
-        label(content, context.getString(hint), size = 13f, ink = R.color.secondary_text)
-        EditText(context).apply {
-            this.tag = tag
-            setText(value)
-            contentDescription = context.getString(hint)
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                override fun afterTextChanged(s: Editable?) {
-                    val hadResult = model.result != null
-                    model.update(update(s?.toString().orEmpty()))
-                    if (hadResult) {
-                        result.removeAllViews()
-                        label(result, context.getString(R.string.test_calc_invalidated), "test_calc:invalidated")
-                    }
-                }
-            })
-            content.addView(this, LinearLayout.LayoutParams(-1, -2))
+    private fun field(parent: LinearLayout, hint: Int, tag: String, value: String, result: LinearLayout,
+                      update: (String) -> TestCalculationForm) {
+        kit.field(parent, s(hint), tag, value) { text ->
+            val hadResult = model.result != null
+            model.update(update(text))
+            if (hadResult) {
+                result.removeAllViews()
+                label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
+            }
         }
     }
 
+    /**
+     * The calculation form as cards, one per input, and the result under the button. Presentation only: every tag,
+     * choice and field is the one the model and the tests know.
+     */
     fun render() {
-        label(content, context.getString(R.string.test_calc_title), size = 20f, bold = true)
+        kit.views.title(content, s(R.string.test_calc_title), size = 20f)
+        kit.views.help(content, s(R.string.test_calc_unknown_help))
         val form = model.form
         val result = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-        label(content, context.getString(R.string.test_calc_carbs_source), bold = true)
-        choice(R.string.test_calc_carbs_manual, "test_calc:carbs:manual", form.carbsChoice == CarbsChoice.MANUAL, true) {
-            model.update(model.form.copy(carbsChoice = CarbsChoice.MANUAL)); changed()
-        }
-        choice(R.string.test_calc_carbs_meal, "test_calc:carbs:meal", form.carbsChoice == CarbsChoice.MEAL_SELECTION,
-            mealAvailable || form.carbsChoice == CarbsChoice.MEAL_SELECTION) {
-            model.update(model.form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)); changed()
-        }
+        val meal = kit.card(content, s(R.string.test_calc_carbs_source), "test_calc:card:meal")
+        kit.choices(meal, listOf(
+            option(s(R.string.test_calc_carbs_manual), "test_calc:carbs:manual", form.carbsChoice == CarbsChoice.MANUAL) {
+                model.form.copy(carbsChoice = CarbsChoice.MANUAL)
+            },
+            option(s(R.string.test_calc_carbs_meal), "test_calc:carbs:meal", form.carbsChoice == CarbsChoice.MEAL_SELECTION,
+                mealAvailable || form.carbsChoice == CarbsChoice.MEAL_SELECTION) {
+                model.form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)
+            }))
         if (form.carbsChoice == CarbsChoice.MANUAL) {
-            field(R.string.test_calc_carbs, "test_calc:carbs", form.carbs, result) { model.form.copy(carbs = it) }
-            field(R.string.test_calc_fiber, "test_calc:fiber", form.fiber, result) { model.form.copy(fiber = it) }
-            field(R.string.test_calc_fat, "test_calc:fat", form.fat, result) { model.form.copy(fat = it) }
-            field(R.string.test_calc_protein, "test_calc:protein", form.protein, result) { model.form.copy(protein = it) }
+            val first = kit.columns(meal)
+            field(kit.cell(first), R.string.test_calc_carbs, "test_calc:carbs", form.carbs, result) { model.form.copy(carbs = it) }
+            field(kit.cell(first), R.string.test_calc_fiber, "test_calc:fiber", form.fiber, result) { model.form.copy(fiber = it) }
+            val second = kit.columns(meal)
+            field(kit.cell(second), R.string.test_calc_fat, "test_calc:fat", form.fat, result) { model.form.copy(fat = it) }
+            field(kit.cell(second), R.string.test_calc_protein, "test_calc:protein", form.protein, result) {
+                model.form.copy(protein = it)
+            }
         }
-        label(content, "Estrategia Warsaw", bold = true)
-        choice("Automática: factor dual a partir del umbral (como bolus_ai)", "test_calc:warsaw:auto",
-            form.warsawStrategy == WarsawStrategy.AUTO) {
-            model.update(model.form.copy(warsawStrategy = WarsawStrategy.AUTO)); changed()
-        }
-        choice("Normal: siempre factor simple", "test_calc:warsaw:normal", form.warsawStrategy == WarsawStrategy.NORMAL) {
-            model.update(model.form.copy(warsawStrategy = WarsawStrategy.NORMAL)); changed()
-        }
+        kit.views.help(meal, "Grasa y proteína (Warsaw)")
+        kit.choices(meal, listOf(
+            option("Automática", "test_calc:warsaw:auto", form.warsawStrategy == WarsawStrategy.AUTO) {
+                model.form.copy(warsawStrategy = WarsawStrategy.AUTO)
+            },
+            option("Factor simple", "test_calc:warsaw:normal", form.warsawStrategy == WarsawStrategy.NORMAL) {
+                model.form.copy(warsawStrategy = WarsawStrategy.NORMAL)
+            }))
 
-        label(content, "Ejercicio", bold = true)
-        choice("Sin ejercicio previsto", "test_calc:exercise:none", !form.exercisePlanned) {
-            model.update(model.form.copy(exercisePlanned = false)); changed()
-        }
-        choice("Ejercicio previsto: reduce el bolo", "test_calc:exercise:planned", form.exercisePlanned) {
-            model.update(model.form.copy(exercisePlanned = true)); changed()
-        }
-        if (form.exercisePlanned) {
-            field(R.string.test_calc_exercise_minutes, "test_calc:exercise:minutes", form.exerciseMinutes, result) {
-                model.form.copy(exerciseMinutes = it)
-            }
-            listOf(ExerciseIntensity.LOW to "Intensidad baja", ExerciseIntensity.MODERATE to "Intensidad moderada",
-                ExerciseIntensity.HIGH to "Intensidad alta").forEach { (intensity, name) ->
-                choice(name, "test_calc:exercise:${intensity.code}", form.exerciseIntensity == intensity) {
-                    model.update(model.form.copy(exerciseIntensity = intensity)); changed()
-                }
-            }
-        }
-        label(content, context.getString(R.string.test_calc_glucose_source), bold = true)
-        choice(R.string.test_calc_glucose_manual, "test_calc:glucose:manual", form.glucoseChoice == GlucoseChoice.MANUAL, true) {
-            model.update(model.form.copy(glucoseChoice = GlucoseChoice.MANUAL)); changed()
-        }
-        choice(R.string.test_calc_glucose_dexcom, "test_calc:glucose:dexcom", form.glucoseChoice == GlucoseChoice.DEXCOM,
-            dexcomShowsValue || form.glucoseChoice == GlucoseChoice.DEXCOM) {
-            model.update(model.form.copy(glucoseChoice = GlucoseChoice.DEXCOM)); changed()
-        }
+        val glucose = kit.card(content, s(R.string.test_calc_glucose_source), "test_calc:card:glucose")
+        kit.choices(glucose, listOf(
+            option(s(R.string.test_calc_glucose_manual), "test_calc:glucose:manual", form.glucoseChoice == GlucoseChoice.MANUAL) {
+                model.form.copy(glucoseChoice = GlucoseChoice.MANUAL)
+            },
+            option(s(R.string.test_calc_glucose_dexcom), "test_calc:glucose:dexcom", form.glucoseChoice == GlucoseChoice.DEXCOM,
+                dexcomShowsValue || form.glucoseChoice == GlucoseChoice.DEXCOM) {
+                model.form.copy(glucoseChoice = GlucoseChoice.DEXCOM)
+            }))
         if (form.glucoseChoice == GlucoseChoice.MANUAL) {
-            field(R.string.test_calc_glucose, "test_calc:glucose", form.glucoseMgDl, result) {
+            field(glucose, R.string.test_calc_glucose, "test_calc:glucose", form.glucoseMgDl, result) {
                 model.form.copy(glucoseMgDl = it, glucoseEnteredAtEpochMs = now())
             }
         }
-        label(content, "IOB", bold = true)
-        choice("Introducir a mano", "test_calc:iob:manual", form.iobChoice == IobChoice.MANUAL) {
-            model.update(model.form.copy(iobChoice = IobChoice.MANUAL)); changed()
-        }
-        choice("Calcular del historial de dosis local", "test_calc:iob:history", form.iobChoice == IobChoice.DOSE_HISTORY) {
-            model.update(model.form.copy(iobChoice = IobChoice.DOSE_HISTORY)); changed()
-        }
+
+        val iob = kit.card(content, "Insulina activa (IOB)", "test_calc:card:iob")
+        kit.choices(iob, listOf(
+            option("A mano", "test_calc:iob:manual", form.iobChoice == IobChoice.MANUAL) { model.form.copy(iobChoice = IobChoice.MANUAL) },
+            option("Del registro", "test_calc:iob:history", form.iobChoice == IobChoice.DOSE_HISTORY) {
+                model.form.copy(iobChoice = IobChoice.DOSE_HISTORY)
+            }))
         if (form.iobChoice == IobChoice.MANUAL) {
-            field(R.string.test_calc_iob, "test_calc:iob", form.iobUnits, result) { model.form.copy(iobUnits = it) }
+            field(iob, R.string.test_calc_iob, "test_calc:iob", form.iobUnits, result) { model.form.copy(iobUnits = it) }
         } else {
-            label(content, "Al calcular se usa el IOB candidato del historial de dosis de este móvil. Si el registro " +
-                "no cubre toda la acción de la insulina, el IOB se bloquea: nunca se toma como 0.", "test_calc:iob:history_note", 13f)
+            kit.views.help(iob, "Se calcula con las dosis anotadas en este móvil. Si el registro no cubre toda la acción de " +
+                "la insulina, el IOB se bloquea: nunca se toma como 0.", "test_calc:iob:history_note")
         }
-        label(content, context.getString(R.string.test_calc_limits), bold = true)
+
+        val exercise = kit.card(content, "Ejercicio", "test_calc:card:exercise")
+        kit.choices(exercise, listOf(
+            option("Sin ejercicio", "test_calc:exercise:none", !form.exercisePlanned) { model.form.copy(exercisePlanned = false) },
+            option("Previsto", "test_calc:exercise:planned", form.exercisePlanned) { model.form.copy(exercisePlanned = true) }))
+        if (form.exercisePlanned) {
+            field(exercise, R.string.test_calc_exercise_minutes, "test_calc:exercise:minutes", form.exerciseMinutes, result) {
+                model.form.copy(exerciseMinutes = it)
+            }
+            kit.choices(exercise, listOf(ExerciseIntensity.LOW to "Baja", ExerciseIntensity.MODERATE to "Moderada",
+                ExerciseIntensity.HIGH to "Alta").map { (intensity, name) ->
+                option(name, "test_calc:exercise:${intensity.code}", form.exerciseIntensity == intensity) {
+                    model.form.copy(exerciseIntensity = intensity)
+                }
+            })
+        }
+
         // ADR 0038: delivery is a declaration of the user; what Bolo preselects is shown as the selected choice.
-        label(content, DualText.CHOICE_TITLE, bold = true)
-        choice(DualText.CHOICE_SINGLE, "test_calc:dual:off", !dual) {
-            model.update(model.form.copy(dual = false)); changed()
-        }
-        choice(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) {
-            model.update(model.form.copy(dual = true)); changed()
-        }
-        label(content, TestCalculationText.limits(profile), "test_calc:limits", 13f)
-        Button(context).apply {
-            setText(R.string.test_calc_run)
-            tag = "test_calc:run"
-            isAllCaps = false
-            setOnClickListener { calculate() }
-            content.addView(this, LinearLayout.LayoutParams(-1, -2))
-        }
+        val deliveryCard = kit.card(content, DualText.CHOICE_TITLE, "test_calc:card:delivery")
+        kit.choices(deliveryCard, listOf(
+            option(DualText.CHOICE_SINGLE, "test_calc:dual:off", !dual) { model.form.copy(dual = false) },
+            option(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) { model.form.copy(dual = true) }))
+
+        val limits = kit.card(content, s(R.string.test_calc_limits), "test_calc:card:limits")
+        kit.views.help(limits, TestCalculationText.limits(profile), "test_calc:limits")
+
+        kit.views.primary(content, s(R.string.test_calc_run), "test_calc:run", true) { calculate() }
         content.addView(result, LinearLayout.LayoutParams(-1, -2))
-        if (model.invalidated) label(result, context.getString(R.string.test_calc_invalidated), "test_calc:invalidated")
+        if (model.invalidated) label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
         model.result?.let { renderResult(result, it) }
     }
 
     private fun renderResult(parent: LinearLayout, result: CandidateResult) {
-        label(parent, when (val total = result.total) {
+        val card = kit.views.card(parent, "test_calc:card:result", R.color.accent_surface)
+        label(card, when (val total = result.total) {
             is StepOutcome.Computed -> context.getString(R.string.test_calc_total, TestCalculationText.units(total.units))
-            is StepOutcome.Blocked -> context.getString(R.string.test_calc_total_blocked)
-        }, "test_calc:total", 20f, true)
+            is StepOutcome.Blocked -> s(R.string.test_calc_total_blocked)
+        }, "test_calc:total", 24f, true)
         DualText.delivery(delivery).forEachIndexed { index, line ->
-            label(parent, line, "test_calc:delivery:$index", 17f, true)
+            label(card, line, "test_calc:delivery:$index", 17f, true)
         }
+        // A blocked total says at once which step stopped it; the rest of the breakdown is folded.
+        result.steps.filter { it.outcome is StepOutcome.Blocked }.forEach { step ->
+            label(card, context.getString(R.string.test_calc_step_blocked, s(TestCalculationText.stepLabel(step.step)),
+                TestCalculationText.outcome(step.outcome)), size = 14f, ink = R.color.error_text)
+        }
+        val shown = TestCalculationText.shownWarnings(result.warnings)
+        if (shown.isNotEmpty()) label(card, s(R.string.test_calc_warnings), bold = true)
+        shown.forEach { label(card, "• " + TestCalculationText.warning(it), "test_calc:warning:$it", 14f) }
+        model.calculatedAtEpochMs?.let {
+            label(card, context.getString(R.string.test_calc_calculated_at,
+                DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))),
+                size = 12f, ink = R.color.secondary_text)
+        }
+
+        val details = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "test_calc:details"
+            visibility = if (model.detailsOpen) android.view.View.VISIBLE else android.view.View.GONE
+        }
+        kit.views.secondary(parent, s(R.string.test_calc_details), "test_calc:details_toggle", true) {
+            model.detailsOpen = !model.detailsOpen
+            details.visibility = if (model.detailsOpen) android.view.View.VISIBLE else android.view.View.GONE
+        }
+        parent.addView(details, LinearLayout.LayoutParams(-1, -2))
+        val breakdown = kit.views.card(details, "test_calc:card:breakdown")
         result.steps.forEach { step ->
-            val name = context.getString(TestCalculationText.stepLabel(step.step))
-            label(parent, when (val outcome = step.outcome) {
+            val name = s(TestCalculationText.stepLabel(step.step))
+            label(breakdown, when (val outcome = step.outcome) {
                 is StepOutcome.Computed -> context.getString(R.string.test_calc_step_computed, name, TestCalculationText.outcome(outcome))
                 is StepOutcome.Blocked -> context.getString(R.string.test_calc_step_blocked, name, TestCalculationText.outcome(outcome))
             }, "test_calc:step:${step.step.code}", bold = true)
             (step.outcome as? StepOutcome.Computed)?.facts?.forEach {
-                label(parent, context.getString(R.string.test_calc_fact, it.key, TestCalculationText.units(it.value)),
+                label(breakdown, context.getString(R.string.test_calc_fact, it.key, TestCalculationText.units(it.value)),
                     size = 13f, ink = R.color.secondary_text)
             }
         }
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
-            label(parent, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
+            label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
-        val shown = TestCalculationText.shownWarnings(result.warnings)
-        if (shown.isNotEmpty()) label(parent, context.getString(R.string.test_calc_warnings), bold = true)
-        shown.forEach { label(parent, "• " + TestCalculationText.warning(it), "test_calc:warning:$it", 13f) }
-        label(parent, context.getString(R.string.test_calc_not_applied, result.notApplied.joinToString(", ")), size = 13f,
+        label(breakdown, context.getString(R.string.test_calc_not_applied, result.notApplied.joinToString(", ")), size = 13f,
             ink = R.color.secondary_text)
-        label(parent, context.getString(R.string.test_calc_identity, result.engineVersion, result.ruleSetId,
+        label(breakdown, context.getString(R.string.test_calc_identity, result.engineVersion, result.ruleSetId,
             result.legacySha.take(12)), size = 12f, ink = R.color.secondary_text)
-        label(parent, context.getString(R.string.test_calc_fingerprint, result.inputFingerprintSha256), "test_calc:fingerprint",
+        label(breakdown, context.getString(R.string.test_calc_fingerprint, result.inputFingerprintSha256), "test_calc:fingerprint",
             12f, ink = R.color.secondary_text)
-        model.calculatedAtEpochMs?.let {
-            label(parent, context.getString(R.string.test_calc_calculated_at,
-                DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))),
-                size = 12f, ink = R.color.secondary_text)
-        }
     }
 }

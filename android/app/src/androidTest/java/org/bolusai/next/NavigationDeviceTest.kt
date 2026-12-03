@@ -309,6 +309,8 @@ class NavigationDeviceTest {
                     val root = activity.findViewById<View>(R.id.app_shell)
                     assertTrue(root.width > 0 && root.height > 0)
                     saveImage(root, File(activity.filesDir, "ui-review/$name.png"))
+                    // The whole scrolled content, for reviewing the design of a long screen.
+                    saveImage(activity.findViewById(R.id.screen_content), File(activity.filesDir, "ui-review/$name-full.png"))
                     val bar = activity.findViewById<LinearLayout>(R.id.bottom_navigation)
                     assertTrue(bar.height > 0)
                     views(bar).filterIsInstance<Button>().forEach {
