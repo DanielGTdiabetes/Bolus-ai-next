@@ -83,7 +83,7 @@ internal object DoseHistoryText {
     fun units(text: String) = text.replace('.', ',')
 
     fun origin(origin: DoseOrigin) = when (origin) {
-        DoseOrigin.TEST_CALCULATION -> "cálculo de prueba"
+        DoseOrigin.TEST_CALCULATION -> "calculada"
         DoseOrigin.USER_NOTE -> "anotada a mano"
     }
 

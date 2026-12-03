@@ -146,13 +146,13 @@ class BolusProfileDetailsDeviceTest {
 
     private fun openBolus(scenario: ActivityScenario<MainActivity>) {
         click(scenario, "tab:/bolus")
-        await(scenario, "Bolo") { viewOrNull(it, "blocked:calculate") != null }
+        await(scenario, "Bolo") { viewOrNull(it, "test_calc:run") != null }
     }
 
     private fun openDiagnostics(scenario: ActivityScenario<MainActivity>) {
         click(scenario, "tab:/menu")
         click(scenario, "link:native/diagnostics")
-        await(scenario, "Diagnóstico") { viewOrNull(it, "blocking_codes") != null && viewOrNull(it, "blocked:calculate") == null }
+        await(scenario, "Diagnóstico") { viewOrNull(it, "blocking_codes") != null && viewOrNull(it, "test_calc:run") == null }
     }
 
     private fun openProfile(scenario: ActivityScenario<MainActivity>) {
@@ -179,8 +179,6 @@ class BolusProfileDetailsDeviceTest {
 
     /** Calculation and treatment stay blocked whatever the profile state, also with a confirmed profile. */
     private fun assertBlocked(activity: MainActivity) {
-        viewOrNull(activity, "blocked:calculate")?.let { assertFalse(it.isEnabled) }
-        viewOrNull(activity, "blocked:confirm")?.let { assertFalse(it.isEnabled) }
         assertNull(viewOrNull(activity, "profile:retry"))
         assertNull(viewOrNull(activity, "profile:unavailability"))
     }

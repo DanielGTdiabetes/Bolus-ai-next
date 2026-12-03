@@ -385,10 +385,9 @@ internal class ScreenRenderer(
     }
 
     private fun bolus(state: UnavailableOverview, destination: Destination, blocking: BlockingView?, reading: DexcomReadingView?) {
-        info(R.string.calculation_blocked,
-            if (destination == Destination.BOLUS) R.string.calculation_detail else R.string.manual_detail,
-            R.color.non_authoritative_background)
-        disabled(R.string.calculate_disabled, "calculate")
+        // Owner decision 2026-12-03: Bolo shows its calculation without blocked buttons or a blocked banner. The
+        // contingency calculators are still not built and say so.
+        if (destination != Destination.BOLUS) info(destination.title, R.string.manual_detail)
         heading(R.string.inputs_title)
         glucose(state, current = reading?.current)
         link(Destination.SETTINGS)
@@ -400,9 +399,8 @@ internal class ScreenRenderer(
         link(Destination.MEALS, R.string.manual_drafts_link)
         link(Destination.FAVORITES)
         link(Destination.FOODS)
-        // ADR 0024: test calculation only in Bolo; the confirm button below stays disabled.
+        // ADR 0024: the calculation of the single engine, only in Bolo.
         if (destination == Destination.BOLUS) renderTestCalculation?.invoke()
-        disabled(R.string.confirm_disabled, "confirm")
         details(blocking)
     }
 

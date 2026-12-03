@@ -14,7 +14,6 @@
     <string name="glucose_status_parse_failed">No se pudo interpretar la lectura de glucosa</string>
     <string name="glucose_status_persistence_failed">No se pudo guardar la lectura de glucosa</string>
     <string name="glucose_status_policy_not_approved">Política de validación de glucosa pendiente</string>
-    <string name="calculation_blocked">Cálculo bloqueado</string>
     <string name="mfp_exit_watch_label">Bolus AI Next: salida de MyFitnessPal</string>
     <string name="mfp_exit_watch_description">Avisa a Bolus AI Next de que has salido de la app de MyFitnessPal para que lea el diario de hoy. Solo recibe qué app pasa a primer plano; no lee el contenido de ninguna pantalla ni lo que escribes.</string>
 </resources>
