@@ -199,6 +199,7 @@ internal class ClinicalProfileScreen(
         insulinAction(editor, ::refresh)
         nutritionRules(editor, ::refresh)
         stackingSafety(editor, ::refresh)
+        dualDelivery(editor, ::refresh)
         actions(ui.card(content, "profile:actions", R.color.page_background), ":bottom")
         refresh()
     }
@@ -227,6 +228,9 @@ internal class ClinicalProfileScreen(
         ProfileLimit.WARSAW_TRIGGER -> R.string.profile_nutrition_warsaw_trigger
         ProfileLimit.MAX_IOB -> R.string.profile_stacking_max_iob
         ProfileLimit.MIN_BOLUS_INTERVAL -> R.string.profile_stacking_min_interval
+        ProfileLimit.DUAL_DEFAULT -> R.string.profile_dual_default
+        ProfileLimit.DUAL_PERCENT_NOW -> R.string.profile_dual_percent_now
+        ProfileLimit.DUAL_SECOND_DOSE_AFTER -> R.string.profile_dual_after
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -566,6 +570,19 @@ internal class ClinicalProfileScreen(
         limitFields(card, ProfileFieldGroup.STACKING_SAFETY, refresh)
     }
 
+    /**
+     * Dual delivery (ADR 0038): whether Bolo starts with it on, the percentage given now and the minutes until the
+     * second dose. Nothing is preselected; while they are empty Bolo cannot split a bolus and says why.
+     */
+    private fun dualDelivery(editor: ProfileEditor, refresh: () -> Unit) {
+        val card = groupCard(R.string.profile_dual_title, "profile:dual", R.string.profile_dual_explanation,
+            "profile:dual:explanation")
+        if (editor.start.limit(ProfileLimit.DUAL_PERCENT_NOW) == null) {
+            ui.notice(card, s(R.string.profile_dual_not_in_schema_notice), "profile:dual:not_in_schema")
+        }
+        limitFields(card, ProfileFieldGroup.DUAL_DELIVERY, refresh)
+    }
+
     private fun groupCard(title: Int, tag: String, help: Int, helpTag: String): LinearLayout {
         val card = ui.card(content, "$tag:card")
         ui.title(card, s(title), tag)
@@ -694,6 +711,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.INSULIN_ACTION -> R.string.profile_action_preview_unknown
                     ProfileFieldGroup.NUTRITION_RULES -> R.string.profile_nutrition_preview_unknown
                     ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_preview_unknown
+                    ProfileFieldGroup.DUAL_DELIVERY -> R.string.profile_dual_preview_unknown
                 })
             }
         }

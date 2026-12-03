@@ -56,6 +56,13 @@
             </intent-filter>
         </receiver>
         <!--
+            ADR 0038: receives only Next's own alarm for the second dose of a dual plan. Not exported, without an
+            intent filter and without a permission: no other app can reach it. It shows a local notice and nothing else.
+        -->
+        <receiver
+            android:name=".doses.DualReminderReceiver"
+            android:exported="false" />
+        <!--
             ADR 0035: tells Next that the user left the MyFitnessPal app, so today's diary is read then. Android runs
             it only after the user enables it in the accessibility settings, and only the system can bind to it. It
             receives window state changes and cannot retrieve window content. It does nothing unless the link and its

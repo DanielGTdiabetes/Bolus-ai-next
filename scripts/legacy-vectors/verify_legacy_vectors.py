@@ -43,6 +43,16 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/CandidateEngine.kt",
     ),
     (
+        "capture_dual_delivery_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/candidate/CandidateDualDeliveryLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/CandidateEngine.kt",
+    ),
+    (
+        "capture_dual_plan_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/candidate/DualSplitLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/DualSplit.kt",
+    ),
+    (
         "capture_iob_vectors.py",
         ENGINE / "commonTest/kotlin/org/bolusai/engine/iob/CandidateIobLegacyVectors.kt",
         ENGINE / "commonMain/kotlin/org/bolusai/engine/iob/CandidateIob.kt",

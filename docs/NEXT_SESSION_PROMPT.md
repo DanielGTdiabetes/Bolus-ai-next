@@ -383,6 +383,23 @@ los bloqueos fail-closed, los códigos, el motor ni `usableForTreatment`.
 exige autorización expresa. Regla en AGENTS.md §3. No volver a añadir botones
 bloqueados ni rótulos «de prueba» a las pantallas.
 
+ENTREGA 2026-12-03 — BOLO DUAL Y PLAN DE LA SEGUNDA DOSIS (ADR 0038)
+Decisiones del propietario, no volver a preguntar: reparto por porcentaje como
+la web de `bolus_ai`, un solo tiempo («minutos hasta la segunda dosis»),
+caducidad del plan a las 6 h y auto-activación con grasa ≥ 15 g o proteína
+≥ 20 g. `CandidateResult.delivery` (motor `0.8.0-candidate`, conjunto v5,
+códec v6, 16 vectores) y `DualSplit` (14 vectores de `create_plan`).
+`CandidateRequest.dualDelivery` no cambia el total. Perfil con esquema de
+contenido 6: `dual_default` (0/1), `dual_percent_now`, `dual_second_dose_after`;
+sin ellos solo el bolo dual queda no disponible. `DualDelivery` (application)
+resuelve la entrega; `shared/insulin-history/DualPlan.kt` y
+`doses/SqliteDualPlans` (`dual-plans.db` v1) guardan el plan; `DualReminder`
+pone una alarma inexacta y un aviso local; `DualReminderReceiver` es el segundo
+receptor que admite `verify.ps1`. Inicio: panel «Segunda dosis del bolo dual».
+Pendientes anotados por el propietario: revisar el diseño de la pantalla de
+Bolo (sale como lista de texto, sobre todo tras «¿Qué vas a comer?») y, en un
+hilo aparte, revisar a fondo el pronóstico de `bolus_ai` antes de portarlo.
+
 SIGUIENTE
 - Teléfono: cálculo con perfil real confirmado (P6) y actualización sobre un
   perfil v2 real existente (P7 de la validación de límites). B1 tiene evidencia

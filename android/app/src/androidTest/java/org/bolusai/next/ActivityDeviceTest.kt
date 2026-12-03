@@ -35,6 +35,7 @@ class ActivityDeviceTest {
     private val writer = "test/synthetic"
     @Volatile private var events: List<DoseEvent> = emptyList()
     @Volatile private var meals: List<MealEvent> = emptyList()
+    @Volatile private var plans: List<org.bolusai.insulin.DualPlanEvent> = emptyList()
 
     @Before fun isolate() {
         MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
@@ -68,6 +69,9 @@ class ActivityDeviceTest {
         MainActivity.mealLogFactory = { context ->
             SqliteMealLog(context, null).also { log -> meals.forEach { log.append(it) } }
         }
+        MainActivity.dualPlanFactory = { context ->
+            org.bolusai.next.doses.SqliteDualPlans(context, null).also { store -> plans.forEach { store.append(it) } }
+        }
         MainActivity.clock = { at }
     }
 
@@ -76,6 +80,7 @@ class ActivityDeviceTest {
         MainActivity.profileRepositoryFactory = null
         MainActivity.doseLedgerFactory = null
         MainActivity.mealLogFactory = null
+        MainActivity.dualPlanFactory = null
         MainActivity.clock = { System.currentTimeMillis() }
     }
 
@@ -171,6 +176,38 @@ class ActivityDeviceTest {
             await(scenario, "Historial without a ledger") { text(it, "history:state") == HistoryText.NOT_STARTED }
             click(scenario, "history:open_bolus")
             await(scenario, "Bolo") { view(it, "doses:start") != null && view(it, "meals_log:start") != null }
+        }
+    }
+
+    /** ADR 0038: the pending second dose of a dual plan is shown in Inicio until it is given, cancelled or six hours old. */
+    @Test fun inicioShowsThePendingSecondDoseOfADualPlan() {
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 5 * hour, writer),
+            DoseEvent.Dose("d1", at - hour, writer, "5.6", DoseOrigin.USER_NOTE, null))
+        plans = listOf(org.bolusai.insulin.DualPlanEvent.Opened("p1", at - hour, writer, "d1", "5.6", "2.4", 120, "8"))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "second dose panel") { view(it, "dual:give") != null }
+            scenario.onActivity { activity ->
+                assertEquals("Faltan 60 min para la segunda dosis", text(activity, "dual:timing"))
+                assertEquals("Planificada: 2,4 U", text(activity, "dual:planned"))
+                assertEquals("Poner 2,4 U ahora", (view(activity, "dual:give") as android.widget.Button).text.toString())
+                assertNotNull(view(activity, "dual:cancel"))
+                assertNotNull(view(activity, "dual:recalculate"))
+                // The planned dose is not insulin given: the last bolus is still the first part.
+                assertEquals("5,6 U", text(activity, "home:last_bolus"))
+            }
+            click(scenario, "dual:recalculate")
+            await(scenario, "Bolo") { view(it, "test_calc:dual:on") != null && view(it, "test_calc:dual:off") != null }
+        }
+    }
+
+    @Test fun aPlanOlderThanSixHoursOrWithoutARecordShowsNoPanel() {
+        plans = listOf(org.bolusai.insulin.DualPlanEvent.Opened("p1", at - 6 * hour - 1, writer, "d1", "5.6", "2.4", 120, "8"))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "Inicio") { view(it, "home:iob") != null }
+            scenario.onActivity { activity ->
+                assertNull(view(activity, "dual:give"))
+                assertNull(view(activity, "dual:unreadable"))
+            }
         }
     }
 }

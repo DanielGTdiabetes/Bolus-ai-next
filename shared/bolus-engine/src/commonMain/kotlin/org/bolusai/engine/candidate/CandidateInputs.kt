@@ -274,6 +274,11 @@ public data class CandidateRequest(
     public val exercise: Input<ExercisePlan> = Input.Provided(ExercisePlan.NotPlanned),
     /** Only read by the stacking warning (ADR 0033); it never changes a dose. */
     public val lastBolus: Input<LastBolus> = Input.Unavailable("last_bolus.unknown"),
+    /**
+     * Delivery preference (ADR 0038): whether an extended part is kept apart for a later dose. A declaration of the
+     * user, never inferred; off is the Legacy default `dual_bolus.enabled_default = False`. It never changes the total.
+     */
+    public val dualDelivery: Boolean = false,
 ) {
     init {
         val minute = (localMinuteOfDay as? Input.Provided)?.value

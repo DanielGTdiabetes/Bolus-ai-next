@@ -40,6 +40,8 @@ internal class ScreenRenderer(
     private val renderTestCalculation: (() -> Unit)? = null,
     private val renderMfp: (() -> Unit)? = null,
     private val renderHistory: (() -> Unit)? = null,
+    /** ADR 0038: the pending second dose of a dual plan in Inicio, composed elsewhere; draws nothing without one. */
+    private val renderSecondDose: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -327,6 +329,7 @@ internal class ScreenRenderer(
             link(Destination.FORECAST, parent = it)
         }
         glucoseChart(chart)
+        renderSecondDose?.invoke()
         val metrics = LinearLayout(context).apply {
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             content.addView(this)

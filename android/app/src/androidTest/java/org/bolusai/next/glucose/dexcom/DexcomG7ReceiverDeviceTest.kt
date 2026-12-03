@@ -84,7 +84,11 @@ class DexcomG7ReceiverDeviceTest {
                 (PackageManager.GET_RECEIVERS or PackageManager.GET_PERMISSIONS or PackageManager.MATCH_DISABLED_COMPONENTS).toLong(),
             ),
         )
-        val receiver = info.receivers.orEmpty().single()
+        // ADR 0038: besides it there is only the reminder of a dual plan, not exported and without a permission.
+        val reminder = info.receivers.orEmpty().single { it.name == org.bolusai.next.doses.DualReminderReceiver::class.java.name }
+        assertFalse(reminder.exported)
+        assertEquals(null, reminder.permission)
+        val receiver = info.receivers.orEmpty().single { it !== reminder }
         assertEquals(DexcomG7Receiver::class.java.name, receiver.name)
         assertFalse(receiver.enabled)
         assertTrue(receiver.exported)

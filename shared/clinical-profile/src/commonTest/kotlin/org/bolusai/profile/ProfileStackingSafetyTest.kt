@@ -23,7 +23,6 @@ class ProfileStackingSafetyTest {
 
     @Test fun newProfilesStartWithBothNotConfiguredAndNothingDefaulted() {
         val empty = ProfileContent.empty()
-        assertEquals(5, empty.schemaVersion)
         assertEquals(ProfileCatalog.CURRENT_SCHEMA, empty.schemaVersion)
         // Legacy would read these as "no limit" and 0 minutes; here they are not configured.
         fields.forEach { assertEquals(ProfileValue.NotConfigured, empty.limit(it), it.code) }
@@ -60,7 +59,7 @@ class ProfileStackingSafetyTest {
     }
 
     @Test fun theCanonicalTextCarriesBothAndRoundTrips() {
-        val content = ProfileContent.empty().withLimit(ProfileLimit.MAX_IOB, entered("6.5"))
+        val content = schema4().withLimit(ProfileLimit.MAX_IOB, entered("6.5"))
         val text = ProfileCodec.encode(content)
         for (line in listOf("schema=5", "limit=max_iob:6.5", "limit=min_bolus_interval:~")) {
             assertTrue(line in text.lines(), line)
