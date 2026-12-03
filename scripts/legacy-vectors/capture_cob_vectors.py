@@ -1,0 +1,138 @@
+"""Capture candidate COB vectors from Legacy `compute_cob_from_sources` (ADR 0037).
+
+Read-only audit tool. It loads `backend/app/services/math/curves.py` and `backend/app/services/iob.py` from a local,
+detached checkout of `DanielGTdiabetes/bolus_ai` pinned to an exact SHA. Only the imports that the COB path does not
+use for arithmetic are replaced by inert stubs (SQLAlchemy, database, settings model, data store and response models).
+The synthetic entries arrive as `extra_entries`; the local event store is empty, there is no database engine and
+`COB_MODEL` is unset, so the default model of Legacy (`linear`) runs. No case triggers Legacy's merge of duplicated
+sources, which Next does not port. Nothing touches Legacy settings, databases, networks or files.
+
+Usage (run with `python3 -I` from outside the checkout):
+    python3 -I capture_cob_vectors.py <legacy-checkout> <expected-sha> > CandidateCobLegacyVectors.kt
+"""
+import asyncio
+import os
+import struct
+import subprocess
+import sys
+import types
+from datetime import datetime, timedelta, timezone
+
+NOW = datetime(2026, 10, 12, 10, 0, 0, tzinfo=timezone.utc)
+
+# name, entries in the order given to Legacy: (id, seconds before NOW, grams)
+CASES = [
+    ("single_mid", [("m1", 90 * 60, 60.0)]),
+    ("two_meals", [("m1", 200 * 60, 20.5), ("m2", 30 * 60, 45.0)]),
+    ("entry_at_now", [("m1", 0, 30.0)]),
+    ("entry_exactly_at_duration", [("m1", 240 * 60, 50.0)]),
+    ("entry_beyond_duration", [("m1", 300 * 60, 50.0), ("m2", 15 * 60, 10.0)]),
+    ("one_second_before_the_end", [("m1", 240 * 60 - 1, 80.0)]),
+    ("fractional_grams_and_seconds", [("m1", 123 * 60 + 20, 7.25), ("m2", 37 * 60 + 30, 12.5)]),
+    ("three_meals_sum_order", [("m1", 75 * 60, 3.7), ("m2", 40 * 60, 2.3), ("m3", 10 * 60, 1.1)]),
+    ("entries_given_out_of_time_order", [("m1", 10 * 60, 1.1), ("m2", 75 * 60, 3.7), ("m3", 40 * 60, 2.3)]),
+    ("no_entries", []),
+]
+
+
+def install_stubs():
+    for name in ("app", "app.core", "app.models", "app.services", "app.services.math"):
+        sys.modules.setdefault(name, types.ModuleType(name))
+    sqlalchemy = types.ModuleType("sqlalchemy")
+    sqlalchemy.text = lambda sql: sql
+    sys.modules["sqlalchemy"] = sqlalchemy
+    db = types.ModuleType("app.core.db")
+    db.get_engine = lambda: None
+    db.AsyncSession = type("AsyncSession", (), {})
+    sys.modules["app.core.db"] = db
+    settings = types.ModuleType("app.models.settings")
+    settings.UserSettings = type("UserSettings", (), {})
+    sys.modules["app.models.settings"] = settings
+    store = types.ModuleType("app.services.store")
+    store.DataStore = type("DataStore", (), {})
+    sys.modules["app.services.store"] = store
+
+    class Record:
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
+
+    iob_models = types.ModuleType("app.models.iob")
+    iob_models.IOBInfo = Record
+    iob_models.SourceStatus = Record
+    iob_models.COBInfo = Record
+    iob_models.IOBStatus = str
+    iob_models.COBStatus = str
+    sys.modules["app.models.iob"] = iob_models
+
+
+def load(checkout, relative, module_name):
+    module = types.ModuleType(module_name)
+    module.__dict__["__name__"] = module_name
+    sys.modules[module_name] = module
+    path = f"{checkout}/{relative}"
+    exec(compile(open(path, encoding="utf-8").read(), relative, "exec"), module.__dict__)
+    return module
+
+
+class InertStore:
+    """No local events: the synthetic entries are the only source."""
+
+    def load_events(self):
+        return []
+
+
+def capture(iob, entries):
+    extra = [{"ts": (NOW - timedelta(seconds=seconds)).isoformat(), "carbs": grams} for _, seconds, grams in entries]
+    total, info, _ = asyncio.run(iob.compute_cob_from_sources(NOW, None, InertStore(), extra_entries=extra,
+                                                              user_id="synthetic"))
+    assert info.status == "ok" and info.model == "linear" and not info.assumptions, (info.status, info.model)
+    return total
+
+
+def kotlin_double(value):
+    bits = int.from_bytes(struct.pack(">d", value), "big")
+    return f"Double.fromBits(0x{bits:016x}uL.toLong()) /* {value!r} */"
+
+
+def text(value):
+    return repr(value)[:-2] if repr(value).endswith(".0") else repr(value)
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    checkout, expected_sha = sys.argv[1], sys.argv[2]
+    sha = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"], text=True).strip()
+    if sha != expected_sha:
+        raise SystemExit(f"Legacy checkout is at {sha}, expected {expected_sha}")
+    os.environ.pop("COB_MODEL", None)
+    install_stubs()
+    load(checkout, "backend/app/services/math/curves.py", "app.services.math.curves")
+    iob = load(checkout, "backend/app/services/iob.py", "app.services.iob")
+    now_ms = int(NOW.timestamp() * 1000)
+    print("package org.bolusai.engine.cob")
+    print()
+    print("// GENERATED by scripts/legacy-vectors/capture_cob_vectors.py. Do not edit by hand.")
+    print(f"// Source: DanielGTdiabetes/bolus_ai@{sha} backend/app/services/iob.py::compute_cob_from_sources")
+    print("// with its default model (linear, 4 h). Synthetic entries as the only source, none merged as duplicates.")
+    print("// Observed behaviour, not clinical approval.")
+    print()
+    print("internal class LegacyCobEntry(val id: String, val secondsBefore: Long, val grams: String)")
+    print()
+    print("/** [totalG] is null when Legacy had no entries: it returns no total there, with status `ok`. */")
+    print("internal class LegacyCobVector(val name: String, val entries: List<LegacyCobEntry>, val totalG: Double?)")
+    print()
+    print(f"internal const val LEGACY_COB_VECTORS_SHA: String = \"{sha}\"")
+    print(f"internal const val LEGACY_COB_NOW_MS: Long = {now_ms}L")
+    print()
+    print("internal val LEGACY_COB_VECTORS: List<LegacyCobVector> = listOf(")
+    for name, entries in CASES:
+        total = capture(iob, entries)
+        print(f"    LegacyCobVector(\"{name}\", listOf(")
+        for entry_id, seconds, grams in entries:
+            print(f"        LegacyCobEntry(\"{entry_id}\", {seconds}L, \"{text(grams)}\"),")
+        print(f"    ), {'null' if total is None else kotlin_double(total)}),")
+    print(")")
+
+
+if __name__ == "__main__":
+    main()
