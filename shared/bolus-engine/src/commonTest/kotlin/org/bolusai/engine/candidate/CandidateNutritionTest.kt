@@ -69,7 +69,7 @@ class CandidateNutritionTest {
         val notApplied = calculate().notApplied
         assertFalse("fiber_deduction" in notApplied)
         assertFalse("warsaw_fat_protein" in notApplied)
-        assertTrue("dual_bolus" in notApplied)
+        assertFalse("dual_bolus" in notApplied)
     }
 
     @Test

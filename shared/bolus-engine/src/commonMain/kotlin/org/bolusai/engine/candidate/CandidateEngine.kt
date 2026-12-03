@@ -10,7 +10,7 @@ import kotlin.math.round
  * every result is a test result.
  */
 public object CandidateRuleSet {
-    public const val ID: String = "legacy-backend-core-candidate-v4"
+    public const val ID: String = "legacy-backend-core-candidate-v5"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "bcac891d85e6fb3e84398c118061e6aeae3f73f1"
     public const val LEGACY_SOURCE: String = "backend/app/services/bolus_engine.py::_calculate_core"
@@ -51,15 +51,17 @@ public object CandidateRuleSet {
         ExerciseIntensity.HIGH -> 0.75
     }
 
-    /**
-     * Legacy features outside this candidate set. They are not applied and the result says so. `dual_bolus` is the
-     * delivery split: the extended Warsaw component is computed and rounded apart, as Legacy does, and then added to
-     * the total exactly as Legacy does with dual delivery disabled.
-     */
+    /** Legacy features outside this candidate set. They are not applied and the result says so. */
     public val NOT_APPLIED: List<String> = listOf(
         "autosens", "techne_rounding",
-        "dual_bolus", "glucose_staleness",
+        "glucose_staleness",
     )
+
+    /**
+     * Legacy `duration_min = 240` for the extended part of a dual delivery that comes from the Warsaw component
+     * (ADR 0038). The fibre extension of Legacy (120 min) never happens: its `is_high_fiber` is always false.
+     */
+    public const val LEGACY_DUAL_WARSAW_DURATION_MINUTES: Int = 240
 }
 
 /** Steps of the candidate rule set, in the order of Legacy `_calculate_core`. */
@@ -104,11 +106,26 @@ public data class CandidateResult(
     public val total: StepOutcome,
     public val warnings: List<String>,
     public val notApplied: List<String>,
+    /** How [total] is delivered (ADR 0038). It never changes the total; blocked exactly when the total is. */
+    public val delivery: DeliveryOutcome,
 ) {
     public val usableForTreatment: Boolean get() = false
     public val ruleValidation: String get() = CandidateRuleSet.VALIDATION
 
     public fun step(step: CandidateStep): StepOutcome = steps.first { it.step == step }.outcome
+}
+
+/**
+ * Delivery of the total, as Legacy returns `upfront_u`, `later_u` and `duration_min` (ADR 0038). With dual delivery
+ * off, or without an extended part, everything is given now. The split is observed behaviour, not approved.
+ */
+public sealed interface DeliveryOutcome {
+    public data class Split(public val upfrontUnits: Double, public val laterUnits: Double, public val durationMinutes: Int) :
+        DeliveryOutcome
+
+    public data class Blocked(public val causes: List<String>) : DeliveryOutcome {
+        init { require(causes.isNotEmpty()) { "engine.blocked_without_cause" } }
+    }
 }
 
 /**
@@ -425,6 +442,8 @@ public object CandidateEngine {
 
         // 6) Rounding. Kotlin round() is half-even, like Python round() in Legacy. Upfront and extended parts are
         // rounded apart and then added, as Legacy does before any delivery split.
+        var deliveryUpfront = 0.0
+        var deliveryLater = 0.0
         val rounded: StepOutcome = after(exercised, CandidateStep.EXERCISE) { value ->
             val later = extendedAfterExercise
             val step = when (val s = roundStep) {
@@ -434,6 +453,8 @@ public object CandidateEngine {
             if (step <= 0.0) return@after blocked("round_step.not_positive")
             val roundedUpfront = round(value / step) * step
             val roundedLater = round(later / step) * step
+            deliveryUpfront = roundedUpfront
+            deliveryLater = roundedLater
             StepOutcome.Computed(roundedUpfront + roundedLater, listOf(Fact("unrounded_u", value),
                 Fact("round_step_u", step), Fact("rounded_upfront_u", roundedUpfront),
                 Fact("unrounded_extended_u", later), Fact("rounded_extended_u", roundedLater)))
@@ -445,7 +466,18 @@ public object CandidateEngine {
                 is Input.Unavailable -> return@after blocked(m.cause)
                 is Input.Provided -> m.value.value
             }
-            if (value > limit) warnings += Warnings.MAX_BOLUS_LIMITED
+            if (value > limit) {
+                warnings += Warnings.MAX_BOLUS_LIMITED
+                // Legacy takes the excess from the upfront part first. When the upfront part is smaller than the
+                // excess, Legacy zeroes it and then subtracts the whole excess from the extended part (it reads the
+                // upfront part after zeroing it), so the parts add up to less than the total. Copied as observed.
+                val excess = value - limit
+                if (deliveryUpfront >= excess) deliveryUpfront -= excess
+                else {
+                    deliveryUpfront = 0.0
+                    deliveryLater = max(0.0, deliveryLater - excess)
+                }
+            }
             StepOutcome.Computed(if (value > limit) limit else value, listOf(Fact("before_limit_u", value),
                 Fact("max_bolus_u", limit), Fact("limited", if (value > limit) 1.0 else 0.0)))
         }
@@ -465,6 +497,18 @@ public object CandidateEngine {
         }
         steps += StepResult(CandidateStep.HYPO_STOP, total)
 
+        // Delivery (ADR 0038), after every dosing rule and limit, as Legacy: it is metadata of the total.
+        val delivery: DeliveryOutcome = when (total) {
+            is StepOutcome.Blocked -> DeliveryOutcome.Blocked(total.causes)
+            is StepOutcome.Computed -> {
+                if (belowHypoStop == true) { deliveryUpfront = 0.0; deliveryLater = 0.0 }
+                if (deliveryLater > 0 && !request.dualDelivery) { deliveryUpfront = total.units; deliveryLater = 0.0 }
+                // An extended part exists only from the Warsaw component, so its duration is always the Warsaw one.
+                DeliveryOutcome.Split(deliveryUpfront, deliveryLater,
+                    if (deliveryLater > 0) CandidateRuleSet.LEGACY_DUAL_WARSAW_DURATION_MINUTES else 0)
+            }
+        }
+
         return CandidateResult(
             engineVersion = EngineIdentity.VERSION,
             ruleSetId = CandidateRuleSet.ID,
@@ -474,6 +518,7 @@ public object CandidateEngine {
             total = total,
             warnings = warnings.toList(),
             notApplied = CandidateRuleSet.NOT_APPLIED,
+            delivery = delivery,
         )
     }
 
@@ -546,7 +591,7 @@ public object CandidateCodec {
         fun segments(key: String, list: List<SegmentValue>) = list.forEach { segment ->
             input("$key.${segment.startMinute}-${segment.endMinute}", segment.value) { it.text }
         }
-        line("codec", "bolus-ai-next/candidate-request/v5")
+        line("codec", "bolus-ai-next/candidate-request/v6")
         line("engine", EngineIdentity.VERSION)
         line("rule_set", CandidateRuleSet.ID)
         line("calculation_at_ms", request.calculationAtEpochMs.toString())
@@ -581,6 +626,7 @@ public object CandidateCodec {
         input("meal.fat", request.nutrition.fat) { it.text }
         input("meal.protein", request.nutrition.protein) { it.text }
         line("warsaw_strategy", request.warsawStrategy.code)
+        line("dual_delivery", request.dualDelivery.toString())
         input("exercise", request.exercise) {
             when (it) {
                 ExercisePlan.NotPlanned -> "none"
