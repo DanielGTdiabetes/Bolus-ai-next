@@ -277,17 +277,121 @@ nota, con la duración del perfil) no describen lo mismo que la curva.
   entera responde con error.
 - Lo demás de la auditoría se ha comprobado y se mantiene.
 
-## 7. Lo que no se ha podido medir
+## 7. Medición contra el historial real (2026-12-03)
 
-Todo lo anterior demuestra incoherencias internas, no cuánto se equivoca la
-curva frente a la realidad. Eso solo se sabe comparando lo que la curva habría
-dicho con lo que la glucosa hizo después. Se puede hacer con el historial real
-del propietario, en solo lectura (`SELECT`), sin copiar ningún dato al
-repositorio y dando solo agregados (error absoluto medio a 30, 60 y 120 min,
-por modelo candidato). **Requiere autorización expresa del propietario**; no se
-ha hecho.
+Autorizada por el propietario el 2026-12-03 («Sí, mídelo»). Lectura de la base
+del NAS a través de Portainer, dentro del contenedor de la base de datos, con
+`default_transaction_read_only=on` y solo `SELECT`. No se leyó ninguna
+credencial ni la configuración del contenedor. **Todo el cálculo se hizo dentro
+de la base y solo salieron las tablas de agregados de abajo**: ninguna lectura,
+tratamiento, nota ni ajuste se copió a este equipo ni al repositorio. Las
+consultas, en forma consolidada y con parámetros, están en
+`scripts/shadow/forecast_backtest.sql`; las de este día se lanzaron una a una
+con los mismos cálculos, y ese archivo tal cual aún no se ha ejecutado.
+
+Incidencia: la primera consulta se lanzó con terminal y `psql` quedó a la
+espera de un paginador. Se cerró ese proceso propio desde el mismo contenedor y
+se comprobó que había terminado (código 143). No escribió nada. Las demás se
+lanzaron sin terminal, con `-P pager=off` y `</dev/null`.
+
+### 7.1 Qué se comparó
+
+- **Periodo:** 2026-11-14 a 2026-12-03 (19 días), un punto cada 5 min: 4.846 a
+  4.887 pronósticos por horizonte tras descartar glucosa caducada; 67
+  tratamientos (62 con insulina, 63 con hidratos). Ningún bolo dividido ni
+  extendido en el periodo, así que el fallo del §3.3 no interviene aquí.
+- **Pronóstico de Legacy:** el que la propia Legacy calculó y guardó en cada
+  momento (`ml_training_data_v2.baseline_bg_*`, `ml_training_pipeline.py`). Es
+  el motor (`ForecastEngine`) con tendencia de 3 puntos, sin las reglas de
+  `/current` (notas, multiplicador, Fiasp a 5,5 h, deriva neutra). Es una cuarta
+  variante: mide el motor, no exactamente lo que se ve en Inicio.
+- **Realidad:** la lectura de `glucose_readings` del mismo tramo de 5 min.
+  Comprobación de alineación: la glucosa anotada en cada tratamiento coincide
+  con la lectura a 2 mg/dL de media en UTC (22 y 16 con una hora de desfase).
+- **Referencia:** «la glucosa se queda como está» (el valor de ahora).
+- **Candidatos**, reimplementados en SQL con los ajustes que Legacy tenía en
+  cada momento: núcleo (glucosa − insulina + hidratos) con hidratos lineales a
+  4 h o con la curva «media»; los mismos con tendencia; con Warsaw; y «bolo
+  neutro» (hidratos igualados a lo que cubre el bolo, para medir solo la forma).
+
+Contexto: «tras bolo» = evento en los últimos 15 min; «con evento» = entre
+15 min y 3 h después; «tranquilo» = sin eventos en 3 h.
+
+### 7.2 Error absoluto medio (mg/dL)
+
+| Horizonte | Contexto | Se queda igual | Legacy | Núcleo lineal 4 h | Núcleo «media» | Bolo neutro (lineal) |
+|---|---|---:|---:|---:|---:|---:|
+| 30 min | todo | **11** | 18 | 16 | 17 | 16 |
+| 1 h | todo | **16** | 26 | 26 | 30 | 25 |
+| 2 h | todo | **23** | 43 | 41 | 46 | 36 |
+| 4 h | todo | **27** | 64 | 49 | 57 | 39 |
+| 1 h | tras bolo | **22** | 34 | 24 | 47 | 32 |
+| 2 h | tras bolo | **28** | 62 | 56 | 54 | 39 |
+| 4 h | tras bolo | **36** | 71 | 87 | 94 | 63 |
+| 2 h | con evento | **28** | 51 | 70 | 80 | 58 |
+| 2 h | tranquilo | **19** | 36 | 20 | 21 | 20 |
+| 4 h | tranquilo | **23** | 67 | 26 | 28 | 24 |
+
+En las filas «tras bolo» y «con evento», la columna «media» incluye Warsaw,
+que no altera las cifras. Añadir la tendencia al núcleo apenas cambia nada (41 → 40 a 2 h). La tendencia
+sola iguala a «se queda igual» (11 a 30 min, 24 a 2 h): tampoco la mejora.
+Añadir Warsaw con el factor de los ajustes no cambia el resultado.
+
+### 7.3 Hipoglucemias anunciadas que no ocurrieron
+
+Porcentaje de pronósticos por debajo de 70 mg/dL cuando la glucosa real fue de
+70 o más (la glucosa real estuvo por debajo de 70 en el 0,3 % de los puntos):
+
+| Horizonte | Contexto | Legacy | Núcleo lineal | Núcleo «media» |
+|---|---|---:|---:|---:|
+| 1 h | todo | 2,9 % | 10 % | 12 % |
+| 2 h | todo | 12 % | 20 % | 25 % |
+| 2 h | con evento | 26 % | 46 % | 60 % |
+| 4 h | tras bolo | 47 % | 50 % | 55 % |
+
+Legacy tocó el suelo de 20 mg/dL en el 3,8 % de los pronósticos a 2 h (8,5 %
+con eventos) y en el 4,9 % a 4 h.
+
+### 7.4 Sesgo y lo que pasa de verdad
+
+- **Legacy sin eventos sube sola:** sesgo de +24 mg/dL a 2 h y +56 a 4 h en
+  los tramos tranquilos. Es la deriva de la basal de esa variante (referencia =
+  última dosis); `/current` la neutraliza en parte.
+- **El núcleo predice bajadas que no llegan:** sesgo de −48 (lineal) y −69
+  («media») a 2 h con eventos. La insulina puesta supera en torno a un 20 % la
+  que corresponde a los hidratos apuntados y, sin embargo, la glucosa no baja:
+  el cambio real mediano tras un bolo es +7 a 1 h, +10 a 2 h y −2 a 4 h.
+- **Cambio real de la glucosa (percentiles 10–90):** tras un bolo, −20…+48 a
+  1 h, −29…+51 a 2 h y −44…+69 a 4 h; en tramos tranquilos, −23…+19, −31…+28 y
+  −34…+35.
+
+### 7.5 Conclusiones y límites
+
+1. En estos 19 días **ninguna fórmula supera a «se queda igual»** en ningún
+   horizonte ni contexto. Después de una comida, todas fallan más o menos el
+   doble.
+2. El pronóstico de Legacy es peor que la línea plana en todos los casos: la
+   sospecha del propietario era fundada.
+3. **El «núcleo solo» que recomendaba el §8 tampoco vale tal cual.** Sin los
+   parches predice más hipoglucemias falsas que Legacy alrededor de las comidas.
+   Los parches de Legacy (amortiguación, auto-ajuste) existen para tapar ese
+   sesgo, y lo reducen a medias. La recomendación del §8 se ha corregido.
+4. Ni siquiera igualando hidratos e insulina («bolo neutro») la forma de la
+   curva acierta: el reparto en el tiempo de la insulina y de los hidratos no
+   describe lo que pasa.
+
+Límites: 19 días y 67 tratamientos de una sola persona; los puntos de 5 min
+consecutivos no son independientes, así que la muestra efectiva es del orden
+de las comidas, no de los 4.800 puntos; los candidatos están reimplementados en
+SQL (sin el ajuste por grasa de la curva ni el paso por puntos medios), no son
+el código de Legacy; con un control bueno y pocas hipoglucemias, «se queda
+igual» es una referencia difícil de batir. Nada de esto es una regla clínica.
 
 ## 8. Hoja de decisiones
+
+**Actualizada tras la medición del §7.** Las filas 1, 2a, 2d, 3, 4 y 7 han
+cambiado: los datos no respaldan dibujar ninguna línea de fórmula. El plan que
+sale de aquí está en [`docs/FORECAST_CHART_PLAN.md`](../FORECAST_CHART_PLAN.md).
 
 Ya decidido: el COB de Next es el lineal de 4 h de Legacy (ADR 0037); las
 comidas se guardan con su hora; la curva es solo informativa y nunca entra en
@@ -299,28 +403,29 @@ Las recomendaciones son del agente; decide el propietario.
 
 | N.º | Decisión | Recomendación | Motivo |
 |---:|---|---|---|
-| 1 | **Modelo:** (a) Legacy entero, (b) solo el núcleo, (c) sin pronóstico | **(b) Solo el núcleo:** glucosa actual − insulina + hidratos, con las mismas curvas de insulina del IOB de Next | Casi todos los ejemplos engañosos del §3 salen de los parches o del servidor, no del núcleo. El núcleo se puede explicar y comprobar con una resta. Reproducir (a) obligaría a portar decenas de literales sin origen |
-| 2a | Tendencia reciente | **Sí, como candidata**, con los números de Legacy trazados, y confirmarla con la medición del punto 11 | Es lo único que mira lo que el sensor está haciendo ahora, y es donde un modelo así acierta más (primeros 30 min). Sin ella la curva ignora una subida evidente |
+| 1 | **Modelo:** (a) Legacy entero, (b) solo el núcleo, (c) sin línea de fórmula | **(c) por ahora: no dibujar ninguna línea de fórmula.** En su lugar, lo que Next sabe con certeza (insulina e hidratos que quedan, hora a hora) y una banda con lo que le ha pasado de verdad al propietario en situaciones parecidas. Los modelos de fórmula siguen como candidatos en un banco de medida y solo se dibujan si superan a «se queda igual» | Antes de medir recomendaba (b). La medición (§7) dice que ni Legacy ni el núcleo superan a la línea plana y que el núcleo anuncia más hipos falsas |
+| 2a | Tendencia reciente | **No dibujarla como predicción**; mantenerla como candidata en el banco de medida | En los datos iguala a «se queda igual» y no mejora al núcleo (§7.2) |
 | 2b | Amortiguación «anti-pánico» | **No** | Esconde el efecto de la insulina, depende de comidas ya terminadas (§3.4) y se suelta cuando haría falta (§3.1) |
 | 2c | Auto-armonización con el bolo | **No** | Inventa hidratos para dar la razón al bolo (§3.6) |
-| 2d | Warsaw y fibra dentro de la curva | **No por separado:** la curva usa los mismos gramos que usa el COB de Next | Una sola conversión; evita la doble suma del §3.6 |
+| 2d | Warsaw y fibra dentro de la curva | **Sin conversión aparte**, y pendiente de estudio en el banco de medida | Evita la doble suma del §3.6. Pero el §7.4 muestra que contar solo los hidratos apuntados predice bajadas que no llegan: cómo tratar la insulina puesta por grasa y proteína queda abierto |
 | 2e | Deriva de la basal | **No** | Next no registra basal; en Legacy vale cero casi siempre y, cuando no, depende de una referencia inventada |
 | 2f | Multiplicador de sensibilidad por franja | **No** | Cuenta dos veces la sensibilidad (§3.5) |
 | 2g | Modo enfermo | **No**, hasta que Next tenga ese modo | El 1,3 no tiene procedencia |
 | 2h | Reglas por palabras en las notas | **No** | Next tiene datos estructurados; el bolo dual (ADR 0038) da la segunda parte real, contada una vez y solo cuando se pone |
 | 2i | Patrón nocturno y aprendizaje automático | **No** | No auditables; los modelos no están en el repositorio |
-| 3 | **Curva de absorción de hidratos** | **Elegirla con datos (punto 11)** entre dos candidatas: la lineal de 4 h del COB y la «media» de Legacy. Si no se mide, la **lineal del COB** | Es la decisión que más mueve la curva (§3.1). Con la del COB, el número de Inicio y la gráfica cuentan lo mismo: cuando el COB llega a cero la curva deja de subir. La «media» de Legacy puede ajustarse mejor, pero sus números no tienen origen y no coincide con el COB |
-| 4 | Incertidumbre | **Línea discontinua sola**, sin etiqueta de «confianza» ni banda, hasta tener el error medido; después, si se quiere, una banda con ese error real | Una «Confianza Alta» sin criterio es peor que nada (§3.9). No se inventa una banda |
+| 3 | **Curva de absorción de hidratos** | **La lineal de 4 h del COB**, para dibujar los hidratos que quedan; no para predecir glucosa | Medidas las dos, la lineal falla menos que la «media» de Legacy en todos los horizontes (§7.2) y coincide con el COB de Inicio. Ninguna basta para una línea de glucosa |
+| 4 | Incertidumbre | **La banda es la gráfica:** percentiles 10–90 del cambio real de glucosa del propietario en situaciones parecidas, con el número de casos; sin etiqueta de «confianza» | Es lo único con procedencia (sus propios datos) y lo que mejor describe lo que pasa (§7.4). Una «Confianza Alta» sin criterio es peor que nada |
 | 5 | Cuándo **no** se dibuja | No dibujar si la glucosa no está vigente, si el IOB o el COB de Next están en «desconocido», o si falta el perfil; decir la causa real | Mismo criterio fail-closed que el resto de Next. Legacy dibuja en todos esos casos (§3.8) |
 | 6 | Recorte | **No aplanar:** cortar la línea donde salga de 40–400 mg/dL y marcar «fuera de escala» | 40–400 es el rango que informa el sensor Dexcom; un 20 dibujado parece una predicción y no lo es (§3.7) |
-| 7 | Horizonte y paso | **5 h cada 5 min, como Legacy**, y acortarlo después si la medición muestra que a partir de cierta hora no vale | Permite comparar las dos apps en paralelo desde el primer día |
+| 7 | Horizonte y paso | **Banda hasta 2 h**; insulina e hidratos que quedan, hasta que se agoten | A 4 h el cambio real tras un bolo va de −44 a +69 mg/dL (§7.4): una banda así de ancha no informa |
 | 8 | Bolo dual pendiente | La curva cuenta **solo la insulina puesta**; opcionalmente una segunda línea «si pones la 2.ª parte» | Evita el recuento del §3.3 y enseña justo la comparación útil |
 | 9 | Dónde aparece | **Primero solo en Inicio.** Junto al cálculo del bolo («con este bolo» / «sin hacer nada») y el sustituto de `/whatif`, en una entrega posterior | Junto al bolo la curva pesa en la decisión de la dosis; conviene conocer antes su error real |
 | 10 | Nombre | «Estimación», no «Predicción IA» | No hay ningún modelo aprendido |
-| 11 | **Medir contra el historial real** (solo lectura, solo agregados) | **Sí, antes de escribir el motor** | Es lo único que responde a «¿está bien hecho?». Decide los puntos 2a, 3 y 7 con números en vez de opiniones |
+| 11 | **Medir contra el historial real** (solo lectura, solo agregados) | **Hecho** el 2026-12-03 (§7). Repetirlo con más días y dentro de Next | 19 días son pocos; el banco de medida de Next lo hará con sus propios registros |
 
-Después de las decisiones: ADR, implementación en `shared/bolus-engine` con
-vectores capturados, dibujo en Inicio, pruebas y `scripts/verify.ps1`.
+Después de las decisiones: ADR, implementación en `shared/bolus-engine`,
+dibujo en Inicio, pruebas y `scripts/verify.ps1`, por las fases de
+[`docs/FORECAST_CHART_PLAN.md`](../FORECAST_CHART_PLAN.md).
 
 ## 9. Comandos
 
