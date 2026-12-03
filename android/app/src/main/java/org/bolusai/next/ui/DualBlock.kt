@@ -28,7 +28,8 @@ internal class DualPlanModel(val store: ClosableDualPlans) : ViewModel() {
 internal object DualText {
     const val CHOICE_TITLE = "Entrega del bolo"
     const val CHOICE_SINGLE = "Todo ahora"
-    const val CHOICE_DUAL = "Bolo dual: una parte ahora y otra después"
+    const val CHOICE_DUAL = "Bolo dual"
+    const val CHOICE_HELP = "Bolo dual: una parte ahora y la otra como segunda dosis más tarde."
     const val PANEL_TITLE = "Segunda dosis del bolo dual"
     const val CANCEL = "Cancelar la segunda dosis"
     const val RECALCULATE = "Recalcular en Bolo"

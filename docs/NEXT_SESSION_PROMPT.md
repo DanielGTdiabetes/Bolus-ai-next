@@ -400,6 +400,20 @@ Pendientes anotados por el propietario: revisar el diseño de la pantalla de
 Bolo (sale como lista de texto, sobre todo tras «¿Qué vas a comer?») y, en un
 hilo aparte, revisar a fondo el pronóstico de `bolus_ai` antes de portarlo.
 
+DISEÑO DE CALCULAR BOLO — PETICIÓN DEL PROPIETARIO 2026-12-03
+«No está muy bien hecho, sale como lista de texto, sobre todo después de ¿Qué
+vas a comer?». Bolo es ahora un formulario en tarjetas: `ui/FormKit.kt`
+(elecciones lado a lado con la elegida resaltada, campos con nombre encima,
+dos por fila) sobre `ProfileViews`. Tarjetas del cálculo: Hidratos, Glucosa,
+Insulina activa, Ejercicio, Entrega del bolo y Límites; botón principal
+«Calcular bolo»; resultado en tarjeta con total, entrega y avisos, y desglose
+plegado (`test_calc:details_toggle`). La comida elegida es una tarjeta de filas
+nombre/valor; los registros de dosis y de comidas y la segunda dosis usan el
+mismo kit. Solo presentación: etiquetas, datos, reglas y bloqueos no cambian.
+`NavigationDeviceTest` guarda además `ui-review/<pantalla>-full.png` con todo
+el contenido desplazable para revisar el diseño. No volver a usar botones del
+sistema sin estilo ni listas de texto suelto en pantallas nuevas.
+
 SIGUIENTE
 - Teléfono: cálculo con perfil real confirmado (P6) y actualización sobre un
   perfil v2 real existente (P7 de la validación de límites). B1 tiene evidencia

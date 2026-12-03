@@ -334,6 +334,7 @@ internal class TestCalculationScreen(
         kit.choices(deliveryCard, listOf(
             option(DualText.CHOICE_SINGLE, "test_calc:dual:off", !dual) { model.form.copy(dual = false) },
             option(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) { model.form.copy(dual = true) }))
+        kit.views.help(deliveryCard, DualText.CHOICE_HELP)
 
         val limits = kit.card(content, s(R.string.test_calc_limits), "test_calc:card:limits")
         kit.views.help(limits, TestCalculationText.limits(profile), "test_calc:limits")
