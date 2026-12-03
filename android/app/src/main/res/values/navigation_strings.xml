@@ -50,13 +50,10 @@
     <string name="history_pending">Historial local pendiente</string>
     <string name="history_detail">Todavía no se guardan ni se consultan bolos, comidas o tratamientos en Next. La actividad de Legacy no se ha importado.</string>
     <string name="view_all">Ver todo</string>
-    <string name="calculation_detail">No hay una dosis disponible para revisar o confirmar.</string>
     <string name="inputs_title">Entradas del cálculo</string>
     <string name="meal_title">¿Qué vas a comer?</string>
     <string name="meal_detail">Sin comida introducida. La entrada manual y la revisión de importaciones aún no están disponibles.</string>
     <string name="macros_absent">Carbohidratos · sin dato\nGrasas · sin dato\nProteínas · sin dato\nFibra · sin dato\nFecha / hora · sin dato</string>
-    <string name="calculate_disabled">Calcular bolo · bloqueado</string>
-    <string name="confirm_disabled">Confirmar y registrar · bloqueado</string>
     <string name="manual_detail">El cálculo manual de contingencia aún no está disponible en Next.</string>
     <string name="alerts_title">Avisos y alertas</string>
     <string name="alerts_detail">El compañero aún no evalúa alertas ni genera avisos en Next. Este estado no significa que no existan alertas clínicas.</string>
@@ -93,9 +90,9 @@
     <string name="sick_detail">Estado no disponible en Next. Su configuración y reglas están pendientes.</string>
     <string name="supplies_detail">Agujas y sensores: inventario local pendiente. No se conocen existencias ni fechas de reposición.</string>
     <string name="local_operation">Navegación local disponible</string>
-    <string name="local_detail">Las pantallas se abren en el móvil sin servicios externos. La recepción de glucosa, el perfil, las comidas y el historial locales siguen pendientes.</string>
-    <string name="authority_title">Tratamientos bloqueados</string>
-    <string name="authority_detail">Next no calcula dosis ni registra tratamientos. Legacy conserva la autoridad de tratamiento.</string>
+    <string name="local_detail">Las pantallas se abren en el móvil sin servicios externos. La glucosa de Dexcom, los ajustes, las comidas, el cálculo y el historial funcionan en local.</string>
+    <string name="authority_title">Uso en paralelo</string>
+    <string name="authority_detail">Next calcula y anota en este móvil para comparar con bolus_ai. No escribe en Dexcom ni en Nightscout: eso lo sigue haciendo bolus_ai.</string>
     <string name="sync_detail">Sincronización no implementada. No hay una cola local disponible para consultar ni se realizan envíos.</string>
     <string name="external_detail">Integración pendiente y sin conectar. No se consultan ni se envían datos a servicios externos.</string>
     <string name="mobile_detail">MyFitnessPal, Dexcom y comidas importadas. Las integraciones Android están pendientes; puedes consultar su estado.</string>

@@ -185,11 +185,8 @@ class NavigationDeviceTest {
                 path.forEach { click(scenario, it) }
                 scenario.onActivity { activity ->
                     val root = activity.findViewById<View>(R.id.app_shell)
-                    listOf("blocked:calculate", "blocked:confirm").forEach { tag ->
-                        val button = root.findViewWithTag<Button>(tag)
-                        assertFalse(button.isEnabled)
-                        assertFalse(button.performClick())
-                    }
+                    // Owner decision 2026-12-03: Bolo has no blocked buttons.
+                    listOf("blocked:calculate", "blocked:confirm").forEach { assertNull(root.findViewWithTag<View>(it)) }
                 }
                 click(scenario, "details")
                 scenario.onActivity { activity ->
@@ -213,8 +210,6 @@ class NavigationDeviceTest {
                 val root = activity.findViewById<View>(R.id.screen_content)
                 assertNotNull(root.findViewWithTag<View>("link:/favorites"))
                 assertNotNull(root.findViewWithTag<View>("link:native/meals"))
-                assertFalse(root.findViewWithTag<Button>("blocked:calculate").isEnabled)
-                assertFalse(root.findViewWithTag<Button>("blocked:confirm").isEnabled)
             }
             click(scenario, "link:/favorites")
             scenario.onActivity { activity ->

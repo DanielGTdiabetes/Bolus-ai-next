@@ -122,7 +122,7 @@ class ActivityDeviceTest {
                 // Every value is known: no cause is listed.
                 assertNull(view(activity, "home:note:0"))
                 assertTrue(requireNotNull(text(activity, "home:recent:0")).endsWith("60 g HC · fibra 6 g · Arroz"))
-                assertTrue(requireNotNull(text(activity, "home:recent:1")).endsWith("2 U · cálculo de prueba"))
+                assertTrue(requireNotNull(text(activity, "home:recent:1")).endsWith("2 U · calculada"))
                 // Voided doses and meals are not recent activity.
                 assertTrue(requireNotNull(text(activity, "home:recent:2")).endsWith("1,5 U · anotada a mano"))
             }
