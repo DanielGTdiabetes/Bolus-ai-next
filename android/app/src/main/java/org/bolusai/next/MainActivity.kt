@@ -77,6 +77,10 @@ import org.bolusai.next.doses.UnavailableDoseLedger
 import org.bolusai.next.ui.DoseHistoryModel
 import org.bolusai.next.ui.DoseHistoryScreen
 import org.bolusai.next.ui.DoseHistoryText
+import org.bolusai.next.ui.HistoryScreen
+import org.bolusai.next.ui.HistoryText
+import org.bolusai.next.ui.HomeSummary
+import org.bolusai.next.ui.HomeSummaryText
 import org.bolusai.profile.DecimalInput
 import org.bolusai.profile.DecimalInputs
 import org.bolusai.mfp.MfpDate
@@ -130,6 +134,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var testCalculation: TestCalculationModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mfp: MfpLinkModel
+    /** Historial (ADR 0036): entries shown and stored calculations unfolded. Not saved; reset on leaving the screen. */
+    private var historyShown = HistoryText.PAGE
+    private val historyOpen = mutableSetOf<String>()
     /**
      * ADR 0032: the MyFitnessPal session exists only while the link is on and its screen is open. It is built by an
      * explicit action of the user and destroyed on leaving the screen, on switching the link off and with the activity.
@@ -212,12 +219,14 @@ class MainActivity : ComponentActivity() {
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp)
+            ::renderTestCalculation, ::renderMfp, ::renderHistory)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
+        // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036).
         profile.changed = {
-            if (navigation.current == Destination.SETTINGS || navigation.current in BlockingDetails.destinations) {
+            if (navigation.current == Destination.SETTINGS || navigation.current == Destination.HOME ||
+                navigation.current in BlockingDetails.destinations) {
                 rememberScroll()
                 render()
             }
@@ -284,6 +293,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshReview(navigation.current)
+        // ADR 0036: Inicio and Historial show the ledger as it is stored now.
+        if (showsDoseSummary(navigation.current)) {
+            doseHistory.load()
+            if (navigation.current == Destination.HISTORY) render()
+        }
         if (showsDexcomReading(navigation.current)) dexcomReading.load()
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         dexcomRefreshHandler.postDelayed(dexcomRefresh, DexcomReadingModel.REFRESH_INTERVAL_MS)
@@ -387,6 +401,31 @@ class MainActivity : ComponentActivity() {
      */
     private fun showsDexcomReading(destination: Destination): Boolean =
         destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS
+
+    /** ADR 0036: Inicio and Historial read the local dose ledger, read-only, on every entry and resume. */
+    private fun showsDoseSummary(destination: Destination): Boolean =
+        destination == Destination.HOME || destination == Destination.HISTORY
+
+    /**
+     * ADR 0036: IOB, last bolus and latest doses of Inicio. The IOB is the candidate IOB of the single engine at this
+     * instant, from the insulin action of the settings and the ledger; the last bolus is the one the stacking warning
+     * reads (ADR 0033). The profile read is the read-only `ensureLoaded` of Bolo. Nothing is stored or sent.
+     */
+    private fun homeSummary(): HomeSummary {
+        profile.ensureLoaded()
+        val now = clock()
+        val doses = doseHistory.state
+        return HomeSummaryText.compose(now, TestCalculation.iob(now, profile.gate, doses),
+            TestCalculation.lastBolus(now, doses), doses, java.time.ZoneId.systemDefault())
+    }
+
+    /** ADR 0036: Historial lists the local dose ledger by day. It only reads; doses are noted and voided in Bolo. */
+    private fun renderHistory() {
+        HistoryScreen(this, findViewById(R.id.screen_content),
+            HistoryText.view(doseHistory.state, java.time.ZoneId.systemDefault(), clock(), historyShown), historyOpen,
+            more = { historyShown += HistoryText.PAGE; rememberScroll(); render() },
+            openBolus = { open(Destination.BOLUS) }).render()
+    }
 
     /**
      * ADR 0024: the test calculation reads the profile state already loaded for Bolo, the meal selection and the
@@ -597,7 +636,9 @@ class MainActivity : ComponentActivity() {
             if (destination == Destination.DIAGNOSTICS) dexcomLog.load()
             if (showsDexcomReading(destination)) dexcomReading.load()
             // ADR 0028: each entry into Bolo reads the local dose ledger afresh.
-            if (destination == Destination.BOLUS) doseHistory.load()
+            if (destination == Destination.BOLUS || showsDoseSummary(destination)) doseHistory.load()
+            historyShown = HistoryText.PAGE
+            historyOpen.clear()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
         val state = overview.execute()
@@ -608,7 +649,7 @@ class MainActivity : ComponentActivity() {
             GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault())
         } else null
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
-            reading, chart)
+            reading, chart, if (destination == Destination.HOME) homeSummary() else null)
         val bar = findViewById<LinearLayout>(R.id.bottom_navigation)
         bar.removeAllViews()
         Destination.primary.forEach { tab ->

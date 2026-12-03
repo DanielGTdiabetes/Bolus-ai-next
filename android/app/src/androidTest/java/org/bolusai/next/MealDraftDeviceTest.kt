@@ -38,6 +38,18 @@ class MealDraftDeviceTest {
                     activity.setTurnScreenOn(true)
                 }
             }
+            // ADR 0036: Inicio reads the profile and repaints when the read ends. Tests that paint their own screen
+            // over Inicio start after that repaint.
+            val limit = SystemClock.uptimeMillis() + 8_000
+            var read = false
+            while (!read && SystemClock.uptimeMillis() < limit) {
+                scenario.onActivity {
+                    read = androidx.lifecycle.ViewModelProvider(it)[org.bolusai.next.ui.ClinicalProfileModel::class.java].gate != null
+                }
+                if (!read) SystemClock.sleep(25)
+            }
+            assertTrue("The profile read of Inicio did not end", read)
+            instrumentation.waitForIdleSync()
         }
     }
 

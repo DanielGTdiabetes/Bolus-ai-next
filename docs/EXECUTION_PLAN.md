@@ -947,6 +947,20 @@ bolo sale del registro local de dosis. La sombra repite el techo. Un perfil
 guardado antes debe declarar el techo en una versión nueva para volver a
 calcular.
 
+### Entrega de IOB y último bolo en Inicio, y de Historial — 2026-12-03
+
+[ADR 0036](adr/0036-home-summary-and-dose-history.md): Inicio deja de mostrar
+textos fijos. El IOB es el del motor único con la acción de la insulina de los
+ajustes y el registro local de dosis; el último bolo y la actividad reciente
+salen de ese registro; el COB sigue sin dato porque Next no tiene regla de COB.
+Cada valor ausente dice su causa y nunca se muestra como `0`. Historial lista
+el registro por días, en solo lectura, con totales de insulina por día y de los
+últimos 7 días, dosis anuladas marcadas y el registro del cálculo desplegable.
+Sin esquema ni regla nuevos. Fase 7; cobertura parcial de LF-009, LF-010 y
+LF-029 (Legacy `e48c4ab`). Frente al Historial de Legacy faltan los
+macronutrientes por registro, el periodo a medida, la edición y «Guardar como
+favorito»: dependen de guardar la comida con su hora junto a la dosis.
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como

@@ -39,6 +39,7 @@ internal class ScreenRenderer(
     private val renderProfile: (() -> Unit)? = null,
     private val renderTestCalculation: (() -> Unit)? = null,
     private val renderMfp: (() -> Unit)? = null,
+    private val renderHistory: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -146,11 +147,11 @@ internal class ScreenRenderer(
 
     fun render(destination: Destination, state: UnavailableOverview, settings: SettingsSection,
                blocking: BlockingView? = null, dexcomLog: DexcomLogView? = null, dexcomReading: DexcomReadingView? = null,
-               glucoseChart: GlucoseChartData? = null) {
+               glucoseChart: GlucoseChartData? = null, homeSummary: HomeSummary? = null) {
         check(!state.allowsCalculation && !state.allowsTreatment)
         content.removeAllViews()
         when (destination) {
-            Destination.HOME -> home(state, dexcomReading, glucoseChart)
+            Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary)
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, blocking, dexcomReading)
             Destination.COMPANION -> {
@@ -174,7 +175,8 @@ internal class ScreenRenderer(
                 disabled(R.string.connect_disabled, "scale_connect")
                 disabled(R.string.tare_disabled, "tare")
             }
-            Destination.HISTORY -> info(R.string.history_pending, R.string.history_detail)
+            // ADR 0036: the local dose ledger by day, composed elsewhere; the renderer never reads the ledger.
+            Destination.HISTORY -> renderHistory?.invoke() ?: info(R.string.history_pending, R.string.history_detail)
             Destination.FAVORITES -> renderMeals?.invoke(MealKind.DISH)
                 ?: info(R.string.favorites, R.string.favorites_detail)
             Destination.FOODS -> info(R.string.foods, R.string.foods_detail)
@@ -226,7 +228,7 @@ internal class ScreenRenderer(
             }
         }
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
-                Destination.FAVORITES, Destination.MEALS)) {
+                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -310,7 +312,12 @@ internal class ScreenRenderer(
         }
     }
 
-    private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?) {
+    /**
+     * [summary] is the composed insulin summary (ADR 0036): IOB from the single engine, last bolus and latest doses from
+     * the local dose ledger, each absent value with its cause. Without it the cells say only that nothing is known.
+     */
+    private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?,
+                     summary: HomeSummary?) {
         heading(R.string.overview_intro)
         text(content, R.string.overview_detail, ink = R.color.secondary_text)
         card().also {
@@ -324,8 +331,10 @@ internal class ScreenRenderer(
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             content.addView(this)
         }
-        listOf(R.string.iob to R.string.unknown, R.string.cob to R.string.unknown,
-            R.string.last_bolus to R.string.unavailable).forEach { (label, value) ->
+        val unknown = HomeMetric(context.getString(R.string.unknown))
+        listOf(Triple(R.string.iob, summary?.iob ?: unknown, "iob"), Triple(R.string.cob, summary?.cob ?: unknown, "cob"),
+            Triple(R.string.last_bolus, summary?.lastBolus ?: HomeMetric(context.getString(R.string.unavailable)),
+                "last_bolus")).forEach { (label, metric, name) ->
             card(metrics).also {
                 if (metrics.orientation == LinearLayout.HORIZONTAL) {
                     it.layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
@@ -335,8 +344,13 @@ internal class ScreenRenderer(
                     it.setPadding(dp(10), dp(14), dp(6), dp(6))
                 }
                 text(it, label, 13f, true)
-                text(it, value, 13f, ink = R.color.secondary_text)
+                text(it, metric.value, 15f, summary != null,
+                    if (summary != null) R.color.primary_text else R.color.secondary_text).tag = "home:$name"
+                metric.detail?.let { detail -> text(it, detail, 12f, ink = R.color.secondary_text).tag = "home:$name:detail" }
             }
+        }
+        summary?.notes?.forEachIndexed { index, note ->
+            text(content, note, 13f, ink = R.color.secondary_text).tag = "home:note:$index"
         }
         heading(R.string.quick_actions)
         val actions = listOf(Destination.FAVORITES to R.string.favorites, Destination.BOLUS to R.string.calculate_link,
@@ -352,7 +366,12 @@ internal class ScreenRenderer(
             }
         }
         heading(R.string.recent_activity)
-        info(R.string.history_pending, R.string.history_detail)
+        if (summary == null) info(R.string.history_pending, R.string.history_detail) else card().also { box ->
+            if (summary.recent.isEmpty()) {
+                text(box, summary.recentEmpty, 14f, ink = R.color.secondary_text).tag = "home:recent:empty"
+            }
+            summary.recent.forEachIndexed { index, line -> text(box, line, 14f).tag = "home:recent:$index" }
+        }
         link(Destination.HISTORY, R.string.view_all)
     }
 
@@ -422,7 +441,8 @@ internal class ScreenRenderer(
             }
             SettingsSection.ANALYSIS -> info(R.string.check_isf, R.string.learning_detail)
             SettingsSection.LEARNING -> info(R.string.learning, R.string.learning_detail)
-            SettingsSection.DATA -> info(R.string.history_pending, R.string.history_detail)
+            // ADR 0036: the doses stored in this phone are listed in Historial.
+            SettingsSection.DATA -> link(Destination.HISTORY)
             SettingsSection.LOGS -> {
                 info(R.string.diagnostics, R.string.sync_detail)
                 link(Destination.DIAGNOSTICS)

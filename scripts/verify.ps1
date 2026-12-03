@@ -339,8 +339,10 @@ try {
         throw "Profile and engine insulin curves differ (ADR 0027): engine [$($engineCurves -join ', ')], profile [$($profileCurves -join ', ')]"
     }
     # ADR 0026, section 5, and ADR 0028: on Android the candidate IOB is called only by the test calculation, which
-    # feeds it the local dose ledger, by its screen, which shows the breakdown, and by their JVM tests.
+    # feeds it the local dose ledger, by its screen, which shows the breakdown, and by their JVM tests. ADR 0036: the
+    # summary of Inicio only reads the result that the test calculation computed; it never calls the engine.
     $iobAllowed = @("android\app\src\main\java\org\bolusai\next\application\TestCalculation.kt",
+        "android\app\src\main\java\org\bolusai\next\ui\ActivityBlock.kt",
         "android\app\src\main\java\org\bolusai\next\application\CalculationAudit.kt",
         "android\app\src\main\java\org\bolusai\next\ui\TestCalculationScreen.kt",
         "android\app\src\test\java\org\bolusai\next\TestCalculationTest.kt",
@@ -566,8 +568,8 @@ try {
     if ($translatorConsumers.Count -gt 0) {
         throw "Only the profile screen and the blocking details may use the profile unavailability translator (ADR 0016, ADR 0017): $($translatorConsumers.Path -join ', ')"
     }
-    # ADR 0017, section 14: only Ajustes -> Calculo and the destinations that show the profile report start profile
-    # reads, through ensureLoaded(). Nothing outside the profile screen retries, and the destination list is closed.
+    # ADR 0017, section 14: only Ajustes -> Calculo, the destinations that show the profile report and, since ADR 0036,
+    # Inicio start profile reads, through ensureLoaded(). Nothing outside the profile screen retries, and the list is closed.
     $mainSources = Join-Path $repositoryRoot "android\app\src\main"
     $allowedEnsureLoaded = @("ClinicalProfileModel.kt", "ClinicalProfileScreen.kt", "MainActivity.kt")
     $ensureLoadedCallers = @(Get-ChildItem -LiteralPath $mainSources -Recurse -File -Include *.kt, *.java |
@@ -577,8 +579,9 @@ try {
         throw "Only the profile screen and the blocking details may start profile reads (ADR 0017): $($ensureLoadedCallers.Path -join ', ')"
     }
     $mainActivityEnsureLoaded = @(Select-String -LiteralPath (Join-Path $mainSources "java\org\bolusai\next\MainActivity.kt") -Pattern 'ensureLoaded\(')
-    if ($mainActivityEnsureLoaded.Count -ne 1) {
-        throw "MainActivity must start profile reads only for the blocking details (ADR 0017)"
+    # ADR 0036: the summary of Inicio is the second and last caller; its IOB needs the insulin action of the profile.
+    if ($mainActivityEnsureLoaded.Count -ne 2) {
+        throw "MainActivity must start profile reads only for the blocking details (ADR 0017) and the summary of Inicio (ADR 0036)"
     }
     # The profile model is reachable only from its own screen and the activity, and the activity never retries.
     $profileModelUsers = @(Get-ChildItem -LiteralPath $mainSources -Recurse -File -Include *.kt, *.java |

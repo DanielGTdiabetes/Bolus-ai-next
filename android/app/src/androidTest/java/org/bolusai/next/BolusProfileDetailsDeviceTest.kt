@@ -32,7 +32,8 @@ import java.util.concurrent.TimeUnit
 /**
  * ADR 0017: «Detalles del bloqueo» of Bolo and Diagnóstico show one v2 report with the real profile causes. Synthetic,
  * isolated database files only; the app's own clinical-profile.db is never opened and nothing touches the network.
- * Opening these screens writes nothing, only they start profile reads, and calculation and treatment stay blocked.
+ * Opening these screens writes nothing, only they and Inicio (ADR 0036) start the profile read, and calculation and
+ * treatment stay blocked.
  */
 @RunWith(AndroidJUnit4::class)
 class BolusProfileDetailsDeviceTest {
@@ -184,19 +185,25 @@ class BolusProfileDetailsDeviceTest {
         assertNull(viewOrNull(activity, "profile:unavailability"))
     }
 
-    @Test fun destinationsWithoutTheBlockStartNoProfileRead() {
+    /**
+     * ADR 0036: Inicio starts the same read-only profile read, because its IOB needs the insulin action. The other
+     * destinations without the block start none, and nothing reads a second time.
+     */
+    @Test fun inicioStartsTheOnlyProfileReadAndOtherDestinationsStartNone() {
         save(0, content())
         launch().use { scenario ->
+            await(scenario, "the read of Inicio") { reads() == 1 }
             click(scenario, "tab:/menu")
             click(scenario, "tab:/scan")
             click(scenario, "tab:/notifications")
             click(scenario, "tab:/")
             SystemClock.sleep(300)
-            assertEquals(0, reads())
+            assertEquals(1, reads())
             openBolus(scenario)
             shows(scenario, policy, missing)
             assertEquals(1, reads())
         }
+        assertEquals(0, writes())
     }
 
     @Test fun boloShowsThePendingReadAndThenExactlyTheReadStateWithoutWrites() {

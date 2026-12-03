@@ -235,6 +235,14 @@ decide si basta. Las entradas son anotaciones locales sin autoridad de
 tratamiento; nada se sincroniza. Véase el
 [ADR 0028](adr/0028-local-dose-ledger-and-calculated-iob.md).
 
+Inicio e Historial leen ese registro en solo lectura
+([ADR 0036](adr/0036-home-summary-and-dose-history.md)). `HomeSummaryText`
+compone IOB (el del motor único, por `TestCalculation.iob`), último bolo y
+actividad reciente; `HistoryText` lo lista por días con totales exactos. Los
+dos son texto puro en `ui/ActivityBlock.kt`: un registro desconocido nunca se
+muestra como `0` ni como «sin dosis», y el COB queda sin dato porque Next no
+tiene regla de COB.
+
 ## Importación de MyFitnessPal (ADR 0032)
 
 `shared/mfp-import` es un módulo común sin dependencias que interpreta el texto

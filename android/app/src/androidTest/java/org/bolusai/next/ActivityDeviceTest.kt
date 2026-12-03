@@ -1,0 +1,156 @@
+package org.bolusai.next
+
+import android.os.SystemClock
+import android.view.View
+import android.widget.TextView
+import androidx.core.view.isVisible
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.bolusai.insulin.CalculationRecord
+import org.bolusai.insulin.DoseEvent
+import org.bolusai.insulin.DoseOrigin
+import org.bolusai.next.doses.SqliteDoseLedger
+import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.ui.HistoryText
+import org.bolusai.next.ui.HomeSummaryText
+import org.bolusai.profile.*
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+/**
+ * ADR 0036 on the device: Inicio shows the IOB of the single engine and the last bolus of the local dose ledger, and
+ * Historial lists that ledger. Synthetic in-memory profile and ledger only; the app's own files are never opened.
+ */
+@RunWith(AndroidJUnit4::class)
+class ActivityDeviceTest {
+    private val hour = 3_600_000L
+    private val at = 1_791_793_800_000L
+    private val writer = "test/synthetic"
+    @Volatile private var events: List<DoseEvent> = emptyList()
+
+    @Before fun isolate() {
+        MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
+        MainActivity.profileRepositoryFactory = { context ->
+            SqliteClinicalProfileRepository(context, null).also { repository ->
+                fun value(text: String) = ProfileValue.Entered(CanonicalDecimal(text))
+                // Linear curve with DIA 4 h: a 2 U dose two hours ago leaves exactly 1 U.
+                val content = ProfileContent(ProfileCatalog.CURRENT_SCHEMA, Setting.Declared(GlucoseUnit.MG_DL),
+                    Setting.Declared(ProfileTimeZone("Europe/Madrid")), listOf(
+                        ParameterSchedule.allDay(ProfileParameter.CARB_RATIO, value("10")),
+                        ParameterSchedule.allDay(ProfileParameter.INSULIN_SENSITIVITY, value("40")),
+                        ParameterSchedule.allDay(ProfileParameter.GLUCOSE_TARGET, value("110"))))
+                    .withLimit(ProfileLimit.ROUND_STEP, value("0.1"))
+                    .withLimit(ProfileLimit.MAX_BOLUS, value("15"))
+                    .withLimit(ProfileLimit.MAX_CORRECTION, value("5"))
+                    .withLimit(ProfileLimit.MAX_IOB, value("0"))
+                    .withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, value("0"))
+                    .withLimit(ProfileLimit.INSULIN_DIA, value("4"))
+                    .withInsulinCurve(Setting.Declared(InsulinCurveCode.LINEAR))
+                assertTrue(repository.save(ProfileWrite(0, content, ProfileOrigin.MANUAL, null), at - 1_000, writer)
+                    is ProfileSave.Saved)
+                val profiles = ClinicalProfiles(repository, ProfileClock { at }, writer, TimeZoneRules { true })
+                val state = profiles.readState() as ProfileGateState.Evaluated
+                assertTrue(profiles.record(profiles.confirmRequest(state, OperationId(UUID.randomUUID().toString())))
+                    is ConfirmationOutcome.Recorded)
+            }
+        }
+        MainActivity.doseLedgerFactory = { context ->
+            SqliteDoseLedger(context, null).also { ledger -> events.forEach { ledger.append(it) } }
+        }
+        MainActivity.clock = { at }
+    }
+
+    @After fun clear() {
+        MainActivity.mealRepositoryFactory = null
+        MainActivity.profileRepositoryFactory = null
+        MainActivity.doseLedgerFactory = null
+        MainActivity.clock = { System.currentTimeMillis() }
+    }
+
+    private fun view(activity: MainActivity, tag: String): View? =
+        activity.findViewById<View>(R.id.app_shell).findViewWithTag(tag)
+
+    private fun text(activity: MainActivity, tag: String): String? = (view(activity, tag) as? TextView)?.text?.toString()
+
+    private fun await(scenario: ActivityScenario<MainActivity>, what: String, check: (MainActivity) -> Boolean) {
+        val until = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < until) {
+            var done = false
+            scenario.onActivity { done = check(it) }
+            if (done) return
+            SystemClock.sleep(25)
+        }
+        fail("Missing synthetic activity state: $what")
+    }
+
+    private fun click(scenario: ActivityScenario<MainActivity>, tag: String) {
+        await(scenario, tag) { view(it, tag) != null }
+        scenario.onActivity { assertTrue(requireNotNull(view(it, tag)).performClick()) }
+    }
+
+    @Test fun inicioShowsTheEngineIobAndTheLastBolusAndHistorialListsTheLedger() {
+        val record = CalculationRecord("a".repeat(64), "request", "total=2.0\nusable_for_treatment=false\n")
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 5 * hour, writer),
+            DoseEvent.Dose("d1", at - 3 * hour, writer, "1.5", DoseOrigin.USER_NOTE, null),
+            DoseEvent.Dose("d2", at - 2 * hour, writer, "2", DoseOrigin.TEST_CALCULATION, record),
+            DoseEvent.Dose("d3", at - hour, writer, "4", DoseOrigin.USER_NOTE, null),
+            DoseEvent.Void("v1", at - hour + 1, writer, "d3"))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            // The profile read is asynchronous: until it ends the IOB has no value, then the engine's.
+            await(scenario, "IOB from the engine") { text(it, "home:iob") == "1,375 U" }
+            scenario.onActivity { activity ->
+                assertEquals("2 U", text(activity, "home:last_bolus"))
+                assertEquals("hace 2 h 0 min", text(activity, "home:last_bolus:detail"))
+                assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:cob"))
+                assertEquals("COB: ${HomeSummaryText.COB_CAUSE}", text(activity, "home:note:0"))
+                assertNull(view(activity, "home:note:1"))
+                assertTrue(requireNotNull(text(activity, "home:recent:0")).endsWith("2 U · cálculo de prueba"))
+                assertNotNull(view(activity, "home:recent:1"))
+                // The voided dose is not recent activity.
+                assertNull(view(activity, "home:recent:2"))
+            }
+            click(scenario, "link:/history")
+            await(scenario, "Historial") { view(it, "history:period") != null }
+            scenario.onActivity { activity ->
+                assertEquals("Desde el inicio del registro: 3,5 U en 2 dosis", text(activity, "history:period"))
+                assertEquals("Hoy · 2 dosis · 3,5 U", text(activity, "history:day:0"))
+                assertTrue(requireNotNull(text(activity, "history:entry:d3")).endsWith("4 U · anotada a mano · ${HistoryText.VOIDED}"))
+                assertTrue(requireNotNull(text(activity, "history:entry:d1")).endsWith("1,5 U · anotada a mano"))
+                // The stored calculation is folded until asked for, and only the calculated dose has one.
+                assertFalse(requireNotNull(view(activity, "history:calc:d2")).isVisible)
+                assertNull(view(activity, "history:calc:d1"))
+                assertNull(view(activity, "history:more"))
+                // Read-only: nothing here notes or voids a dose.
+                assertNull(view(activity, "doses:note"))
+                assertNull(view(activity, "doses:void:d1"))
+            }
+            click(scenario, "history:calc_toggle:d2")
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(view(activity, "history:calc:d2")).isVisible)
+                assertEquals(record.resultText, text(activity, "history:calc:d2"))
+            }
+        }
+    }
+
+    @Test fun aLedgerNotStartedShowsNoValueAndHistorialLeadsToBolo() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "the cause of the missing IOB") {
+                text(it, "home:note:0") == "IOB y Último bolo: registro de dosis sin empezar; se empieza en Bolo"
+            }
+            scenario.onActivity { activity ->
+                assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:iob"))
+                assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:last_bolus"))
+                assertEquals("Registro de dosis sin empezar; se empieza en Bolo", text(activity, "home:recent:empty"))
+            }
+            click(scenario, "link:/history")
+            await(scenario, "Historial without a ledger") { text(it, "history:state") == HistoryText.NOT_STARTED }
+            click(scenario, "history:open_bolus")
+            await(scenario, "Bolo") { view(it, "doses:start") != null }
+        }
+    }
+}

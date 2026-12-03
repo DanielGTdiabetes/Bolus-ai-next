@@ -248,9 +248,8 @@ PANEL TÉCNICO DE DEXCOM SOLO EN DIAGNÓSTICO — 2026-11-28
 Por decisión del propietario, Inicio y Bolo muestran la lectura una sola vez,
 en «Glucosa actual». El panel «Última lectura Dexcom recibida» ya no está en
 ellas; su estado, sin número, va en Diagnóstico (ADR 0023, sección de esa
-fecha). El resumen de Inicio (IOB, COB, último bolo) sigue con valores fijos
-«Desconocido»/«No disponible»: alimentarlo desde el registro local de dosis
-está sin hacer, y no hay regla de COB en Next.
+fecha). El resumen de Inicio ya no es fijo: véase «ENTREGA 2026-12-03» más
+abajo. Sigue sin haber regla de COB en Next.
 
 GRÁFICA DE LECTURAS REALES EN INICIO — 2026-11-28
 Inicio muestra bajo «Glucosa actual» un punto por lectura real de Dexcom de las
@@ -339,6 +338,22 @@ la lectura siguen visibles; Diagnóstico conserva sus líneas. Regla en AGENTS.m
 §3 («Avisos de política en la interfaz») y constancia en los ADR 0014 §17, 0023
 y 0024. No volver a añadir avisos de ese tipo a las pantallas. Las menciones
 anteriores de este documento a esos textos son antecedentes.
+
+ENTREGA 2026-12-03 — IOB Y ÚLTIMO BOLO EN INICIO, E HISTORIAL (ADR 0036)
+Inicio muestra el IOB del motor único (`TestCalculation.iob` con la acción de
+la insulina de los ajustes y el registro local de dosis), el último bolo
+(`TestCalculation.lastBolus`) y las tres dosis más recientes. COB: «Sin dato»,
+porque Next no tiene regla de COB. Un valor ausente dice su causa bajo las
+celdas y nunca es `0`. Inicio inicia la lectura del perfil con `ensureLoaded`
+(precisión del ADR 0017 §14). Historial (`HistoryText`, `HistoryScreen` en
+`ui/ActivityBlock.kt`) lista el registro por días en solo lectura, con totales
+de insulina por día y de 7 días, anuladas marcadas y el registro del cálculo
+desplegable; anotar y anular siguen en Bolo. Sin esquema ni regla nuevos.
+Legacy `e48c4ab` (`HistoryPage.jsx`, LEGACY_SOURCE_MAP §11). Falta frente a
+Legacy: macronutrientes y notas por registro, periodo a medida, edición y
+«Guardar como favorito». El paso natural siguiente es guardar la comida (hidratos,
+fibra, grasa, proteína) con su hora junto a la dosis anotada: lo necesitan el
+Historial completo, el COB y el pronóstico (LF-015).
 
 SIGUIENTE
 - Teléfono: cálculo con perfil real confirmado (P6) y actualización sobre un
