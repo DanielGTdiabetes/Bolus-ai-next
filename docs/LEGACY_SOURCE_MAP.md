@@ -649,3 +649,20 @@ reproduce `scripts/legacy-vectors/capture_basal_change_vectors.py`.
 | `backend/app/api/basal.py`, `services/basal_repo.py` | `/checkin` (Nightscout o manual, fecha de la lectura), `upsert_daily_checkin` (`ON CONFLICT (user_id, checkin_date) DO UPDATE`), aviso `TARGET = 110`, `THRESHOLD = 20` | un check-in por día, el último cuenta; el aviso queda sin portar |
 | `frontend/src/pages/BasalPage.jsx` | `handleCheckinWake` (guarda dosis y check-in), `BasalImpactSection` (7 y 14 días; todo lo que no es mejora o empeoramiento se rotula «INSUFICIENTE») | botones y presentación |
 | `backend/app/models/basal.py` | `BasalCheckin`, `BasalNightSummary`, `BasalChangeEvaluation` | campos; la evaluación guardada no tiene lector |
+
+## 20. Fuentes de los avisos de glucosa — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan las
+reglas candidatas de `CandidateGlucoseAlerts` y sus vectores
+(`capture_glucose_alert_vectors.py`; ADR 0053).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/jobs.py` | `guardian_check`, `CronTrigger` cada 5 min | la evaluación se repite cada 5 minutos |
+| `backend/app/bot/service.py` | `run_glucose_monitor_job` | el trabajo llama a `companion_check` |
+| `backend/app/bot/proactive.py` | `companion_check` | evalúa, envía un solo episodio por ciclo (`due[0]`), icono por gravedad y botones Entendido, 30 min y Descartar |
+| `backend/app/services/companion_service.py` | `evaluate_companion_state` | ventana de 60 min, pendiente de 30 min, predicción a 20 min, umbrales, títulos y textos de cada situación |
+| `backend/app/services/companion_service.py` | `_sustained_high_guidance` | consejo de alta mantenida según IOB ≥ 0,5 U y su destino |
+| `backend/app/services/companion_service.py` | `_upsert_episode`, `_resolve_absent`, `list_active_episodes` | reapertura, resolución, caducidad, fin del aplazamiento y orden |
+| `backend/app/services/companion_service.py` | `episodes_due_for_notification`, `_inside_quiet_hours` | modo, descanso y repeticiones |
+| `backend/app/services/companion_service.py` | `act_on_episode`, `get_or_create_preferences` | efecto de los botones (aplazamiento de 30 min) y preferencias por defecto de Legacy (Next no las copia) |

@@ -206,6 +206,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var mealLog: MealLogModel
     /** ADR 0046: the local basal log, its forms and page; forms reset on leaving Basal. */
     private lateinit var basal: BasalModel
+    private lateinit var alerts: org.bolusai.next.ui.GlucoseAlertModel
+    private var alertNoticesAsked = false
     private lateinit var dualPlans: DualPlanModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
@@ -304,6 +306,11 @@ class MainActivity : ComponentActivity() {
                 return BasalModel(store, BasalDoseLog(store, BasalClock { clock() }, writer())) as T
             }
         })[BasalModel::class.java]
+        alerts = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext)) as T
+        })[org.bolusai.next.ui.GlucoseAlertModel::class.java]
         dualPlans = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -319,7 +326,7 @@ class MainActivity : ComponentActivity() {
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics)
+            ::renderCalculationDiagnostics, ::renderAlerts)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -353,6 +360,8 @@ class MainActivity : ComponentActivity() {
         when (intent?.action) {
             // ADR 0038: the reminder of a second dose only opens Inicio, where the plan is shown.
             DualReminder.ACTION_OPEN_HOME -> open(Destination.HOME)
+            // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
+            org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -404,6 +413,12 @@ class MainActivity : ComponentActivity() {
             if (navigation.current == Destination.HISTORY) render()
         }
         if (navigation.current == Destination.BASAL) { basal.load(); render() }
+        // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
+        org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
+            runOnUiThread {
+                if (!isFinishing && navigation.current == Destination.COMPANION) { alerts.load(); rememberScroll(); render() }
+            }
+        }
         if (showsDexcomReading(navigation.current)) dexcomReading.load()
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         dexcomRefreshHandler.postDelayed(dexcomRefresh, DexcomReadingModel.REFRESH_INTERVAL_MS)
@@ -676,6 +691,62 @@ class MainActivity : ComponentActivity() {
                         .setPositiveButton(R.string.draft_discard) { _, _ -> go() }.show()
                     else go()
                 }
+            },
+            refresh = ::repaint,
+        ).render()
+    }
+
+    /**
+     * ADR 0053: the glucose alerts in Compañero: their state, the active episodes with the buttons of the notice and
+     * the form of the preferences with one «Guardar». Nothing is sent; the evaluation runs in the background.
+     */
+    private fun renderAlerts() {
+        if (alerts.read == null) alerts.load()
+        fun repaint() { rememberScroll(); render() }
+        val manager = getSystemService(android.app.NotificationManager::class.java)
+        org.bolusai.next.ui.GlucoseAlertScreen(this, findViewById(R.id.screen_content), alerts, clock(),
+            java.time.ZoneId.systemDefault(), manager.areNotificationsEnabled(),
+            allowNotices = {
+                if (Build.VERSION.SDK_INT >= 33 && !alertNoticesAsked &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    alertNoticesAsked = true
+                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
+                } else {
+                    openSystemSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+            },
+            act = { episode, action ->
+                alerts.applied(alerts.service.act(episode.id, action, clock()))
+                repaint()
+            },
+            open = ::open,
+            save = save@{
+                val form = alerts.form ?: return@save
+                when (val change = org.bolusai.next.ui.GlucoseAlertEditing.read(form)) {
+                    is org.bolusai.next.ui.GlucoseAlertChange.Invalid -> { alerts.saved = false; alerts.rejection = change.code }
+                    is org.bolusai.next.ui.GlucoseAlertChange.Valid -> {
+                        val read = alerts.service.save(change.preferences)
+                        alerts.applied(read)
+                        if (read is org.bolusai.next.alerts.GlucoseAlertRead.Failed) {
+                            alerts.saved = false
+                            alerts.rejection = read.code
+                        } else {
+                            alerts.rejection = null
+                            alerts.saved = true
+                            org.bolusai.next.alerts.GlucoseAlerts.schedule(applicationContext, change.preferences.enabled)
+                            org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
+                                runOnUiThread {
+                                    if (!isFinishing && navigation.current == Destination.COMPANION) {
+                                        alerts.applied(alerts.service.read()); repaint()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                repaint()
             },
             refresh = ::repaint,
         ).render()
@@ -1162,6 +1233,7 @@ class MainActivity : ComponentActivity() {
             history.reset()
             basal.reset()
             if (destination == Destination.BASAL) basal.load()
+            alerts.reset()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
         val state = overview.execute()

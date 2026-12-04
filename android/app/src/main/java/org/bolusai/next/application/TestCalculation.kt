@@ -29,6 +29,7 @@ import org.bolusai.engine.iob.DoseHistory
 import org.bolusai.engine.iob.InsulinAction
 import org.bolusai.engine.iob.InsulinCurve
 import org.bolusai.engine.iob.InsulinDose
+import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
 import org.bolusai.insulin.LedgerRead
@@ -203,6 +204,15 @@ internal object TestCalculation {
         IobRequest(atEpochMs, insulinAction(profile), doseHistory(atEpochMs, doses))
 
     fun iob(request: IobRequest): IobResult = CandidateIob.calculate(request)
+
+    /**
+     * ADR 0053: the IOB of [result] as the input of the glucose alerts. A blocked IOB stays unknown with its first
+     * cause, never `0 U`. The alerts never call the IOB engine themselves.
+     */
+    fun alertIob(result: IobResult): org.bolusai.engine.alerts.AlertIob = when (val outcome = result.outcome) {
+        is IobOutcome.Computed -> org.bolusai.engine.alerts.AlertIob.Known(outcome.units)
+        is IobOutcome.Blocked -> org.bolusai.engine.alerts.AlertIob.Unknown(outcome.causes.first())
+    }
 
     /**
      * The Warsaw strategy declared in the latest profile version (ADR 0048), copied without a default: a version saved
