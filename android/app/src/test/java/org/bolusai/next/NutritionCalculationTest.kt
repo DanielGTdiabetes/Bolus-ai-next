@@ -96,9 +96,10 @@ class NutritionCalculationTest {
         assertFalse(dual.usableForTreatment)
     }
 
-    @Test fun aBlankOrInvalidNutrientBlocksTheMealAndIsNeverZero() {
-        assertEquals(listOf("meal.fiber.missing"), mealCauses(form.copy(fiber = "")))
-        assertEquals(listOf("meal.fat.missing", "meal.protein.missing"), mealCauses(form.copy(fat = "", protein = " ")))
+    /** ADR 0039, as Legacy: an amount left blank in the manual form is none; an invalid one still blocks. */
+    @Test fun aBlankManualNutrientIsNoneAndAnInvalidOneStillBlocks() {
+        assertEquals(total(form.copy(fiber = "0")), total(form.copy(fiber = "")), 0.0)
+        assertEquals(total(form.copy(fat = "0", protein = "0")), total(form.copy(fat = "", protein = " ")), 0.0)
         assertEquals(listOf("meal.protein.invalid"), mealCauses(form.copy(protein = "abc")))
     }
 

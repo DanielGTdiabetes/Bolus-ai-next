@@ -120,8 +120,10 @@ internal object TestCalculation {
         doses: LedgerRead? = null,
     ): CandidateRequest {
         val nutrition = when (form.carbsChoice) {
-            CarbsChoice.MANUAL -> MealNutrition(quantity(form.fiber, "meal.fiber"), quantity(form.fat, "meal.fat"),
-                quantity(form.protein, "meal.protein"))
+            // ADR 0039, as Legacy defaults them: an amount left blank in the manual form is none, a declaration of the
+            // person typing. An invalid amount still blocks, and a chosen meal keeps its unknown amounts unknown.
+            CarbsChoice.MANUAL -> MealNutrition(quantity(form.fiber, "meal.fiber", blankIsZero = true),
+                quantity(form.fat, "meal.fat", blankIsZero = true), quantity(form.protein, "meal.protein", blankIsZero = true))
             CarbsChoice.MEAL_SELECTION -> mealNutrition(meal)
         }
         return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition)
@@ -137,7 +139,7 @@ internal object TestCalculation {
         localMinuteOfDay = localMinute(profile, atEpochMs),
         profile = profile(profile),
         carbs = when (form.carbsChoice) {
-            CarbsChoice.MANUAL -> quantity(form.carbs, "meal.carbs").map { CarbsValue(it, CarbsOrigin.MANUAL_ENTRY) }
+            CarbsChoice.MANUAL -> quantity(form.carbs, "meal.carbs", blankIsZero = true).map { CarbsValue(it, CarbsOrigin.MANUAL_ENTRY) }
             CarbsChoice.MEAL_SELECTION -> mealCarbs(meal)
         },
         glucose = when (form.glucoseChoice) {
@@ -406,9 +408,9 @@ internal object TestCalculation {
         })
     }
 
-    private fun quantity(text: String, field: String, absent: String = "$field.missing"): Input<Quantity> =
-        when (val parsed = DecimalInputs.parse(text)) {
-            DecimalInput.Blank -> Input.Unavailable(absent)
+    private fun quantity(text: String, field: String, absent: String = "$field.missing", blankIsZero: Boolean = false):
+        Input<Quantity> = when (val parsed = DecimalInputs.parse(text)) {
+            DecimalInput.Blank -> if (blankIsZero) Input.Provided(Quantity("0")) else Input.Unavailable(absent)
             is DecimalInput.Invalid -> Input.Unavailable("$field.invalid")
             is DecimalInput.Valid -> Input.Provided(Quantity(parsed.value.text))
         }
