@@ -82,6 +82,13 @@ class ActivityDeviceTest {
         MainActivity.mealLogFactory = null
         MainActivity.dualPlanFactory = null
         MainActivity.clock = { System.currentTimeMillis() }
+        MainActivity.doseEventIds = { UUID.randomUUID().toString() }
+        MainActivity.mealEventIds = { UUID.randomUUID().toString() }
+    }
+
+    private fun type(scenario: ActivityScenario<MainActivity>, tag: String, value: String) {
+        await(scenario, tag) { view(it, tag) != null }
+        scenario.onActivity { (requireNotNull(view(it, tag)) as android.widget.EditText).setText(value) }
     }
 
     private fun view(activity: MainActivity, tag: String): View? =
@@ -146,7 +153,7 @@ class ActivityDeviceTest {
                 assertFalse(requireNotNull(view(activity, "history:calc:d2")).isVisible)
                 assertNull(view(activity, "history:calc:d1"))
                 assertNull(view(activity, "history:more"))
-                // Read-only: nothing here notes or voids a dose.
+                // New doses are noted in Bolo; Historial only edits and voids what is noted (ADR 0045).
                 assertNull(view(activity, "doses:note"))
                 assertNull(view(activity, "doses:void:d1"))
             }
@@ -155,6 +162,72 @@ class ActivityDeviceTest {
                 assertTrue(requireNotNull(view(activity, "history:calc:d2")).isVisible)
                 assertEquals(record.resultText, text(activity, "history:calc:d2"))
             }
+        }
+    }
+
+    /**
+     * ADR 0045: a dose is corrected from Historial with one «Guardar»; the IOB of Inicio follows the correction, the
+     * original stays stored, a chosen period lists only its days and a meal opens as a new dish of Mis platos.
+     */
+    @Test fun historialCorrectsADoseChoosesAPeriodAndTurnsAMealIntoADish() {
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 5 * hour, writer),
+            DoseEvent.Dose("d1", at - 2 * hour, writer, "2", DoseOrigin.USER_NOTE, null))
+        meals = listOf(MealEvent.TrackingStarted("t1", at - 5 * hour, writer),
+            MealEvent.Meal("m1", at - 90 * 60_000, writer, "60", null, "12", null, "Lentejas", null))
+        MainActivity.doseEventIds = { "c1" }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "IOB before the correction") { text(it, "home:iob") == "1 U" }
+            click(scenario, "link:/history")
+            click(scenario, "history:edit:d1")
+            scenario.onActivity { activity ->
+                assertEquals("2", (view(activity, "history:form:units") as android.widget.EditText).text.toString())
+                assertEquals("12/10/2026 08:30", (view(activity, "history:form:when") as android.widget.EditText).text.toString())
+            }
+            // An unreadable time stores nothing and says why.
+            type(scenario, "history:form:when", "12/10/2026 7:30")
+            click(scenario, "history:form:save")
+            await(scenario, "time rejected") { view(it, "history:form:rejected") != null }
+            scenario.onActivity { activity ->
+                assertEquals(HistoryText.rejected(org.bolusai.next.ui.HistoryEditing.TIME_INVALID),
+                    text(activity, "history:form:rejected"))
+            }
+            type(scenario, "history:form:units", "1")
+            type(scenario, "history:form:when", "12/10/2026 07:30")
+            type(scenario, "history:form:note", "olvidé anotarla")
+            click(scenario, "history:form:save")
+            await(scenario, "corrected dose") { view(it, "history:entry:c1") != null }
+            scenario.onActivity { activity ->
+                assertEquals("07:30 · 1 U · anotada a mano · ${HistoryText.CORRECTED} · «olvidé anotarla»",
+                    text(activity, "history:entry:c1"))
+                assertNull(view(activity, "history:entry:d1"))
+                assertNull(view(activity, "history:form"))
+                assertEquals("Desde el inicio del registro: 1 U en 1 dosis", text(activity, "history:period"))
+            }
+
+            // A chosen period: yesterday alone has nothing, and says so without a zero for days before the log.
+            click(scenario, "history:period:dates")
+            type(scenario, "history:from", "11/10/2026")
+            type(scenario, "history:to", "11/10/2026")
+            click(scenario, "history:search")
+            await(scenario, "period") { text(it, "history:period")?.startsWith("El 11/10/2026") == true }
+            scenario.onActivity { activity ->
+                assertEquals("El 11/10/2026: el registro de dosis empezó después (12/10 05:30)", text(activity, "history:period"))
+                assertNull(view(activity, "history:entry:c1"))
+                assertNotNull(view(activity, "history:empty"))
+            }
+            click(scenario, "history:period:week")
+            click(scenario, "history:edit:m1")
+            click(scenario, "history:form:dish")
+            await(scenario, "dish form") { view(it, "meal:name") != null }
+            scenario.onActivity { activity ->
+                assertEquals("Lentejas", (view(activity, "meal:name") as android.widget.EditText).text.toString())
+                assertEquals("60", (view(activity, "meal:carbs") as android.widget.EditText).text.toString())
+                assertEquals("12", (view(activity, "meal:fat") as android.widget.EditText).text.toString())
+                assertEquals("", (view(activity, "meal:protein") as android.widget.EditText).text.toString())
+            }
+            // The IOB of Inicio is the engine's from the corrected dose: 1 U three hours ago leaves 0.25 U.
+            click(scenario, "tab:/")
+            await(scenario, "IOB after the correction") { text(it, "home:iob") == "0,25 U" }
         }
     }
 

@@ -29,7 +29,7 @@ internal object MealActivity {
         is MealLogRead.Available -> when (val since = meals.state.trackingSinceEpochMs) {
             null -> Input.Unavailable("cob.history.tracking_not_started")
             else -> Input.Provided(CarbHistory(MEAL_LOG_SOURCE, since, atEpochMs,
-                meals.state.meals.filter { it.carbsText != "0" }.map { CarbEntry(it.eventId, it.atEpochMs, Quantity(it.carbsText)) }))
+                meals.state.meals.filter { it.carbsText != "0" }.map { CarbEntry(it.eventId, it.takenAtEpochMs, Quantity(it.carbsText)) }))
         }
     }
 

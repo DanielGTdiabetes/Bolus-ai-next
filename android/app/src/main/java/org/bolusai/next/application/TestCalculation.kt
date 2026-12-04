@@ -169,7 +169,7 @@ internal object TestCalculation {
             val since = doses.state.trackingSinceEpochMs ?: return@run Input.Unavailable("last_bolus.history.tracking_not_started")
             fun minutes(fromEpochMs: Long): Int? = (atEpochMs - fromEpochMs).takeIf { it >= 0 }
                 ?.let { (it / 60_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
-            when (val newest = doses.state.doses.maxOfOrNull { it.atEpochMs }) {
+            when (val newest = doses.state.doses.maxOfOrNull { it.takenAtEpochMs }) {
                 null -> minutes(since)?.let { Input.Provided(LastBolus.NoneInLast(it)) }
                     ?: Input.Unavailable("last_bolus.history.starts_in_the_future")
                 else -> minutes(newest)?.let { Input.Provided(LastBolus.MinutesAgo(it)) }
@@ -244,7 +244,7 @@ internal object TestCalculation {
         is LedgerRead.Available -> when (val since = doses.state.trackingSinceEpochMs) {
             null -> Input.Unavailable("iob.history.tracking_not_started")
             else -> Input.Provided(DoseHistory(DOSE_LEDGER_SOURCE, since, atEpochMs, maxExtendedMinutes = 0,
-                doses = doses.state.doses.map { InsulinDose(it.eventId, it.atEpochMs, Quantity(it.unitsText), 0) }))
+                doses = doses.state.doses.map { InsulinDose(it.eventId, it.takenAtEpochMs, Quantity(it.unitsText), 0) }))
         }
     }
 

@@ -126,8 +126,72 @@ class SqliteDoseLedgerDeviceTest {
 
     @Test fun aNewerFileVersionIsUnsupported() {
         ledger().use { log(it).startTracking("t1") }
-        raw().use { it.version = 2 }
+        raw().use { it.version = 3 }
         ledger().use { assertEquals(LedgerRead.Failed(DoseLedgerCodes.UNSUPPORTED_SCHEMA), it.read()) }
+    }
+
+    /** ADR 0045: a v1 file gains the v2 columns in place; its rows are read as they were and can be corrected. */
+    @Test fun aVersionOneFileIsUpgradedInPlaceWithoutRewritingRows() {
+        raw().use { db ->
+            DoseLedgerSchema.V1.forEach(db::execSQL)
+            db.execSQL("INSERT INTO dose_events (event_id, kind, at_ms, writer, status) VALUES " +
+                "('t1', 'tracking_started', 1000, 'test/synthetic', '${DoseLedgerCodes.STATUS}')")
+            db.execSQL("INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, status) VALUES " +
+                "('d1', 'dose', 2000, 'test/synthetic', '2.5', 'user_note', '${DoseLedgerCodes.STATUS}')")
+            db.version = 1
+        }
+        ledger().use { l ->
+            assertEquals(listOf(DoseEvent.Dose("d1", 2_000, "test/synthetic", "2.5", DoseOrigin.USER_NOTE, null)), state(l).doses)
+            now = 5_000
+            val original = state(l).doses.single()
+            assertEquals(AppendOutcome.Appended, log(l).correctDose("c1", original, "3", 1_500, "corregida a mano"))
+        }
+        ledger().use { l ->
+            val state = state(l)
+            assertEquals(listOf(DoseEvent.Dose("c1", 5_000, "test/synthetic", "3", DoseOrigin.USER_NOTE, null, 1_500,
+                "corregida a mano", "d1")), state.doses)
+            assertEquals(listOf("d1"), state.replaced.map { it.eventId })
+        }
+        raw().use { db ->
+            assertEquals(2, db.version)
+            db.rawQuery("SELECT COUNT(*) FROM dose_events", null).use { assertTrue(it.moveToFirst()); assertEquals(3L, it.getLong(0)) }
+        }
+    }
+
+    @Test fun correctionsSurviveReopeningAndTheFileRejectsInconsistentOnes() {
+        ledger().use { l ->
+            val log = log(l)
+            log.startTracking("t1")
+            now = 2_000
+            log.noteDose("d1", "2", DoseOrigin.TEST_CALCULATION, sha)
+            now = 3_000
+            assertEquals(AppendOutcome.Appended, log.correctDose("c1", state(l).doses.single(), "2", 1_200, null))
+            assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.ALREADY_REPLACED), log.voidDose("v1", "d1"))
+        }
+        ledger().use { l ->
+            val corrected = state(l).doses.single()
+            assertEquals(1_200L, corrected.takenAtEpochMs)
+            assertEquals(sha, corrected.calculation)
+            assertEquals(DoseOrigin.TEST_CALCULATION, corrected.origin)
+        }
+        raw().use { db ->
+            val status = DoseLedgerCodes.STATUS
+            for (sql in listOf(
+                // A second replacement of the same dose, a target that is not a dose and an instant after the row's own.
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, replaces, status) VALUES " +
+                    "('c2', 'dose', 4000, 'w', '1', 'user_note', 'd1', '$status')",
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, replaces, status) VALUES " +
+                    "('c3', 'dose', 4000, 'w', '1', 'user_note', 't1', '$status')",
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, occurred_ms, status) VALUES " +
+                    "('d9', 'dose', 4000, 'w', '1', 'user_note', 4001, '$status')",
+            )) {
+                try {
+                    db.execSQL(sql)
+                    fail(sql)
+                } catch (_: android.database.SQLException) {
+                }
+            }
+        }
     }
 
     @Test fun theAppDatabaseIsDeniedDuringInstrumentation() {

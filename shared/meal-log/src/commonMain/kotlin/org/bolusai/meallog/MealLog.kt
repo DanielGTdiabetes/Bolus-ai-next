@@ -9,6 +9,10 @@ package org.bolusai.meallog
  * No clinical value lives here: no absorption time, no window, no maximum. Quantities are the canonical decimal text
  * the user confirmed (at most 6 integer and 3 fractional digits, a representation bound). A nutrient that was not
  * stated is null: unknown, never zero.
+ *
+ * ADR 0045: a meal is corrected by a new meal that names the one it replaces ([MealEvent.Meal.replacesEventId]); the
+ * replaced meal stays stored and leaves every total and COB. A meal may declare when it was eaten
+ * ([MealEvent.Meal.occurredAtEpochMs]), never after the instant it is noted and never before the log started.
  */
 object MealLogCodes {
     const val STATUS = "local_note_not_treatment_authority"
@@ -21,6 +25,11 @@ object MealLogCodes {
     const val CLOCK_BEFORE_TRACKING = "meal_log.clock_before_tracking_start"
     const val UNKNOWN_MEAL = "meal_log.unknown_meal"
     const val ALREADY_VOIDED = "meal_log.meal_already_voided"
+    const val ALREADY_REPLACED = "meal_log.meal_already_replaced"
+    const val CORRECTION_DOSE_MISMATCH = "meal_log.correction_dose_mismatch"
+    const val OCCURRED_AFTER_NOTE = "meal_log.occurred_after_note"
+    const val OCCURRED_BEFORE_TRACKING = "meal_log.occurred_before_tracking_start"
+    const val INVALID_NOTE = "meal_log.invalid_note"
     const val EVENT_ID_CONFLICT = "meal_log.event_id_conflict"
     const val WRITE_FAILED = "meal_log.write_failed"
     const val READ_FAILED = "meal_log.read_failed"
@@ -57,7 +66,16 @@ sealed interface MealEvent {
         val proteinText: String?,
         val name: String?,
         val doseEventId: String?,
-    ) : MealEvent
+        /** When it was eaten, if the user stated it (ADR 0045); null means at [atEpochMs]. */
+        val occurredAtEpochMs: Long? = null,
+        /** Free text of the user, or null. */
+        val note: String? = null,
+        /** The meal this one corrects (ADR 0045), or null. */
+        val replacesEventId: String? = null,
+    ) : MealEvent {
+        /** The instant it was eaten: the one COB, totals, days and marks use. */
+        val takenAtEpochMs: Long get() = occurredAtEpochMs ?: atEpochMs
+    }
 
     /** Voids the meal [mealEventId]; the meal row stays in the log. */
     data class Void(
@@ -74,6 +92,12 @@ object MealEvents {
 
     /** Technical storage bound of a meal name, not a clinical limit. */
     const val MAX_NAME_LENGTH = 200
+
+    /** Technical storage bound of a note, not a clinical limit. */
+    const val MAX_NOTE_LENGTH = 500
+
+    /** A note is one line of visible text: not blank, bounded, without control characters. */
+    fun isNote(text: String): Boolean = text.isNotBlank() && text.length <= MAX_NOTE_LENGTH && text.none { it.isISOControl() }
 
     fun isQuantity(text: String): Boolean = QUANTITY.matches(text)
 
@@ -92,6 +116,10 @@ object MealEvents {
                 event.name != null && (event.name.isBlank() || event.name.length > MAX_NAME_LENGTH ||
                     event.name.any { it.isISOControl() }) -> MealLogCodes.INVALID_NAME
                 event.doseEventId != null && !EVENT_ID.matches(event.doseEventId) -> MealLogCodes.INVALID_EVENT_ID
+                event.note != null && !isNote(event.note) -> MealLogCodes.INVALID_NOTE
+                event.replacesEventId != null && (!EVENT_ID.matches(event.replacesEventId) ||
+                    event.replacesEventId == event.eventId) -> MealLogCodes.INVALID_EVENT_ID
+                event.occurredAtEpochMs != null && event.occurredAtEpochMs > event.atEpochMs -> MealLogCodes.OCCURRED_AFTER_NOTE
                 else -> null
             }
         }
@@ -99,13 +127,15 @@ object MealEvents {
 }
 
 /**
- * What the log holds. [trackingSinceEpochMs] is null until the user starts the log. [meals] are the meals not voided,
- * in the order they were appended; [voided] the voided ones, kept for audit.
+ * What the log holds. [trackingSinceEpochMs] is null until the user starts the log. [meals] are the meals in force
+ * (neither voided nor replaced), in the order they were appended; [voided] the voided ones and [replaced] the corrected
+ * ones (ADR 0045), both kept for audit.
  */
 data class MealLogState(
     val trackingSinceEpochMs: Long?,
     val meals: List<MealEvent.Meal>,
     val voided: List<MealEvent.Meal>,
+    val replaced: List<MealEvent.Meal> = emptyList(),
 ) {
     companion object {
         /** Folds events in append order. Returns null when they are inconsistent, which the store reports as corrupt. */
@@ -113,16 +143,21 @@ data class MealLogState(
             var since: Long? = null
             val meals = LinkedHashMap<String, MealEvent.Meal>()
             val voided = LinkedHashMap<String, MealEvent.Meal>()
+            val replaced = LinkedHashMap<String, MealEvent.Meal>()
             val ids = HashSet<String>()
             for (event in events) {
                 if (MealEvents.defect(event) != null || !ids.add(event.eventId)) return null
                 when (event) {
                     is MealEvent.TrackingStarted -> if (since != null) return null else since = event.atEpochMs
-                    is MealEvent.Meal -> if (since == null) return null else meals[event.eventId] = event
+                    is MealEvent.Meal -> {
+                        if (since == null) return null
+                        event.replacesEventId?.let { replaced[it] = meals.remove(it) ?: return null }
+                        meals[event.eventId] = event
+                    }
                     is MealEvent.Void -> voided[event.mealEventId] = meals.remove(event.mealEventId) ?: return null
                 }
             }
-            return MealLogState(since, meals.values.toList(), voided.values.toList())
+            return MealLogState(since, meals.values.toList(), voided.values.toList(), replaced.values.toList())
         }
     }
 }
@@ -178,14 +213,29 @@ object MealLogRules {
             is MealEvent.Meal -> when {
                 since == null -> MealAppendOutcome.Rejected(MealLogCodes.TRACKING_NOT_STARTED)
                 event.atEpochMs < since -> MealAppendOutcome.Rejected(MealLogCodes.CLOCK_BEFORE_TRACKING)
+                event.takenAtEpochMs < since -> MealAppendOutcome.Rejected(MealLogCodes.OCCURRED_BEFORE_TRACKING)
+                event.replacesEventId != null -> correction(state, event)
                 else -> MealAppendOutcome.Appended
             }
             is MealEvent.Void -> when {
                 state.voided.any { it.eventId == event.mealEventId } -> MealAppendOutcome.Rejected(MealLogCodes.ALREADY_VOIDED)
+                state.replaced.any { it.eventId == event.mealEventId } -> MealAppendOutcome.Rejected(MealLogCodes.ALREADY_REPLACED)
                 state.meals.none { it.eventId == event.mealEventId } -> MealAppendOutcome.Rejected(MealLogCodes.UNKNOWN_MEAL)
                 else -> MealAppendOutcome.Appended
             }
         }
+    }
+
+    /** A correction replaces a meal in force and keeps the dose it was noted with. */
+    private fun correction(state: MealLogState, event: MealEvent.Meal): MealAppendOutcome {
+        val target = event.replacesEventId
+        val original = state.meals.firstOrNull { it.eventId == target } ?: return MealAppendOutcome.Rejected(when {
+            state.voided.any { it.eventId == target } -> MealLogCodes.ALREADY_VOIDED
+            state.replaced.any { it.eventId == target } -> MealLogCodes.ALREADY_REPLACED
+            else -> MealLogCodes.UNKNOWN_MEAL
+        })
+        return if (original.doseEventId != event.doseEventId) MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_DOSE_MISMATCH)
+        else MealAppendOutcome.Appended
     }
 }
 
@@ -200,7 +250,7 @@ data class MealNote(
 
 /**
  * Use cases of the log. The caller passes one [eventId] per user intent and keeps it across retries. The instant
- * always comes from the injected clock: a meal is noted when it is eaten, never back-dated.
+ * a meal is noted comes from the injected clock; only a correction states when it was eaten (ADR 0045).
  */
 class MealHistoryLog(private val log: MealLog, private val clock: MealClock, private val writer: String) {
     fun read(): MealLogRead = log.read()
@@ -214,6 +264,14 @@ class MealHistoryLog(private val log: MealLog, private val clock: MealClock, pri
 
     fun voidMeal(eventId: String, mealEventId: String): MealAppendOutcome =
         log.append(MealEvent.Void(eventId, clock.nowEpochMs(), writer, mealEventId))
+
+    /**
+     * ADR 0045: corrects [original] with what the user states now, the instant it was eaten and a note. The correction
+     * keeps the dose [original] was noted with; [original] stays stored for audit.
+     */
+    fun correctMeal(eventId: String, original: MealEvent.Meal, meal: MealNote, takenAtEpochMs: Long, note: String?):
+        MealAppendOutcome = log.append(MealEvent.Meal(eventId, clock.nowEpochMs(), writer, meal.carbsText, meal.fiberText,
+            meal.fatText, meal.proteinText, meal.name, original.doseEventId, takenAtEpochMs, note, original.eventId))
 }
 
 /** In-memory log for tests and previews. Not durable. */
