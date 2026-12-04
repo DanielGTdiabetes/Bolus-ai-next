@@ -68,6 +68,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/cob/CandidateCob.kt",
     ),
     (
+        "capture_injection_rotation_vectors.py",
+        REPOSITORY / "shared/injection-sites/src/commonTest/kotlin/org/bolusai/injection/InjectionRotationLegacyVectors.kt",
+        REPOSITORY / "shared/injection-sites/src/commonMain/kotlin/org/bolusai/injection/InjectionSites.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,
