@@ -207,7 +207,9 @@ class ClinicalProfileConfirmationUiDeviceTest {
         listOf("perfil válido", "perfil aprobado", "apto para dosificar", "listo para calcular", "perfil activo").forEach { forbidden ->
             assertFalse(forbidden, all.any { it.contains(forbidden, ignoreCase = true) })
         }
-        assertEquals(ProfileVersion.NOT_APPROVED_CODE, text(activity, "profile:block"))
+        // Owner decision 2026-12-04: the standing policy code is not on the form; the gate keeps it.
+        assertNull(viewOrNull(activity, "profile:block"))
+        assertFalse(all.any { it.contains(ProfileVersion.NOT_APPROVED_CODE) })
     }
 
     private fun gateIs(scenario: ActivityScenario<MainActivity>, expected: String) {

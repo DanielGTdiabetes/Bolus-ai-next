@@ -23,8 +23,9 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * ADR 0016, option A: the technical block of Ajustes → Cálculo shows the contract v2 report of the state the screen
- * already presents. Synthetic, isolated database files only; the app's own clinical-profile.db is never opened,
+ * ADR 0016, option A: the technical block of Ajustes → Cálculo shows the contract v2 causes of the state the screen
+ * already presents, without the standing policy cause (owner decision 2026-12-04); settings in use show no block at
+ * all. Synthetic, isolated database files only; the app's own clinical-profile.db is never opened,
  * nothing touches the network and calculation stays blocked in every state. Bolo and Diagnóstico are covered by
  * BolusProfileDetailsDeviceTest (ADR 0017).
  */
@@ -32,7 +33,6 @@ import java.util.concurrent.TimeUnit
 class ClinicalProfileUnavailabilityDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val name = "synthetic-profile-unavailability-${UUID.randomUUID()}.db"
-    private val policy = "input.profile.policy_not_approved [profile.not_approved_for_calculation]"
     private val pending = "input.profile.unknown [profile.read.pending]"
     private val rejected = "profile_unavailability.unreadable_reason_not_supported"
 
@@ -133,9 +133,25 @@ class ClinicalProfileUnavailabilityDeviceTest {
         }
         scenario.onActivity { activity ->
             assertEquals(expected.toList(), lines(activity))
-            assertEquals(ProfileVersion.NOT_APPROVED_CODE,
-                (viewOrNull(activity, "profile:block") as TextView).text.toString())
+            assertStandingPolicyAbsent(activity)
         }
+    }
+
+    /** Nothing but the standing policy cause is left: the screen has no block and no toggle. */
+    private fun showsNoBlock(scenario: ActivityScenario<MainActivity>) {
+        await(scenario, "settings in use") { viewOrNull(it, "profile:save") != null && viewOrNull(it, "profile:unavailability") == null }
+        scenario.onActivity { activity ->
+            assertNull(viewOrNull(activity, "profile:unavailability:toggle"))
+            assertStandingPolicyAbsent(activity)
+        }
+    }
+
+    private fun assertStandingPolicyAbsent(activity: MainActivity) {
+        assertNull(viewOrNull(activity, "profile:block"))
+        val shown = (viewOrNull(activity, "profile:unavailability") as? TextView)?.text?.toString().orEmpty()
+        assertFalse(shown, shown.contains("policy_not_approved") || shown.contains(ProfileVersion.NOT_APPROVED_CODE))
+        assertEquals("Detalles técnicos", (viewOrNull(activity, "profile:unavailability:toggle") as? TextView)?.text?.toString()
+            ?: "Detalles técnicos")
     }
 
     private fun expand(scenario: ActivityScenario<MainActivity>) {
@@ -147,7 +163,7 @@ class ClinicalProfileUnavailabilityDeviceTest {
         // E5.
         launch().use { scenario ->
             openProfile(scenario)
-            shows(scenario, "input.profile.missing [profile.history.missing]", policy)
+            shows(scenario, "input.profile.missing [profile.history.missing]")
             scenario.onActivity {
                 assertFalse("Folded by default (A3)", block(it).isVisible)
                 assertTrue(block(it).isTextSelectable)
@@ -160,37 +176,37 @@ class ClinicalProfileUnavailabilityDeviceTest {
         save(0, content(sensitivity = ProfileValue.NotConfigured))
         launch().use { scenario ->
             openProfile(scenario)
-            shows(scenario, "input.profile.incomplete [profile.gate.incomplete]", policy,
+            shows(scenario, "input.profile.incomplete [profile.gate.incomplete]",
                 "input.profile.unconfirmed [profile.confirmation.missing]")
         }
         // E7, E9, E10, E8 and E11 after each external fact.
         save(1, content())
         launch().use { scenario ->
             openProfile(scenario)
-            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
+            shows(scenario, "input.profile.unconfirmed [profile.confirmation.missing]")
             // E9 through the form: «Guardar» on complete stored settings puts them in use; the block follows the state.
             await(scenario, "Guardar enabled") { viewOrNull(it, "profile:save")?.isEnabled == true }
             click(scenario, "profile:save")
-            shows(scenario, policy)
+            showsNoBlock(scenario)
         }
-        launch().use { scenario -> openProfile(scenario); shows(scenario, policy) }
+        launch().use { scenario -> openProfile(scenario); showsNoBlock(scenario) }
         revoke()
         launch().use { scenario ->
             openProfile(scenario)
-            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.revoked]")
+            shows(scenario, "input.profile.unconfirmed [profile.confirmation.revoked]")
         }
         confirm()
         retired = setOf("Europe/Madrid")
         launch().use { scenario ->
             openProfile(scenario)
-            shows(scenario, "input.profile.invalid [profile.gate.time_zone_unrecognized]", policy)
+            shows(scenario, "input.profile.invalid [profile.gate.time_zone_unrecognized]")
         }
         retired = emptySet()
         save(2, content(sensitivity = entered("45")))
         launch().use { scenario ->
             openProfile(scenario)
             // ADR 0034: saving removes the earlier version with its confirmation, so nothing is left to be superseded.
-            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
+            shows(scenario, "input.profile.unconfirmed [profile.confirmation.missing]")
         }
     }
 
@@ -205,8 +221,7 @@ class ClinicalProfileUnavailabilityDeviceTest {
             configure = { it.readFailure = reason }
             launch().use { scenario ->
                 openProfile(scenario)
-                // The report is ordered by code, so read failures may come before or after the policy line.
-                shows(scenario, *listOf(cause, policy).sortedBy { it.substringBefore(' ') }.toTypedArray())
+                shows(scenario, cause)
             }
         }
         // A failure that is not a read failure reaches the screen only through a defective producer: the translator
@@ -230,10 +245,10 @@ class ClinicalProfileUnavailabilityDeviceTest {
         launch().use { scenario ->
             openProfile(scenario)
             assertTrue(repositories.last().readStarted.await(8, TimeUnit.SECONDS))
-            shows(scenario, policy, pending)
+            shows(scenario, pending)
             expand(scenario)
             hold.countDown()
-            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
+            shows(scenario, "input.profile.unconfirmed [profile.confirmation.missing]")
             scenario.onActivity { activity ->
                 assertFalse(lines(activity).contains(pending))
                 // The block stays open while the same screen re-renders with the new state.
@@ -248,7 +263,7 @@ class ClinicalProfileUnavailabilityDeviceTest {
         launch().use { scenario ->
             openProfile(scenario)
             val failed = "input.profile.persistence_failed [profile.storage.read_failed]"
-            shows(scenario, failed, policy)
+            shows(scenario, failed)
             expand(scenario)
             val screenRepository = repositories.last()
             val hold = CountDownLatch(1)
@@ -257,10 +272,10 @@ class ClinicalProfileUnavailabilityDeviceTest {
             screenRepository.holdBeforeRead = hold
             click(scenario, "profile:retry")
             assertTrue(screenRepository.readStarted.await(8, TimeUnit.SECONDS))
-            shows(scenario, policy, pending)
+            shows(scenario, pending)
             scenario.onActivity { assertFalse(lines(it).contains(failed)) }
             hold.countDown()
-            shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
+            shows(scenario, "input.profile.unconfirmed [profile.confirmation.missing]")
             scenario.onActivity { activity ->
                 assertFalse(lines(activity).contains(failed))
                 assertFalse(lines(activity).contains(pending))
@@ -270,7 +285,7 @@ class ClinicalProfileUnavailabilityDeviceTest {
             await(scenario, "profile:unavailability after recreation") { viewOrNull(it, "profile:unavailability") != null }
             scenario.onActivity { activity ->
                 assertFalse("Folded after recreation (A3)", block(activity).isVisible)
-                assertEquals(listOf(policy, "input.profile.unconfirmed [profile.confirmation.missing]"), lines(activity))
+                assertEquals(listOf("input.profile.unconfirmed [profile.confirmation.missing]"), lines(activity))
             }
         }
     }

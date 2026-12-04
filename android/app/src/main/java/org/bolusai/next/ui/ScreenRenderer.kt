@@ -267,7 +267,9 @@ internal class ScreenRenderer(
             !(destination == Destination.BASAL && renderBasal != null) &&
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
-            !(destination == Destination.COMPANION && renderAlerts != null)) {
+            !(destination == Destination.COMPANION && renderAlerts != null) &&
+            // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
+            !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
