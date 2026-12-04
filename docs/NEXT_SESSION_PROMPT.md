@@ -313,6 +313,12 @@ eventos (sin decisiones clínicas nuevas), fase 2 banco de medida en Next, fase 
 banda con percentiles del cambio real del propietario, fase 4 fórmulas solo como
 candidatas. Pendiente del propietario: las 8 decisiones del §5 del plan. NO hay
 motor de pronóstico en Next.
+FASE 1 HECHA (2026-12-04, ADR 0040): el propietario pidió la gráfica nueva
+(decisiones 1 y 2 aceptadas). `engine.forecast.CandidateActivityLane` lleva el
+IOB y el COB candidatos hacia delante hasta cero; Inicio y Predicción muestran
+«Lo que queda por actuar» y marcas de dosis y comidas. Siguen pendientes las
+decisiones 3 a 8 (banda, casos mínimos, siembra desde bolus_ai, criterio de
+fórmula, paridad) para las fases 2 a 5.
 Lectura del NAS por Portainer: exec en `bolus_db` SIN terminal (`Tty:false`),
 `psql -X -A -t -P pager=off ... </dev/null` y `PGOPTIONS` de solo lectura; con
 terminal se queda colgado en el paginador (pasó dos veces).

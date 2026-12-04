@@ -74,7 +74,8 @@
     <string name="check_isf">Comprobar ISF</string>
     <string name="scan_food">Escanear comida</string>
     <string name="calculate_bolus_link">Calcular bolo</string>
-    <string name="forecast_detail">Tendencia y evolución estimada no disponibles. No se muestra una curva simulada.</string>
+    <string name="forecast_band_title">Glucosa futura</string>
+    <string name="forecast_detail">No se dibuja una línea de glucosa futura: con los datos de los últimos días, ninguna fórmula acierta más que suponer que la glucosa se queda como está. Más adelante aparecerá aquí la banda de lo que suele pasar, sacada de su propia historia.</string>
     <string name="basal_detail">Registro y revisión de la basal pendientes. No hay pauta ni dosis disponibles en Next.</string>
     <string name="basal_disabled">Registrar basal · bloqueado</string>
     <string name="foods_detail">Catálogo y búsqueda local pendientes. No se han importado alimentos ni valores nutricionales.</string>
