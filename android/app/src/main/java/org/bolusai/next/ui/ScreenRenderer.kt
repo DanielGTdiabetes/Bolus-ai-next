@@ -48,7 +48,7 @@ internal class ScreenRenderer(
     private val renderBasal: ((BasalPart) -> Unit)? = null,
     /** ADR 0047: the settings Bolo uses and the identity of its last calculation, in Diagnóstico. */
     private val renderCalculationDiagnostics: (() -> Unit)? = null,
-    /** ADR 0049: the glucose alerts of Compañero, composed elsewhere. */
+    /** ADR 0053: the glucose alerts of Compañero, composed elsewhere. */
     private val renderAlerts: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
@@ -202,7 +202,10 @@ internal class ScreenRenderer(
             Destination.BASAL -> if (renderBasal != null) {
                 glucose(state, current = dexcomReading?.current)
                 renderBasal.invoke(BasalPart.FORM)
+                // ADR 0049: bolus_ai's «Al Levantarme» and «Impacto cambios».
+                renderBasal.invoke(BasalPart.WAKE)
                 glucoseChart(glucoseChart)
+                renderBasal.invoke(BasalPart.IMPACT)
                 renderBasal.invoke(BasalPart.HISTORY)
             } else info(R.string.basal, R.string.basal_detail)
             Destination.LEARNING -> info(R.string.learning, R.string.learning_detail)

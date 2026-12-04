@@ -13,7 +13,7 @@ import org.bolusai.meallog.MealLogState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** ADR 0049: what the phone reads becomes the input of the alerts without filling anything in. Synthetic data only. */
+/** ADR 0053: what the phone reads becomes the input of the alerts without filling anything in. Synthetic data only. */
 class GlucoseAlertInputsTest {
     private fun meal(id: String, carbs: String, at: Long, occurred: Long? = null) =
         MealEvent.Meal(id, at, "test/synthetic", carbs, null, null, null, null, null, occurred)

@@ -19,7 +19,7 @@ import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
 import java.io.Closeable
 
 /**
- * What `glucose-alerts.db` holds (ADR 0049): the preferences the user saved, or null while none were saved (there is
+ * What `glucose-alerts.db` holds (ADR 0053): the preferences the user saved, or null while none were saved (there is
  * no default), and the current row of every episode.
  */
 internal data class GlucoseAlertData(val preferences: AlertPreferences?, val episodes: List<AlertEpisode>)
@@ -77,7 +77,7 @@ internal object UnavailableGlucoseAlertStore : GlucoseAlertStore {
     override fun close() = Unit
 }
 
-/** Schema text of `glucose-alerts.db` v1 (ADR 0049), frozen: SQLite keeps it in `sqlite_master.sql`. */
+/** Schema text of `glucose-alerts.db` v1 (ADR 0053), frozen: SQLite keeps it in `sqlite_master.sql`. */
 internal object GlucoseAlertSchema {
     const val VERSION = 1
 
@@ -130,7 +130,7 @@ internal object GlucoseAlertSchema {
 }
 
 /**
- * Device adapter of the alerts (ADR 0049). Unlike the clinical logs this is the mutable state of a notifier, as
+ * Device adapter of the alerts (ADR 0053). Unlike the clinical logs this is the mutable state of a notifier, as
  * Legacy's `companion_episodes` and `companion_preferences`: one row of preferences and the current row of every
  * episode, replaced in one exclusive transaction with `synchronous=FULL`. It holds no dose, meal or reading and no
  * calculation reads it. A row of another rule set, or one that does not decode, makes the whole store unreadable.

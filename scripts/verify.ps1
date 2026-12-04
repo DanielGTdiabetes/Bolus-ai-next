@@ -154,12 +154,12 @@ try {
                 $reminders[0].SelectNodes("*").Count -ne 0 -or $reminders[0].HasAttribute("permission", $androidNs)) {
             throw "The dual reminder receiver must be declared once, not exported and without filters (ADR 0038): $manifest"
         }
-        # ADR 0049: the alarm and notice buttons of the glucose alerts take the same shape.
+        # ADR 0053: the alarm and notice buttons of the glucose alerts take the same shape.
         $alertName = "org.bolusai.next.alerts.GlucoseAlertReceiver"
         $alertReceivers = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $alertName })
         if ($alertReceivers.Count -ne 1 -or $alertReceivers[0].GetAttribute("exported", $androidNs) -cne "false" -or
                 $alertReceivers[0].SelectNodes("*").Count -ne 0 -or $alertReceivers[0].HasAttribute("permission", $androidNs)) {
-            throw "The glucose alert receiver must be declared once, not exported and without filters (ADR 0049): $manifest"
+            throw "The glucose alert receiver must be declared once, not exported and without filters (ADR 0053): $manifest"
         }
         $receivers = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -cne $reminderName -and
             $_.GetAttribute("name", $androidNs) -cne $alertName })
@@ -274,12 +274,14 @@ try {
         # ADR 0046: the 24 h chart of Basal, with synthetic readings only.
         "android\app\src\test\java\org\bolusai\next\BasalScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\BasalDeviceTest.kt",
+        # ADR 0049: the check-in starts from the latest presented reading and the nights come from the presented chart.
+        "android\app\src\main\java\org\bolusai\next\ui\BasalBlock.kt",
         "android\app\src\main\java\org\bolusai\next\application\TestCalculation.kt",
         "android\app\src\test\java\org\bolusai\next\glucose\dexcom\DexcomPermissionGateTest.kt",
         "android\app\src\test\java\org\bolusai\next\DexcomReadingBlockTest.kt",
         "android\app\src\test\java\org\bolusai\next\TestCalculationTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\TestCalculationDeviceTest.kt",
-        # ADR 0049: the glucose alerts read the readings Inicio's chart reads; their tests use synthetic charts only.
+        # ADR 0053: the glucose alerts read the readings Inicio's chart reads; their tests use synthetic charts only.
         "android\app\src\main\java\org\bolusai\next\alerts\GlucoseAlerts.kt",
         "android\app\src\test\java\org\bolusai\next\alerts\GlucoseAlertInputsTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
@@ -471,14 +473,14 @@ try {
             -Pattern 'BasalStorageGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the basal log barrier (ADR 0046)"
     }
-    # ADR 0049: the glucose alerts stay on the phone and closed to instrumentation.
+    # ADR 0053: the glucose alerts stay on the phone and closed to instrumentation.
     $alertSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\alerts") -Recurse -File)
     $alertNetwork = @($alertSources | Select-String -Pattern 'java\.net|HttpURLConnection|okhttp|WebView|Socket' -List)
     if ($alertNetwork.Count -gt 0) {
-        throw "The glucose alerts must not send anything (ADR 0049): $($alertNetwork.Path -join ', ')"
+        throw "The glucose alerts must not send anything (ADR 0053): $($alertNetwork.Path -join ', ')"
     }
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet -Pattern "GlucoseAlertStorageGuard.activateForInstrumentation()")) {
-        throw "The instrumentation runner must activate the glucose alerts barrier (ADR 0049)"
+        throw "The instrumentation runner must activate the glucose alerts barrier (ADR 0053)"
     }
     # ADR 0032: the MyFitnessPal import module only interprets the text it is handed. It depends on no other module
     # and on no platform API, opens no connection and holds no session.

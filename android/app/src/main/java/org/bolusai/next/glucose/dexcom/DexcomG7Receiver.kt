@@ -247,7 +247,7 @@ open class DexcomG7Receiver : BroadcastReceiver() {
             try {
                 deliver(DexcomPermissionIntake().process(receivedAt, { openStore(application) },
                     holderSnapshot(application), wallClock) { intent.readDexcomPayload() })
-                // ADR 0049: the glucose alerts evaluate on their own worker; nothing of theirs runs or fails here.
+                // ADR 0053: the glucose alerts evaluate on their own worker; nothing of theirs runs or fails here.
                 org.bolusai.next.alerts.GlucoseAlerts.check(application)
             } finally {
                 pending.finish()

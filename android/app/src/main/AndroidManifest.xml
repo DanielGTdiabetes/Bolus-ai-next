@@ -63,7 +63,7 @@
             android:name=".doses.DualReminderReceiver"
             android:exported="false" />
         <!--
-            ADR 0049: the alarm and the notice buttons of the glucose alerts. Only Next's own explicit intents reach
+            ADR 0053: the alarm and the notice buttons of the glucose alerts. Only Next's own explicit intents reach
             it: not exported, no intent filter, no permission.
         -->
         <receiver

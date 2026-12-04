@@ -28,7 +28,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 
 /**
- * Words of the alerts (ADR 0049). Titles, texts and buttons are bolus_ai's (`companion_service.py`, `proactive.py`
+ * Words of the alerts (ADR 0053). Titles, texts and buttons are bolus_ai's (`companion_service.py`, `proactive.py`
  * at the pinned SHA); the texts of the two variants Legacy does not have are Next's and give no advice.
  */
 internal object GlucoseAlertText {
@@ -174,7 +174,7 @@ internal sealed interface GlucoseAlertChange {
     data class Valid(val preferences: AlertPreferences) : GlucoseAlertChange
 }
 
-/** Pure rules of the form (ADR 0049): every field is required and nothing is filled in. */
+/** Pure rules of the form (ADR 0053): every field is required and nothing is filled in. */
 internal object GlucoseAlertEditing {
     const val ENABLED_MISSING = "glucose_alerts.form.enabled_missing"
     const val MODE_MISSING = "glucose_alerts.form.mode_missing"
@@ -238,7 +238,7 @@ internal class GlucoseAlertModel(val service: GlucoseAlertService) : ViewModel()
 }
 
 /**
- * Views of the alerts in Compañero (ADR 0049): their state, the active episodes with the three buttons of the notice
+ * Views of the alerts in Compañero (ADR 0053): their state, the active episodes with the three buttons of the notice
  * and the form of the preferences with one «Guardar». The activity stores and repaints.
  */
 internal class GlucoseAlertScreen(

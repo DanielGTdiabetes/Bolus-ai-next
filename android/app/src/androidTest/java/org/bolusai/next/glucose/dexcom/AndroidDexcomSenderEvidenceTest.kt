@@ -101,7 +101,7 @@ class AndroidDexcomSenderEvidenceTest {
         )
         // ADR 0022: the only receiver is the Dexcom one, declared disabled; DexcomG7ReceiverDeviceTest covers it.
         // ADR 0038: the reminder of a dual plan takes Next's own alarm; it is no glucose path and is not exported.
-        // ADR 0049: so does the receiver of the glucose alerts.
+        // ADR 0053: so does the receiver of the glucose alerts.
         val reminder = org.bolusai.next.doses.DualReminderReceiver::class.java.name
         val alerts = org.bolusai.next.alerts.GlucoseAlertReceiver::class.java.name
         assertEquals(listOf(DexcomG7Receiver::class.java.name to false),

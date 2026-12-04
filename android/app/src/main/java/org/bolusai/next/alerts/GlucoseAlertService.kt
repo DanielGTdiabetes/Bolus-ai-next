@@ -21,7 +21,7 @@ internal interface AlertNotices {
 }
 
 /**
- * Use case of the alerts on the phone (ADR 0049), Legacy's `companion_check` and the three buttons of its message. It
+ * Use case of the alerts on the phone (ADR 0053), Legacy's `companion_check` and the three buttons of its message. It
  * reads the inputs outside the store, then evaluates and stores in one transaction with the single engine, and shows
  * at most one notice per evaluation. Nothing is sent anywhere, calculated for a dose or written to another store.
  */

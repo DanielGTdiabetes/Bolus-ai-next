@@ -21,7 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** ADR 0049 on a synthetic database file. Never opens the app's own glucose-alerts.db, sets an alarm or shows a notice. */
+/** ADR 0053 on a synthetic database file. Never opens the app's own glucose-alerts.db, sets an alarm or shows a notice. */
 @RunWith(AndroidJUnit4::class)
 class SqliteGlucoseAlertStoreDeviceTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext

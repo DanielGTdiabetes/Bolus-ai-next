@@ -23,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneOffset
 
-/** ADR 0049: the use case of the alerts with a store in memory and recorded notices. Synthetic data only. */
+/** ADR 0053: the use case of the alerts with a store in memory and recorded notices. Synthetic data only. */
 class GlucoseAlertServiceTest {
     private class MemoryStore(var data: GlucoseAlertData = GlucoseAlertData(null, emptyList()), var fail: Boolean = false) :
         GlucoseAlertStore {

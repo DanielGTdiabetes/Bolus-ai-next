@@ -152,7 +152,7 @@ class NavigationDeviceTest {
                     (destination in listOf(Destination.FAVORITES, Destination.MEALS) && tag.startsWith("meal:")) ||
                     (destination == Destination.FOODS && tag.startsWith("foods:")) ||
                     (destination == Destination.BASAL && tag.startsWith("basal:")) ||
-                    // ADR 0049: the preferences of the glucose alerts in Compañero.
+                    // ADR 0053: the preferences of the glucose alerts in Compañero.
                     (destination == Destination.COMPANION && tag.startsWith("alerts:form:"))
             })
         }

@@ -32,7 +32,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Pure conversion of what the phone already reads into the input of the alerts (ADR 0049). Nothing is filled in: a
+ * Pure conversion of what the phone already reads into the input of the alerts (ADR 0053). Nothing is filled in: a
  * source that cannot be read stays unavailable with its cause, an IOB that is blocked stays unknown, never `0 U`, and
  * meals that cannot be read stay unknown, never "no meal".
  */
@@ -90,7 +90,7 @@ internal object GlucoseAlertInputs {
 }
 
 /**
- * The phone's notices of the alerts (ADR 0049), in place of bolus_ai's Telegram message: the same title, text and three
+ * The phone's notices of the alerts (ADR 0053), in place of bolus_ai's Telegram message: the same title, text and three
  * buttons. One notice per episode, tagged with its id. Nothing leaves the phone. During instrumentation nothing is shown.
  */
 internal class AndroidAlertNotices(private val context: Context) : AlertNotices {
@@ -131,7 +131,7 @@ internal class AndroidAlertNotices(private val context: Context) : AlertNotices 
 }
 
 /**
- * Composition of the alerts on Android (ADR 0049). An evaluation runs after every reading the Dexcom receiver takes in
+ * Composition of the alerts on Android (ADR 0053). An evaluation runs after every reading the Dexcom receiver takes in
  * and when its alarm fires, on one worker thread, so a failure never reaches the receiver. The alarm is inexact and
  * needs no extra permission; it is set again after every evaluation while the alerts are on, so stale data, repeats and
  * the end of a snooze are seen when readings stop. It is lost when the phone restarts; opening Next sets it again.

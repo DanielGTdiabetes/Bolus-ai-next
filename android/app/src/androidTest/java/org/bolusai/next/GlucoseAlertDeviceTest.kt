@@ -33,7 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * ADR 0049 on the device: Compañero saves the preferences of the alerts with one «Guardar», chooses nothing for the
+ * ADR 0053 on the device: Compañero saves the preferences of the alerts with one «Guardar», chooses nothing for the
  * user, lists an active episode and acts on it. A synthetic store in memory; the app's own file, the alarm and the
  * notices are never touched (GlucoseAlertStorageGuard).
  */

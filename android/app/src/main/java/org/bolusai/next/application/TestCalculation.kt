@@ -206,7 +206,7 @@ internal object TestCalculation {
     fun iob(request: IobRequest): IobResult = CandidateIob.calculate(request)
 
     /**
-     * ADR 0049: the IOB of [result] as the input of the glucose alerts. A blocked IOB stays unknown with its first
+     * ADR 0053: the IOB of [result] as the input of the glucose alerts. A blocked IOB stays unknown with its first
      * cause, never `0 U`. The alerts never call the IOB engine themselves.
      */
     fun alertIob(result: IobResult): org.bolusai.engine.alerts.AlertIob = when (val outcome = result.outcome) {

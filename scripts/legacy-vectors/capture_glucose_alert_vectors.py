@@ -1,4 +1,4 @@
-"""Capture candidate glucose alert vectors from Legacy's glucose companion (ADR 0049).
+"""Capture candidate glucose alert vectors from Legacy's glucose companion (ADR 0053).
 
 Read-only audit tool. It loads `backend/app/services/companion_service.py` from a local, detached checkout of
 `DanielGTdiabetes/bolus_ai` pinned to an exact SHA and drives it the way `bot/proactive.py::companion_check` does:

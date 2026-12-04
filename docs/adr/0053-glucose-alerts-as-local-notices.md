@@ -1,4 +1,4 @@
-# ADR 0049: avisos de glucosa como notificaciones locales del móvil
+# ADR 0053: avisos de glucosa como notificaciones locales del móvil
 
 - Estado: **aceptado e implementado el 2026-12-04** (pruebas de módulo, JVM y
   de dispositivo; véase «Pruebas»)
@@ -29,7 +29,7 @@ Next tenía en Compañero solo un aviso de «pendiente».
 ## Auditoría de Legacy
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
-`git ls-remote` el 2026-12-04). Fuentes en `docs/LEGACY_SOURCE_MAP.md` §19.
+`git ls-remote` el 2026-12-04). Fuentes en `docs/LEGACY_SOURCE_MAP.md` §20.
 
 `evaluate_companion_state` lee 60 min de Nightscout, calcula la pendiente de los
 últimos 30 min (si abarca al menos 5 min) y una predicción en línea recta a

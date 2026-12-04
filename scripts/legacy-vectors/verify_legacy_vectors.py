@@ -68,6 +68,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/cob/CandidateCob.kt",
     ),
     (
+        "capture_basal_change_vectors.py",
+        REPOSITORY / "shared/basal-log/src/commonTest/kotlin/org/bolusai/basal/BasalChangeLegacyVectors.kt",
+        REPOSITORY / "shared/basal-log/src/commonMain/kotlin/org/bolusai/basal/BasalChangeEvaluation.kt",
+    ),
+    (
         "capture_glucose_alert_vectors.py",
         ENGINE / "commonTest/kotlin/org/bolusai/engine/alerts/CandidateGlucoseAlertLegacyVectors.kt",
         ENGINE / "commonMain/kotlin/org/bolusai/engine/alerts/CandidateGlucoseAlerts.kt",

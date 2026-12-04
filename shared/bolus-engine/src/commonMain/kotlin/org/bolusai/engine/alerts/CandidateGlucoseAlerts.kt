@@ -4,7 +4,7 @@ import kotlin.math.max
 import kotlin.math.round
 
 /**
- * Provenance of the candidate glucose alerts (ADR 0049): bolus_ai's glucose companion, observed in Legacy and not
+ * Provenance of the candidate glucose alerts (ADR 0053): bolus_ai's glucose companion, observed in Legacy and not
  * approved. [VALIDATION] stays pending. Owner decision of 2026-12-04: keep these alerts, delivered as local phone
  * notifications instead of Telegram. Every number below is a Legacy literal of [LEGACY_SOURCE]; none is Next's own.
  */
@@ -261,11 +261,11 @@ public enum class AlertAction(public val code: String) {
 }
 
 /**
- * Single implementation of bolus_ai's glucose companion (ADR 0049). Deterministic and pure: the clock, the local time
+ * Single implementation of bolus_ai's glucose companion (ADR 0053). Deterministic and pure: the clock, the local time
  * of day and the identities of new episodes are injected. One [cycle] is Legacy's `companion_check`: evaluate, update
  * the episodes, and deliver at most one, the most urgent that is due.
  *
- * Deliberate differences from Legacy, all documented in ADR 0049:
+ * Deliberate differences from Legacy, all documented in ADR 0053:
  * - a source that cannot be read is [AlertVariant.SOURCE_UNAVAILABLE] (Legacy names Nightscout);
  * - an unknown active insulin gives [AlertVariant.HIGH_ACTIVE_INSULIN_UNKNOWN] instead of computing advice from `0 U`;
  * - unreadable meals skip only the after-meal review;

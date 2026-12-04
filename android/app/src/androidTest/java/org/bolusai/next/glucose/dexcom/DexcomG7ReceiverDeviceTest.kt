@@ -88,7 +88,7 @@ class DexcomG7ReceiverDeviceTest {
         val reminder = info.receivers.orEmpty().single { it.name == org.bolusai.next.doses.DualReminderReceiver::class.java.name }
         assertFalse(reminder.exported)
         assertEquals(null, reminder.permission)
-        // ADR 0049: and the alarm and notice buttons of the glucose alerts, also not exported and without a permission.
+        // ADR 0053: and the alarm and notice buttons of the glucose alerts, also not exported and without a permission.
         val alerts = info.receivers.orEmpty().single { it.name == org.bolusai.next.alerts.GlucoseAlertReceiver::class.java.name }
         assertFalse(alerts.exported)
         assertEquals(null, alerts.permission)

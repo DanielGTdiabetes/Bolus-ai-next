@@ -11,6 +11,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.bolusai.basal.BasalEvent
 import org.bolusai.basal.BasalLogRead
+import org.bolusai.dexcomg7.ApprovedPermissionSet
 import org.bolusai.dexcomg7.GlucoseChartGap
 import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
@@ -64,6 +65,7 @@ class BasalDeviceTest {
         MainActivity.dexcomPresentationReader = null
         MainActivity.dexcomChartReader = null
         MainActivity.basalLogFactory = null
+        MainActivity.basalNightsReader = null
         MainActivity.basalEventIds = { UUID.randomUUID().toString() }
         MainActivity.clock = { System.currentTimeMillis() }
     }
@@ -123,8 +125,9 @@ class BasalDeviceTest {
     private fun stored() = (requireNotNull(store).read() as BasalLogRead.Available).state
 
     @Test fun aDoseIsNotedCorrectedAndVoidedFromItsForm() {
-        // One id per intent: the first form, the form after saving, the correction of n1, the form of c1, the void.
-        val ids = ArrayDeque(listOf("n1", "n2", "c1", "e2", "v1"))
+        // One id per intent: the first form, the check-in form, the form after saving, the correction of n1, the form
+        // of c1, the void.
+        val ids = ArrayDeque(listOf("n1", "w1", "n2", "c1", "e2", "v1"))
         MainActivity.basalEventIds = { ids.removeFirst() }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openBasal(scenario)
@@ -242,6 +245,76 @@ class BasalDeviceTest {
             type(scenario, "basal:form:units", "12")
             scenario.onActivity { activity ->
                 assertEquals("12", (view(activity, "basal:form:units") as EditText).text.toString())
+            }
+        }
+    }
+
+    private fun day(offset: Long) = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate().plusDays(offset)
+    private fun instant(offset: Long, hour: Int) = day(offset).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+
+    /**
+     * ADR 0049 on the device: «Glucosa al levantarme» starts from the latest reading and stores it as Dexcom, and
+     * «Evaluar (7 días)» compares the days around the change with the injected nights.
+     */
+    @Test fun aWakeCheckInIsSavedAndTheChangeIsEvaluated() {
+        MainActivity.dexcomPresentationReader = {
+            LatestReadingPresentation.Reading(112, at - 7 * 60_000L, 7 * 60_000L, at - 7 * 60_000L + 3_000L,
+                ApprovedPermissionSet("synthetic-policy", "c".repeat(64)), "ab12cd34", "SYNTHETIC_TREND")
+        }
+        seeded = listOf(BasalEvent.Dose("d1", instant(-12, 22), writer, "18", instant(-12, 22), day(-12).toString()),
+            BasalEvent.Dose("d2", instant(-5, 22), writer, "20", instant(-5, 22), day(-5).toString())) +
+            (-12L..-1L).map { offset ->
+                BasalEvent.CheckIn("c$offset", instant(offset, 7), writer, if (offset < -5) "150" else "110",
+                    instant(offset, 7), day(offset).toString(), BasalEvent.CheckIn.SOURCE_MANUAL)
+            }
+        val asked = mutableListOf<Pair<Long, Long>>()
+        MainActivity.basalNightsReader = { now, window ->
+            asked += now to window
+            GlucoseChartPresentation.Series(now - window, now, listOf(GlucoseChartPoint(instant(-3, 3), 64)), emptyList(), 0)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            await(scenario, "prefilled check-in") { (view(it, "basal:wake:value") as? EditText)?.text?.toString() == "112" }
+            scenario.onActivity { activity ->
+                assertEquals(HistoryEditing.whenText(at - 7 * 60_000L, zone),
+                    (view(activity, "basal:wake:when") as EditText).text.toString())
+                assertTrue(text(activity, "basal:wake:source").orEmpty().contains("(hace 7 min)"))
+            }
+            click(scenario, "basal:wake:save")
+            await(scenario, "saved check-in") { view(it, "basal:wake:saved") != null }
+            val wake = stored().wakeByDate.getValue(day(0).toString())
+            assertEquals(listOf("112", BasalEvent.CheckIn.SOURCE_DEXCOM, (at - 7 * 60_000L).toString()),
+                listOf(wake.mgDlText, wake.source, wake.measuredAtEpochMs.toString()))
+            scenario.onActivity { activity ->
+                assertTrue(text(activity, "basal:wake:latest").orEmpty().startsWith("Último despertar: 112 mg/dL"))
+            }
+
+            click(scenario, "basal:impact:evaluate:7")
+            await(scenario, "evaluated change") { text(it, "basal:impact:line:0") == "Mejoría" }
+            scenario.onActivity { activity ->
+                assertEquals("Bajó la inestabilidad (1 → 0).", text(activity, "basal:impact:line:1"))
+                assertTrue(text(activity, "basal:impact:line:4").orEmpty().endsWith("1 noche con hipo (< 70)"))
+                // «Impacto cambios» sits after the chart and before the history.
+                val content = activity.findViewById<android.widget.LinearLayout>(R.id.screen_content)
+                val wakeCard = content.indexOfChild(requireNotNull(view(activity, "basal:wake")))
+                val impact = content.indexOfChild(requireNotNull(view(activity, "basal:impact")))
+                val history = content.indexOfChild(requireNotNull(view(activity, "basal:history")))
+                assertTrue(wakeCard < impact && impact < history)
+            }
+        }
+        // The nights are read from 00:00 of the first day before the change.
+        assertEquals(listOf(at to at - day(-12).atStartOfDay(zone).toInstant().toEpochMilli()), asked)
+    }
+
+    /** Without the local Dexcom log the nights are unknown, so nothing is compared. */
+    @Test fun withoutTheDexcomLogTheImpactSaysWhyNotNoHypo() {
+        seeded = listOf(BasalEvent.Dose("d1", instant(-12, 22), writer, "18", instant(-12, 22), day(-12).toString()),
+            BasalEvent.Dose("d2", instant(-5, 22), writer, "20", instant(-5, 22), day(-5).toString()))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            click(scenario, "basal:impact:evaluate:14")
+            await(scenario, "nights unavailable") {
+                text(it, "basal:impact:line:0")?.startsWith("No se pueden leer las noches de Dexcom") == true
             }
         }
     }

@@ -634,11 +634,27 @@ usa plumas; inventario, LF-009).
 | `backend/app/api/bolus.py` | `BolusAcceptRequest.duration` («extended bolus») | la API la admite; ningún cliente de Legacy la rellena |
 | `backend/app/services/iob.py` | `compute_iob_from_sources` (troceo si `duration > 10`) | el IOB sabe repartir un extendido, pensado para bombas o tratamientos importados |
 
-## 19. Fuentes de los avisos de glucosa — lote 2026-12-04
+## 19. Fuentes de «Impacto cambios» y del check-in de basal — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0049](adr/0049-basal-wake-check-in-and-change-impact.md); los vectores los
+reproduce `scripts/legacy-vectors/capture_basal_change_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/basal_engine.py` | `evaluate_change_service`: totales por `effective_from`, `abs(t - current_total) > 0.5`, `change_date = dates[0]`, ventanas `[cambio − días, cambio)` y `[cambio, cambio + días)`, `n < 4`, `> 130`, `< 80`, `night_hypos >= 2`, `delta = 0.15`, media `>= 10` | regla candidata y sus literales; el día del cambio es el último con dosis (defecto corregido en Next por decisión del propietario) |
+| `backend/app/services/basal_engine.py` | `scan_night_service`: 00:00–06:00, `get_sgv_range(count=288)`, `if e.sgv`, `x < 70`, `no_data`/`no_sgv` | resumen nocturno |
+| `backend/app/services/nightscout_client.py` | `get_sgv_range`: `find[date][$gte]` y `$lte` | ambos extremos de la noche incluidos |
+| `backend/app/jobs.py`, `core/settings.py` | `run_auto_night_scan` a las 07:00, `autoscan_write_enabled = False` | el escaneo automático no escribe por defecto; Next calcula las noches al evaluar |
+| `backend/app/api/basal.py`, `services/basal_repo.py` | `/checkin` (Nightscout o manual, fecha de la lectura), `upsert_daily_checkin` (`ON CONFLICT (user_id, checkin_date) DO UPDATE`), aviso `TARGET = 110`, `THRESHOLD = 20` | un check-in por día, el último cuenta; el aviso queda sin portar |
+| `frontend/src/pages/BasalPage.jsx` | `handleCheckinWake` (guarda dosis y check-in), `BasalImpactSection` (7 y 14 días; todo lo que no es mejora o empeoramiento se rotula «INSUFICIENTE») | botones y presentación |
+| `backend/app/models/basal.py` | `BasalCheckin`, `BasalNightSummary`, `BasalChangeEvaluation` | campos; la evaluación guardada no tiene lector |
+
+## 20. Fuentes de los avisos de glucosa — lote 2026-12-04
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan las
 reglas candidatas de `CandidateGlucoseAlerts` y sus vectores
-(`capture_glucose_alert_vectors.py`; ADR 0049).
+(`capture_glucose_alert_vectors.py`; ADR 0053).
 
 | Fuente | Símbolo o contrato | Afirmación que sustenta |
 | --- | --- | --- |
