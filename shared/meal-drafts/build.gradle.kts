@@ -17,6 +17,8 @@ kotlin {
         }
     }
     sourceSets {
+        // ADR 0043: the foods of a meal are read with the same decimal reader as every other typed amount.
+        commonMain.dependencies { implementation(project(":shared:clinical-profile")) }
         commonTest.dependencies { implementation(kotlin("test")) }
     }
 }
