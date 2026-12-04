@@ -171,4 +171,21 @@ class DualDeliveryTest {
         store.append(DualPlanEvent.Closed("c1", at + 1, "test/synthetic", "p1", DualPlanOutcome.CANCELLED, null))
         assertNull(DualDelivery.pending(store.read(), at + 2))
     }
+
+    /** A blocked total names what is missing once each, without the steps that only depend on an earlier one. */
+    @Test fun aBlockedTotalNamesOnlyItsRealCausesInPlainWords() {
+        val empty = TestCalculationForm()
+        val result = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, empty, null))
+        assertEquals(listOf("Faltan los hidratos", "Falta la glucosa",
+            "Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"),
+            org.bolusai.next.ui.TestCalculationText.blockedCauses(result))
+        // An unknown nutrient is asked for by name, and a code without its own sentence is shown, never hidden.
+        val noFat = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null,
+            form().copy(fat = ""), null))
+        assertEquals(listOf("Falta la grasa (pon 0 si no tiene)"), org.bolusai.next.ui.TestCalculationText.blockedCauses(noFat))
+        assertEquals("some.new.code", org.bolusai.next.ui.TestCalculationText.cause("some.new.code"))
+        // A computed total has nothing to name.
+        val computed = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, form(), null))
+        assertTrue(org.bolusai.next.ui.TestCalculationText.blockedCauses(computed).isEmpty())
+    }
 }

@@ -201,6 +201,41 @@ internal object TestCalculationText {
     } + ("IOB: reglas ${result.ruleSetId} · Legacy ${result.legacySha.take(12)} · " +
         "huella ${result.inputFingerprintSha256}")
 
+    /**
+     * What really stops a blocked total, in plain words and once each: the causes of the blocked steps without the
+     * `depends_on.*` ones, which only say that an earlier step was blocked. A code without its own sentence is shown as
+     * it is, never hidden; the full step list stays in the folded breakdown.
+     */
+    fun blockedCauses(result: CandidateResult): List<String> = result.steps
+        .flatMap { (it.outcome as? StepOutcome.Blocked)?.causes.orEmpty() }
+        .filterNot { it.startsWith("depends_on.") }.distinct().map(::cause).distinct()
+
+    fun cause(code: String): String = when {
+        code == "meal.carbs.missing" -> "Faltan los hidratos"
+        code == "meal.fiber.missing" -> "Falta la fibra (pon 0 si no tiene)"
+        code == "meal.fat.missing" -> "Falta la grasa (pon 0 si no tiene)"
+        code == "meal.protein.missing" -> "Falta la proteína (pon 0 si no tiene)"
+        code.startsWith("meal.") && code.endsWith(".invalid") -> "Un dato de la comida no es un número válido ($code)"
+        code == "meal.selection.missing" -> "No hay ninguna comida elegida"
+        code == "meal.selection.obsolete" -> "La comida elegida ha cambiado desde que la elegiste: vuelve a elegirla"
+        code.startsWith("meal.selection.") || code == "meal.basis.not_total_grams" -> "La comida elegida no se puede usar ($code)"
+        code == "glucose.manual.missing" -> "Falta la glucosa"
+        code == "glucose.manual.invalid" -> "La glucosa no es un número válido"
+        code == "glucose.dexcom_presentation.expired" -> "La lectura de Dexcom tiene más de 10 minutos"
+        code.startsWith("glucose.") -> "No hay una lectura de Dexcom utilizable ($code)"
+        code == "iob.unknown" -> "Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"
+        code == "iob.manual.invalid" -> "El IOB no es un número válido"
+        code == "iob.history.tracking_not_started" -> "El registro de dosis está sin empezar"
+        code == "iob.history.insufficient_window" -> "El registro de dosis aún no cubre toda la acción de la insulina"
+        code.startsWith("iob.") -> "No se puede calcular el IOB del registro ($code)"
+        code.startsWith("exercise.") -> "Faltan los minutos o la intensidad del ejercicio"
+        code == "profile.missing" -> "Faltan los ajustes de cálculo (Ajustes → Cálculo)"
+        code == "profile.unconfirmed" -> "Los ajustes de cálculo están sin guardar para su uso"
+        code.startsWith("profile.") || code.startsWith("segment.") || code.startsWith("round_step.") ->
+            "Falta o no vale un valor de Ajustes → Cálculo ($code)"
+        else -> code
+    }
+
     fun outcome(outcome: StepOutcome): String = when (outcome) {
         is StepOutcome.Computed -> units(outcome.units)
         is StepOutcome.Blocked -> outcome.causes.joinToString(", ")
@@ -354,10 +389,11 @@ internal class TestCalculationScreen(
         DualText.delivery(delivery).forEachIndexed { index, line ->
             label(card, line, "test_calc:delivery:$index", 17f, true)
         }
-        // A blocked total says at once which step stopped it; the rest of the breakdown is folded.
-        result.steps.filter { it.outcome is StepOutcome.Blocked }.forEach { step ->
-            label(card, context.getString(R.string.test_calc_step_blocked, s(TestCalculationText.stepLabel(step.step)),
-                TestCalculationText.outcome(step.outcome)), size = 14f, ink = R.color.error_text)
+        // A blocked total says at once what is missing, once each; the step by step list is in the folded breakdown.
+        if (result.total is StepOutcome.Blocked) {
+            TestCalculationText.blockedCauses(result).forEachIndexed { index, line ->
+                label(card, "• $line", "test_calc:cause:$index", 15f, ink = R.color.error_text)
+            }
         }
         val shown = TestCalculationText.shownWarnings(result.warnings)
         if (shown.isNotEmpty()) label(card, s(R.string.test_calc_warnings), bold = true)

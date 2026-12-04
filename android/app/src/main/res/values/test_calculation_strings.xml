@@ -18,7 +18,7 @@
     <string name="test_calc_run">Calcular bolo</string>
     <string name="test_calc_invalidated">Los datos cambiaron: el resultado anterior se ha descartado</string>
     <string name="test_calc_total">Total: %1$s U</string>
-    <string name="test_calc_total_blocked">Total bloqueado</string>
+    <string name="test_calc_total_blocked">Falta algún dato</string>
     <string name="test_calc_step_computed">%1$s: %2$s U</string>
     <string name="test_calc_step_blocked">%1$s: bloqueado (%2$s)</string>
     <string name="test_calc_fact">   %1$s = %2$s</string>
