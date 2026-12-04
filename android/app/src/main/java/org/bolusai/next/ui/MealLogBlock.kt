@@ -121,6 +121,10 @@ internal class MealLogScreen(
     private val start: () -> Unit,
     private val note: () -> Unit,
     private val void: (MealEvent.Meal) -> Unit,
+    /** Folded sections of Bolo, or null to draw a plain card. */
+    private val folds: MutableMap<String, Boolean>? = null,
+    /** Whether the section starts open while the user has not folded or unfolded it. */
+    private val open: Boolean = true,
 ) {
     private val kit = FormKit(context)
     private lateinit var box: LinearLayout
@@ -133,7 +137,9 @@ internal class MealLogScreen(
     private fun button(text: String, tag: String, run: () -> Unit) = kit.views.secondary(box, text, tag, true, run)
 
     fun render() {
-        box = kit.card(content, MealLogText.TITLE, "meals_log:card")
+        // In Bolo the section folds (owner request 2026-12-04); [folds] keeps what the user chose while it repaints.
+        box = folds?.let { kept -> kit.fold(content, MealLogText.TITLE, null, BolusLayout.MEAL_LOG, kept[BolusLayout.MEAL_LOG] ?: open) {
+            kept[BolusLayout.MEAL_LOG] = it } } ?: kit.card(content, MealLogText.TITLE, "meals_log:card")
         model.rejection?.let { label(MealLogText.rejected(it), "meals_log:rejected", ink = R.color.error_text) }
         when (val read = model.state) {
             null -> label(MealLogText.failed("cob.history.read_pending"), "meals_log:state")

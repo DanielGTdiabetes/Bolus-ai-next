@@ -11,6 +11,8 @@ internal class MealSelectionScreen(
     private val context: Context,
     private val content: LinearLayout,
     private val model: MealDraftModel,
+    /** Folded state of «Más datos de la comida», kept by Bolo while it repaints. */
+    private val folds: MutableMap<String, Boolean> = mutableMapOf(),
     private val edit: (MealRecord) -> Unit,
 ) {
     private val kit = FormKit(context)
@@ -39,50 +41,65 @@ internal class MealSelectionScreen(
             }
             is MealSelection.Reviewed -> {
                 val record = state.snapshot
-                // ADR 0034: no revision number is shown; a later save of the meal is named as a change.
-                label(context.getString(if (state.obsolete) R.string.meal_selection_obsolete
-                    else R.string.meal_selection_pinned), "selection:status")
-                kit.views.help(box, context.getString(if (record.kind == MealKind.DISH) R.string.dish_library
-                    else R.string.draft_library), "selection:identity")
-                kit.views.help(box, context.getString(if (record.copiedFrom != null) R.string.meal_selection_copy
-                    else R.string.meal_selection_manual), "selection:origin")
-                kit.views.divider(box)
                 val labels = listOf(R.string.draft_name, R.string.draft_carbs, R.string.draft_fat,
                     R.string.draft_protein, R.string.draft_fiber, R.string.draft_notes)
                 val tags = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
-                record.content.fields.forEachIndexed { index, field ->
-                    val value = when (field) {
+                val values = record.content.fields.map { field ->
+                    when (field) {
                         DraftField.Missing -> context.getString(R.string.draft_missing)
                         is DraftField.Entered -> field.text
                     }
-                    if (tags[index] != "notes") {
-                        // Name on the left and the exact captured text on the right.
-                        kit.views.row(box, context.getString(labels[index]), value, "selection:${tags[index]}")
-                    } else {
-                        // Notes can be long (an imported meal keeps its import record): full width,
-                        // small, and folded to a few lines until asked for. The text itself is never changed.
-                        kit.views.divider(box)
-                        kit.views.help(box, context.getString(labels[index]))
-                        val notes = kit.views.text(box, value, "selection:notes", 13f, ink = R.color.secondary_text).apply {
-                            setTextIsSelectable(true)
-                            maxLines = NOTES_FOLDED_LINES
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                        }
-                        if (value.lines().size > NOTES_FOLDED_LINES || value.length > NOTES_FOLDED_CHARS) {
-                            kit.views.inline(box, context.getString(R.string.meal_selection_notes_toggle),
-                                "selection:notes_toggle", true) {
-                                val folded = notes.maxLines == NOTES_FOLDED_LINES
-                                notes.maxLines = if (folded) Int.MAX_VALUE else NOTES_FOLDED_LINES
-                                notes.ellipsize = if (folded) null else android.text.TextUtils.TruncateAt.END
-                            }
-                        }
-                    }
                 }
+                // The name as the title of the card, then the amounts side by side: the exact captured text the
+                // calculation will use.
+                kit.views.title(box, values[0], "selection:name").setTextIsSelectable(true)
+                // ADR 0034: no revision number is shown; a later save of the meal is named as a change.
+                if (state.obsolete) {
+                    kit.views.text(box, context.getString(R.string.meal_selection_obsolete), "selection:status", 14f,
+                        ink = R.color.error_text)
+                } else kit.views.help(box, context.getString(R.string.meal_selection_pinned), "selection:status")
+                val amounts = kit.columns(box)
+                (1..4).forEach { index ->
+                    val cell = kit.cell(amounts)
+                    kit.views.help(cell, context.getString(labels[index]))
+                    kit.views.text(cell, values[index], "selection:${tags[index]}", 17f, bold = true).setTextIsSelectable(true)
+                }
+                val grams = record.content.basis == NutritionBasis.TOTAL_GRAMS
+                // An undeclared basis stops the calculation: a real cause, always visible.
+                if (!grams) label(context.getString(R.string.meal_selection_basis_missing), "selection:basis")
+                // Owner decision 2026-11-28: the code stays in the view for traceability; only a real cause is visible.
+                label(state.blockCode, "selection:block").isVisible = state.obsolete
+                val details = android.widget.LinearLayout(context).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    tag = "${BolusLayout.SELECTION_DETAILS}:body"
+                    isVisible = folds[BolusLayout.SELECTION_DETAILS] == true
+                }
+                // Side by side; stacked with large fonts so no label is squeezed.
+                val actions = kit.views.horizontal(box).apply {
+                    if (context.resources.configuration.fontScale > 1.3f) orientation = android.widget.LinearLayout.VERTICAL
+                }
+                kit.views.inline(actions, context.getString(R.string.meal_selection_edit), "selection:edit", !model.busy) {
+                    // The form opens the latest saved record; the pinned snapshot stays unchanged.
+                    edit(state.latest)
+                }
+                kit.views.inline(actions, context.getString(R.string.meal_selection_clear), "selection:clear", !model.busy) {
+                    model.clearSelection()
+                }
+                // Owner request 2026-12-04: where the meal comes from, its basis and its notes are folded here.
+                kit.views.inline(actions, context.getString(R.string.meal_selection_details),
+                    "${BolusLayout.SELECTION_DETAILS}:toggle", true) {
+                    details.isVisible = !details.isVisible
+                    folds[BolusLayout.SELECTION_DETAILS] = details.isVisible
+                }
+                box.addView(details, android.widget.LinearLayout.LayoutParams(-1, -2))
+                kit.views.help(details, context.getString(if (record.kind == MealKind.DISH) R.string.dish_library
+                    else R.string.draft_library), "selection:identity")
+                kit.views.help(details, context.getString(if (record.copiedFrom != null) R.string.meal_selection_copy
+                    else R.string.meal_selection_manual), "selection:origin")
                 // ADR 0043: the foods the totals add up, as saved, so a correction is visible where the meal is used.
                 record.content.foods?.let { foods ->
-                    kit.views.divider(box)
-                    kit.views.help(box, context.getString(R.string.meal_foods_title, foods.size))
-                    kit.views.text(box, foods.joinToString("\n") { food ->
+                    kit.views.help(details, context.getString(R.string.meal_foods_title, foods.size))
+                    kit.views.text(details, foods.joinToString("\n") { food ->
                         val carbs = (food.carbs as? DraftField.Entered)?.let { "${it.text} g" }
                             ?: context.getString(R.string.draft_missing)
                         when (val quantity = food.quantity) {
@@ -93,15 +110,24 @@ internal class MealSelectionScreen(
                     }.ifEmpty { context.getString(R.string.meal_foods_empty) }, "selection:foods", 13f,
                         ink = R.color.secondary_text)
                 }
-                label(context.getString(if (record.content.basis == NutritionBasis.TOTAL_GRAMS)
-                    R.string.meal_selection_grams else R.string.meal_selection_basis_missing), "selection:basis")
-                // Owner decision 2026-11-28: the code stays in the view for traceability; only a real cause is visible.
-                label(state.blockCode, "selection:block").isVisible = state.obsolete
-                action(R.string.meal_selection_edit, "selection:edit") {
-                    // The form opens the latest saved record; the pinned snapshot stays unchanged.
-                    edit(state.latest)
+                if (grams) kit.views.help(details, context.getString(R.string.meal_selection_grams), "selection:basis")
+                val notes = values[tags.indexOf("notes")]
+                kit.views.help(details, context.getString(R.string.draft_notes))
+                // Notes can be long (an imported meal keeps its import record): small and folded to a
+                // few lines until asked for. The text itself is never changed.
+                val notesView = kit.views.text(details, notes, "selection:notes", 13f, ink = R.color.secondary_text).apply {
+                    setTextIsSelectable(true)
+                    maxLines = NOTES_FOLDED_LINES
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                 }
-                action(R.string.meal_selection_clear, "selection:clear") { model.clearSelection() }
+                if (notes.lines().size > NOTES_FOLDED_LINES || notes.length > NOTES_FOLDED_CHARS) {
+                    kit.views.inline(details, context.getString(R.string.meal_selection_notes_toggle),
+                        "selection:notes_toggle", true) {
+                        val folded = notesView.maxLines == NOTES_FOLDED_LINES
+                        notesView.maxLines = if (folded) Int.MAX_VALUE else NOTES_FOLDED_LINES
+                        notesView.ellipsize = if (folded) null else android.text.TextUtils.TruncateAt.END
+                    }
+                }
             }
         }
     }

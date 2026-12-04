@@ -41,14 +41,15 @@
     <string name="manual_drafts_link">Comidas</string>
     <string name="meal_use_in_bolus">Usar en el bolo</string>
     <string name="meal_selection_notes_toggle">Ver u ocultar las notas completas</string>
-    <string name="meal_selection_missing">Sin comida elegida. Elige un plato o una comida guardada, o escribe los hidratos a mano más abajo.</string>
+    <string name="meal_selection_missing">Sin comida elegida.</string>
     <string name="meal_selection_failed">No se pudo leer la comida elegida. No se muestra ninguna como vigente. Motivo: %1$s</string>
-    <string name="meal_selection_pinned">Elegida para el bolo · coincide con lo guardado.</string>
+    <string name="meal_selection_pinned">Elegida para el bolo</string>
     <string name="meal_selection_obsolete">La comida se ha cambiado después de elegirla. Se muestra lo que elegiste; ábrela y pulsa «Usar en el bolo» para usar lo guardado ahora.</string>
     <string name="meal_selection_copy">Origen: copia independiente de un plato guardado.</string>
     <string name="meal_selection_manual">Origen: entrada manual local.</string>
     <string name="meal_selection_grams">Base declarada: macros totales en gramos (g) del plato o comida.</string>
     <string name="meal_selection_basis_missing">Base y unidades sin declarar: no se suponen.</string>
-    <string name="meal_selection_edit">Abrir la comida guardada</string>
-    <string name="meal_selection_clear">Quitar del bolo · la comida sigue guardada</string>
+    <string name="meal_selection_edit">Abrir</string>
+    <string name="meal_selection_details">Más datos</string>
+    <string name="meal_selection_clear">Quitar del bolo</string>
 </resources>
