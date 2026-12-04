@@ -11,11 +11,23 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.ViewModel
 import org.bolusai.basal.BasalAppendOutcome
+import org.bolusai.basal.BasalChangeEvaluation
+import org.bolusai.basal.BasalChangeRules
+import org.bolusai.basal.BasalChangeSearch
+import org.bolusai.basal.BasalChangeVerdict
 import org.bolusai.basal.BasalDoseLog
 import org.bolusai.basal.BasalEvent
 import org.bolusai.basal.BasalEvents
+import org.bolusai.basal.BasalInsufficientReason
 import org.bolusai.basal.BasalLogCodes
 import org.bolusai.basal.BasalLogRead
+import org.bolusai.basal.BasalNight
+import org.bolusai.basal.BasalVerdictReason
+import org.bolusai.basal.BasalWindowStats
+import org.bolusai.basal.EvaluateBasalChange
+import org.bolusai.dexcomg7.GlucoseChartPoint
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.LatestReadingPresentation
 import org.bolusai.next.R
 import org.bolusai.next.basal.ClosableBasalLog
 import org.bolusai.profile.CanonicalDecimal
@@ -25,6 +37,7 @@ import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
@@ -87,6 +100,105 @@ internal object BasalEditing {
     }
 }
 
+/** The Dexcom reading a check-in form starts from: its value and when it was measured. */
+internal data class CheckInPrefill(val mgDlText: String, val measuredAtEpochMs: Long)
+
+/**
+ * «Glucosa al levantarme» (ADR 0049), bolus_ai's «Al Levantarme»: the value and its time start as the latest local
+ * Dexcom reading when there is one, else blank and now. [eventId] is chosen when the form opens.
+ */
+internal data class CheckInForm(val eventId: String, val value: String, val whenText: String, val prefill: CheckInPrefill?)
+
+internal sealed interface CheckInChange {
+    data class Invalid(val code: String) : CheckInChange
+    data class CheckIn(val mgDlText: String, val measuredAtEpochMs: Long, val checkInDate: String, val source: String) :
+        CheckInChange
+}
+
+/**
+ * Pure rules of the check-in form. The source is Dexcom only while the form still shows the reading as it came
+ * (value and time); anything typed is manual. The day is the local day of the time, as Legacy's date of the reading.
+ */
+internal object BasalCheckIns {
+    const val VALUE_INVALID = "basal.check_in.value_missing_or_invalid"
+
+    fun prefill(reading: LatestReadingPresentation?): CheckInPrefill? =
+        (reading as? LatestReadingPresentation.Reading)?.let { CheckInPrefill(it.valueMgDl.toString(), it.measuredAtEpochMs) }
+
+    fun new(eventId: String, reading: LatestReadingPresentation?, nowEpochMs: Long, zone: ZoneId): CheckInForm {
+        val prefill = prefill(reading)
+        return CheckInForm(eventId, prefill?.mgDlText.orEmpty(),
+            HistoryEditing.whenText(prefill?.measuredAtEpochMs ?: nowEpochMs, zone), prefill)
+    }
+
+    fun read(form: CheckInForm, zone: ZoneId): CheckInChange {
+        val value = (DecimalInputs.parse(form.value) as? DecimalInput.Valid)?.value?.text?.takeIf { it != "0" }
+            ?: return CheckInChange.Invalid(VALUE_INVALID)
+        val (at, timeCode) = HistoryEditing.instant(form.whenText, zone, form.prefill?.measuredAtEpochMs)
+        if (at == null) return CheckInChange.Invalid(checkNotNull(timeCode))
+        val source = if (form.prefill != null && value == form.prefill.mgDlText && at == form.prefill.measuredAtEpochMs) {
+            BasalEvent.CheckIn.SOURCE_DEXCOM
+        } else BasalEvent.CheckIn.SOURCE_MANUAL
+        return CheckInChange.CheckIn(value, at, Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toString(), source)
+    }
+}
+
+/** What «Impacto cambios» shows after an «Evaluar» (ADR 0049). */
+internal sealed interface BasalImpact {
+    data class Done(val result: BasalChangeEvaluation, val days: Int) : BasalImpact
+
+    /** The basal log is unknown: nothing is compared. */
+    data class LogUnavailable(val code: String) : BasalImpact
+
+    /** The nights cannot be read from the local Dexcom log: an unread night is not a night without hypo. */
+    data class NightsUnavailable(val detail: String) : BasalImpact
+}
+
+/**
+ * Runs the comparison of ADR 0049 on the phone: the change from the log, the nights of the span from the local
+ * Dexcom readings between 00:00 and 06:00 of each day in [zone] (both ends included, as Legacy's `$gte`/`$lte`), and
+ * the check-ins. Only nights that have ended are read. [readings] gives the stored readings of a window that ends at
+ * its first argument and spans its second.
+ */
+internal object BasalImpactReader {
+    fun evaluate(read: BasalLogRead?, days: Int, nowEpochMs: Long, zone: ZoneId,
+                 readings: (Long, Long) -> GlucoseChartPresentation): BasalImpact {
+        val state = when (read) {
+            null -> return BasalImpact.LogUnavailable("basal_log.read_pending")
+            is BasalLogRead.Failed -> return BasalImpact.LogUnavailable(read.code)
+            is BasalLogRead.Available -> read.state
+        }
+        val change = when (val search = EvaluateBasalChange.findChange(EvaluateBasalChange.dailyTotals(state.doses))) {
+            is BasalChangeSearch.Found -> search.change
+            else -> return BasalImpact.Done(EvaluateBasalChange.evaluate(state, days, emptyList()), days)
+        }
+        val (first, last) = EvaluateBasalChange.span(change, days)
+        val from = LocalDate.parse(first).atStartOfDay(zone).toInstant().toEpochMilli()
+        val nights = when (val chart = readings(nowEpochMs, maxOf(1L, nowEpochMs - from))) {
+            is GlucoseChartPresentation.Unavailable -> return BasalImpact.NightsUnavailable(chart.detail ?: chart.cause.name)
+            is GlucoseChartPresentation.Series -> nights(first, last, chart.points, nowEpochMs, zone)
+        }
+        return BasalImpact.Done(EvaluateBasalChange.evaluate(state, days, nights), days)
+    }
+
+    fun nights(first: String, last: String, points: List<GlucoseChartPoint>, nowEpochMs: Long, zone: ZoneId):
+        List<BasalNight> {
+        val nights = mutableListOf<BasalNight>()
+        var date = LocalDate.parse(first)
+        val end = LocalDate.parse(last)
+        while (!date.isAfter(end)) {
+            val from = date.atTime(LocalTime.of(BasalChangeRules.NIGHT_FROM_HOUR, 0)).atZone(zone).toInstant().toEpochMilli()
+            val to = date.atTime(LocalTime.of(BasalChangeRules.NIGHT_TO_HOUR, 0)).atZone(zone).toInstant().toEpochMilli()
+            if (to <= nowEpochMs) {
+                EvaluateBasalChange.night(date.toString(),
+                    points.filter { it.measuredAtEpochMs in from..to }.map { it.valueMgDl })?.let(nights::add)
+            }
+            date = date.plusDays(1)
+        }
+        return nights
+    }
+}
+
 internal data class BasalEntry(val eventId: String, val line: String, val voided: Boolean, val editable: Boolean)
 
 internal data class BasalDay(val header: String, val entries: List<BasalEntry>)
@@ -99,8 +211,8 @@ internal sealed interface BasalView {
 
 /**
  * Pure text of Basal (ADR 0046): the latest dose in force and the log by day, newest first, as bolus_ai's history of
- * basal. Day totals are exact sums of the doses in force of that day. No hourly rate, remainder, advice or evaluation
- * is derived: they have no approved rule.
+ * basal. Day totals are exact sums of the doses in force of that day. No hourly rate, remainder or advice is derived:
+ * they have no approved rule. «Impacto cambios» shows the candidate rule of ADR 0049 with its evidence.
  */
 internal object BasalText {
     /** Entries per page; a display size, not a clinical window. */
@@ -128,6 +240,99 @@ internal object BasalText {
     private val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
     fun unavailable(code: String) = "Registro de basal no disponible ($code)"
+
+    const val WAKE_TITLE = "Glucosa al levantarme"
+    const val WAKE_VALUE = "Glucosa (mg/dL)"
+    const val WAKE_SAVED = "Glucosa al levantarme guardada."
+    const val WAKE_HELP = "Como «Al levantarme» de bolus_ai: cuenta la última anotada de cada día para comparar los " +
+        "cambios de dosis."
+    const val IMPACT_TITLE = "Impacto cambios"
+    const val IMPACT_HELP = "Compara los días antes y después del último cambio de dosis con las reglas de bolus_ai: " +
+        "glucosa al levantarse y noches de 00:00 a 06:00 de Dexcom. El cambio cuenta desde el primer día de la dosis nueva."
+
+    fun evaluateButton(days: Int) = "Evaluar ($days días)"
+
+    private fun mgDl(text: String) = text.replace('.', ',')
+
+    /** The latest check-in that counts, or that there is none. */
+    fun latestWake(state: org.bolusai.basal.BasalLogState, zone: ZoneId): String =
+        state.wakeByDate.values.maxByOrNull { it.checkInDate }?.let {
+            "Último despertar: ${mgDl(it.mgDlText)} mg/dL · ${DATE.format(LocalDate.parse(it.checkInDate))} " +
+                CLOCK.format(Instant.ofEpochMilli(it.measuredAtEpochMs).atZone(zone)) +
+                if (it.source == BasalEvent.CheckIn.SOURCE_MANUAL) " · manual" else ""
+        } ?: "Sin glucosa al levantarse anotada"
+
+    /** Where the value of the form comes from, with the age of the reading: an old value never shows without it. */
+    fun prefillLine(prefill: CheckInPrefill?, nowEpochMs: Long, zone: ZoneId): String = if (prefill == null) {
+        "Sin lectura Dexcom: escribe la glucosa."
+    } else {
+        val minutes = maxOf(0L, (nowEpochMs - prefill.measuredAtEpochMs) / 60_000L)
+        val age = if (minutes < 60) "hace $minutes min" else "hace ${minutes / 60} h ${minutes % 60} min"
+        "Lectura Dexcom de las ${CLOCK.format(Instant.ofEpochMilli(prefill.measuredAtEpochMs).atZone(zone))} ($age). " +
+            "Si la cambias, se guarda como manual."
+    }
+
+    fun checkInRejected(code: String): String = when (code) {
+        BasalCheckIns.VALUE_INVALID -> "Escribe la glucosa, mayor que cero"
+        HistoryEditing.TIME_INVALID -> "Escribe la fecha y hora como dd/mm/aaaa hh:mm"
+        HistoryEditing.TIME_AMBIGUOUS -> "Esa hora no existe o se repite por el cambio de hora; elige otra"
+        BasalLogCodes.OCCURRED_AFTER_NOTE -> "La hora no puede ser posterior a ahora"
+        BasalLogCodes.GLUCOSE_NOT_CANONICAL -> "La glucosa tiene demasiadas cifras"
+        else -> "No se ha guardado"
+    } + " ($code)."
+
+    private fun number(value: Double): String =
+        BigDecimal.valueOf(value).setScale(2, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+            .replace('.', ',')
+
+    private fun percent(fraction: Double): String = "${number(fraction * 100)} %"
+
+    private fun window(label: String, stats: BasalWindowStats): String =
+        "$label: ${stats.checkIns} despertares, media ${number(stats.meanWakeMgDl)} mg/dL, " +
+            "${percent(stats.fractionAbove130)} por encima de 130, ${percent(stats.fractionBelow80)} por debajo de 80, " +
+            "${stats.nightHypos} ${if (stats.nightHypos == 1) "noche" else "noches"} con hipo (< 70)"
+
+    /** The lines of «Impacto cambios»: a headline, why, and the evidence of both windows. */
+    fun impact(impact: BasalImpact?): List<String> = when (impact) {
+        null -> emptyList()
+        is BasalImpact.LogUnavailable -> listOf(unavailable(impact.code))
+        is BasalImpact.NightsUnavailable ->
+            listOf("No se pueden leer las noches de Dexcom (${impact.detail}): no se compara sin ellas.")
+        is BasalImpact.Done -> when (val result = impact.result) {
+            is BasalChangeEvaluation.Insufficient -> listOfNotNull("Insuficiente", when (result.reason) {
+                BasalInsufficientReason.NOT_ENOUGH_DAYS -> "Hacen falta dosis anotadas en al menos dos días."
+                BasalInsufficientReason.STABLE_DOSE -> "Dosis estable, sin cambios recientes."
+                BasalInsufficientReason.FEW_BEFORE ->
+                    "Faltan despertares antes del cambio (${result.checkIns} de ${BasalChangeRules.MIN_CHECK_INS})."
+                BasalInsufficientReason.NONE_AFTER -> "Faltan despertares después del cambio."
+                BasalInsufficientReason.FEW_AFTER ->
+                    "Faltan despertares después del cambio (${result.checkIns} de ${BasalChangeRules.MIN_CHECK_INS})."
+            }, result.change?.let(::changeLine))
+            is BasalChangeEvaluation.Evaluated -> listOf(
+                when (result.verdict) {
+                    BasalChangeVerdict.IMPROVED -> "Mejoría"
+                    BasalChangeVerdict.WORSE -> "Empeoramiento"
+                    BasalChangeVerdict.NO_CHANGE -> "Sin cambios significativos"
+                },
+                when (result.reason) {
+                    BasalVerdictReason.SCORE_DOWN -> "Bajó la inestabilidad (${number(result.scoreBefore)} → ${number(result.scoreAfter)})."
+                    BasalVerdictReason.SCORE_UP -> "Aumentó la inestabilidad (${number(result.scoreBefore)} → ${number(result.scoreAfter)})."
+                    BasalVerdictReason.MEAN_WAKE_DOWN -> "Bajó la media al despertar " +
+                        "(${result.before.meanWakeMgDl.toInt()} → ${result.after.meanWakeMgDl.toInt()} mg/dL)."
+                    BasalVerdictReason.MEAN_WAKE_DOWN_MORE_NIGHT_HYPOS -> "Bajó la media al despertar pero aumentaron las hipos nocturnas."
+                    BasalVerdictReason.NOT_SIGNIFICANT -> "La inestabilidad y la media al despertar apenas cambian " +
+                        "(${number(result.scoreBefore)} → ${number(result.scoreAfter)})."
+                },
+                changeLine(result.change),
+                window("Antes (${result.days} días)", result.before),
+                window("Después (${result.days} días)", result.after),
+            )
+        }
+    }
+
+    private fun changeLine(change: org.bolusai.basal.BasalChange) =
+        "Cambio: ${number(change.fromTotalU)} → ${number(change.toTotalU)} U al día desde el " +
+            DATE.format(LocalDate.parse(change.day))
 
     fun page(shown: Int, total: Int) = "Se muestran las $shown anotaciones más recientes de $total."
 
@@ -202,6 +407,12 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
     var rejection: String? = null
     /** «Dosis guardada.» after a stored new dose, until the next action. */
     var saved = false
+    /** «Glucosa al levantarme»; null until the screen opens it from the latest reading (ADR 0049). */
+    var checkIn: CheckInForm? = null
+    var checkInRejection: String? = null
+    var checkInSaved = false
+    /** The last «Evaluar» of «Impacto cambios»; it is not stored. */
+    var impact: BasalImpact? = null
 
     fun load() {
         state = log.read()
@@ -221,13 +432,17 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
         shown = BasalText.PAGE
         rejection = null
         saved = false
+        checkIn = null
+        checkInRejection = null
+        checkInSaved = false
+        impact = null
     }
 
     override fun onCleared() = store.close()
 }
 
-/** Which part of Basal to draw: the chart of the last 24 h sits between them (ADR 0046). */
-internal enum class BasalPart { FORM, HISTORY }
+/** Which part of Basal to draw: the chart of the last 24 h sits between the forms and «Impacto cambios» (ADR 0046). */
+internal enum class BasalPart { FORM, WAKE, IMPACT, HISTORY }
 
 /**
  * Views of Basal. It builds views from a composed [BasalView] and the [model]; the activity stores, confirms and
@@ -247,6 +462,9 @@ internal class BasalScreen(
     private val more: () -> Unit,
     /** Repaints after a picker filled a field. */
     private val refresh: () -> Unit,
+    private val saveCheckIn: () -> Unit = {},
+    private val evaluate: (Int) -> Unit = {},
+    private val nowEpochMs: Long = 0L,
     /** ADR 0050: the injection site of the new dose, drawn inside the form before «Guardar». */
     private val beforeSave: ((LinearLayout) -> Unit)? = null,
 ) {
@@ -272,7 +490,40 @@ internal class BasalScreen(
 
     fun render(part: BasalPart) = when (part) {
         BasalPart.FORM -> form()
+        BasalPart.WAKE -> wake()
+        BasalPart.IMPACT -> impact()
         BasalPart.HISTORY -> history()
+    }
+
+    /** «Glucosa al levantarme»: the latest reading, or a typed value, with its time; one «Guardar». */
+    private fun wake() {
+        val form = model.checkIn ?: return
+        val box = kit.card(content, BasalText.WAKE_TITLE, "basal:wake")
+        (model.state as? BasalLogRead.Available)?.let {
+            label(BasalText.latestWake(it.state, zone), "basal:wake:latest", parent = box)
+        }
+        model.checkInRejection?.let { label(BasalText.checkInRejected(it), "basal:wake:rejected", ink = R.color.error_text, parent = box) }
+        if (model.checkInSaved) label(BasalText.WAKE_SAVED, "basal:wake:saved", parent = box)
+        label(BasalText.prefillLine(form.prefill, nowEpochMs, zone), "basal:wake:source", 13f,
+            ink = R.color.secondary_text, parent = box)
+        fun update(change: (CheckInForm) -> CheckInForm) { model.checkIn = model.checkIn?.let(change) }
+        kit.field(box, BasalText.WAKE_VALUE, "basal:wake:value", form.value) { v -> update { it.copy(value = v) } }
+        kit.field(box, BasalText.WHEN, "basal:wake:when", form.whenText) { v -> update { it.copy(whenText = v) } }
+            .asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL)
+        kit.views.primary(box, BasalText.SAVE, "basal:wake:save", true, saveCheckIn)
+        kit.views.help(box, BasalText.WAKE_HELP, "basal:wake:help")
+    }
+
+    /** «Impacto cambios»: two buttons, as bolus_ai, and the last result with its evidence. */
+    private fun impact() {
+        val box = kit.card(content, BasalText.IMPACT_TITLE, "basal:impact")
+        BasalText.impact(model.impact).forEachIndexed { index, line ->
+            label(line, "basal:impact:line:$index", if (index == 0) 16f else 14f, bold = index == 0, parent = box)
+        }
+        for (days in BasalChangeRules.WINDOW_DAYS) {
+            kit.views.secondary(box, BasalText.evaluateButton(days), "basal:impact:evaluate:$days", true) { evaluate(days) }
+        }
+        kit.views.help(box, BasalText.IMPACT_HELP, "basal:impact:help")
     }
 
     /** «Anotar basal» as bolus_ai's form: dose, date and time, one «Guardar». */

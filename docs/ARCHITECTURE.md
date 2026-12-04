@@ -265,6 +265,13 @@ las lecturas Dexcom de las últimas 24 h con la composición de la gráfica de
 Inicio (ventana como parámetro), sin líneas de rango. Detalle en el
 [ADR 0046](adr/0046-basal-log-and-24h-chart.md).
 
+Desde el [ADR 0049](adr/0049-basal-wake-check-in-and-change-impact.md) el
+registro guarda también la glucosa al levantarse (`basal-doses.db` v2, tabla
+`basal_check_ins`), y el módulo contiene `EvaluateBasalChange`, la regla
+candidata de «Impacto cambios» de Legacy con sus vectores. La pantalla Basal
+calcula las noches de 00:00 a 06:00 con las lecturas Dexcom locales que muestra
+la gráfica y no compara si no puede leerlas.
+
 ## Bolo dual (ADR 0038)
 
 El motor devuelve cómo se entrega el total (`CandidateResult.delivery`) y

@@ -142,6 +142,10 @@ reglas clínicas sin aprobar. Zona de inyección (LF-020), descuento de agujas
 (LF-021), registro y recordatorio por el bot (LF-026) y envío a Dexcom
 (LF-031) son capacidades aparte.
 
+El check-in al levantarse, las noches e «Impacto cambios» se añadieron después
+en el [ADR 0049](0049-basal-wake-check-in-and-change-impact.md), por decisión
+del propietario del 2026-12-04.
+
 ## Decisiones pendientes del propietario
 
 Una sola pregunta agrupada:

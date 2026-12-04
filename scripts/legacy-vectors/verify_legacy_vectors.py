@@ -73,6 +73,11 @@ CAPTURES = [
         REPOSITORY / "shared/injection-sites/src/commonMain/kotlin/org/bolusai/injection/InjectionSites.kt",
     ),
     (
+        "capture_basal_change_vectors.py",
+        REPOSITORY / "shared/basal-log/src/commonTest/kotlin/org/bolusai/basal/BasalChangeLegacyVectors.kt",
+        REPOSITORY / "shared/basal-log/src/commonMain/kotlin/org/bolusai/basal/BasalChangeEvaluation.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,

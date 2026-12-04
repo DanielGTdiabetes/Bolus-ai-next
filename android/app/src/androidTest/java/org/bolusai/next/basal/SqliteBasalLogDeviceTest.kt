@@ -21,7 +21,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** ADR 0046 on a synthetic database file. Never opens the app's own basal-doses.db. */
+/** ADR 0046 and ADR 0049 on a synthetic database file. Never opens the app's own basal-doses.db. */
 @RunWith(AndroidJUnit4::class)
 class SqliteBasalLogDeviceTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -153,8 +153,103 @@ class SqliteBasalLogDeviceTest {
 
     @Test fun aNewerFileVersionIsUnsupported() {
         store().use { log(it).noteDose("b1", "18", now, "2026-12-04", null) }
-        raw().use { it.version = 2 }
+        raw().use { it.version = 3 }
         store().use { assertEquals(BasalLogRead.Failed(BasalLogCodes.UNSUPPORTED_SCHEMA), it.read()) }
+    }
+
+    /** ADR 0049: a v1 file keeps every row and gains the check-ins; nothing else changes. */
+    @Test fun aVersionOneFileIsUpgradedKeepingEveryRow() {
+        raw().use { db ->
+            BasalLogSchema.V1.forEach(db::execSQL)
+            db.insertOrThrow("basal_events", null, ContentValues().apply {
+                put("event_id", "b1"); put("kind", "dose"); put("at_ms", 9_000L); put("writer", "v1")
+                put("units", "18"); put("taken_ms", 8_000L); put("effective_date", "2026-12-03"); put("note", "cena")
+                put("status", BasalLogCodes.STATUS)
+            })
+            db.version = 1
+        }
+        store().use { s ->
+            assertEquals(listOf(BasalEvent.Dose("b1", 9_000L, "v1", "18", 8_000L, "2026-12-03", "cena")), state(s).doses)
+            assertEquals(BasalAppendOutcome.Appended,
+                log(s).noteCheckIn("c1", "112", 9_500L, "2026-12-04", BasalEvent.CheckIn.SOURCE_DEXCOM))
+        }
+        raw().use { db ->
+            assertEquals(2, db.version)
+            assertTrue(BasalLogSchema.matches(db))
+        }
+        store().use { assertEquals(listOf("c1"), state(it).checkIns.map { c -> c.eventId }) }
+    }
+
+    @Test fun anAlteredVersionOneFileIsNotUpgraded() {
+        raw().use { db ->
+            BasalLogSchema.V1.forEach(db::execSQL)
+            db.execSQL("CREATE TABLE other (x INTEGER)")
+            db.version = 1
+        }
+        store().use { assertEquals(BasalLogRead.Failed(BasalLogCodes.UNSUPPORTED_SCHEMA), it.read()) }
+        raw().use { db ->
+            assertEquals(1, db.version)
+            db.rawQuery("SELECT name FROM sqlite_master WHERE name = 'basal_check_ins'", null).use {
+                assertTrue(!it.moveToFirst())
+            }
+        }
+    }
+
+    @Test fun checkInsSurviveReopeningAndTheLastOfADayCounts() {
+        store().use { s ->
+            val log = log(s)
+            assertEquals(BasalAppendOutcome.Appended,
+                log.noteCheckIn("c1", "150", 9_000L, "2026-12-04", BasalEvent.CheckIn.SOURCE_DEXCOM))
+            now = 20_000
+            assertEquals(BasalAppendOutcome.Appended,
+                log.noteCheckIn("c2", "112.5", 19_000L, "2026-12-04", BasalEvent.CheckIn.SOURCE_MANUAL))
+            assertEquals(BasalAppendOutcome.Replayed,
+                log.noteCheckIn("c2", "112.5", 19_000L, "2026-12-04", BasalEvent.CheckIn.SOURCE_MANUAL))
+            // One space of ids: a dose cannot take the id of a check-in.
+            assertEquals(BasalAppendOutcome.Rejected(BasalLogCodes.EVENT_ID_CONFLICT),
+                log.noteDose("c1", "18", 9_000L, "2026-12-04", null))
+        }
+        store().use { s ->
+            val state = state(s)
+            assertEquals(listOf("c1", "c2"), state.checkIns.map { it.eventId })
+            assertEquals("112.5", state.wakeByDate.getValue("2026-12-04").mgDlText)
+            assertTrue(state.doses.isEmpty())
+        }
+        raw().use { db ->
+            for (sql in listOf("UPDATE basal_check_ins SET mg_dl = '90'", "DELETE FROM basal_check_ins")) {
+                try {
+                    db.execSQL(sql)
+                    fail(sql)
+                } catch (expected: android.database.SQLException) {
+                    assertTrue(expected.message.orEmpty().contains("basal_log.append_only"))
+                }
+            }
+            // The file itself refuses a dose with the id of a check-in, a source it does not know and a future time.
+            val rows = listOf(
+                "basal_events" to ContentValues().apply {
+                    put("event_id", "c1"); put("kind", "dose"); put("at_ms", 30_000L); put("writer", "raw")
+                    put("units", "1"); put("taken_ms", 30_000L); put("effective_date", "2026-12-04")
+                    put("status", BasalLogCodes.STATUS)
+                },
+                "basal_check_ins" to ContentValues().apply {
+                    put("event_id", "c9"); put("at_ms", 30_000L); put("writer", "raw"); put("mg_dl", "100")
+                    put("measured_ms", 30_000L); put("check_in_date", "2026-12-04"); put("source", "nightscout")
+                    put("status", BasalLogCodes.STATUS)
+                },
+                "basal_check_ins" to ContentValues().apply {
+                    put("event_id", "c8"); put("at_ms", 30_000L); put("writer", "raw"); put("mg_dl", "100")
+                    put("measured_ms", 31_000L); put("check_in_date", "2026-12-04"); put("source", "manual")
+                    put("status", BasalLogCodes.STATUS)
+                },
+            )
+            for ((table, values) in rows) {
+                try {
+                    db.insertOrThrow(table, null, values)
+                    fail(values.toString())
+                } catch (_: android.database.SQLException) {
+                }
+            }
+        }
     }
 
     @Test fun aCorruptRowIsReportedNotRepaired() {

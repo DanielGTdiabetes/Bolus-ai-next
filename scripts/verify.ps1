@@ -269,6 +269,8 @@ try {
         # ADR 0046: the 24 h chart of Basal, with synthetic readings only.
         "android\app\src\test\java\org\bolusai\next\BasalScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\BasalDeviceTest.kt",
+        # ADR 0049: the check-in starts from the latest presented reading and the nights come from the presented chart.
+        "android\app\src\main\java\org\bolusai\next\ui\BasalBlock.kt",
         "android\app\src\main\java\org\bolusai\next\application\TestCalculation.kt",
         "android\app\src\test\java\org\bolusai\next\glucose\dexcom\DexcomPermissionGateTest.kt",
         "android\app\src\test\java\org\bolusai\next\DexcomReadingBlockTest.kt",
