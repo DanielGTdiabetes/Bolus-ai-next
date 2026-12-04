@@ -26,8 +26,6 @@ internal class MealDraftScreen(
     private val content: LinearLayout,
     private val model: MealDraftModel,
     private val openBolus: () -> Unit = {},
-    /** ADR 0041: asks the system for a file of bolus_ai's dishes; null where the screen offers no import. */
-    private val pickDishFile: (() -> Unit)? = null,
     private val openDrafts: () -> Unit,
 ) {
     private val ui = ProfileViews(context)
@@ -44,7 +42,6 @@ internal class MealDraftScreen(
         ui.title(content, s(if (kind == MealKind.DISH) R.string.dish_library else R.string.draft_library), "meal:title", 20f)
         ui.primary(content, s(if (kind == MealKind.DISH) R.string.new_dish else R.string.new_draft), "meal:new",
             !model.busy) { replaceEditor { model.new(kind) } }
-        if (kind == MealKind.DISH && pickDishFile != null) dishImport(pickDishFile)
         model.load(kind)
         when (val result = model.lists[kind]) {
             null -> ui.text(content, s(R.string.draft_loading), "meal:loading")
@@ -80,35 +77,6 @@ internal class MealDraftScreen(
             replaceEditor { model.closeEditor(); model.select(record); openBolus() }
         }
     }
-
-    /** «Importar platos de bolus_ai» and what the last import did, in plain words (ADR 0041). */
-    private fun dishImport(pick: () -> Unit) {
-        val state = model.dishImport
-        val running = state == MealDraftModel.DishImport.Running
-        ui.secondary(content, s(if (running) R.string.dish_import_busy else R.string.dish_import), "meal:import",
-            !running && !model.busy) { pick() }
-        val message = when (state) {
-            null, MealDraftModel.DishImport.Running -> return
-            MealDraftModel.DishImport.Unreadable -> s(R.string.dish_import_unreadable)
-            is MealDraftModel.DishImport.Rejected -> state.line?.let { s(R.string.dish_import_rejected_line, cause(state.code), it) }
-                ?: s(R.string.dish_import_rejected, cause(state.code))
-            is MealDraftModel.DishImport.Done -> with(state.report) {
-                if (failed.isEmpty()) s(R.string.dish_import_done, added, alreadyPresent)
-                else s(R.string.dish_import_partial, added, alreadyPresent, failed.size, failed.joinToString { it.code })
-            }
-        }
-        ui.notice(content, message, "meal:import:result")
-    }
-
-    private fun cause(code: String): String = when (code) {
-        "dish_import.empty", "dish_import.no_dishes" -> "no contiene platos"
-        "dish_import.unknown_format", "dish_import.missing_legacy_sha" -> "no es una exportación de platos de bolus_ai"
-        "dish_import.invalid_number" -> "una cantidad no es un número válido"
-        "dish_import.missing_name" -> "un plato no tiene nombre"
-        "dish_import.missing_id" -> "un plato no tiene identificador"
-        "dish_import.repeated_dish" -> "un plato está repetido"
-        else -> "el formato no es válido"
-    } + " ($code)"
 
     private fun shown(field: DraftField) = when (field) {
         DraftField.Missing -> s(R.string.draft_missing)

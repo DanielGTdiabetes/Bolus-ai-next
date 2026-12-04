@@ -12,7 +12,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -406,36 +405,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderMeals(kind: MealKind) {
-        MealDraftScreen(this, findViewById(R.id.screen_content), meals, { open(Destination.BOLUS) },
-            pickDishFile = { pickDishFile.launch(arrayOf("text/plain", "application/octet-stream")) }) {
+        MealDraftScreen(this, findViewById(R.id.screen_content), meals, { open(Destination.BOLUS) }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
         }.render(kind)
-    }
-
-    /**
-     * ADR 0041: the user picks a file of bolus_ai's dishes in the system picker; only that file is read, once, and only
-     * up to [MAX_DISH_FILE_BYTES]. Nothing is read without the pick.
-     */
-    private val pickDishFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val resolver = applicationContext.contentResolver
-        meals.importDishes {
-            resolver.openInputStream(uri)?.use { stream ->
-                val bytes = stream.readNBytesCompat(MAX_DISH_FILE_BYTES + 1)
-                if (bytes.size > MAX_DISH_FILE_BYTES) null else bytes.toString(Charsets.UTF_8)
-            }
-        }
-    }
-
-    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (out.size() < limit) {
-            val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
-            if (read < 0) break
-            out.write(buffer, 0, read)
-        }
-        return out.toByteArray()
     }
 
     /** ADR 0041: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
@@ -918,8 +890,6 @@ class MainActivity : ComponentActivity() {
     }
 
     internal companion object {
-        /** ADR 0041: a file of dishes larger than this is not read. Technical limit, not clinical. */
-        const val MAX_DISH_FILE_BYTES = 1_048_576
         /** Process-local test seam. No Intent or external caller can select volatile storage. */
         var mealRepositoryFactory: ((Context) -> SqliteMealRepository)? = null
         /** Process-local test seams for the clinical profile; production always uses the app database and clock. */

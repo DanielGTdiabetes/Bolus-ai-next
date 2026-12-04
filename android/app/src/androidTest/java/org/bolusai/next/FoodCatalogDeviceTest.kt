@@ -4,14 +4,10 @@ import android.os.SystemClock
 import android.view.View
 import android.widget.EditText
 import android.widget.TextView
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.bolusai.meals.MealKind
-import org.bolusai.meals.MealRead
 import org.bolusai.next.meals.SqliteMealRepository
-import org.bolusai.next.ui.MealDraftModel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,8 +17,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * ADR 0041: «Base de alimentos» and the import of bolus_ai's dishes, on isolated in-memory databases and synthetic
- * dishes only. Nothing reads or writes the app's own meal or profile databases.
+ * ADR 0041: «Base de alimentos», on isolated in-memory databases. Nothing reads or writes the app's own meal or
+ * profile databases.
  */
 @RunWith(AndroidJUnit4::class)
 class FoodCatalogDeviceTest {
@@ -104,41 +100,6 @@ class FoodCatalogDeviceTest {
                 listOf("test_calc:fat", "test_calc:protein", "test_calc:fiber").forEach { tag ->
                     assertEquals(tag, "", (requireNotNull(find(it, tag)) as EditText).text.toString())
                 }
-            }
-        }
-    }
-
-    @Test fun importedDishesAppearOnceInMisPlatosAndAreNeverOverwritten() {
-        val file = """
-            format=bolus-ai-dishes/1
-            legacy_sha=0123456789abcdef0123456789abcdef01234567
-
-            legacy_id=synthetic-1
-            name=Plato sintético
-            carbs=19.3
-            fat=0
-            protein=20
-            fiber=13.8
-            notes=línea 1\nlínea 2
-        """.trimIndent()
-        launch().use { scenario ->
-            click(scenario, "tab:/menu")
-            click(scenario, "link:/favorites")
-            await(scenario, "meal:import", context.getString(R.string.dish_import))
-            fun import(text: String) = scenario.onActivity {
-                ViewModelProvider(it)[MealDraftModel::class.java].importDishes { text }
-            }
-            import(file)
-            await(scenario, "meal:import:result", context.getString(R.string.dish_import_done, 1, 0))
-            await(scenario, "meal:card:name:bolus_ai:synthetic-1", "Plato sintético")
-            import(file)
-            await(scenario, "meal:import:result", context.getString(R.string.dish_import_done, 0, 1))
-            import(file.replace("carbs=19.3", "carbs=19,3"))
-            await(scenario, "meal:import:result",
-                context.getString(R.string.dish_import_rejected_line, "una cantidad no es un número válido (dish_import.invalid_number)", 4))
-            scenario.onActivity {
-                val dishes = ViewModelProvider(it)[MealDraftModel::class.java].lists[MealKind.DISH]
-                if (dishes is MealRead.Loaded) assertEquals(listOf("bolus_ai:synthetic-1"), dishes.records.map { r -> r.id })
             }
         }
     }

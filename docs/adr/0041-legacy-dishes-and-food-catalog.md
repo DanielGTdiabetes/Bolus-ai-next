@@ -5,7 +5,8 @@
 - Fase: 7. Cobertura de LF-014
 - Responsables de decisión: el propietario («Trae los datos de platos guardados
   que tengo de bolus_ai y los datos de alimentos que tenga para integrarlos ya
-  en Next», 2026-12-04); Claude lo técnico
+  en Next», y «no debe de haber un menú de importación ya que en un futuro
+  desaparece bolus_ai, solo para esta vez», 2026-12-04); Claude lo técnico
 - Evidencia clínica requerida: datos y comportamiento observados en Legacy,
   candidatos, validación pendiente
 - Modifica: el lote 2026-09-13 de `docs/audit/legacy-meal-entry-2026-09-13.md`
@@ -57,30 +58,40 @@ platos del usuario de la app y 1 de un usuario de pruebas, que no se importa.
 
 ## Decisión
 
-### 1. Importar los platos de bolus_ai a Mis platos
+### 1. Platos: importación única, sin función en la app
 
-- Formato de archivo de texto `bolus-ai-dishes/1` (`LegacyDishFile`, módulo
-  compartido `meal-drafts`): cabecera con `format`, `legacy_sha` y
-  `exported_at`, y un bloque `clave=valor` por plato. Sin dependencias de JSON,
-  igual en Android e iOS.
-- Cada plato se guarda como **plato nuevo** con el id `bolus_ai:<uuid de
-  Legacy>` por el puerto normal de guardado. Importar otra vez no añade nada y
-  un plato que ya existe (editado en Next o no) **nunca se sobrescribe**.
-- Los valores se copian como los guardó `bolus_ai`, en texto: un número
-  guardado (también `0`) se conserva; un `NULL` queda «Sin dato», nunca `0`.
-  Las notas vacías quedan «Sin dato». Base: gramos totales del plato.
+Los platos se han traído **una sola vez** al Pixel del propietario. Next no
+conserva ninguna función, menú ni código de importación, porque `bolus_ai`
+dejará de existir.
+
+Cómo se hizo, el 2026-12-04:
+
+1. Consulta de solo lectura de `favorite_foods` del usuario de la app, ordenada
+   por `created_at`.
+2. Archivo de texto `bolus-ai-dishes/1` fuera del repositorio (un bloque
+   `clave=valor` por plato). Se comprobó con un md5 canónico calculado a la vez
+   en el PC y en SQL sobre `id|name|carbs|fat|protein|fiber|notes`: coincidió
+   (23 platos).
+3. Una compilación temporal de Next (commit `bcc75d5` de la rama de este
+   cambio, con pruebas comunes y de dispositivo) leyó el archivo desde el
+   selector del sistema y guardó cada plato como **plato nuevo** por el puerto
+   normal de guardado, con id `bolus_ai:<uuid de Legacy>`. Resultado en
+   pantalla: «Platos añadidos: 23. Ya estaban: 0.».
+4. Se borraron el archivo del móvil y del PC. La versión final de Next, sin la
+   importación, se instaló encima (`adb install -r`) y conserva los platos.
+
+Reglas que aplicó la importación:
+
+- Valores copiados en texto como los guardó `bolus_ai`: un número guardado,
+  `0` incluido, se conserva; un `NULL` quedaría «Sin dato» (no había ninguno).
+  Notas vacías, «Sin dato». Base: gramos totales del plato.
 - Muchos platos antiguos tienen grasa, proteína y fibra a `0` en `bolus_ai`. Es
-  lo que `bolus_ai` usa al calcular, así que se importa tal cual; el usuario
+  lo que `bolus_ai` usa al calcular, así que se importó tal cual; el usuario
   puede corregirlo en el formulario. No se reinterpreta como ausente.
-- Un archivo con una línea mal formada, una clave desconocida, un plato repetido
-  o un número no válido se rechaza entero: no se importa a medias.
-- En Mis platos, «Importar platos de bolus_ai» abre el selector de archivos del
-  sistema; solo se lee el archivo elegido, una vez, hasta 1 MiB (límite técnico).
-- El archivo lleva datos personales: se genera fuera del repositorio con
-  `tools/legacy-export/ConvertTo-DishImport.ps1` a partir de la consulta de solo
-  lectura que documenta, y se borra tras importarlo. El script imprime un md5
-  canónico que la misma consulta reproduce en SQL; el 2026-12-04 coincidieron
-  (23 platos).
+- Un archivo con cualquier línea o número no válido se habría rechazado entero.
+
+Los platos importados son platos normales de Mis platos (ADR 0034): se editan,
+se usan en Bolo y se guardan como cualquier otro.
 
 ### 2. Base de alimentos
 
@@ -101,19 +112,20 @@ platos del usuario de la app y 1 de un usuario de pruebas, que no se importa.
 
 ## Consecuencias
 
-- LF-014 queda cubierta: platos guardados y catálogo con plato a Bolo.
+- LF-014 queda cubierta: platos guardados traídos a Mis platos y catálogo con
+  plato a Bolo.
 - No se porta la estrella del catálogo que guardaba un alimento como plato con
   cantidades inventadas.
+- Si hiciera falta repetir la importación, el código está en el commit
+  `bcc75d5`; no se mantiene en `main`.
 - El motor, los bloqueos fail-closed, `usableForTreatment` y la autoridad de
   `bolus_ai` no cambian. Nada se escribe en `bolus_ai`, Dexcom ni Nightscout.
 
 ## Pruebas
 
-- `LegacyDishImportTest` (común): conservación de texto y ceros, ausente como
-  «Sin dato», escapes, BOM/CRLF, rechazos del archivo completo, idempotencia y
-  no sobrescritura.
 - `FoodCatalogTest` (común): SHA y tamaño del catálogo, categorías, búsqueda,
   gramos estrictos, redondeo como `Math.round`, raciones y total del plato.
 - `FoodCatalogDeviceTest` (dispositivo): plato del catálogo a los hidratos de
-  Bolo, e importación, reimportación y rechazo en Mis platos, con bases en
-  memoria y datos sintéticos.
+  Bolo, con grasa, proteína y fibra en blanco.
+- La importación única tuvo sus pruebas en `bcc75d5`
+  (`LegacyDishImportTest`, importación y reimportación en el dispositivo).
