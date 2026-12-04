@@ -91,6 +91,9 @@ class TestCalculationDeviceTest {
             val model = ViewModelProvider(it)[org.bolusai.next.ui.ClinicalProfileModel::class.java]
             model.gate is ProfileGateState.Evaluated
         }
+        // ADR 0039: with a current Dexcom reading Bolo starts from it; these tests type the glucose by hand.
+        click(scenario, "test_calc:glucose:manual")
+        await(scenario, "manual glucose field") { view(it, "test_calc:glucose") != null }
         enter(scenario, "carbs", "60")
         // ADR 0029: a manual meal declares its fibre, fat and protein; blank would be unknown and block the meal.
         listOf("fiber", "fat", "protein").forEach { enter(scenario, it, "0") }

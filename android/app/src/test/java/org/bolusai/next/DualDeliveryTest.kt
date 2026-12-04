@@ -137,7 +137,7 @@ class DualDeliveryTest {
         assertEquals("dual.after_minutes.out_of_range",
             (delivery(profile(Triple("0", "70", "10")), form(dual = true)) as BolusDelivery.Single).dualUnavailable)
         // A blocked total has no delivery at all.
-        assertNull(delivery(profile(), form(glucose = "", dual = true)))
+        assertNull(delivery(profile(), form(dual = true).copy(iobUnits = "")))
     }
 
     @Test fun withoutCarbohydratesTheSplitOfTheEngineIsKeptAsInLegacy() {
@@ -176,13 +176,19 @@ class DualDeliveryTest {
     @Test fun aBlockedTotalNamesOnlyItsRealCausesInPlainWords() {
         val empty = TestCalculationForm()
         val result = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, empty, null))
-        assertEquals(listOf("Faltan los hidratos", "Falta la glucosa",
-            "Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"),
+        // ADR 0039: blank amounts are none and no glucose is no correction; only the unknown IOB stops the total.
+        assertEquals(listOf("Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"),
             org.bolusai.next.ui.TestCalculationText.blockedCauses(result))
-        // An unknown nutrient is asked for by name, and a code without its own sentence is shown, never hidden.
-        val noFat = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null,
-            form().copy(fat = ""), null))
-        assertEquals(listOf("Falta la grasa (pon 0 si no tiene)"), org.bolusai.next.ui.TestCalculationText.blockedCauses(noFat))
+        // With the IOB stated an empty form is a computed total of nothing, with the absence of glucose said.
+        val nothing = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null,
+            TestCalculationForm(iobUnits = "0"), null))
+        assertEquals(0.0, (nothing.total as org.bolusai.engine.candidate.StepOutcome.Computed).units, 0.0)
+        assertTrue(org.bolusai.engine.candidate.Warnings.NO_GLUCOSE_NO_CORRECTION in nothing.warnings)
+        // An invalid amount is not a blank one: it still blocks.
+        val invalid = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null,
+            form().copy(fat = "abc"), null))
+        assertEquals(listOf("Un dato de la comida no es un número válido (meal.fat.invalid)"),
+            org.bolusai.next.ui.TestCalculationText.blockedCauses(invalid))
         assertEquals("some.new.code", org.bolusai.next.ui.TestCalculationText.cause("some.new.code"))
         // A computed total has nothing to name.
         val computed = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, form(), null))

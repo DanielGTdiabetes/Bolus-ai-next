@@ -34,7 +34,7 @@
     <string name="test_calc_step_max_bolus">E) Bolo máximo</string>
     <string name="test_calc_step_hypo_stop">F) Parada por glucosa baja de Legacy</string>
     <string name="test_calc_warnings">Avisos</string>
-    <string name="test_calc_unknown_help">Un campo vacío es un dato desconocido, nunca 0: el paso que lo necesita se para y lo dice.</string>
+    <string name="test_calc_unknown_help">Hidratos, fibra, grasa y proteína en blanco cuentan como 0. Sin glucosa no se calcula corrección. El IOB nunca se da por 0.</string>
     <string name="test_calc_details">Ver u ocultar el desglose</string>
     <string name="test_calc_not_applied">Reglas de Legacy no aplicadas: %1$s</string>
     <string name="test_calc_identity">Motor %1$s · reglas %2$s · Legacy %3$s</string>

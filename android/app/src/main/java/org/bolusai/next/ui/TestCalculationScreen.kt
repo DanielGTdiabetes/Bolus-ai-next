@@ -60,8 +60,33 @@ internal class TestCalculationModel : ViewModel() {
     var invalidated = false
         private set
     private var dependencies: TestCalculationDependencies? = null
+    /** Whether the user picked the glucose or the IOB source; from then on Bolo no longer preselects it (ADR 0039). */
+    private var glucoseChosen = false
+    private var iobChosen = false
+
+    /**
+     * ADR 0039: until the user picks a source or types a manual value, Bolo starts from the Dexcom reading when there is
+     * a current one and from the dose ledger when it is started, as bolus_ai takes both by itself. It only preselects a
+     * choice: nothing is calculated here and a source that cannot answer still says so.
+     */
+    fun preselect(dexcomCurrent: Boolean, ledgerStarted: Boolean) {
+        var next = form
+        if (!glucoseChosen && form.glucoseMgDl.isBlank()) {
+            next = next.copy(glucoseChoice = if (dexcomCurrent) GlucoseChoice.DEXCOM else GlucoseChoice.MANUAL)
+        }
+        if (!iobChosen && form.iobUnits.isBlank()) {
+            next = next.copy(iobChoice = if (ledgerStarted) IobChoice.DOSE_HISTORY else IobChoice.MANUAL)
+        }
+        apply(next)
+    }
 
     fun update(next: TestCalculationForm) {
+        if (next.glucoseChoice != form.glucoseChoice) glucoseChosen = true
+        if (next.iobChoice != form.iobChoice) iobChosen = true
+        apply(next)
+    }
+
+    private fun apply(next: TestCalculationForm) {
         if (next == form) return
         form = next
         if (result != null) invalidated = true
@@ -138,6 +163,8 @@ internal object TestCalculationText {
         Warnings.STACKING_LAST_BOLUS_UNKNOWN to "Apilamiento sin comprobar: no se sabe cuándo fue el último bolo",
         Warnings.STACKING_INTERVAL_UNKNOWN to "Apilamiento sin comprobar: el perfil no declara intervalo mínimo entre bolos",
         Warnings.BELOW_HYPO_STOP to "Glucosa por debajo de la parada de Legacy (70 mg/dL)",
+        Warnings.NO_GLUCOSE_NO_CORRECTION to "SIN GLUCOSA: no se ha calculado corrección ni se ha comprobado si estás " +
+            "bajo. El total es solo el de la comida",
     )
 
     fun stepLabel(step: CandidateStep): Int = steps.getValue(step)
@@ -211,15 +238,14 @@ internal object TestCalculationText {
         .filterNot { it.startsWith("depends_on.") }.distinct().map(::cause).distinct()
 
     fun cause(code: String): String = when {
-        code == "meal.carbs.missing" -> "Faltan los hidratos"
-        code == "meal.fiber.missing" -> "Falta la fibra (pon 0 si no tiene)"
-        code == "meal.fat.missing" -> "Falta la grasa (pon 0 si no tiene)"
-        code == "meal.protein.missing" -> "Falta la proteína (pon 0 si no tiene)"
+        code == "meal.carbs.missing" -> "La comida elegida no tiene hidratos anotados"
+        code == "meal.fiber.missing" -> "La comida elegida no tiene la fibra anotada: edítala y ponla (0 si no tiene)"
+        code == "meal.fat.missing" -> "La comida elegida no tiene la grasa anotada: edítala y ponla (0 si no tiene)"
+        code == "meal.protein.missing" -> "La comida elegida no tiene la proteína anotada: edítala y ponla (0 si no tiene)"
         code.startsWith("meal.") && code.endsWith(".invalid") -> "Un dato de la comida no es un número válido ($code)"
         code == "meal.selection.missing" -> "No hay ninguna comida elegida"
         code == "meal.selection.obsolete" -> "La comida elegida ha cambiado desde que la elegiste: vuelve a elegirla"
         code.startsWith("meal.selection.") || code == "meal.basis.not_total_grams" -> "La comida elegida no se puede usar ($code)"
-        code == "glucose.manual.missing" -> "Falta la glucosa"
         code == "glucose.manual.invalid" -> "La glucosa no es un número válido"
         code == "glucose.dexcom_presentation.expired" -> "La lectura de Dexcom tiene más de 10 minutos"
         code.startsWith("glucose.") -> "No hay una lectura de Dexcom utilizable ($code)"

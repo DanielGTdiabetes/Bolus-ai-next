@@ -77,7 +77,7 @@ class CandidateDualDeliveryTest {
     @Test
     fun aBlockedTotalBlocksTheDeliveryWithTheSameCauses() {
         val v = DUAL_DELIVERY_VECTORS.first { it.name == "warsaw_extended_part" }
-        val result = CandidateEngine.calculate(request(v, dual = true).copy(glucose = Input.Unavailable("glucose.missing")))
+        val result = CandidateEngine.calculate(request(v, dual = true).copy(iob = Input.Unavailable("iob.unknown")))
         val total = result.total as StepOutcome.Blocked
         assertEquals(DeliveryOutcome.Blocked(total.causes), result.delivery)
     }

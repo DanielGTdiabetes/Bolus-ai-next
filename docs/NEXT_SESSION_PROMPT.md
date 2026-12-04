@@ -414,6 +414,19 @@ mismo kit. Solo presentación: etiquetas, datos, reglas y bloqueos no cambian.
 el contenido desplazable para revisar el diseño. No volver a usar botones del
 sistema sin estilo ni listas de texto suelto en pantallas nuevas.
 
+ENTREGA 2026-12-04 — CAMPOS EN BLANCO Y CÁLCULO SIN GLUCOSA (ADR 0039)
+Decisión del propietario tras ver «Total bloqueado» con campos vacíos: como
+`bolus_ai`. Formulario manual: hidratos, fibra, grasa y proteína en blanco = 0
+(`blankIsZero` en `TestCalculation.quantity`); una comida elegida sigue con sus
+desconocidos. Sin glucosa: el motor (`0.9.0-candidate`, conjunto v6) da
+corrección 0, dosifica la comida y avisa `glucose.unavailable_no_correction`;
+8 vectores (`capture_no_glucose_vectors.py`). IOB desconocido sigue bloqueando,
+nunca 0: no volver a proponerlo. `TestCalculationModel.preselect` elige Dexcom y
+el registro de dosis cuando pueden responder, hasta que el usuario elige. La
+tarjeta de un total bloqueado muestra `TestCalculationText.blockedCauses` (solo
+causas reales, en claro). Comida elegida: notas a ancho completo, plegadas a 3
+líneas (`selection:notes_toggle`). Regla en AGENTS.md §3.
+
 SIGUIENTE
 - Teléfono: cálculo con perfil real confirmado (P6) y actualización sobre un
   perfil v2 real existente (P7 de la validación de límites). B1 tiene evidencia
