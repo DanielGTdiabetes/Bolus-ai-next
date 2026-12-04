@@ -1,14 +1,7 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.graphics.Typeface
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
-import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.lifecycle.ViewModel
 import org.bolusai.engine.candidate.Quantity
 import org.bolusai.insulin.AppendOutcome
@@ -132,31 +125,19 @@ internal class DoseHistoryScreen(
     private val registerTotal: (String) -> Unit,
     private val void: (DoseEvent.Dose) -> Unit,
 ) {
-    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+    private val kit = FormKit(context)
+    private lateinit var box: LinearLayout
 
     private fun label(text: String, tag: String? = null, size: Float = 15f, bold: Boolean = false,
-                      ink: Int = R.color.primary_text) = TextView(context).apply {
-        this.text = text
-        this.tag = tag
-        textSize = size
-        setTextColor(context.getColor(ink))
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+                      ink: Int = R.color.primary_text) = kit.views.text(box, text, tag, size, bold, ink).apply {
         setTextIsSelectable(true)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
-        content.addView(this)
     }
 
-    private fun button(text: String, tag: String, run: () -> Unit) = Button(context).apply {
-        this.text = text
-        this.tag = tag
-        isAllCaps = false
-        setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
+    private fun button(text: String, tag: String, run: () -> Unit) = kit.views.secondary(box, text, tag, true, run)
 
     fun render() {
-        label(DoseHistoryText.TITLE, size = 20f, bold = true)
-        label(DoseHistoryText.BANNER, "doses:banner", bold = true, ink = R.color.error_text)
+        box = kit.card(content, DoseHistoryText.TITLE, "doses:card")
+        kit.views.help(box, DoseHistoryText.BANNER, "doses:banner")
         model.rejection?.let { label(DoseHistoryText.rejected(it), "doses:rejected", ink = R.color.error_text) }
         when (val read = model.state) {
             null -> label(DoseHistoryText.failed("iob.history.read_pending"), "doses:state")
@@ -170,22 +151,10 @@ internal class DoseHistoryScreen(
                 }
                 label(DoseHistoryText.since(since, zone), "doses:state")
                 totalUnits?.let { units ->
-                    button(DoseHistoryText.registerTotal(units), "doses:register_total") { registerTotal(units) }
+                    kit.views.primary(box, DoseHistoryText.registerTotal(units), "doses:register_total", true) { registerTotal(units) }
                     totalNote?.let { label(it, "doses:register_total_note", 13f, ink = R.color.secondary_text) }
                 }
-                label(DoseHistoryText.UNITS_HINT, size = 13f, ink = R.color.secondary_text)
-                EditText(context).apply {
-                    tag = "doses:units"
-                    setText(model.typedUnits)
-                    contentDescription = DoseHistoryText.UNITS_HINT
-                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                    addTextChangedListener(object : TextWatcher {
-                        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                        override fun afterTextChanged(s: Editable?) { model.typedUnits = s?.toString().orEmpty() }
-                    })
-                    content.addView(this, LinearLayout.LayoutParams(-1, -2))
-                }
+                kit.field(box, DoseHistoryText.UNITS_HINT, "doses:units", model.typedUnits) { model.typedUnits = it }
                 button(DoseHistoryText.NOTE, "doses:note") { note(model.typedUnits) }
                 if (read.state.doses.isEmpty()) label(DoseHistoryText.EMPTY, "doses:empty", 13f)
                 // Newest first. The list is a display page (technical size, not a clinical window): every stored
@@ -194,8 +163,9 @@ internal class DoseHistoryScreen(
                     label(DoseHistoryText.page(read.state.doses.size), "doses:page", 13f, ink = R.color.secondary_text)
                 }
                 read.state.doses.asReversed().take(DoseHistoryText.PAGE).forEach { dose ->
-                    label(DoseHistoryText.dose(dose, zone), "doses:dose:${dose.eventId}", 13f)
-                    button(DoseHistoryText.VOID, "doses:void:${dose.eventId}") { void(dose) }
+                    kit.views.divider(box)
+                    label(DoseHistoryText.dose(dose, zone), "doses:dose:${dose.eventId}", 14f)
+                    kit.views.inline(box, DoseHistoryText.VOID, "doses:void:${dose.eventId}", true) { void(dose) }
                 }
                 if (read.state.voided.isNotEmpty()) {
                     label(DoseHistoryText.voided(read.state.voided.size), "doses:voided", 13f, ink = R.color.secondary_text)

@@ -1,14 +1,7 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.graphics.Typeface
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
-import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.lifecycle.ViewModel
 import org.bolusai.meallog.MealAppendOutcome
 import org.bolusai.meallog.MealEvent
@@ -65,10 +58,10 @@ internal object MealLogText {
     const val START = "Empezar el registro de comidas ahora"
     const val START_QUESTION = "¿Empezar el registro ahora? A partir de este momento declaras que todo lo que comas " +
         "con hidratos quedará anotado aquí. No se puede deshacer."
-    const val CARBS_HINT = "Hidratos tomados ahora (g)"
-    const val FIBER_HINT = "Fibra (g), opcional"
-    const val FAT_HINT = "Grasa (g), opcional"
-    const val PROTEIN_HINT = "Proteína (g), opcional"
+    const val CARBS_HINT = "Hidratos (g)"
+    const val FIBER_HINT = "Fibra (g)"
+    const val FAT_HINT = "Grasa (g)"
+    const val PROTEIN_HINT = "Proteína (g)"
     const val NOTE = "Anotar esta comida como tomada ahora"
     const val VOID = "Anular"
     const val EMPTY = "Sin comidas anotadas"
@@ -129,46 +122,18 @@ internal class MealLogScreen(
     private val note: () -> Unit,
     private val void: (MealEvent.Meal) -> Unit,
 ) {
-    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+    private val kit = FormKit(context)
+    private lateinit var box: LinearLayout
 
     private fun label(text: String, tag: String? = null, size: Float = 15f, bold: Boolean = false,
-                      ink: Int = R.color.primary_text) = TextView(context).apply {
-        this.text = text
-        this.tag = tag
-        textSize = size
-        setTextColor(context.getColor(ink))
-        if (bold) setTypeface(typeface, Typeface.BOLD)
+                      ink: Int = R.color.primary_text) = kit.views.text(box, text, tag, size, bold, ink).apply {
         setTextIsSelectable(true)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
-        content.addView(this)
     }
 
-    private fun button(text: String, tag: String, run: () -> Unit) = Button(context).apply {
-        this.text = text
-        this.tag = tag
-        isAllCaps = false
-        setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
-    }
-
-    private fun field(hint: String, tag: String, value: String, changed: (String) -> Unit) {
-        label(hint, size = 13f, ink = R.color.secondary_text)
-        EditText(context).apply {
-            this.tag = tag
-            setText(value)
-            contentDescription = hint
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-                override fun afterTextChanged(s: Editable?) { changed(s?.toString().orEmpty()) }
-            })
-            content.addView(this, LinearLayout.LayoutParams(-1, -2))
-        }
-    }
+    private fun button(text: String, tag: String, run: () -> Unit) = kit.views.secondary(box, text, tag, true, run)
 
     fun render() {
-        label(MealLogText.TITLE, size = 20f, bold = true)
+        box = kit.card(content, MealLogText.TITLE, "meals_log:card")
         model.rejection?.let { label(MealLogText.rejected(it), "meals_log:rejected", ink = R.color.error_text) }
         when (val read = model.state) {
             null -> label(MealLogText.failed("cob.history.read_pending"), "meals_log:state")
@@ -181,10 +146,14 @@ internal class MealLogScreen(
                     return
                 }
                 label(MealLogText.since(since, zone), "meals_log:state")
-                field(MealLogText.CARBS_HINT, "meals_log:carbs", model.typedCarbs) { model.typedCarbs = it }
-                field(MealLogText.FIBER_HINT, "meals_log:fiber", model.typedFiber) { model.typedFiber = it }
-                field(MealLogText.FAT_HINT, "meals_log:fat", model.typedFat) { model.typedFat = it }
-                field(MealLogText.PROTEIN_HINT, "meals_log:protein", model.typedProtein) { model.typedProtein = it }
+                val first = kit.columns(box)
+                kit.field(kit.cell(first), MealLogText.CARBS_HINT, "meals_log:carbs", model.typedCarbs) { model.typedCarbs = it }
+                kit.field(kit.cell(first), MealLogText.FIBER_HINT, "meals_log:fiber", model.typedFiber) { model.typedFiber = it }
+                val second = kit.columns(box)
+                kit.field(kit.cell(second), MealLogText.FAT_HINT, "meals_log:fat", model.typedFat) { model.typedFat = it }
+                kit.field(kit.cell(second), MealLogText.PROTEIN_HINT, "meals_log:protein", model.typedProtein) {
+                    model.typedProtein = it
+                }
                 button(MealLogText.NOTE, "meals_log:note", note)
                 if (read.state.meals.isEmpty()) label(MealLogText.EMPTY, "meals_log:empty", 13f)
                 // Newest first. A display page: every stored meal still enters the COB whether or not it is listed.
@@ -192,8 +161,9 @@ internal class MealLogScreen(
                     label(MealLogText.page(read.state.meals.size), "meals_log:page", 13f, ink = R.color.secondary_text)
                 }
                 read.state.meals.asReversed().take(MealLogText.PAGE).forEach { meal ->
-                    label(MealLogText.meal(meal, zone), "meals_log:meal:${meal.eventId}", 13f)
-                    button(MealLogText.VOID, "meals_log:void:${meal.eventId}") { void(meal) }
+                    kit.views.divider(box)
+                    label(MealLogText.meal(meal, zone), "meals_log:meal:${meal.eventId}", 14f)
+                    kit.views.inline(box, MealLogText.VOID, "meals_log:void:${meal.eventId}", true) { void(meal) }
                 }
                 if (read.state.voided.isNotEmpty()) {
                     label(MealLogText.voided(read.state.voided.size), "meals_log:voided", 13f, ink = R.color.secondary_text)

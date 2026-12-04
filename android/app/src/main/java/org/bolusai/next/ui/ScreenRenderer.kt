@@ -230,7 +230,7 @@ internal class ScreenRenderer(
             }
         }
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
-                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY)) {
+                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -399,9 +399,21 @@ internal class ScreenRenderer(
             info(R.string.meal_title, R.string.meal_detail)
             card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
         }
-        link(Destination.MEALS, R.string.manual_drafts_link)
-        link(Destination.FAVORITES)
-        link(Destination.FOODS)
+        // Where a meal comes from, side by side; stacked with large fonts so no label is cut.
+        val sources = LinearLayout(context).apply {
+            orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        listOf(Destination.MEALS to R.string.manual_drafts_link, Destination.FAVORITES to R.string.favorites,
+            Destination.FOODS to R.string.foods_link).forEachIndexed { index, (destination, label) ->
+            link(destination, label, sources)
+            if (sources.orientation == LinearLayout.HORIZONTAL) {
+                sources.getChildAt(index).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(6) }
+                    setPadding(dp(10), dp(12), dp(6), dp(12))
+                }
+            }
+        }
         // ADR 0024: the calculation of the single engine, only in Bolo.
         if (destination == Destination.BOLUS) renderTestCalculation?.invoke()
         details(blocking)
