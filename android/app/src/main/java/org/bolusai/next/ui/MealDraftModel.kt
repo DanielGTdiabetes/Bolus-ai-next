@@ -169,6 +169,17 @@ internal class MealDraftModel(
         failure = null
     }
 
+    /**
+     * ADR 0043: replaces the foods of the form and recomputes its totals, then redraws it. Like any other change it is
+     * saved only with «Guardar».
+     */
+    fun changeFoods(foods: List<MealFood>) {
+        if (busy) return
+        val current = editor ?: return
+        update(MealFoods.withFoods(current.content, foods))
+        changed?.invoke()
+    }
+
     /** Returns the form to what it was opened with or last saved. Nothing is read or written. */
     fun discard() {
         if (busy) return
@@ -229,6 +240,7 @@ internal class MealDraftModel(
         record.copiedFrom?.let { putString("source", it.id); putLong("sourceRevision", it.revision) }
         // Legacy provenance of a revision saved before ADR 0034, kept so the form still equals the stored record.
         record.restoredFrom?.let { putLong("restoredFrom", it) }
+        record.content.foods?.let { putString("foods", MealFoods.encode(it)) }
     }
 
     private fun record(bundle: Bundle): MealRecord? = try {
@@ -237,7 +249,8 @@ internal class MealDraftModel(
         MealRecord(requireNotNull(bundle.getString("id")), bundle.getLong("revision"),
             MealKind.valueOf(requireNotNull(bundle.getString("kind"))),
             MealContent(fields[0], fields[1], fields[2], fields[3], fields[4], fields[5],
-                NutritionBasis.valueOf(requireNotNull(bundle.getString("basis")))),
+                NutritionBasis.valueOf(requireNotNull(bundle.getString("basis"))),
+                bundle.getString("foods")?.let(MealFoods::decode)),
             bundle.getString("source")?.let { DishReference(it, bundle.getLong("sourceRevision")) },
             if (bundle.containsKey("restoredFrom")) bundle.getLong("restoredFrom") else null)
     } catch (_: IllegalArgumentException) { null }

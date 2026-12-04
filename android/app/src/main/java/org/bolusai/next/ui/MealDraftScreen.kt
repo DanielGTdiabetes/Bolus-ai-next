@@ -109,12 +109,17 @@ internal class MealDraftScreen(
         }
         saveAndDiscard(top, "")
 
+        val foods = record.content.foods
+        foods?.let { MealFoodsSection(context, ui, !model.busy, model::changeFoods).render(content, it) }
+
         val fieldsCard = ui.card(content, "meal:fields")
         record.copiedFrom?.let { ui.help(fieldsCard, s(R.string.draft_origin), "meal:origin") }
         val fields = mutableListOf<EditText>()
         val labels = listOf(R.string.draft_name, R.string.draft_carbs, R.string.draft_fat,
             R.string.draft_protein, R.string.draft_fiber, R.string.draft_notes)
         val tags = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
+        // ADR 0043: in a meal made of foods the four totals are their sum, shown and not typed.
+        val summed = if (foods != null) setOf("carbs", "fat", "protein", "fiber") else emptySet()
         labels.forEachIndexed { index, resource ->
             val caption = ui.text(fieldsCard, s(resource), size = 14f, ink = R.color.secondary_text)
             val input = EditText(context).apply {
@@ -130,10 +135,11 @@ internal class MealDraftScreen(
                 setTextColor(context.getColor(R.color.primary_text))
                 setHintTextColor(context.getColor(R.color.secondary_text))
                 minHeight = dp(52)
-                isEnabled = !model.busy
+                isEnabled = !model.busy && tags[index] !in summed
                 fieldsCard.addView(this, LinearLayout.LayoutParams(-1, -2))
             }
             caption.labelFor = input.id
+            if (tags[index] in summed) ui.help(fieldsCard, s(R.string.meal_food_sum), "meal:${tags[index]}:sum")
             fields.add(input)
         }
         val basis = CheckBox(context).apply {
@@ -170,8 +176,10 @@ internal class MealDraftScreen(
         }
         fun changed() {
             val values = fields.map { draftField(it.text.toString()) }
-            model.update(MealContent(values[0], values[1], values[2], values[3], values[4], values[5],
-                if (basis.isChecked) NutritionBasis.TOTAL_GRAMS else NutritionBasis.UNSPECIFIED))
+            val typed = MealContent(values[0], values[1], values[2], values[3], values[4], values[5],
+                if (basis.isChecked) NutritionBasis.TOTAL_GRAMS else NutritionBasis.UNSPECIFIED)
+            // The foods are the form's, not text: a meal made of them keeps them and their sums.
+            model.update(model.editor?.content?.foods?.let { MealFoods.withFoods(typed, it) } ?: typed)
             refresh()
         }
         fields.forEach { it.doAfterTextChanged { changed() } }

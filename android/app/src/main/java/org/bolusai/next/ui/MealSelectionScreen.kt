@@ -59,7 +59,7 @@ internal class MealSelectionScreen(
                         // Name on the left and the exact captured text on the right.
                         kit.views.row(box, context.getString(labels[index]), value, "selection:${tags[index]}")
                     } else {
-                        // Notes can be long (an imported meal lists its foods and its import record): full width,
+                        // Notes can be long (an imported meal keeps its import record): full width,
                         // small, and folded to a few lines until asked for. The text itself is never changed.
                         kit.views.divider(box)
                         kit.views.help(box, context.getString(labels[index]))
@@ -77,6 +77,21 @@ internal class MealSelectionScreen(
                             }
                         }
                     }
+                }
+                // ADR 0043: the foods the totals add up, as saved, so a correction is visible where the meal is used.
+                record.content.foods?.let { foods ->
+                    kit.views.divider(box)
+                    kit.views.help(box, context.getString(R.string.meal_foods_title, foods.size))
+                    kit.views.text(box, foods.joinToString("\n") { food ->
+                        val carbs = (food.carbs as? DraftField.Entered)?.let { "${it.text} g" }
+                            ?: context.getString(R.string.draft_missing)
+                        when (val quantity = food.quantity) {
+                            DraftField.Missing -> context.getString(R.string.meal_food_row, food.name.editText(), carbs)
+                            is DraftField.Entered -> context.getString(R.string.meal_food_row_quantity,
+                                food.name.editText(), quantity.text, carbs)
+                        }
+                    }.ifEmpty { context.getString(R.string.meal_foods_empty) }, "selection:foods", 13f,
+                        ink = R.color.secondary_text)
                 }
                 label(context.getString(if (record.content.basis == NutritionBasis.TOTAL_GRAMS)
                     R.string.meal_selection_grams else R.string.meal_selection_basis_missing), "selection:basis")

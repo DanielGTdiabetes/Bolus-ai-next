@@ -413,7 +413,7 @@ class SqliteClinicalProfileRepositoryDeviceTest {
                 assertEquals(MealSelection.Reviewed(meal, meal), it.readSelection())
             }
             SQLiteDatabase.openDatabase(context.getDatabasePath(mealName).path, null, SQLiteDatabase.OPEN_READONLY).use {
-                assertEquals(4, it.version)
+                assertEquals(SqliteMealRepository.SCHEMA_VERSION, it.version)
                 assertEquals(0L, android.database.DatabaseUtils.longForQuery(it,
                     "SELECT count(*) FROM sqlite_master WHERE name LIKE 'profile_%'", null))
             }

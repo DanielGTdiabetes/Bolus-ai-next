@@ -552,7 +552,7 @@ class ClinicalProfileConfirmationDeviceTest {
             }
             v1File(name, history)
             SqliteClinicalProfileRepository(context, name).use { assertTrue(it.readRecord() is ProfileRecordRead.Loaded) }
-            assertEquals(4, userVersion(mealName))
+            assertEquals(SqliteMealRepository.SCHEMA_VERSION, userVersion(mealName))
             assertEquals(mealSchema, schema(mealName))
             SqliteMealRepository(context, mealName).use {
                 assertEquals(MealRead.Loaded(listOf(meal)), it.read(MealKind.DISH))
