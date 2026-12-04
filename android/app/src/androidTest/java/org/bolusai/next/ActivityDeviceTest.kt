@@ -114,7 +114,8 @@ class ActivityDeviceTest {
 
     @Test fun inicioShowsTheEngineIobAndTheLastBolusAndHistorialListsTheLedger() {
         val record = CalculationRecord("a".repeat(64), "request", "total=2.0\nusable_for_treatment=false\n")
-        events = listOf(DoseEvent.TrackingStarted("t1", at - 5 * hour, writer),
+        // Tracking began the day before, so today's header is a whole day in any zone (ADR 0045 §6).
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer),
             DoseEvent.Dose("d1", at - 3 * hour, writer, "1.5", DoseOrigin.USER_NOTE, null),
             DoseEvent.Dose("d2", at - 2 * hour, writer, "2", DoseOrigin.TEST_CALCULATION, record),
             DoseEvent.Dose("d3", at - hour, writer, "4", DoseOrigin.USER_NOTE, null),
