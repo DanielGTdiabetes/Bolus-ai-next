@@ -263,10 +263,11 @@ class MainActivity : ComponentActivity() {
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
-        // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036).
+        // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036), and so does Predicción,
+        // whose lane is that IOB carried forward (ADR 0040).
         profile.changed = {
             if (navigation.current == Destination.SETTINGS || navigation.current == Destination.HOME ||
-                navigation.current in BlockingDetails.destinations) {
+                navigation.current == Destination.FORECAST || navigation.current in BlockingDetails.destinations) {
                 rememberScroll()
                 render()
             }
