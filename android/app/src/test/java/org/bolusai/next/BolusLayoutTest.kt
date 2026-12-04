@@ -30,8 +30,6 @@ class BolusLayoutTest {
         assertTrue(BolusLayout.glucoseOpen(TestCalculationForm(glucoseChoice = GlucoseChoice.MANUAL)))
         assertTrue(BolusLayout.iobOpen(TestCalculationForm(iobChoice = IobChoice.MANUAL)))
         assertTrue(BolusLayout.exerciseOpen(TestCalculationForm(exercisePlanned = true)))
-        assertTrue(BolusLayout.dosesOpen(hasTotal = true))
-        assertFalse(BolusLayout.dosesOpen(hasTotal = false))
     }
 
     @Test fun summariesRepeatTheFormAndNameABlankAsBlankNeverZero() {

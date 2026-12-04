@@ -53,12 +53,11 @@ internal sealed interface HistoryView {
 internal object HistoryText {
     /** Entries per page; a display size, not a clinical window. */
     const val PAGE = 50
-    const val NOT_STARTED = "Registros de dosis y de comidas sin empezar. Se empiezan en Bolo y, desde entonces, cada " +
-        "dosis y cada comida anotada aparece aquí."
+    const val NOT_STARTED = "Registros de dosis y de comidas sin empezar. Se empiezan arriba, en «Anotar dosis» y " +
+        "«Anotar comida»; desde entonces, cada dosis y cada comida anotada aparece aquí."
     const val DOSES_NOT_STARTED = "Registro de dosis sin empezar"
     const val MEALS_NOT_STARTED = "Registro de comidas sin empezar"
     const val DAY_NOT_TRACKED = "dosis sin registrar ese día"
-    const val OPEN_BOLUS = "Abrir Bolo"
     const val EMPTY = "Sin dosis ni comidas anotadas"
     const val MORE = "Ver más antiguas"
     const val CALCULATION = "Ver u ocultar el cálculo"
@@ -255,7 +254,6 @@ internal class HistoryScreen(
     private val model: HistoryModel,
     private val zone: ZoneId,
     private val more: () -> Unit,
-    private val openBolus: () -> Unit,
     private val lastWeek: () -> Unit,
     private val chooseDates: () -> Unit,
     private val search: () -> Unit,
@@ -298,10 +296,7 @@ internal class HistoryScreen(
     fun render() {
         when (view) {
             is HistoryView.Unavailable -> label(view.line, "history:state", ink = R.color.error_text)
-            HistoryView.NotStarted -> {
-                label(HistoryText.NOT_STARTED, "history:state")
-                button(HistoryText.OPEN_BOLUS, "history:open_bolus", openBolus)
-            }
+            HistoryView.NotStarted -> label(HistoryText.NOT_STARTED, "history:state")
             is HistoryView.Loaded -> loaded(view)
         }
     }

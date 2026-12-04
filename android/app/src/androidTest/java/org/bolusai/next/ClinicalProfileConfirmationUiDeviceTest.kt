@@ -765,7 +765,7 @@ class ClinicalProfileConfirmationUiDeviceTest {
 
     // Bolo.
 
-    @Test fun bolusShowsTheProfileOnlyInTheTestCalculationLimits() {
+    @Test fun bolusShowsNoProfileNorItsLimits() {
         save(0, content())
         externalConfirm()
         launch().use { scenario ->
@@ -775,9 +775,9 @@ class ClinicalProfileConfirmationUiDeviceTest {
                 val all = texts(activity.findViewById(R.id.screen_content))
                 // Owner decision 2026-11-28: no «Perfil · no se usa para calcular» notice.
                 assertFalse(all.any { it.contains("no se usa para calcular") })
-                // ADR 0025 shows confirmation in the separate, non-actionable trial calculation limits.
-                assertNotNull(activity.findViewById<View>(R.id.screen_content)
-                    .findViewWithTag<View>("test_calc:limits"))
+                // ADR 0047: the limits of the version Bolo uses (ADR 0025) are in Diagnóstico, not in Bolo
+                // (checked in BolusProfileDetailsDeviceTest, which isolates the Dexcom log of Diagnóstico).
+                assertNull(activity.findViewById<View>(R.id.screen_content).findViewWithTag<View>("test_calc:limits"))
                 assertFalse(descendants(activity.findViewById(R.id.screen_content))
                     .any { (it.tag as? String)?.startsWith("profile:") == true })
             }

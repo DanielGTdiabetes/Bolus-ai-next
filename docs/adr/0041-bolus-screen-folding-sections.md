@@ -1,6 +1,8 @@
 # ADR 0041: Bolo en secciones plegables
 
 - Estado: aceptada (petición del propietario, 2026-12-04)
+- Ampliada por: [ADR 0047](0047-bolus-screen-only-the-calculation.md) (registros, límites e identidad
+  del motor salen de Bolo).
 - Alcance: presentación de la pantalla Bolo de Android; no cambia el motor, los
   bloqueos, los códigos estables ni lo que se persiste.
 
