@@ -48,6 +48,8 @@ internal class ScreenRenderer(
     private val renderBasal: ((BasalPart) -> Unit)? = null,
     /** ADR 0047: the settings Bolo uses and the identity of its last calculation, in Diagnóstico. */
     private val renderCalculationDiagnostics: (() -> Unit)? = null,
+    /** ADR 0049: the glucose alerts of Compañero, composed elsewhere. */
+    private val renderAlerts: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -164,7 +166,7 @@ internal class ScreenRenderer(
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, blocking, dexcomReading)
             Destination.COMPANION -> {
-                info(R.string.alerts_title, R.string.alerts_detail)
+                renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
                 link(Destination.FORECAST)
                 link(Destination.BASAL)
                 link(Destination.SUGGESTIONS)
@@ -249,7 +251,8 @@ internal class ScreenRenderer(
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
                 Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.FORECAST) &&
             !(destination == Destination.FOODS && renderFoods != null) &&
-            !(destination == Destination.BASAL && renderBasal != null)) {
+            !(destination == Destination.BASAL && renderBasal != null) &&
+            !(destination == Destination.COMPANION && renderAlerts != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }

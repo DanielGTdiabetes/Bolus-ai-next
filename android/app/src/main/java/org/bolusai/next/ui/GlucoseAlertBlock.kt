@@ -1,0 +1,355 @@
+package org.bolusai.next.ui
+
+import android.content.Context
+import android.graphics.Typeface
+import android.text.InputType
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.lifecycle.ViewModel
+import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertMode
+import org.bolusai.engine.alerts.AlertPreferences
+import org.bolusai.engine.alerts.AlertRoute
+import org.bolusai.engine.alerts.AlertSeverity
+import org.bolusai.engine.alerts.AlertStatus
+import org.bolusai.engine.alerts.AlertVariant
+import org.bolusai.engine.alerts.CandidateGlucoseAlerts
+import org.bolusai.next.R
+import org.bolusai.next.alerts.GlucoseAlertData
+import org.bolusai.next.alerts.GlucoseAlertRead
+import org.bolusai.next.alerts.GlucoseAlertService
+import org.bolusai.next.navigation.Destination
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
+
+/**
+ * Words of the alerts (ADR 0049). Titles, texts and buttons are bolus_ai's (`companion_service.py`, `proactive.py`
+ * at the pinned SHA); the texts of the two variants Legacy does not have are Next's and give no advice.
+ */
+internal object GlucoseAlertText {
+    const val CHANNEL_NAME = "Avisos de glucosa"
+    const val CHANNEL_ABOUT = "Avisos de bajadas, subidas y lecturas retrasadas de Dexcom"
+    const val TITLE = "Avisos de glucosa"
+    const val NOT_CONFIGURED = "Sin configurar: elige cómo quieres los avisos y pulsa Guardar."
+    const val OFF = "Desactivados"
+    const val NONE_ACTIVE = "Sin avisos activos"
+    const val NOTICES_BLOCKED = "Android tiene bloqueadas las notificaciones de Next: los avisos solo se ven aquí."
+    const val ALLOW_NOTICES = "Permitir notificaciones"
+    const val FORM_TITLE = "Ajustes de avisos"
+    const val ENABLED = "Avisos"
+    const val ON = "Activados"
+    const val MODE = "Qué avisos suenan"
+    const val QUIET_START = "Descanso desde (hh:mm)"
+    const val QUIET_END = "Descanso hasta (hh:mm)"
+    const val REPEAT_CRITICAL = "Repetir urgentes cada (min)"
+    const val REPEAT_HIGH = "Repetir importantes cada (min)"
+    const val SAVE = "Guardar"
+    const val SAVED = "Ajustes guardados."
+    const val LOCAL = "Durante el descanso solo suenan los urgentes. Se evalúa en este móvil con cada lectura de " +
+        "Dexcom: no se envía nada a bolus_ai ni a Telegram."
+
+    fun mode(mode: AlertMode): String = when (mode) {
+        AlertMode.QUIET -> "Solo urgentes"
+        AlertMode.BALANCED -> "Equilibrado"
+        AlertMode.ACTIVE -> "Muy pendiente"
+    }
+
+    fun action(action: AlertAction): String = when (action) {
+        AlertAction.ACKNOWLEDGE -> "✅ Entendido"
+        AlertAction.SNOOZE -> "🔕 30 min"
+        AlertAction.DISMISS -> "Descartar"
+    }
+
+    fun icon(severity: AlertSeverity): String = when (severity) {
+        AlertSeverity.CRITICAL -> "🚨"
+        AlertSeverity.HIGH -> "⚠️"
+        AlertSeverity.MEDIUM -> "📌"
+        AlertSeverity.INFO -> "ℹ️"
+    }
+
+    fun title(variant: AlertVariant): String = when (variant) {
+        AlertVariant.HYPO_RISK -> "Riesgo de hipoglucemia"
+        AlertVariant.HYPO_RECOVERY -> "Recuperación de la hipoglucemia"
+        AlertVariant.HIGH_WAIT_ACTIVE_INSULIN, AlertVariant.HIGH_REVIEW_POSSIBLE,
+        AlertVariant.HIGH_ACTIVE_INSULIN_UNKNOWN -> "Glucosa alta mantenida"
+        AlertVariant.RAPID_RISE -> "Subida rápida"
+        AlertVariant.RAPID_DROP -> "Bajada rápida"
+        AlertVariant.POSTMEAL_HIGH -> "Revisión después de comer"
+        AlertVariant.STALE_READING -> "Lectura de glucosa retrasada"
+        AlertVariant.SOURCE_UNAVAILABLE -> "Lecturas de Dexcom no disponibles"
+    }
+
+    fun noticeTitle(episode: AlertEpisode) = "${icon(episode.severity)} ${title(episode.variant)}"
+
+    /**
+     * The text of the episode. [iob] is the active insulin of the evaluation that raised it: Legacy writes its value
+     * in the text of a sustained high; where it is not at hand (the list of Compañero) the sentence names no number.
+     */
+    fun message(episode: AlertEpisode, iob: AlertIob?): String = when (episode.variant) {
+        AlertVariant.HYPO_RISK -> "Comprueba la lectura y sigue tu pauta de rescate con hidratos de acción rápida. " +
+            "Te pediré revisar de nuevo la recuperación."
+        AlertVariant.HYPO_RECOVERY -> "La glucosa ha remontado. Comprueba de nuevo en unos 15 minutos para confirmar " +
+            "que la recuperación se mantiene y evitar sobretratar."
+        AlertVariant.HIGH_WAIT_ACTIVE_INSULIN -> {
+            // Python's `f"{iob_u:.1f}"`: the exact binary value rounded half to even, written with the Spanish comma.
+            val units = (iob as? AlertIob.Known)?.let {
+                java.math.BigDecimal(it.units).setScale(1, java.math.RoundingMode.HALF_EVEN).toPlainString().replace('.', ',')
+            }
+            (if (units != null) "Llevas varias lecturas altas y aún quedan aproximadamente $units U activas. "
+            else "Llevas varias lecturas altas y aún queda insulina activa. ") +
+                "No añadas ahora otra dosis de corrección: abre la tendencia y espera a comprobar el efecto para " +
+                "evitar solapamientos."
+        }
+        AlertVariant.HIGH_REVIEW_POSSIBLE -> "La glucosa sigue alta y hay poca insulina activa. Revisa primero la " +
+            "tendencia, los hidratos pendientes y otras causas posibles; si quieres, valora una corrección en la " +
+            "calculadora, que aplicará tus parámetros e IOB."
+        AlertVariant.HIGH_ACTIVE_INSULIN_UNKNOWN -> "Llevas varias lecturas altas y no se puede saber la insulina " +
+            "activa${(iob as? AlertIob.Unknown)?.let { " (${it.cause})" }.orEmpty()}: abre la tendencia antes de " +
+            "decidir nada."
+        AlertVariant.RAPID_RISE -> "La curva está subiendo. Revisa comida, estrés y la insulina activa; no propongo " +
+            "una dosis automática."
+        AlertVariant.RAPID_DROP -> "La glucosa desciende con rapidez. Comprueba de nuevo pronto y actúa según tu pauta " +
+            "si aparecen síntomas o entras en bajo."
+        AlertVariant.POSTMEAL_HIGH -> "La subida continúa tras la comida. Revisa absorción, cantidad estimada e " +
+            "insulina activa antes de decidir cualquier corrección."
+        AlertVariant.STALE_READING -> "La última lectura tiene ${episode.detail} minutos; no sacaré conclusiones ni " +
+            "sugeriré correcciones."
+        AlertVariant.SOURCE_UNAVAILABLE -> "No se pueden leer las lecturas de Dexcom (${episode.detail}); no sacaré " +
+            "conclusiones ni sugeriré correcciones."
+    }
+
+    /** Legacy's `action_label` and where it leads. */
+    fun route(episode: AlertEpisode): Pair<String, Destination> = when (episode.route) {
+        AlertRoute.FORECAST -> (if (episode.variant == AlertVariant.HIGH_WAIT_ACTIVE_INSULIN) "Ver tendencia" else "Revisar") to
+            Destination.FORECAST
+        AlertRoute.BOLUS -> "Valorar corrección" to Destination.BOLUS
+        AlertRoute.DIAGNOSTICS -> "Revisar" to Destination.DIAGNOSTICS
+    }
+
+    fun status(status: AlertStatus): String = when (status) {
+        AlertStatus.OPEN -> "pendiente"
+        AlertStatus.NOTIFIED -> "avisado"
+        AlertStatus.SNOOZED -> "pospuesto"
+        AlertStatus.MONITORING -> "entendido"
+        AlertStatus.DISMISSED -> "descartado"
+        AlertStatus.RESOLVED -> "resuelto"
+        AlertStatus.EXPIRED -> "caducado"
+    }
+
+    fun unavailable(code: String) = "Avisos no disponibles ($code)"
+
+    fun rejected(code: String): String = when (code) {
+        GlucoseAlertEditing.ENABLED_MISSING -> "Elige si quieres los avisos activados"
+        GlucoseAlertEditing.MODE_MISSING -> "Elige qué avisos suenan"
+        GlucoseAlertEditing.QUIET_INVALID -> "Escribe las horas del descanso como hh:mm"
+        GlucoseAlertEditing.QUIET_EQUAL -> "El descanso debe empezar y acabar a horas distintas"
+        GlucoseAlertEditing.REPEAT_INVALID -> "Escribe cada cuántos minutos repetir, un número entero mayor que cero"
+        else -> "No se ha guardado"
+    } + " ($code)."
+
+    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+
+    fun since(episode: AlertEpisode, zone: ZoneId): String =
+        "Desde ${CLOCK.format(Instant.ofEpochMilli(episode.openedAtEpochMs).atZone(zone))} · ${status(episode.status)}" +
+            (episode.snoozedUntilEpochMs?.let { " hasta ${CLOCK.format(Instant.ofEpochMilli(it).atZone(zone))}" } ?: "")
+}
+
+/** The form of the preferences, as typed. Nothing is chosen for the user: an unsaved form starts blank. */
+internal data class GlucoseAlertForm(
+    val enabled: Boolean? = null,
+    val mode: AlertMode? = null,
+    val quietStart: String = "",
+    val quietEnd: String = "",
+    val repeatCritical: String = "",
+    val repeatHigh: String = "",
+)
+
+internal sealed interface GlucoseAlertChange {
+    data class Invalid(val code: String) : GlucoseAlertChange
+    data class Valid(val preferences: AlertPreferences) : GlucoseAlertChange
+}
+
+/** Pure rules of the form (ADR 0049): every field is required and nothing is filled in. */
+internal object GlucoseAlertEditing {
+    const val ENABLED_MISSING = "glucose_alerts.form.enabled_missing"
+    const val MODE_MISSING = "glucose_alerts.form.mode_missing"
+    const val QUIET_INVALID = "glucose_alerts.form.quiet_hours_invalid"
+    const val QUIET_EQUAL = "glucose_alerts.form.quiet_hours_equal"
+    const val REPEAT_INVALID = "glucose_alerts.form.repeat_invalid"
+
+    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
+
+    private fun clock(minute: Int) = CLOCK.format(LocalTime.of(minute / 60, minute % 60))
+
+    fun of(preferences: AlertPreferences?): GlucoseAlertForm = if (preferences == null) GlucoseAlertForm() else
+        GlucoseAlertForm(preferences.enabled, preferences.mode, clock(preferences.quietStartMinute),
+            clock(preferences.quietEndMinute), preferences.repeatCriticalMinutes.toString(),
+            preferences.repeatHighMinutes.toString())
+
+    private fun minuteOfDay(text: String): Int? = try {
+        LocalTime.parse(text.trim(), CLOCK).let { it.hour * 60 + it.minute }
+    } catch (_: java.time.format.DateTimeParseException) {
+        null
+    }
+
+    private fun minutes(text: String): Int? = text.trim().takeIf { it.matches(Regex("[0-9]{1,5}")) }?.toInt()?.takeIf { it > 0 }
+
+    fun read(form: GlucoseAlertForm): GlucoseAlertChange {
+        val enabled = form.enabled ?: return GlucoseAlertChange.Invalid(ENABLED_MISSING)
+        val mode = form.mode ?: return GlucoseAlertChange.Invalid(MODE_MISSING)
+        val start = minuteOfDay(form.quietStart) ?: return GlucoseAlertChange.Invalid(QUIET_INVALID)
+        val end = minuteOfDay(form.quietEnd) ?: return GlucoseAlertChange.Invalid(QUIET_INVALID)
+        if (start == end) return GlucoseAlertChange.Invalid(QUIET_EQUAL)
+        val critical = minutes(form.repeatCritical) ?: return GlucoseAlertChange.Invalid(REPEAT_INVALID)
+        val high = minutes(form.repeatHigh) ?: return GlucoseAlertChange.Invalid(REPEAT_INVALID)
+        return GlucoseAlertChange.Valid(AlertPreferences(enabled, mode, start, end, critical, high))
+    }
+}
+
+/** What Compañero keeps while the activity lives: the last read, the form and the last message. */
+internal class GlucoseAlertModel(val service: GlucoseAlertService) : ViewModel() {
+    var read: GlucoseAlertRead? = null
+        private set
+    var form: GlucoseAlertForm? = null
+    var rejection: String? = null
+    var saved = false
+
+    fun load() {
+        read = service.read()
+        if (form == null) form = GlucoseAlertEditing.of((read as? GlucoseAlertRead.Available)?.data?.preferences)
+    }
+
+    fun applied(read: GlucoseAlertRead) {
+        this.read = read
+    }
+
+    /** Leaving the screen forgets the typed form; opening it again shows what is stored. */
+    fun reset() {
+        form = null
+        rejection = null
+        saved = false
+        read = null
+    }
+}
+
+/**
+ * Views of the alerts in Compañero (ADR 0049): their state, the active episodes with the three buttons of the notice
+ * and the form of the preferences with one «Guardar». The activity stores and repaints.
+ */
+internal class GlucoseAlertScreen(
+    private val context: Context,
+    private val content: LinearLayout,
+    private val model: GlucoseAlertModel,
+    private val nowEpochMs: Long,
+    private val zone: ZoneId,
+    private val noticesAllowed: Boolean,
+    private val allowNotices: () -> Unit,
+    private val act: (AlertEpisode, AlertAction) -> Unit,
+    private val open: (Destination) -> Unit,
+    private val save: () -> Unit,
+    /** Repaints after a choice; typing only updates the model so a field keeps its focus. */
+    private val refresh: () -> Unit,
+) {
+    private val kit = FormKit(context)
+
+    private fun label(text: String, tag: String, parent: LinearLayout, size: Float = 15f, bold: Boolean = false,
+                      ink: Int = R.color.primary_text) = TextView(context).apply {
+        this.text = text
+        this.tag = tag
+        textSize = size
+        setTextColor(context.getColor(ink))
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        setTextIsSelectable(true)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = kit.dp(6) }
+        parent.addView(this)
+    }
+
+    fun render() {
+        val box = kit.card(content, GlucoseAlertText.TITLE, "alerts:state")
+        when (val read = model.read) {
+            null -> label(GlucoseAlertText.unavailable("glucose_alerts.read_pending"), "alerts:state:line", box,
+                ink = R.color.error_text)
+            is GlucoseAlertRead.Failed -> label(GlucoseAlertText.unavailable(read.code), "alerts:state:line", box,
+                ink = R.color.error_text)
+            is GlucoseAlertRead.Available -> state(box, read.data)
+        }
+        form()
+    }
+
+    private fun state(box: LinearLayout, data: GlucoseAlertData) {
+        val preferences = data.preferences
+        when {
+            preferences == null -> label(GlucoseAlertText.NOT_CONFIGURED, "alerts:state:line", box)
+            !preferences.enabled -> label(GlucoseAlertText.OFF, "alerts:state:line", box)
+            else -> label("${GlucoseAlertText.ON} · ${GlucoseAlertText.mode(preferences.mode)}", "alerts:state:line", box,
+                bold = true)
+        }
+        if (preferences?.enabled != true) return
+        if (!noticesAllowed) {
+            label(GlucoseAlertText.NOTICES_BLOCKED, "alerts:notices_blocked", box, ink = R.color.error_text)
+            kit.views.secondary(box, GlucoseAlertText.ALLOW_NOTICES, "alerts:allow_notices", true, allowNotices)
+        }
+        val active = CandidateGlucoseAlerts.active(data.episodes, nowEpochMs)
+        if (active.isEmpty()) label(GlucoseAlertText.NONE_ACTIVE, "alerts:none", box, ink = R.color.secondary_text)
+        for (episode in active) {
+            val item = kit.card(content, null, "alerts:episode:${episode.id}")
+            label(GlucoseAlertText.noticeTitle(episode), "alerts:episode:${episode.id}:title", item, 16f, bold = true)
+            label(GlucoseAlertText.message(episode, null), "alerts:episode:${episode.id}:message", item)
+            label(GlucoseAlertText.since(episode, zone), "alerts:episode:${episode.id}:since", item, 13f,
+                ink = R.color.secondary_text)
+            val (routeLabel, destination) = GlucoseAlertText.route(episode)
+            kit.views.inline(item, routeLabel, "alerts:episode:${episode.id}:open", true) { open(destination) }
+            for (action in AlertAction.entries) {
+                kit.views.secondary(item, GlucoseAlertText.action(action), "alerts:episode:${episode.id}:${action.code}",
+                    true) { act(episode, action) }
+            }
+        }
+    }
+
+    /** The preferences as every form of Next: tap, change, one «Guardar». */
+    private fun form() {
+        val form = model.form ?: return
+        val box = kit.card(content, GlucoseAlertText.FORM_TITLE, "alerts:form")
+        model.rejection?.let { label(GlucoseAlertText.rejected(it), "alerts:form:rejected", box, ink = R.color.error_text) }
+        if (model.saved) label(GlucoseAlertText.SAVED, "alerts:form:saved", box)
+        fun update(change: (GlucoseAlertForm) -> GlucoseAlertForm, repaint: Boolean) {
+            model.form = model.form?.let(change)
+            if (repaint) { model.saved = false; refresh() }
+        }
+        label(GlucoseAlertText.ENABLED, "alerts:form:enabled:label", box, 13f, ink = R.color.secondary_text)
+        kit.choices(box, listOf(
+            FormKit.Option(GlucoseAlertText.ON, "alerts:form:enabled:on", form.enabled == true) {
+                update({ it.copy(enabled = true) }, true)
+            },
+            FormKit.Option(GlucoseAlertText.OFF, "alerts:form:enabled:off", form.enabled == false) {
+                update({ it.copy(enabled = false) }, true)
+            },
+        ))
+        label(GlucoseAlertText.MODE, "alerts:form:mode:label", box, 13f, ink = R.color.secondary_text)
+        kit.choices(box, AlertMode.entries.map { mode ->
+            FormKit.Option(GlucoseAlertText.mode(mode), "alerts:form:mode:${mode.code}", form.mode == mode) {
+                update({ it.copy(mode = mode) }, true)
+            }
+        })
+        val time = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+        kit.field(box, GlucoseAlertText.QUIET_START, "alerts:form:quiet_start", form.quietStart) { v ->
+            update({ it.copy(quietStart = v) }, false)
+        }.inputType = time
+        kit.field(box, GlucoseAlertText.QUIET_END, "alerts:form:quiet_end", form.quietEnd) { v ->
+            update({ it.copy(quietEnd = v) }, false)
+        }.inputType = time
+        kit.field(box, GlucoseAlertText.REPEAT_CRITICAL, "alerts:form:repeat_critical", form.repeatCritical) { v ->
+            update({ it.copy(repeatCritical = v) }, false)
+        }.inputType = InputType.TYPE_CLASS_NUMBER
+        kit.field(box, GlucoseAlertText.REPEAT_HIGH, "alerts:form:repeat_high", form.repeatHigh) { v ->
+            update({ it.copy(repeatHigh = v) }, false)
+        }.inputType = InputType.TYPE_CLASS_NUMBER
+        kit.views.primary(box, GlucoseAlertText.SAVE, "alerts:form:save", true, save)
+        kit.views.help(box, GlucoseAlertText.LOCAL, "alerts:form:local")
+    }
+}

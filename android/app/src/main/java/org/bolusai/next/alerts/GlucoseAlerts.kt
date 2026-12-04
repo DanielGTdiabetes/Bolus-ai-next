@@ -1,0 +1,241 @@
+package org.bolusai.next.alerts
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertGlucose
+import org.bolusai.engine.alerts.AlertInput
+import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertMeal
+import org.bolusai.engine.alerts.AlertMeals
+import org.bolusai.engine.alerts.AlertReading
+import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
+import org.bolusai.meallog.MealLogRead
+import org.bolusai.next.MainActivity
+import org.bolusai.next.R
+import org.bolusai.next.application.TestCalculation
+import org.bolusai.next.glucose.dexcom.readDexcomScreen
+import org.bolusai.next.profile.AndroidTimeZoneRules
+import org.bolusai.next.ui.GlucoseAlertText
+import org.bolusai.profile.ProfileGateState
+import java.math.BigDecimal
+import java.time.ZoneId
+import java.util.UUID
+import java.util.concurrent.Executors
+
+/**
+ * Pure conversion of what the phone already reads into the input of the alerts (ADR 0049). Nothing is filled in: a
+ * source that cannot be read stays unavailable with its cause, an IOB that is blocked stays unknown, never `0 U`, and
+ * meals that cannot be read stay unknown, never "no meal".
+ */
+internal object GlucoseAlertInputs {
+    const val MEAL_CARBS_UNREADABLE = "glucose_alerts.meal_carbs_unreadable"
+    const val READ_FAILED = "glucose_alerts.input_read_failed"
+
+    /** The stored readings of the window, as Inicio's chart reads them: no value is predicted or filled. */
+    fun glucose(chart: GlucoseChartPresentation): AlertGlucose = when (chart) {
+        is GlucoseChartPresentation.Unavailable -> AlertGlucose.Unavailable(chart.cause.code)
+        is GlucoseChartPresentation.Series ->
+            AlertGlucose.Readings(chart.points.map { AlertReading(it.measuredAtEpochMs, it.valueMgDl) })
+    }
+
+    /** Every meal in force with its stated carbohydrates; one that cannot be read makes the whole list unknown. */
+    fun meals(read: MealLogRead): AlertMeals = when (read) {
+        is MealLogRead.Failed -> AlertMeals.Unknown(read.code)
+        is MealLogRead.Available -> try {
+            AlertMeals.Known(read.state.meals.map { meal ->
+                val grams = meal.carbsText.toBigDecimalOrNull()?.takeIf { it.signum() >= 0 }
+                    ?: return AlertMeals.Unknown(MEAL_CARBS_UNREADABLE)
+                AlertMeal(meal.eventId, meal.takenAtEpochMs, grams.toDouble())
+            })
+        } catch (_: IllegalArgumentException) {
+            AlertMeals.Unknown(MEAL_CARBS_UNREADABLE)
+        }
+    }
+
+    private fun String.toBigDecimalOrNull(): BigDecimal? = try { BigDecimal(this) } catch (_: NumberFormatException) { null }
+
+    /**
+     * Reads the phone's own stores at [nowEpochMs]: the Dexcom log of the last hour, the IOB from the settings and the
+     * dose ledger as Bolo computes it, and the meal log. Any failure stays a failure of that input only.
+     */
+    fun read(context: Context, nowEpochMs: Long): AlertInput {
+        val glucose = try {
+            glucose(readDexcomScreen(context, nowEpochMs, windowMs = CandidateGlucoseAlertRules.WINDOW_MS).chart)
+        } catch (_: RuntimeException) {
+            AlertGlucose.Unavailable(READ_FAILED)
+        }
+        val iob = try {
+            val profile = MainActivity.profileRepository(context).use { ProfileGateState.of(it.readRecord(), AndroidTimeZoneRules) }
+            val doses = MainActivity.doseLedger(context).use { it.read() }
+            TestCalculation.alertIob(TestCalculation.iob(nowEpochMs, profile, doses))
+        } catch (_: RuntimeException) {
+            AlertIob.Unknown(READ_FAILED)
+        }
+        val meals = try {
+            meals(MainActivity.mealLogStore(context).use { it.read() })
+        } catch (_: RuntimeException) {
+            AlertMeals.Unknown(READ_FAILED)
+        }
+        return AlertInput(nowEpochMs, glucose, iob, meals)
+    }
+}
+
+/**
+ * The phone's notices of the alerts (ADR 0049), in place of bolus_ai's Telegram message: the same title, text and three
+ * buttons. One notice per episode, tagged with its id. Nothing leaves the phone. During instrumentation nothing is shown.
+ */
+internal class AndroidAlertNotices(private val context: Context) : AlertNotices {
+    private val manager = context.getSystemService(NotificationManager::class.java)
+
+    override fun show(episode: AlertEpisode, iob: AlertIob) {
+        if (GlucoseAlertStorageGuard.active || !manager.areNotificationsEnabled()) return
+        manager.createNotificationChannel(NotificationChannel(GlucoseAlerts.CHANNEL, GlucoseAlertText.CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_HIGH).apply { description = GlucoseAlertText.CHANNEL_ABOUT })
+        val open = Intent(context, MainActivity::class.java).setAction(GlucoseAlerts.ACTION_OPEN)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val text = GlucoseAlertText.message(episode, iob)
+        val builder = Notification.Builder(context, GlucoseAlerts.CHANNEL)
+            .setSmallIcon(R.drawable.ic_notice)
+            .setContentTitle(GlucoseAlertText.noticeTitle(episode))
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setContentIntent(PendingIntent.getActivity(context, 0, open,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            .setAutoCancel(true)
+        for (action in AlertAction.entries) {
+            builder.addAction(Notification.Action.Builder(null, GlucoseAlertText.action(action),
+                GlucoseAlerts.actionIntent(context, episode.id, action)).build())
+        }
+        manager.notify(episode.id, NOTICE_ID, builder.build())
+    }
+
+    override fun keepOnly(keep: Set<String>) {
+        if (GlucoseAlertStorageGuard.active) return
+        manager.activeNotifications.filter { it.notification.channelId == GlucoseAlerts.CHANNEL && it.tag !in keep }
+            .forEach { manager.cancel(it.tag, it.id) }
+    }
+
+    private companion object {
+        const val NOTICE_ID = 49
+    }
+}
+
+/**
+ * Composition of the alerts on Android (ADR 0049). An evaluation runs after every reading the Dexcom receiver takes in
+ * and when its alarm fires, on one worker thread, so a failure never reaches the receiver. The alarm is inexact and
+ * needs no extra permission; it is set again after every evaluation while the alerts are on, so stale data, repeats and
+ * the end of a snooze are seen when readings stop. It is lost when the phone restarts; opening Next sets it again.
+ */
+internal object GlucoseAlerts {
+    const val CHANNEL = "glucose-alerts"
+    const val ACTION_OPEN = "org.bolusai.next.action.OPEN_GLUCOSE_ALERTS"
+    const val ACTION_CHECK = "org.bolusai.next.action.CHECK_GLUCOSE_ALERTS"
+    const val ACTION_ACT = "org.bolusai.next.action.ACT_ON_GLUCOSE_ALERT"
+    const val EXTRA_EPISODE = "org.bolusai.next.extra.ALERT_EPISODE"
+    const val EXTRA_ACTION = "org.bolusai.next.extra.ALERT_ACTION"
+
+    /**
+     * Legacy evaluates every 5 minutes (`backend/app/jobs.py`, the `CronTrigger` of `guardian_check`, every fifth
+     * minute). Next also evaluates on every reading; this only spaces the alarm when none arrives. Technical, not a
+     * clinical limit.
+     */
+    const val CHECK_INTERVAL_MS = 300_000L
+
+    private val worker = Executors.newSingleThreadExecutor()
+
+    /** Process-local test seam for the store of Compañero; production uses the app database. */
+    @Volatile var storeFactory: ((Context) -> GlucoseAlertStore)? = null
+
+    fun store(context: Context): GlucoseAlertStore = storeFactory?.invoke(context)
+        ?: if (GlucoseAlertStorageGuard.active) UnavailableGlucoseAlertStore else SqliteGlucoseAlertStore(context)
+
+    fun service(context: Context): GlucoseAlertService {
+        val app = context.applicationContext
+        return GlucoseAlertService({ store(app) }, { now -> GlucoseAlertInputs.read(app, now) }, AndroidAlertNotices(app),
+            ZoneId::systemDefault) { UUID.randomUUID().toString() }
+    }
+
+    /** One evaluation off the caller's thread, then the alarm. Never during instrumentation; never throws. */
+    fun check(context: Context, done: (() -> Unit)? = null) {
+        if (GlucoseAlertStorageGuard.active) { done?.invoke(); return }
+        val app = context.applicationContext
+        worker.execute {
+            try {
+                val service = service(app)
+                service.evaluate(System.currentTimeMillis())
+                schedule(app, service.enabled())
+            } catch (_: RuntimeException) {
+                // The alerts stay as they were; Compañero shows the store's state when opened.
+            } finally {
+                done?.invoke()
+            }
+        }
+    }
+
+    /** A button of a notice, off the caller's thread. Never during instrumentation; never throws. */
+    fun act(context: Context, episodeId: String, action: AlertAction, done: () -> Unit) {
+        if (GlucoseAlertStorageGuard.active) { done(); return }
+        val app = context.applicationContext
+        worker.execute {
+            try {
+                service(app).act(episodeId, action, System.currentTimeMillis())
+            } catch (_: RuntimeException) {
+                // Nothing changed; the notice stays until the next evaluation.
+            } finally {
+                done()
+            }
+        }
+    }
+
+    private fun checkIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(context, 0,
+        Intent(context, GlucoseAlertReceiver::class.java).setAction(ACTION_CHECK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    fun actionIntent(context: Context, episodeId: String, action: AlertAction): PendingIntent =
+        PendingIntent.getBroadcast(context, (episodeId + action.code).hashCode(),
+            Intent(context, GlucoseAlertReceiver::class.java).setAction(ACTION_ACT)
+                .putExtra(EXTRA_EPISODE, episodeId).putExtra(EXTRA_ACTION, action.code),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    /** Sets the next check while the alerts are on and cancels it otherwise. Never during instrumentation. */
+    fun schedule(context: Context, enabled: Boolean) {
+        if (GlucoseAlertStorageGuard.active) return
+        val alarms = context.getSystemService(AlarmManager::class.java)
+        if (!enabled) {
+            alarms.cancel(checkIntent(context))
+            return
+        }
+        alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, System.currentTimeMillis() + CHECK_INTERVAL_MS,
+            checkIntent(context))
+    }
+}
+
+/** Receives only the app's own alarm and notice buttons: not exported and without an intent filter. */
+class GlucoseAlertReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (GlucoseAlertStorageGuard.active) return
+        when (intent.action) {
+            GlucoseAlerts.ACTION_CHECK -> {
+                val pending = goAsync()
+                GlucoseAlerts.check(context) { pending.finish() }
+            }
+            GlucoseAlerts.ACTION_ACT -> {
+                val id = intent.getStringExtra(GlucoseAlerts.EXTRA_EPISODE) ?: return
+                val action = AlertAction.entries.firstOrNull { it.code == intent.getStringExtra(GlucoseAlerts.EXTRA_ACTION) }
+                    ?: return
+                val pending = goAsync()
+                GlucoseAlerts.act(context, id, action) { pending.finish() }
+            }
+        }
+    }
+}

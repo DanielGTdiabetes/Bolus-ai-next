@@ -1,0 +1,89 @@
+package org.bolusai.next.alerts
+
+import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertCycle
+import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertInput
+import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertPreferences
+import org.bolusai.engine.alerts.AlertStatus
+import org.bolusai.engine.alerts.CandidateGlucoseAlerts
+import java.time.Instant
+import java.time.ZoneId
+
+/** Where the notices of the alerts go. Production shows them in Android; tests record them. */
+internal interface AlertNotices {
+    /** Shows [episode], with the active insulin of the evaluation that raised it when it was known. */
+    fun show(episode: AlertEpisode, iob: AlertIob)
+
+    /** Removes every shown notice whose episode is not in [keep]. */
+    fun keepOnly(keep: Set<String>)
+}
+
+/**
+ * Use case of the alerts on the phone (ADR 0049), Legacy's `companion_check` and the three buttons of its message. It
+ * reads the inputs outside the store, then evaluates and stores in one transaction with the single engine, and shows
+ * at most one notice per evaluation. Nothing is sent anywhere, calculated for a dose or written to another store.
+ */
+internal class GlucoseAlertService(
+    private val store: () -> GlucoseAlertStore,
+    private val inputs: (Long) -> AlertInput,
+    private val notices: AlertNotices,
+    private val zone: () -> ZoneId,
+    private val newId: () -> String,
+) {
+    /** Whether the user has turned the alerts on: the alarm is kept only then. Unknown is not on. */
+    fun enabled(): Boolean = (store().use { it.read() } as? GlucoseAlertRead.Available)?.data?.preferences?.enabled == true
+
+    /**
+     * One evaluation at [nowEpochMs]. Without saved preferences nothing is evaluated: there is no default. Returns the
+     * cycle, or null when nothing was evaluated or the store failed (then nothing is shown).
+     */
+    fun evaluate(nowEpochMs: Long): AlertCycle? {
+        val input = inputs(nowEpochMs)
+        require(input.nowEpochMs == nowEpochMs) { "glucose_alerts.input_instant_mismatch" }
+        var cycle: AlertCycle? = null
+        val read = store().use { s ->
+            s.update { data ->
+                val preferences = data.preferences ?: return@update null
+                CandidateGlucoseAlerts.cycle(data.episodes, preferences, input, secondOfDay(nowEpochMs), newId)
+                    .also { cycle = it }.let { data.copy(episodes = it.episodes) }
+            }
+        }
+        if (read !is GlucoseAlertRead.Available) return null
+        cycle?.notify?.let { notices.show(it, input.iob) }
+        sync(read)
+        return cycle
+    }
+
+    /** The button of a notice or of Compañero. An episode that no longer exists or is not active changes nothing. */
+    fun act(episodeId: String, action: AlertAction, nowEpochMs: Long): GlucoseAlertRead {
+        val read = store().use { s ->
+            s.update { data ->
+                if (data.episodes.none { it.id == episodeId }) null
+                else data.copy(episodes = CandidateGlucoseAlerts.act(data.episodes, episodeId, action, nowEpochMs))
+            }
+        }
+        sync(read)
+        return read
+    }
+
+    /** «Guardar» of the preferences. Turning them off resolves nothing here: the next evaluation does, as Legacy. */
+    fun save(preferences: AlertPreferences): GlucoseAlertRead {
+        val read = store().use { s -> s.update { data -> data.copy(preferences = preferences) } }
+        sync(read)
+        return read
+    }
+
+    fun read(): GlucoseAlertRead = store().use { it.read() }
+
+    /** Only open and notified episodes keep a notice; the alerts turned off keep none. */
+    private fun sync(read: GlucoseAlertRead) {
+        val data = (read as? GlucoseAlertRead.Available)?.data ?: return
+        notices.keepOnly(if (data.preferences?.enabled != true) emptySet() else data.episodes
+            .filter { it.status == AlertStatus.OPEN || it.status == AlertStatus.NOTIFIED }.map { it.id }.toSet())
+    }
+
+    private fun secondOfDay(nowEpochMs: Long): Int =
+        Instant.ofEpochMilli(nowEpochMs).atZone(zone()).toLocalTime().toSecondOfDay()
+}

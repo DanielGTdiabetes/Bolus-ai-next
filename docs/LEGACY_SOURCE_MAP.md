@@ -633,3 +633,20 @@ usa plumas; inventario, LF-009).
 | `backend/app/bot/tools.py` | `AddTreatmentRequest.duration`, `add_treatment` | único camino con duración: que el LLM del bot la pase a la herramienta |
 | `backend/app/api/bolus.py` | `BolusAcceptRequest.duration` («extended bolus») | la API la admite; ningún cliente de Legacy la rellena |
 | `backend/app/services/iob.py` | `compute_iob_from_sources` (troceo si `duration > 10`) | el IOB sabe repartir un extendido, pensado para bombas o tratamientos importados |
+
+## 19. Fuentes de los avisos de glucosa — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan las
+reglas candidatas de `CandidateGlucoseAlerts` y sus vectores
+(`capture_glucose_alert_vectors.py`; ADR 0049).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/jobs.py` | `guardian_check`, `CronTrigger` cada 5 min | la evaluación se repite cada 5 minutos |
+| `backend/app/bot/service.py` | `run_glucose_monitor_job` | el trabajo llama a `companion_check` |
+| `backend/app/bot/proactive.py` | `companion_check` | evalúa, envía un solo episodio por ciclo (`due[0]`), icono por gravedad y botones Entendido, 30 min y Descartar |
+| `backend/app/services/companion_service.py` | `evaluate_companion_state` | ventana de 60 min, pendiente de 30 min, predicción a 20 min, umbrales, títulos y textos de cada situación |
+| `backend/app/services/companion_service.py` | `_sustained_high_guidance` | consejo de alta mantenida según IOB ≥ 0,5 U y su destino |
+| `backend/app/services/companion_service.py` | `_upsert_episode`, `_resolve_absent`, `list_active_episodes` | reapertura, resolución, caducidad, fin del aplazamiento y orden |
+| `backend/app/services/companion_service.py` | `episodes_due_for_notification`, `_inside_quiet_hours` | modo, descanso y repeticiones |
+| `backend/app/services/companion_service.py` | `act_on_episode`, `get_or_create_preferences` | efecto de los botones (aplazamiento de 30 min) y preferencias por defecto de Legacy (Next no las copia) |
