@@ -109,6 +109,28 @@ class MealDraftDeviceTest {
         })
     }
 
+    /** Waits until the panel's scroll position has not changed for longer than an animated scroll lasts. */
+    private fun awaitScrollSettled(scenario: ActivityScenario<MainActivity>) {
+        val settled = java.util.concurrent.CountDownLatch(1)
+        scenario.onActivity { activity ->
+            val panel = activity.findViewById<View>(R.id.screen_scroll)
+            var last = panel.scrollY
+            var since = android.os.SystemClock.uptimeMillis()
+            val deadline = since + 5_000
+            val choreographer = android.view.Choreographer.getInstance()
+            choreographer.postFrameCallback(object : android.view.Choreographer.FrameCallback {
+                override fun doFrame(frameTimeNanos: Long) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (panel.scrollY != last) { last = panel.scrollY; since = now }
+                    // ScrollView animates for 250 ms; twice that without movement means it has stopped.
+                    if (now - since >= 500) settled.countDown()
+                    else if (now < deadline) { panel.postInvalidateOnAnimation(); choreographer.postFrameCallback(this) }
+                }
+            })
+        }
+        assertTrue("Scroll did not settle", settled.await(6, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
     private fun awaitEditorLayout(scenario: ActivityScenario<MainActivity>, input: EditText) {
         val drawn = java.util.concurrent.CountDownLatch(1)
         lateinit var root: View
@@ -449,7 +471,7 @@ class MealDraftDeviceTest {
                         val panel = activity.findViewById<View>(R.id.screen_scroll)
                         val imeVisible = if (android.os.Build.VERSION.SDK_INT >= 30)
                             panel.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) else null
-                        return "panel=${panel.height}, field=${input.top}/${input.height}, ime=$imeVisible"
+                        return "panel=${panel.height}, scroll=${panel.scrollY}, field=${input.top}/${input.height}, ime=$imeVisible"
                     }
                     scenario.onActivity { activity ->
                         input = view(activity, "meal:notes") as EditText
@@ -458,12 +480,19 @@ class MealDraftDeviceTest {
                         input.setSelection(4)
                     }
                     awaitEditorLayout(scenario, input)
+                    // Focusing the field and placing the cursor start an animated scroll that brings the cursor into
+                    // view. scrollTo does not stop it, so let it finish before setting and before measuring the
+                    // position: measuring mid-animation saw 58 and then 59 on resume (1 px, flaky).
+                    awaitScrollSettled(scenario)
                     scenario.onActivity { activity ->
                         // Keep the focused field visible so Android need not scroll it back into view on resume.
                         val panel = activity.findViewById<android.widget.ScrollView>(R.id.screen_scroll)
-                        panel.scrollTo(0, (input.top - (panel.height - input.height) / 2).coerceAtLeast(0))
+                        val field = android.graphics.Rect().also { input.getDrawingRect(it) }
+                        panel.offsetDescendantRectToMyCoords(input, field)
+                        panel.scrollTo(0, (field.top - (panel.height - input.height) / 2).coerceAtLeast(0))
                     }
                     awaitEditorLayout(scenario, input)
+                    awaitScrollSettled(scenario)
                     scenario.onActivity { activity ->
                         scroll = activity.findViewById<android.widget.ScrollView>(R.id.screen_scroll).scrollY
                         before = geometry(activity)
