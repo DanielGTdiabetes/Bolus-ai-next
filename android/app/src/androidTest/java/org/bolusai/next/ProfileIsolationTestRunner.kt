@@ -21,6 +21,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.meallog.MealLogStorageGuard.activateForInstrumentation()
         // ADR 0038: no test opens the app's own dual-plans.db or sets a real alarm.
         org.bolusai.next.doses.DualPlanStorageGuard.activateForInstrumentation()
+        // ADR 0046: no test opens the app's own basal-doses.db.
+        org.bolusai.next.basal.BasalStorageGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
         super.onCreate(arguments)

@@ -68,13 +68,19 @@ public object PresentGlucoseChart {
     public const val WINDOW_MS: Long = 3L * 60L * 60L * 1000L
 
     /**
+     * Span of the chart of Basal (ADR 0046): bolus_ai's `BasalGlucoseChart` asks for 288 readings, «Last 24h».
+     * Technical presentation constant, not a clinical parameter.
+     */
+    public const val BASAL_WINDOW_MS: Long = 24L * 60L * 60L * 1000L
+
+    /**
      * Longer than this without a shown reading is reported as a gap. Technical presentation constant: the sensor was
      * observed to send a reading every five minutes, so a single missing reading already makes a gap.
      */
     public const val GAP_THRESHOLD_MS: Long = 7L * 60L * 1000L
 
-    /** First whole second of the window that ends at [nowEpochMs]. */
-    public fun fromSeconds(nowEpochMs: Long): Long = floorSeconds(nowEpochMs - WINDOW_MS)
+    /** First whole second of the window of [windowMs] that ends at [nowEpochMs]. */
+    public fun fromSeconds(nowEpochMs: Long, windowMs: Long = WINDOW_MS): Long = floorSeconds(nowEpochMs - windowMs)
 
     /** Last whole second of the window that ends at [nowEpochMs]: nothing measured after now is read. */
     public fun toSeconds(nowEpochMs: Long): Long = floorSeconds(nowEpochMs)
@@ -84,14 +90,16 @@ public object PresentGlucoseChart {
         gateDetail: String?,
         log: ObservationWindowRead,
         nowEpochMs: Long,
+        windowMs: Long = WINDOW_MS,
     ): GlucoseChartPresentation {
+        require(windowMs > 0) { "glucose_chart.window_not_positive" }
         gate.closedCause()?.let { return GlucoseChartPresentation.Unavailable(it, gateDetail) }
         val window = when (log) {
             is ObservationWindowRead.Failed ->
                 return GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, log.reason.code)
             is ObservationWindowRead.Loaded -> log.window
         }
-        val from = fromSeconds(nowEpochMs)
+        val from = fromSeconds(nowEpochMs, windowMs)
         val to = toSeconds(nowEpochMs)
         val inWindow = window.readings.filter { it.reading.producerTimestamp in from..to }
         val perInstant = inWindow.groupingBy { it.reading.producerTimestamp }.eachCount()
@@ -103,7 +111,7 @@ public object PresentGlucoseChart {
                 it.reading.producerTimestamp <= floorSeconds(it.receivedAtEpochMs)
         }.map { GlucoseChartPoint(it.reading.producerTimestamp * 1000L, it.reading.producerGlucoseValue) }
             .sortedBy { it.measuredAtEpochMs }
-        val fromMs = nowEpochMs - WINDOW_MS
+        val fromMs = nowEpochMs - windowMs
         val edges = listOf(fromMs) + points.map { it.measuredAtEpochMs } + nowEpochMs
         val gaps = edges.zipWithNext()
             .filter { (start, end) -> end - start > GAP_THRESHOLD_MS }

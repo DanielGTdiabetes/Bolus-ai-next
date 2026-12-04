@@ -39,6 +39,30 @@ class GlucoseChartPresentationTest {
         assertEquals(now, shown.toEpochMs)
     }
 
+    /** ADR 0046: the chart of Basal is the same use case over the last 24 hours. */
+    @Test fun theBasalWindowIsTwentyFourHoursWithTheSameRules() {
+        assertEquals(86_400_000L, PresentGlucoseChart.BASAL_WINDOW_MS)
+        val dayNow = 90_000_000L
+        val dayFrom = PresentGlucoseChart.fromSeconds(dayNow, PresentGlucoseChart.BASAL_WINDOW_MS)
+        assertEquals(3_600L, dayFrom)
+        val readings = listOf(measured("first", dayFrom, value = 95), measured("old", dayFrom - 1L),
+            measured("late", 89_700L, value = 140), measured("conflict", 89_700L, value = 141))
+        val inWindow = readings.filter { it.reading.producerTimestamp >= dayFrom }
+        val shown = assertIs<GlucoseChartPresentation.Series>(PresentGlucoseChart.present(ReceptionGate.OPEN, null,
+            ObservationWindowRead.Loaded(ObservationWindow(dayFrom, 90_000L, inWindow)), dayNow,
+            PresentGlucoseChart.BASAL_WINDOW_MS))
+        assertEquals(3_600_000L, shown.fromEpochMs)
+        assertEquals(dayNow, shown.toEpochMs)
+        // Two readings at one instant are a conflict: neither is drawn, both are counted.
+        assertEquals(listOf(GlucoseChartPoint(3_600_000L, 95)), shown.points)
+        assertEquals(2, shown.excludedReadings)
+        assertEquals(listOf(GlucoseChartGap(3_600_000L, dayNow)), shown.gaps)
+        assertFailsWith<IllegalArgumentException> {
+            PresentGlucoseChart.present(ReceptionGate.OPEN, null, ObservationWindowRead.Loaded(ObservationWindow(0, 0,
+                emptyList())), dayNow, 0L)
+        }
+    }
+
     @Test fun pointsAreTheRealReadingsAtTheirMeasurementTimeInMgDlSortedByTime() {
         val shown = series(measured("b", 14_100L, value = 131), measured("a", 13_800L, value = 127),
             measured("edge-first", from, value = 1), measured("edge-last", to, value = 400, receivedAtEpochMs = now))

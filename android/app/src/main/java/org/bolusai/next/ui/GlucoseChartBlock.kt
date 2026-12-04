@@ -49,15 +49,18 @@ internal object GlucoseChartBlock {
     /** Gaps named one by one before the rest are only counted. Technical presentation constant. */
     const val NAMED_GAPS = 3
 
+    /** At most this many hour labels across the window; technical presentation constant (ADR 0046). */
+    const val MAX_TIME_TICKS = 8
+
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
-    private val hours = (PresentGlucoseChart.WINDOW_MS / 3_600_000L).toInt()
 
     /**
      * [doses] and [meals] add a mark at the time of each logged dose and meal inside the window (ADR 0040); voided
      * doses are not marked. Without them the chart has only its readings.
      */
     fun view(presentation: GlucoseChartPresentation?, zone: ZoneId, doses: LedgerRead? = null,
-             meals: MealLogRead? = null): GlucoseChartData {
+             meals: MealLogRead? = null, windowMs: Long = PresentGlucoseChart.WINDOW_MS): GlucoseChartData {
+        val hours = (windowMs / 3_600_000L).toInt()
         val title = UiText(R.string.glucose_chart_title, listOf(hours))
         return when (presentation) {
             null -> GlucoseChartData(title, null, listOf(UiText(R.string.dexcom_reading_reading)))
@@ -92,12 +95,15 @@ internal object GlucoseChartBlock {
         val span = (series.toEpochMs - series.fromEpochMs).toFloat()
         fun across(epochMs: Long) = (epochMs - series.fromEpochMs) / span
         val firstHour = Instant.ofEpochMilli(series.fromEpochMs).atZone(zone).truncatedTo(ChronoUnit.HOURS)
+        // One label per hour over 3 h; every few hours over 24 h (ADR 0046), on whole local hours.
+        val step = maxOf(1L, (series.toEpochMs - series.fromEpochMs) / 3_600_000L / MAX_TIME_TICKS)
         return GlucoseChartPlot(
             dots = series.points.map {
                 ChartDot(across(it.measuredAtEpochMs), (it.valueMgDl - low).toFloat() / (high - low))
             },
             valueTicks = (low..high step VALUE_STEP).map { ChartTick((it - low).toFloat() / (high - low), it.toString()) },
             timeTicks = generateSequence(firstHour) { it.plusHours(1) }
+                .filter { it.hour % step == 0L }
                 .map { it.toInstant().toEpochMilli() }
                 .dropWhile { it < series.fromEpochMs }
                 .takeWhile { it <= series.toEpochMs }
