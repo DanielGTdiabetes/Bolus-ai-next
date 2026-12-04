@@ -1,8 +1,10 @@
 # ADR 0043: corregir los alimentos de una comida de MyFitnessPal
 
-- Estado: **aceptado e implementado el 2026-12-04**; pruebas JVM en verde y
-  prueba de dispositivo escrita, pendiente de ejecutar en el Pixel (ocupado por
-  otra sesión el día de la entrega)
+- Estado: **aceptado, implementado y probado en el Pixel el 2026-12-04**:
+  `verify.ps1 -DeviceTests`, 230 pruebas; las de este ADR en verde. El único
+  fallo, `MealDraftDeviceTest.resumingMealAndDishEditorsPreservesUnsavedTextFocusAndScroll`,
+  es inestable y anterior (1 px de desplazamiento; pasó en otra ejecución con
+  el mismo código)
 - Fecha: 2026-12-04
 - Fase: 8. Cobertura de LF-011 (caso de uso «corregir la comida importada»)
 - Responsables de decisión: el propietario pidió la función («me gustaría poder
