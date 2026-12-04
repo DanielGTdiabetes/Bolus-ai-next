@@ -151,11 +151,15 @@ class DoseHistoryCalculationTest {
         assertEquals(listOf("iob.history.tracking_not_started"), blockedBy())
     }
 
-    @Test fun aLedgerStartedInsideTheActionWindowBlocks() {
+    @Test fun aLedgerStartedInsideTheActionWindowCalculatesWithItsDoses() {
+        // ADR 0055 (owner decision 2026-12-04): a ledger just started calculates, as bolus_ai does with what it has.
         now = at - 3 * hour
         log.startTracking("t1")
-        assertEquals(listOf("iob.history.insufficient_window"), blockedBy())
-        // Exactly the DIA is enough.
+        assertEquals(8.0, total(), 0.0)
+        val short = TestCalculation.iob(at, profile(), log.read())
+        assertEquals(0.0, (short.outcome as IobOutcome.Computed).units, 0.0)
+        assertTrue(org.bolusai.engine.iob.IobWarnings.HISTORY_SHORTER_THAN_ACTION in short.warnings)
+        // From the DIA on the code is gone.
         val enough = InMemoryDoseLedger()
         DoseHistoryLog(enough, { at - 4 * hour }, "test/synthetic").startTracking("t1")
         assertEquals(8.0, total(doses = enough.read()), 0.0)

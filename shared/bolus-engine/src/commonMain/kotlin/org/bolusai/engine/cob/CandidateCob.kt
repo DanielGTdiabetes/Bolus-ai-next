@@ -97,12 +97,16 @@ public data class CobResult(
 public object CobWarnings {
     public const val TEST_ONLY: String = "result.test_only_not_for_treatment"
     public const val RULES_NOT_APPROVED: String = "cob.candidate_validation_pending"
+
+    /** The history starts inside the 4 hours (ADR 0055): the COB counts the entries it has, not an earlier meal. */
+    public const val HISTORY_SHORTER_THAN_WINDOW: String = "cob.history.shorter_than_window"
 }
 
 /**
  * Single implementation of the candidate COB (ADR 0037): the linear model of Legacy. Deterministic and pure. It
- * computes only from a history the producer vouches for; anything missing, inconsistent or insufficient blocks with
- * stable causes and never becomes `0 g`. The COB is informative: it enters no dose, as in Legacy.
+ * computes only from a history the producer vouches for; anything missing or inconsistent blocks with stable causes
+ * and never becomes `0 g`. A history that starts inside the 4 hours does not block (ADR 0055): the COB is that of its
+ * entries, with a warning code. The COB is informative: it enters no dose, as in Legacy.
  *
  * Deliberate differences from Legacy, both fail-closed: an entry after the calculation instant blocks (Legacy counts
  * it in full) and an entry without positive carbohydrates blocks (Legacy skips it; the producer never emits one).
@@ -112,6 +116,7 @@ public object CandidateCob {
     public fun calculate(request: CobRequest): CobResult {
         val now = request.calculationAtEpochMs
         val causes = mutableListOf<String>()
+        val warnings = mutableListOf(CobWarnings.TEST_ONLY, CobWarnings.RULES_NOT_APPROVED)
         val history = when (val h = request.history) {
             is Input.Unavailable -> { causes += h.cause; null }
             is Input.Provided -> h.value
@@ -124,7 +129,8 @@ public object CandidateCob {
                 causes += "cob.request.instant_out_of_range"
             } else {
                 requiredFrom = now - CandidateCobRules.LEGACY_DURATION_MS
-                if (history.coveredFromEpochMs > requiredFrom) causes += "cob.history.insufficient_window"
+                // ADR 0055: a history younger than the window computes from the entries it has, as Legacy does.
+                if (history.coveredFromEpochMs > requiredFrom) warnings += CobWarnings.HISTORY_SHORTER_THAN_WINDOW
             }
             val ids = HashSet<String>()
             for (entry in history.entries) {
@@ -148,7 +154,7 @@ public object CandidateCob {
             calculationAtEpochMs = now,
             inputFingerprintSha256 = EngineSha256.hex(CobCodec.encode(request).encodeToByteArray()),
             outcome = outcome,
-            warnings = listOf(CobWarnings.TEST_ONLY, CobWarnings.RULES_NOT_APPROVED),
+            warnings = warnings,
         )
     }
 

@@ -91,6 +91,10 @@ bloquea con `iob.history.insufficient_window`. Recién empezado el registro, el
 IOB calculado queda bloqueado hasta que pase ese tiempo. No se ofrece declarar
 «sin dosis anteriores»: sería completar el historial con una suposición.
 
+Sustituido el 2026-12-04 por ADR 0055: el registro que no cubre toda la acción
+calcula con las dosis que tiene y deja el código
+`iob.history.shorter_than_action` en el resultado.
+
 ### 4. Procedencia del IOB en el cálculo del bolo
 
 `IobValue` distingue `manual_entry` de `calculated_from_dose_history`. El

@@ -54,7 +54,8 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`
 2. **Diferencias deliberadas, todas fail-closed.**
    - El historial declara desde cuándo es completo; si no cubre las últimas
      4 h, el COB se bloquea (`cob.history.insufficient_window`). Legacy calcula
-     con lo que haya.
+     con lo que haya. Retirada el 2026-12-04 por ADR 0055: Next también calcula
+     con lo que haya y deja el código `cob.history.shorter_than_window`.
    - Una entrada con hora posterior al instante de cálculo bloquea
      (`cob.history.future_entry`); Legacy la cuenta entera.
    - Historial ilegible, sin leer o sin empezar: sin dato, nunca `0 g`.

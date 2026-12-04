@@ -99,7 +99,6 @@ internal object HomeSummaryText {
         doses is LedgerRead.Failed && "history" in code -> "registro de dosis no disponible (${doses.code})"
         code == "profile.read.pending" || code.endsWith("read_pending") -> "leyendo los datos"
         code.endsWith("tracking_not_started") -> "registro de dosis sin empezar; se empieza en Historial"
-        code == "iob.history.insufficient_window" -> "el registro de dosis aún no cubre toda la acción de la insulina"
         code == "profile.missing" -> "faltan los ajustes de cálculo"
         code.startsWith("profile.") || code.startsWith("iob.action.") ->
             "revisa la acción de la insulina en Ajustes → Cálculo ($code)"
@@ -113,7 +112,6 @@ internal object HomeSummaryText {
         meals is MealLogRead.Failed -> "registro de comidas no disponible (${meals.code})"
         code.endsWith("read_pending") -> "leyendo los datos"
         code.endsWith("tracking_not_started") -> "registro de comidas sin empezar; se empieza en Historial"
-        code == "cob.history.insufficient_window" -> "el registro de comidas aún no cubre las últimas 4 horas"
         code == "cob.history.future_entry" -> "hay una comida con hora posterior a la del móvil ($code)"
         else -> "no se pudo calcular ($code)"
     }

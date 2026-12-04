@@ -42,7 +42,8 @@ bloqueado.
    (`capture_no_glucose_vectors.py`), también frente a una glucosa caducada.
    Motor `0.9.0-candidate`, conjunto v6.
 3. **IOB.** No cambia: un IOB desconocido o un registro que no cubre la acción
-   de la insulina bloquea el total. Nunca se toma como `0`.
+   de la insulina bloquea el total. Nunca se toma como `0`. (El registro que
+   no cubre la acción dejó de bloquear ese mismo día: ADR 0055.)
 4. **Fuentes por defecto.** Hasta que el usuario elige o escribe un valor a
    mano, Bolo parte de Dexcom si hay lectura vigente y del registro de dosis si
    está empezado. Solo preselecciona una elección.

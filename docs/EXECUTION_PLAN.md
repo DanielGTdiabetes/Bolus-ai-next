@@ -825,7 +825,9 @@ propietario el historial de dosis es local y lo alimenta Bolo. Módulo común
 del registro, dosis y anulación), `insulin-doses.db` v1 y elección en Bolo entre
 IOB a mano e IOB calculado por `CandidateIob` con la acción de la insulina del
 perfil. El IOB conserva su procedencia en la huella del bolo. Registro sin
-empezar, ilegible o que no cubre toda la acción bloquea; nunca es `0 U`. Las
+empezar, ilegible o que no cubre toda la acción bloquea; nunca es `0 U` (desde
+el 2026-12-04 el que no cubre toda la acción calcula con lo que tiene,
+[ADR 0055](adr/0055-short-history-computes-as-legacy.md)). Las
 entradas son anotaciones locales sin autoridad de tratamiento y sin
 sincronización. Fase 6, puntos 4 y 5, y fase 7 en modo de prueba.
 `verify.ps1 -DeviceTests` pasó en el Pixel con 189 pruebas instrumentadas; el

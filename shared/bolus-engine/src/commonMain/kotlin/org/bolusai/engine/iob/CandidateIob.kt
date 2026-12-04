@@ -83,12 +83,20 @@ public object IobWarnings {
 
     /** A tabulated curve keeps its 300 min because the DIA is within 1 min of it; the window uses the longer one. */
     public const val TABULATED_DURATION_NOT_STRETCHED: String = "iob.action.tabulated_duration_not_stretched"
+
+    /**
+     * The history starts after the instant the whole insulin action needs (ADR 0055, owner decision 2026-12-04): the
+     * IOB counts the doses the history has and cannot vouch for an earlier one. Kept in the result and its audit
+     * record; the screens do not repeat it.
+     */
+    public const val HISTORY_SHORTER_THAN_ACTION: String = "iob.history.shorter_than_action"
 }
 
 /**
  * Single implementation of the candidate IOB (ADR 0026). Deterministic and pure: no clock, store or network. It
  * computes only from a history the producer vouches for and an insulin action of a confirmed profile version;
- * anything missing, inconsistent or insufficient blocks with stable causes and never becomes `0 U`.
+ * anything missing or inconsistent blocks with stable causes and never becomes `0 U`. A history that starts later than
+ * the action needs does not block (ADR 0055): the IOB is that of its doses, with a warning code.
  */
 public object CandidateIob {
     private const val MS_PER_MINUTE: Long = 60_000L
@@ -147,7 +155,8 @@ public object CandidateIob {
                     causes += "iob.request.instant_out_of_range"
                 } else {
                     requiredFrom = now - lookback
-                    if (history.coveredFromEpochMs > requiredFrom) causes += "iob.history.insufficient_window"
+                    // ADR 0055: a history younger than the action computes from the doses it has, as Legacy does.
+                    if (history.coveredFromEpochMs > requiredFrom) warnings += IobWarnings.HISTORY_SHORTER_THAN_ACTION
                 }
             }
             val ids = HashSet<String>()
