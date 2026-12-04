@@ -479,4 +479,13 @@ class TestCalculationTest {
         assertEquals("3,364", TestCalculationText.units(3.3636363636363638))
         assertEquals("0", TestCalculationText.units(0.0))
     }
+
+    /** ADR 0053: the alerts read the IOB the test calculation computed; a blocked one is unknown, never zero. */
+    @Test fun theAlertsGetTheComputedIobOrItsCause() {
+        fun result(outcome: IobOutcome) = org.bolusai.engine.iob.IobResult("e", "r", "s", 0, "f", outcome, emptyList())
+        assertEquals(org.bolusai.engine.alerts.AlertIob.Known(1.25),
+            TestCalculation.alertIob(result(IobOutcome.Computed(1.25, emptyList(), 240.0, 0))))
+        assertEquals(org.bolusai.engine.alerts.AlertIob.Unknown("iob.history.insufficient_window"),
+            TestCalculation.alertIob(result(IobOutcome.Blocked(listOf("iob.history.insufficient_window", "other")))))
+    }
 }

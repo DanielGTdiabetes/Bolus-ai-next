@@ -85,11 +85,13 @@ class DexcomG7ReceiverDeviceTest {
             ),
         )
         // ADR 0038: besides it there is only the reminder of a dual plan, not exported and without a permission.
-        // ADR 0051: and the basal reminder, the same kind of receiver for its own alarm.
+        // ADR 0051 and ADR 0053: and the basal reminder and the glucose alerts, the same kind of receiver for Next's
+        // own alarms and notice buttons.
         val reminderNames = setOf(org.bolusai.next.doses.DualReminderReceiver::class.java.name,
-            org.bolusai.next.basal.BasalReminderReceiver::class.java.name)
+            org.bolusai.next.basal.BasalReminderReceiver::class.java.name,
+            org.bolusai.next.alerts.GlucoseAlertReceiver::class.java.name)
         val reminders = info.receivers.orEmpty().filter { it.name in reminderNames }
-        assertEquals(2, reminders.size)
+        assertEquals(3, reminders.size)
         reminders.forEach { reminder ->
             assertFalse(reminder.exported)
             assertEquals(null, reminder.permission)

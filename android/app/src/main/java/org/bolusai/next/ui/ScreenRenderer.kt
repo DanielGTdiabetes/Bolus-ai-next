@@ -52,6 +52,8 @@ internal class ScreenRenderer(
     private val renderBodyMap: (() -> Unit)? = null,
     /** ADR 0052: «Suministros», composed elsewhere. */
     private val renderSupplies: (() -> Unit)? = null,
+    /** ADR 0053: the glucose alerts of Compañero, composed elsewhere. */
+    private val renderAlerts: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -168,7 +170,7 @@ internal class ScreenRenderer(
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, blocking, dexcomReading)
             Destination.COMPANION -> {
-                info(R.string.alerts_title, R.string.alerts_detail)
+                renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
                 link(Destination.FORECAST)
                 link(Destination.BASAL)
                 link(Destination.SUGGESTIONS)
@@ -260,7 +262,8 @@ internal class ScreenRenderer(
             !(destination == Destination.FOODS && renderFoods != null) &&
             !(destination == Destination.BASAL && renderBasal != null) &&
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
-            !(destination == Destination.SUPPLIES && renderSupplies != null)) {
+            !(destination == Destination.SUPPLIES && renderSupplies != null) &&
+            !(destination == Destination.COMPANION && renderAlerts != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }

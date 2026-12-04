@@ -153,7 +153,9 @@ class NavigationDeviceTest {
                     (destination == Destination.FOODS && tag.startsWith("foods:")) ||
                     // ADR 0051 and ADR 0052: the reminder time of Basal and the form of Suministros.
                     (destination == Destination.BASAL && (tag.startsWith("basal:") || tag.startsWith("reminder:"))) ||
-                    (destination == Destination.SUPPLIES && tag.startsWith("supplies:"))
+                    (destination == Destination.SUPPLIES && tag.startsWith("supplies:")) ||
+                    // ADR 0053: the preferences of the glucose alerts in Compañero.
+                    (destination == Destination.COMPANION && tag.startsWith("alerts:form:"))
             })
         }
     }
