@@ -42,6 +42,8 @@ internal class ScreenRenderer(
     private val renderHistory: (() -> Unit)? = null,
     /** ADR 0038: the pending second dose of a dual plan in Inicio, composed elsewhere; draws nothing without one. */
     private val renderSecondDose: (() -> Unit)? = null,
+    /** ADR 0044: «Base de alimentos», composed elsewhere. */
+    private val renderFoods: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -182,7 +184,8 @@ internal class ScreenRenderer(
             Destination.HISTORY -> renderHistory?.invoke() ?: info(R.string.history_pending, R.string.history_detail)
             Destination.FAVORITES -> renderMeals?.invoke(MealKind.DISH)
                 ?: info(R.string.favorites, R.string.favorites_detail)
-            Destination.FOODS -> info(R.string.foods, R.string.foods_detail)
+            // ADR 0044: bolus_ai's food catalog, composed elsewhere.
+            Destination.FOODS -> renderFoods?.invoke() ?: info(R.string.foods, R.string.foods_detail)
             // ADR 0040: the readings with their doses and meals, and what is still to act. No future glucose is drawn.
             Destination.FORECAST -> {
                 glucoseChart(glucoseChart)
@@ -236,7 +239,8 @@ internal class ScreenRenderer(
             }
         }
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
-                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.FORECAST)) {
+                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.FORECAST) &&
+            !(destination == Destination.FOODS && renderFoods != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -428,14 +432,10 @@ internal class ScreenRenderer(
         // Owner decision 2026-12-03: Bolo shows its calculation without blocked buttons or a blocked banner. The
         // contingency calculators are still not built and say so.
         if (destination != Destination.BOLUS) info(destination.title, R.string.manual_detail)
-        heading(R.string.inputs_title)
+        // Owner request 2026-12-04: glucose, where a meal comes from, the chosen meal and the calculation right under it;
+        // no explanatory text.
         glucose(state, current = reading?.current)
-        link(Destination.SETTINGS)
         heading(R.string.meal_title)
-        if (renderSelection != null) renderSelection.invoke() else {
-            info(R.string.meal_title, R.string.meal_detail)
-            card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
-        }
         // Where a meal comes from, side by side; stacked with large fonts so no label is cut.
         val sources = LinearLayout(context).apply {
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -451,8 +451,13 @@ internal class ScreenRenderer(
                 }
             }
         }
+        // The chosen meal right above the calculation that uses it.
+        if (renderSelection != null) renderSelection.invoke() else {
+            card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
+        }
         // ADR 0024: the calculation of the single engine, only in Bolo.
         if (destination == Destination.BOLUS) renderTestCalculation?.invoke()
+        link(Destination.SETTINGS)
         details(blocking)
     }
 

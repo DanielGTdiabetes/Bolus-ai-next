@@ -40,4 +40,6 @@
     <string name="test_calc_identity">Motor %1$s · reglas %2$s · Legacy %3$s</string>
     <string name="test_calc_fingerprint">Huella de entradas: %1$s</string>
     <string name="test_calc_calculated_at">Calculado a las %1$s</string>
+    <string name="fold_open">desplegado</string>
+    <string name="fold_closed">plegado</string>
 </resources>

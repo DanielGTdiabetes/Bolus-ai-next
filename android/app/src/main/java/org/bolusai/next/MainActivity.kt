@@ -20,6 +20,7 @@ import org.bolusai.meals.MealIds
 import org.bolusai.meals.MealKind
 import org.bolusai.meals.ReviewMealSelection
 import org.bolusai.next.ui.MealSelectionScreen
+import org.bolusai.next.ui.BolusLayout
 import org.bolusai.next.application.ReadOverview
 import org.bolusai.next.application.UnavailableOverview
 import org.bolusai.next.glucose.PendingDexcomSource
@@ -48,6 +49,8 @@ import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.ui.DexcomReadingBlock
 import org.bolusai.next.ui.DexcomReadingModel
 import org.bolusai.next.ui.TestCalculationModel
+import org.bolusai.next.ui.FoodCatalogModel
+import org.bolusai.next.ui.FoodCatalogScreen
 import org.bolusai.next.ui.TestCalculationScreen
 import org.bolusai.next.ui.ScreenRenderer
 import org.bolusai.next.ui.SettingsSection
@@ -133,6 +136,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var profile: ClinicalProfileModel
     private val scrollPositions = mutableMapOf<String, Int>()
     private var pausedPosition: Pair<Destination, Int>? = null
+    /**
+     * Until when (uptime) a meal just used in Bolo keeps «Calcular bolo» in view: Bolo repaints a few times while the
+     * meal, the Dexcom reading and the ledger are read, and each repaint can fold or unfold a row above the button.
+     * A touch of the user ends it. Technical display time, not clinical.
+     */
+    private var focusCalculationUntil = 0L
     private var settingsSection = SettingsSection.NIGHTSCOUT
     /** Technical block of the profile screen; deliberately not saved, so it opens folded after recreation (ADR 0016, A3). */
     private var profileDetailsOpen = false
@@ -158,6 +167,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private lateinit var testCalculation: TestCalculationModel
+    private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
     private lateinit var dualPlans: DualPlanModel
@@ -231,6 +241,7 @@ class MainActivity : ComponentActivity() {
         })[DexcomReadingModel::class.java]
         dexcomReading.changed = { if (showsDexcomReading(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
+        foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -259,7 +270,7 @@ class MainActivity : ComponentActivity() {
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose)
+            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -401,9 +412,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderMeals(kind: MealKind) {
-        MealDraftScreen(this, findViewById(R.id.screen_content), meals, { open(Destination.BOLUS) }) {
+        MealDraftScreen(this, findViewById(R.id.screen_content), meals, {
+            // «Usar en el bolo»: the meal is what Bolo calculates from, and Bolo opens at its button.
+            testCalculation.mealPicked()
+            focusCalculationUntil = android.os.SystemClock.uptimeMillis() + FOCUS_CALCULATION_MS
+            open(Destination.BOLUS)
+        }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
         }.render(kind)
+    }
+
+    /** ADR 0044: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
+    private fun renderFoods() {
+        FoodCatalogScreen(this, findViewById(R.id.screen_content), foods) { carbs ->
+            testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,
+                carbs = carbs, fat = "", protein = "", fiber = ""))
+            open(Destination.BOLUS)
+        }.render()
     }
 
     private fun renderProfile() {
@@ -513,7 +538,12 @@ class MainActivity : ComponentActivity() {
         testCalculation.preselect(
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT,
-            (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state?.trackingSinceEpochMs != null)
+            (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state?.trackingSinceEpochMs != null,
+            when (meals.selection) {
+                null -> null
+                org.bolusai.meals.MealSelection.Missing -> false
+                else -> true
+            })
         testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
             dexcomReading.state, testCalculation.form, doseHistory.state))
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
@@ -563,7 +593,7 @@ class MainActivity : ComponentActivity() {
                 }.show()
         }
         val zone = java.time.ZoneId.systemDefault()
-        MealLogScreen(this, findViewById(R.id.screen_content), mealLog, zone,
+        MealLogScreen(this, findViewById(R.id.screen_content), mealLog, zone, folds = testCalculation.folds, open = false,
             start = { confirmed(MealLogText.START_QUESTION, { mealLog.log.startTracking(it) }) },
             note = {
                 val note = MealLogText.note(mealLog.typedCarbs, mealLog.typedFiber, mealLog.typedFat, mealLog.typedProtein)
@@ -677,6 +707,7 @@ class MainActivity : ComponentActivity() {
         val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
             .joinToString("\n").ifEmpty { null }
         DoseHistoryScreen(this, findViewById(R.id.screen_content), doseHistory, zone, total, totalNote,
+            folds = testCalculation.folds, open = BolusLayout.dosesOpen(total != null),
             start = { confirmed(DoseHistoryText.START_QUESTION, { doseHistory.log.startTracking(it) }) },
             note = { typed ->
                 when (val parsed = DecimalInputs.parse(typed)) {
@@ -804,7 +835,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderSelection() {
-        MealSelectionScreen(this, findViewById(R.id.screen_content), meals) { record ->
+        MealSelectionScreen(this, findViewById(R.id.screen_content), meals, testCalculation.folds) { record ->
             val edit = {
                 meals.edit(record)
                 open(if (record.kind == MealKind.DISH) Destination.FAVORITES else Destination.MEALS)
@@ -871,9 +902,37 @@ class MainActivity : ComponentActivity() {
                 render()
             }
         }
+        if (destination != Destination.BOLUS) focusCalculationUntil = 0L
+        val focus = android.os.SystemClock.uptimeMillis() < focusCalculationUntil &&
+            meals.selection is org.bolusai.meals.MealSelection.Reviewed
         findViewById<ScrollView>(R.id.screen_scroll).apply {
-            post { scrollTo(0, scrollPositions[destination.route] ?: 0) }
+            if (focus) doOnPreDraw { if (navigation.current == Destination.BOLUS) scrollToCalculation(this) }
+            else post { scrollTo(0, scrollPositions[destination.route] ?: 0) }
         }
+    }
+
+    /**
+     * After «Usar en el bolo»: shows the chosen meal and «Calcular bolo» together when they fit, otherwise the button.
+     * Scrolling only; nothing is calculated.
+     */
+    private fun scrollToCalculation(scroll: ScrollView) {
+        val content = findViewById<LinearLayout>(R.id.screen_content)
+        val button = content.findViewWithTag<View>("test_calc:run") ?: return
+        val meal = content.findViewWithTag<View>("selection:card") ?: button
+        fun top(view: View): Int {
+            var y = 0
+            var current: View? = view
+            while (current != null && current !== scroll) {
+                y += current.top
+                current = current.parent as? View
+            }
+            return y
+        }
+        val margin = (16 * resources.displayMetrics.density).toInt()
+        val buttonBottom = top(button) + button.height + margin
+        val mealTop = (top(meal) - margin).coerceAtLeast(0)
+        scroll.scrollTo(0, if (buttonBottom - mealTop <= scroll.height) mealTop else buttonBottom - scroll.height)
+        scrollPositions[Destination.BOLUS.route] = scroll.scrollY
     }
 
     internal companion object {
@@ -946,6 +1005,9 @@ class MainActivity : ComponentActivity() {
 
         /** Longest draft identity a notice may ask to open; a technical bound, far above any real one. */
         private const val MAX_DRAFT_ID = 200
+
+        /** How long a meal just used in Bolo keeps «Calcular bolo» in view; technical, not clinical. */
+        private const val FOCUS_CALCULATION_MS = 2_000L
 
         /** Wall clock of the presentation and the test calculation; injectable for deterministic tests. */
         var clock: () -> Long = { System.currentTimeMillis() }

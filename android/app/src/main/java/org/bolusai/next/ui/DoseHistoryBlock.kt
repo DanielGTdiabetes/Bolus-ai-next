@@ -124,6 +124,10 @@ internal class DoseHistoryScreen(
     private val note: (String) -> Unit,
     private val registerTotal: (String) -> Unit,
     private val void: (DoseEvent.Dose) -> Unit,
+    /** Folded sections of Bolo, or null to draw a plain card. */
+    private val folds: MutableMap<String, Boolean>? = null,
+    /** Whether the section starts open while the user has not folded or unfolded it. */
+    private val open: Boolean = true,
 ) {
     private val kit = FormKit(context)
     private lateinit var box: LinearLayout
@@ -136,7 +140,9 @@ internal class DoseHistoryScreen(
     private fun button(text: String, tag: String, run: () -> Unit) = kit.views.secondary(box, text, tag, true, run)
 
     fun render() {
-        box = kit.card(content, DoseHistoryText.TITLE, "doses:card")
+        // In Bolo the section folds (owner request 2026-12-04); [folds] keeps what the user chose while it repaints.
+        box = folds?.let { kept -> kit.fold(content, DoseHistoryText.TITLE, null, BolusLayout.DOSES, kept[BolusLayout.DOSES] ?: open) {
+            kept[BolusLayout.DOSES] = it } } ?: kit.card(content, DoseHistoryText.TITLE, "doses:card")
         kit.views.help(box, DoseHistoryText.BANNER, "doses:banner")
         model.rejection?.let { label(DoseHistoryText.rejected(it), "doses:rejected", ink = R.color.error_text) }
         when (val read = model.state) {

@@ -63,14 +63,27 @@ internal class TestCalculationModel : ViewModel() {
     /** Whether the user picked the glucose or the IOB source; from then on Bolo no longer preselects it (ADR 0039). */
     private var glucoseChosen = false
     private var iobChosen = false
+    /** Whether the user picked where the carbohydrates come from; until then Bolo follows the chosen meal. */
+    private var carbsChosen = false
+    /**
+     * Sections of Bolo the user folded or unfolded, by tag; kept while the screen repaints, not saved. A section the
+     * user has not touched follows [BolusLayout]'s default for the current form.
+     */
+    val folds = mutableMapOf<String, Boolean>()
 
     /**
      * ADR 0039: until the user picks a source or types a manual value, Bolo starts from the Dexcom reading when there is
      * a current one and from the dose ledger when it is started, as bolus_ai takes both by itself. It only preselects a
      * choice: nothing is calculated here and a source that cannot answer still says so.
      */
-    fun preselect(dexcomCurrent: Boolean, ledgerStarted: Boolean) {
+    fun preselect(dexcomCurrent: Boolean, ledgerStarted: Boolean, mealSelected: Boolean? = null) {
         var next = form
+        // A chosen meal is what Bolo calculates from, as bolus_ai takes the meal it is given; the user's own pick of a
+        // source always wins. [mealSelected] is null while the selection is being read: nothing changes then. A
+        // selection that could not be read counts as chosen, so the calculation names it instead of using no meal.
+        if (!carbsChosen && mealSelected != null) {
+            next = next.copy(carbsChoice = if (mealSelected) CarbsChoice.MEAL_SELECTION else CarbsChoice.MANUAL)
+        }
         if (!glucoseChosen && form.glucoseMgDl.isBlank()) {
             next = next.copy(glucoseChoice = if (dexcomCurrent) GlucoseChoice.DEXCOM else GlucoseChoice.MANUAL)
         }
@@ -80,7 +93,18 @@ internal class TestCalculationModel : ViewModel() {
         apply(next)
     }
 
+    /**
+     * The user has just used a meal or a dish in Bolo («Usar en el bolo»): from now on the carbohydrates come from that
+     * meal, and the hand-typed section folds. Typed amounts stay in the form; the user can switch back to them.
+     */
+    fun mealPicked() {
+        carbsChosen = false
+        folds.remove(BolusLayout.CARBS)
+        apply(form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION))
+    }
+
     fun update(next: TestCalculationForm) {
+        if (next.carbsChoice != form.carbsChoice) carbsChosen = true
         if (next.glucoseChoice != form.glucoseChoice) glucoseChosen = true
         if (next.iobChoice != form.iobChoice) iobChosen = true
         apply(next)
@@ -308,17 +332,26 @@ internal class TestCalculationScreen(
         }
     }
 
+    private lateinit var inputs: LinearLayout
+
+    private fun fold(title: String, summary: String?, tag: String, default: Boolean): LinearLayout =
+        kit.foldRow(inputs, title, summary, tag, model.folds[tag] ?: default) { model.folds[tag] = it }
+
     /**
-     * The calculation form as cards, one per input, and the result under the button. Presentation only: every tag,
-     * choice and field is the one the model and the tests know.
+     * The calculation form as folding cards, one per input, each with what is chosen now in its header, and the
+     * button and the result under them. A card the current flow does not need starts folded ([BolusLayout]), so the
+     * button stays close to the meal. Presentation only: every tag, choice and field is the one the model and the
+     * tests know, and a folded card keeps its fields.
      */
     fun render() {
         kit.views.title(content, s(R.string.test_calc_title), size = 20f)
-        kit.views.help(content, s(R.string.test_calc_unknown_help))
         val form = model.form
         val result = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        // Every input of the calculation as one row of a single card; only what needs typing starts open.
+        inputs = kit.group(content, "test_calc:inputs")
 
-        val meal = kit.card(content, s(R.string.test_calc_carbs_source), "test_calc:card:meal")
+        val meal = fold(s(R.string.test_calc_carbs_source), BolusLayout.carbsSummary(form), BolusLayout.CARBS,
+            BolusLayout.carbsOpen(form))
         kit.choices(meal, listOf(
             option(s(R.string.test_calc_carbs_manual), "test_calc:carbs:manual", form.carbsChoice == CarbsChoice.MANUAL) {
                 model.form.copy(carbsChoice = CarbsChoice.MANUAL)
@@ -328,6 +361,7 @@ internal class TestCalculationScreen(
                 model.form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)
             }))
         if (form.carbsChoice == CarbsChoice.MANUAL) {
+            kit.views.help(meal, s(R.string.test_calc_unknown_help), "test_calc:blank_help")
             val first = kit.columns(meal)
             field(kit.cell(first), R.string.test_calc_carbs, "test_calc:carbs", form.carbs, result) { model.form.copy(carbs = it) }
             field(kit.cell(first), R.string.test_calc_fiber, "test_calc:fiber", form.fiber, result) { model.form.copy(fiber = it) }
@@ -346,7 +380,8 @@ internal class TestCalculationScreen(
                 model.form.copy(warsawStrategy = WarsawStrategy.NORMAL)
             }))
 
-        val glucose = kit.card(content, s(R.string.test_calc_glucose_source), "test_calc:card:glucose")
+        val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form), BolusLayout.GLUCOSE,
+            BolusLayout.glucoseOpen(form))
         kit.choices(glucose, listOf(
             option(s(R.string.test_calc_glucose_manual), "test_calc:glucose:manual", form.glucoseChoice == GlucoseChoice.MANUAL) {
                 model.form.copy(glucoseChoice = GlucoseChoice.MANUAL)
@@ -361,7 +396,7 @@ internal class TestCalculationScreen(
             }
         }
 
-        val iob = kit.card(content, "Insulina activa (IOB)", "test_calc:card:iob")
+        val iob = fold("Insulina activa (IOB)", BolusLayout.iobSummary(form), BolusLayout.IOB, BolusLayout.iobOpen(form))
         kit.choices(iob, listOf(
             option("A mano", "test_calc:iob:manual", form.iobChoice == IobChoice.MANUAL) { model.form.copy(iobChoice = IobChoice.MANUAL) },
             option("Del registro", "test_calc:iob:history", form.iobChoice == IobChoice.DOSE_HISTORY) {
@@ -374,7 +409,8 @@ internal class TestCalculationScreen(
                 "la insulina, el IOB se bloquea: nunca se toma como 0.", "test_calc:iob:history_note")
         }
 
-        val exercise = kit.card(content, "Ejercicio", "test_calc:card:exercise")
+        val exercise = fold("Ejercicio", BolusLayout.exerciseSummary(form), BolusLayout.EXERCISE,
+            BolusLayout.exerciseOpen(form))
         kit.choices(exercise, listOf(
             option("Sin ejercicio", "test_calc:exercise:none", !form.exercisePlanned) { model.form.copy(exercisePlanned = false) },
             option("Previsto", "test_calc:exercise:planned", form.exercisePlanned) { model.form.copy(exercisePlanned = true) }))
@@ -391,13 +427,14 @@ internal class TestCalculationScreen(
         }
 
         // ADR 0038: delivery is a declaration of the user; what Bolo preselects is shown as the selected choice.
-        val deliveryCard = kit.card(content, DualText.CHOICE_TITLE, "test_calc:card:delivery")
+        val deliveryCard = fold(DualText.CHOICE_TITLE, if (dual) DualText.CHOICE_DUAL else DualText.CHOICE_SINGLE,
+            BolusLayout.DELIVERY, false)
         kit.choices(deliveryCard, listOf(
             option(DualText.CHOICE_SINGLE, "test_calc:dual:off", !dual) { model.form.copy(dual = false) },
             option(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) { model.form.copy(dual = true) }))
         kit.views.help(deliveryCard, DualText.CHOICE_HELP)
 
-        val limits = kit.card(content, s(R.string.test_calc_limits), "test_calc:card:limits")
+        val limits = fold(s(R.string.test_calc_limits), null, BolusLayout.LIMITS, false)
         kit.views.help(limits, TestCalculationText.limits(profile), "test_calc:limits")
 
         kit.views.primary(content, s(R.string.test_calc_run), "test_calc:run", true) { calculate() }
