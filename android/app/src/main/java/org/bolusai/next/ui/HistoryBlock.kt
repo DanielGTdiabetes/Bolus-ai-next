@@ -57,6 +57,7 @@ internal object HistoryText {
         "dosis y cada comida anotada aparece aquí."
     const val DOSES_NOT_STARTED = "Registro de dosis sin empezar"
     const val MEALS_NOT_STARTED = "Registro de comidas sin empezar"
+    const val DAY_NOT_TRACKED = "dosis sin registrar ese día"
     const val OPEN_BOLUS = "Abrir Bolo"
     const val EMPTY = "Sin dosis ni comidas anotadas"
     const val MORE = "Ver más antiguas"
@@ -219,10 +220,18 @@ internal object HistoryText {
             // Day totals count every active dose and meal of the day, also those beyond the page.
             val activeDoses = read.state.doses.groupBy { date(it.takenAtEpochMs) }
             val activeMeals = mealState?.meals.orEmpty().groupBy { date(it.takenAtEpochMs) }
-            val days = all.take(limit).groupBy { date(it.atEpochMs) }.map { (date, entries) ->
+            // A day the dose log did not cover has no dose total: never "0 dosis", which would claim none were taken.
+            fun doses(date: LocalDate): String {
+                val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
+                val end = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                if (since == null || since >= end) return DAY_NOT_TRACKED
                 val counted = activeDoses[date].orEmpty()
+                val partial = if (since > start) " desde las ${CLOCK.format(Instant.ofEpochMilli(since).atZone(zone))}" else ""
+                return "${counted.size} dosis · ${total(counted)} U$partial"
+            }
+            val days = all.take(limit).groupBy { date(it.atEpochMs) }.map { (date, entries) ->
                 val eaten = activeMeals[date]
-                HistoryDay("${day(date, today)} · ${counted.size} dosis · ${total(counted)} U" +
+                HistoryDay("${day(date, today)} · ${doses(date)}" +
                     (eaten?.let { " · ${carbs(it)} g HC" } ?: ""), entries.map { item ->
                     HistoryEntry(item.eventId, "${CLOCK.format(Instant.ofEpochMilli(item.atEpochMs).atZone(zone))} · ${item.text}",
                         item.voided, item.calculation, item.kind, !item.voided)

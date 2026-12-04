@@ -318,6 +318,22 @@ class ActivitySummaryTest {
         assertEquals("24 g", home().cob.value)
     }
 
+    /** Regression: a day before the dose log started showed "0 dosis · 0 U", claiming no doses were taken. */
+    @Test fun aDayTheDoseLogDidNotCoverHasNoDoseTotal() {
+        now = at - 3 * day
+        mealLog.startTracking("t1")
+        now = at - 2 * day
+        mealLog.noteMeal("m1", MealNote("40"))
+        now = at - 150 * 60_000
+        log.startTracking("t2")
+        now = at - hour
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        mealLog.noteMeal("m2", MealNote("30"))
+
+        assertEquals(listOf("Hoy · 1 dosis · 2 U desde las 08:00 · 30 g HC",
+            "10/10/2026 · dosis sin registrar ese día · 40 g HC"), loaded().days.map { it.header })
+    }
+
     private fun lane(doses: LedgerRead? = log.read(), meals: MealLogRead? = mealStore.read()): ActivityLaneData =
         ActivityLaneBlock.view(CandidateActivityLane.calculate(TestCalculation.iobRequest(at, profile(), doses),
             MealActivity.cobRequest(at, meals)), doses, meals, zone)
