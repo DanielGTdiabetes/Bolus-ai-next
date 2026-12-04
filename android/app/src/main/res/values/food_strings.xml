@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Base de alimentos (ADR 0041): bolus_ai's catalog, local and offline. -->
+    <!-- Base de alimentos (ADR 0044): bolus_ai's catalog, local and offline. -->
     <string name="foods_ration_help">1 ración = 10 g de HC. Toca un alimento para poner los gramos.</string>
     <string name="foods_search_hint">Buscar alimento (arroz, pan, leche…)</string>
     <string name="foods_all">Todos</string>

@@ -143,7 +143,7 @@ class NavigationDeviceTest {
             }
             // ADR 0024 and 0034: the only editable fields of the navigation shell are the test calculation inputs of Bolo,
             // the settings form of Settings → Cálculo, the meal forms of Mis platos and Comidas and the search and grams
-            // of Base de alimentos (ADR 0041).
+            // of Base de alimentos (ADR 0044).
             val fields = views(root).filter { it is android.widget.EditText }
             assertTrue(fields.all {
                 val tag = it.tag?.toString().orEmpty()

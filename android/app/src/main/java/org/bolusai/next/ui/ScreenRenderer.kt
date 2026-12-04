@@ -42,7 +42,7 @@ internal class ScreenRenderer(
     private val renderHistory: (() -> Unit)? = null,
     /** ADR 0038: the pending second dose of a dual plan in Inicio, composed elsewhere; draws nothing without one. */
     private val renderSecondDose: (() -> Unit)? = null,
-    /** ADR 0041: «Base de alimentos», composed elsewhere. */
+    /** ADR 0044: «Base de alimentos», composed elsewhere. */
     private val renderFoods: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
@@ -184,7 +184,7 @@ internal class ScreenRenderer(
             Destination.HISTORY -> renderHistory?.invoke() ?: info(R.string.history_pending, R.string.history_detail)
             Destination.FAVORITES -> renderMeals?.invoke(MealKind.DISH)
                 ?: info(R.string.favorites, R.string.favorites_detail)
-            // ADR 0041: bolus_ai's food catalog, composed elsewhere.
+            // ADR 0044: bolus_ai's food catalog, composed elsewhere.
             Destination.FOODS -> renderFoods?.invoke() ?: info(R.string.foods, R.string.foods_detail)
             // ADR 0040: the readings with their doses and meals, and what is still to act. No future glucose is drawn.
             Destination.FORECAST -> {

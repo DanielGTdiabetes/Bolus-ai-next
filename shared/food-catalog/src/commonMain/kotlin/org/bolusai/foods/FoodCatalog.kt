@@ -3,7 +3,7 @@ package org.bolusai.foods
 import kotlin.math.floor
 
 /**
- * One food of bolus_ai's catalog (ADR 0041), as bolus_ai ships it: carbohydrate grams per 100 g, glycemic index and
+ * One food of bolus_ai's catalog (ADR 0044), as bolus_ai ships it: carbohydrate grams per 100 g, glycemic index and
  * habitual measure. An absent index or measure stays absent; nothing here is estimated or completed.
  */
 data class Food(
@@ -50,7 +50,7 @@ sealed interface GramsInput {
 
 /**
  * Portion arithmetic of bolus_ai's FoodDatabasePage (`handleAddToCart`, `handleCheckout`, `raciones_calculadas`) at the
- * audited SHA, kept as a traced candidate rule (ADR 0041). Carbohydrates are handled in tenths of a gram so that the
+ * audited SHA, kept as a traced candidate rule (ADR 0044). Carbohydrates are handled in tenths of a gram so that the
  * total is the sum of the items exactly as shown.
  */
 object FoodPortions {

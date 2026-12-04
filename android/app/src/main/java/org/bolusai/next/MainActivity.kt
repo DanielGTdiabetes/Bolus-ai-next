@@ -410,7 +410,7 @@ class MainActivity : ComponentActivity() {
         }.render(kind)
     }
 
-    /** ADR 0041: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
+    /** ADR 0044: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
     private fun renderFoods() {
         FoodCatalogScreen(this, findViewById(R.id.screen_content), foods) { carbs ->
             testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,

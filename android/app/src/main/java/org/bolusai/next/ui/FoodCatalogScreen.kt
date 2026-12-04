@@ -22,7 +22,7 @@ import org.bolusai.foods.GramsInput
 import org.bolusai.next.R
 
 /**
- * State of «Base de alimentos» (ADR 0041): search, category, the food open for grams and the plate. Memory only, as
+ * State of «Base de alimentos» (ADR 0044): search, category, the food open for grams and the plate. Memory only, as
  * bolus_ai's page: nothing is saved, and the plate only fills Bolo's manual carbohydrates.
  */
 internal class FoodCatalogModel : ViewModel() {
@@ -35,7 +35,7 @@ internal class FoodCatalogModel : ViewModel() {
 }
 
 /**
- * bolus_ai's food database as a local, offline screen (ADR 0041): search and categories, grams of a food to its
+ * bolus_ai's food database as a local, offline screen (ADR 0044): search and categories, grams of a food to its
  * carbohydrates and raciones, and a plate whose total goes to Bolo as the manual carbohydrates. Fat, protein and fiber
  * of the catalog are not known, so Bolo's manual fields for them are left blank, as bolus_ai leaves them.
  */

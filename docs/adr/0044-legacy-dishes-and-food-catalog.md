@@ -1,4 +1,4 @@
-# ADR 0041: platos de bolus_ai y base de alimentos en Next
+# ADR 0044: platos de bolus_ai y base de alimentos en Next
 
 - Estado: **aceptado e implementado el 2026-12-04**
 - Fecha: 2026-12-04

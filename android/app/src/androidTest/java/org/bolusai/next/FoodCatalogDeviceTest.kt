@@ -17,7 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * ADR 0041: «Base de alimentos», on isolated in-memory databases. Nothing reads or writes the app's own meal or
+ * ADR 0044: «Base de alimentos», on isolated in-memory databases. Nothing reads or writes the app's own meal or
  * profile databases.
  */
 @RunWith(AndroidJUnit4::class)

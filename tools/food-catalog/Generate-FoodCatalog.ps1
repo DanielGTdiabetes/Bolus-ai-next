@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Regenerates shared/food-catalog/.../FoodCatalogData.kt from bolus_ai's frontend/src/lib/foodData.json (ADR 0041).
+  Regenerates shared/food-catalog/.../FoodCatalogData.kt from bolus_ai's frontend/src/lib/foodData.json (ADR 0044).
 
 .DESCRIPTION
   Reads the catalog at an exact bolus_ai commit of a local read-only clone (git show, nothing is checked out or run) and
