@@ -41,6 +41,7 @@ dependencies {
     }
     implementation(project(":shared:bolus-engine"))
     implementation(project(":shared:meal-drafts"))
+    implementation(project(":shared:food-catalog"))
     implementation(project(":shared:clinical-profile"))
     // ADR 0016: only the profile screen model uses the translator; verify.ps1 limits it to those files.
     implementation(project(":shared:profile-unavailability"))
