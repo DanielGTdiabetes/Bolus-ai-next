@@ -74,18 +74,26 @@ object MealFoods {
     /**
      * Reads the food form. The name is required; an empty amount is unknown and an amount that is not a plain
      * non-negative decimal is rejected, so the form says which field to correct. Amounts are kept in canonical form.
+     *
+     * An amount left exactly as [original] stores it is kept as it is: a MyFitnessPal value such as `12.125` is exact
+     * there, but typed it would be ambiguous in Spanish notation, so only a typed amount goes through the reader.
      */
-    fun read(name: String, quantity: String, carbs: String, fat: String, protein: String, fiber: String): MealFoodInput {
+    fun read(name: String, quantity: String, carbs: String, fat: String, protein: String, fiber: String,
+             original: MealFood? = null): MealFoodInput {
         val problems = mutableListOf<MealFoodProblem>()
         if (name.isBlank()) problems += MealFoodProblem.NAME_MISSING
-        fun amount(text: String, problem: MealFoodProblem): DraftField = when (val parsed = DecimalInputs.parse(text)) {
-            DecimalInput.Blank -> DraftField.Missing
-            is DecimalInput.Valid -> DraftField.Entered(parsed.value.text)
-            is DecimalInput.Invalid -> { problems += problem; DraftField.Missing }
-        }
+        fun amount(text: String, problem: MealFoodProblem, stored: DraftField?): DraftField =
+            if (stored is DraftField.Entered && text == stored.text) stored
+            else when (val parsed = DecimalInputs.parse(text)) {
+                DecimalInput.Blank -> DraftField.Missing
+                is DecimalInput.Valid -> DraftField.Entered(parsed.value.text)
+                is DecimalInput.Invalid -> { problems += problem; DraftField.Missing }
+            }
         val values = listOf(
-            amount(carbs, MealFoodProblem.CARBS_INVALID), amount(fat, MealFoodProblem.FAT_INVALID),
-            amount(protein, MealFoodProblem.PROTEIN_INVALID), amount(fiber, MealFoodProblem.FIBER_INVALID))
+            amount(carbs, MealFoodProblem.CARBS_INVALID, original?.carbs),
+            amount(fat, MealFoodProblem.FAT_INVALID, original?.fat),
+            amount(protein, MealFoodProblem.PROTEIN_INVALID, original?.protein),
+            amount(fiber, MealFoodProblem.FIBER_INVALID, original?.fiber))
         if (problems.isNotEmpty()) return MealFoodInput.Invalid(problems)
         return MealFoodInput.Valid(MealFood(draftField(name.trim()), draftField(quantity.trim()),
             values[0], values[1], values[2], values[3]))

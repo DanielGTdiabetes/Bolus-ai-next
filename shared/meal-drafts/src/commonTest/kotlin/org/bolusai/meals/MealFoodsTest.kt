@@ -56,6 +56,16 @@ class MealFoodsTest {
             MealFoodProblem.PROTEIN_INVALID), input.problems)
     }
 
+    @Test fun anImportedAmountLeftUntouchedIsKeptButTheSameTextTypedIsAmbiguous() {
+        val imported = food("Arroz", "12.125", "1.5", quantity = "100 g")
+        val kept = assertIs<MealFoodInput.Valid>(MealFoods.read("Arroz", "150 g", "12.125", "1.5", "", "", imported))
+        assertEquals(imported.copy(quantity = draftField("150 g")), kept.food)
+        val typed = assertIs<MealFoodInput.Invalid>(MealFoods.read("Arroz", "", "12.125", "", "", ""))
+        assertEquals(listOf(MealFoodProblem.CARBS_INVALID), typed.problems)
+        val changed = assertIs<MealFoodInput.Invalid>(MealFoods.read("Arroz", "", "13.125", "", "", "", imported))
+        assertEquals(listOf(MealFoodProblem.CARBS_INVALID), changed.problems)
+    }
+
     @Test fun storageTextRoundTripsEveryCharacter() {
         val foods = listOf(food("Tab\there\\ and\nline\rx", "12.5", quantity = "1 \\t"), food("b"))
         val text = MealFoods.encode(foods)

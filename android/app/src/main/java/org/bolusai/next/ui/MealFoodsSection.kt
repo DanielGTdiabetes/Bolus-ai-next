@@ -119,7 +119,7 @@ internal class MealFoodsSection(
             // Set here so an invalid field keeps the dialog open with its reason.
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 when (val input = MealFoods.read(name.text.toString(), quantity.text.toString(), carbs.text.toString(),
-                    fat.text.toString(), protein.text.toString(), fiber.text.toString())) {
+                    fat.text.toString(), protein.text.toString(), fiber.text.toString(), food)) {
                     is MealFoodInput.Invalid -> {
                         problem.text = input.problems.joinToString("\n") { problemText(it) }
                         problem.isVisible = true
