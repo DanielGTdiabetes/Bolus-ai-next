@@ -1,0 +1,232 @@
+package org.bolusai.next
+
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.View
+import android.widget.EditText
+import android.widget.TextView
+import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.bolusai.basal.BasalEvent
+import org.bolusai.basal.BasalLogRead
+import org.bolusai.dexcomg7.GlucoseChartGap
+import org.bolusai.dexcomg7.GlucoseChartPoint
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.dexcomg7.NoReadingCause
+import org.bolusai.dexcomg7.PresentGlucoseChart
+import org.bolusai.next.basal.SqliteBasalLog
+import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.ui.BasalEditing
+import org.bolusai.next.ui.BasalText
+import org.bolusai.next.ui.HistoryEditing
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.UUID
+
+/**
+ * ADR 0046 on the device: Basal notes a dose with one «Guardar», lists, corrects and voids it, and draws the last 24 h
+ * of injected synthetic readings. The app's own basal log and Dexcom log are never opened.
+ */
+@RunWith(AndroidJUnit4::class)
+class BasalDeviceTest {
+    /** 2026-10-12 08:30 UTC; every expected text is composed in the zone of the device. */
+    private val at = 1_791_793_800_000L
+    private val writer = "test/synthetic"
+    private val zone = java.time.ZoneId.systemDefault()
+    @Volatile private var seeded: List<BasalEvent> = emptyList()
+    /** The one in-memory log of a test, shared by every model the activity builds. */
+    private var store: SqliteBasalLog? = null
+
+    @Before fun isolate() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
+        MainActivity.profileRepositoryFactory = { SqliteClinicalProfileRepository(it, null) }
+        MainActivity.dexcomPresentationReader = { LatestReadingPresentation.NoReading(NoReadingCause.NO_READING_RECORDED, null) }
+        MainActivity.basalLogFactory = {
+            store ?: SqliteBasalLog(context, null).also { log -> seeded.forEach { log.append(it) }; store = log }
+        }
+        MainActivity.clock = { at }
+    }
+
+    @After fun clear() {
+        MainActivity.mealRepositoryFactory = null
+        MainActivity.profileRepositoryFactory = null
+        MainActivity.dexcomPresentationReader = null
+        MainActivity.dexcomChartReader = null
+        MainActivity.basalLogFactory = null
+        MainActivity.basalEventIds = { UUID.randomUUID().toString() }
+        MainActivity.clock = { System.currentTimeMillis() }
+    }
+
+    private fun view(activity: MainActivity, tag: String): View? =
+        activity.findViewById<View>(R.id.app_shell).findViewWithTag(tag)
+
+    private fun text(activity: MainActivity, tag: String): String? = (view(activity, tag) as? TextView)?.text?.toString()
+
+    private fun await(scenario: ActivityScenario<MainActivity>, what: String, check: (MainActivity) -> Boolean) {
+        val until = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < until) {
+            var done = false
+            scenario.onActivity { done = check(it) }
+            if (done) return
+            SystemClock.sleep(25)
+        }
+        fail("Missing basal state: $what")
+    }
+
+    private fun click(scenario: ActivityScenario<MainActivity>, tag: String) {
+        await(scenario, tag) { view(it, tag) != null }
+        scenario.onActivity { assertTrue(requireNotNull(view(it, tag)).performClick()) }
+    }
+
+    private fun type(scenario: ActivityScenario<MainActivity>, tag: String, value: String) {
+        await(scenario, tag) { view(it, tag) != null }
+        scenario.onActivity { (requireNotNull(view(it, tag)) as EditText).setText(value) }
+    }
+
+    private fun openBasal(scenario: ActivityScenario<MainActivity>) {
+        click(scenario, "tab:/notifications")
+        click(scenario, "link:/basal")
+        await(scenario, "Basal") { view(it, "basal:form") != null && view(it, "basal:latest") != null }
+    }
+
+    /** Presses a button of the platform dialog through the accessibility tree once its question is on screen. */
+    private fun answerDialog(question: String, label: String) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val limit = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < limit) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            if (root != null && root.findAccessibilityNodeInfosByText(question.take(20)).isNotEmpty()) {
+                val target = root.findAccessibilityNodeInfosByText(label)
+                    .firstOrNull { it.isClickable && it.text?.toString().equals(label, ignoreCase = true) }
+                if (target != null) {
+                    assertTrue(target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+                    instrumentation.waitForIdleSync()
+                    return
+                }
+            }
+            SystemClock.sleep(25)
+        }
+        fail("Dialog '$question' not shown")
+    }
+
+    private fun stored() = (requireNotNull(store).read() as BasalLogRead.Available).state
+
+    @Test fun aDoseIsNotedCorrectedAndVoidedFromItsForm() {
+        // One id per intent: the first form, the form after saving, the correction of n1, the form of c1, the void.
+        val ids = ArrayDeque(listOf("n1", "n2", "c1", "e2", "v1"))
+        MainActivity.basalEventIds = { ids.removeFirst() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            scenario.onActivity { activity ->
+                assertEquals(BasalText.EMPTY, text(activity, "basal:latest"))
+                assertEquals(HistoryEditing.whenText(at, zone), (view(activity, "basal:form:when") as EditText).text.toString())
+                assertEquals("", (view(activity, "basal:form:units") as EditText).text.toString())
+                // No blocked notice remains on the screen.
+                assertNull(view(activity, "blocked:basal"))
+            }
+            // Blank units store nothing and say why.
+            click(scenario, "basal:form:save")
+            await(scenario, "units rejected") { text(it, "basal:form:rejected") == BasalText.rejected(BasalEditing.UNITS_INVALID) }
+            assertTrue(stored().doses.isEmpty())
+            type(scenario, "basal:form:units", "18,5")
+            val yesterday = java.time.Instant.ofEpochMilli(at).atZone(zone).toLocalDate().minusDays(1)
+            val typed = HistoryEditing.dayText(yesterday) + " 22:15"
+            type(scenario, "basal:form:when", typed)
+            click(scenario, "basal:form:save")
+            await(scenario, "saved dose") { view(it, "basal:entry:n1") != null }
+            scenario.onActivity { activity ->
+                assertEquals(BasalText.SAVED, text(activity, "basal:form:saved"))
+                assertEquals("Última basal: 18,5 U · $typed", text(activity, "basal:latest"))
+                assertEquals("Ayer · 18,5 U", text(activity, "basal:day:0"))
+                assertEquals("22:15 · 18,5 U", text(activity, "basal:entry:n1"))
+                // A new form for the next dose: empty units, the instant of now.
+                assertEquals("", (view(activity, "basal:form:units") as EditText).text.toString())
+            }
+            assertEquals(yesterday.toString(), stored().doses.single().effectiveDate)
+            assertEquals("18.5", stored().doses.single().unitsText)
+
+            click(scenario, "basal:edit:n1")
+            type(scenario, "basal:edit_form:units", "17")
+            click(scenario, "basal:edit_form:save")
+            await(scenario, "corrected dose") { view(it, "basal:entry:c1") != null }
+            scenario.onActivity { activity ->
+                assertEquals("22:15 · 17 U · ${BasalText.CORRECTED}", text(activity, "basal:entry:c1"))
+                assertNull(view(activity, "basal:entry:n1"))
+            }
+            assertEquals(listOf("n1"), stored().replaced.map { it.eventId })
+
+            click(scenario, "basal:edit:c1")
+            click(scenario, "basal:edit_form:void")
+            answerDialog(BasalText.voidQuestion(stored().doses.single(), zone), BasalText.CONFIRM)
+            await(scenario, "voided dose") { text(it, "basal:entry:c1")?.endsWith(BasalText.VOIDED) == true }
+            scenario.onActivity { activity ->
+                assertEquals(BasalText.EMPTY, text(activity, "basal:latest"))
+                assertEquals("Ayer · 0 U", text(activity, "basal:day:0"))
+                assertNull(view(activity, "basal:edit:c1"))
+            }
+            assertEquals(listOf("c1"), stored().voided.map { it.eventId })
+        }
+    }
+
+    @Test fun theChartDrawsTheLastTwentyFourHoursWithoutTargetLines() {
+        val from = at - PresentGlucoseChart.BASAL_WINDOW_MS
+        val asked = mutableListOf<Long>()
+        MainActivity.dexcomChartReader = { now ->
+            asked += now
+            GlucoseChartPresentation.Series(from, at, listOf(GlucoseChartPoint(at - 20 * 3_600_000L, 98),
+                GlucoseChartPoint(at - 300_000L, 151)), listOf(GlucoseChartGap(at - 20 * 3_600_000L, at - 300_000L)), 0)
+        }
+        val seed = BasalEvent.Dose("s1", at - 3_600_000L, writer, "16", at - 3_600_000L,
+            java.time.Instant.ofEpochMilli(at - 3_600_000L).atZone(zone).toLocalDate().toString())
+        seeded = listOf(seed)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            await(scenario, "laid out plot") { activity -> view(activity, "glucose_chart_plot")?.let { it.width > 0 } == true }
+            scenario.onActivity { activity ->
+                assertEquals(activity.getString(R.string.glucose_chart_title, 24),
+                    (requireNotNull(view(activity, "glucose_chart")) as android.widget.LinearLayout)
+                        .getChildAt(0).let { (it as TextView).text.toString() })
+                val plot = requireNotNull(view(activity, "glucose_chart_plot"))
+                val bitmap = createBitmap(plot.width, plot.height)
+                plot.draw(Canvas(bitmap))
+                val pixels = IntArray(plot.width * plot.height).also {
+                    bitmap.getPixels(it, 0, plot.width, 0, 0, plot.width, plot.height)
+                }
+                assertTrue(pixels.any { it != 0 })
+                assertEquals(BasalText.latest(seed, zone), text(activity, "basal:latest"))
+                // The chart sits between the form and the history, as in bolus_ai.
+                val content = activity.findViewById<android.widget.LinearLayout>(R.id.screen_content)
+                val form = content.indexOfChild(requireNotNull(view(activity, "basal:form")))
+                val chart = content.indexOfChild(requireNotNull(view(activity, "glucose_chart")))
+                val history = content.indexOfChild(requireNotNull(view(activity, "basal:history")))
+                assertTrue(form < chart && chart < history)
+            }
+        }
+        assertTrue(asked.isNotEmpty())
+    }
+
+    @Test fun withoutAnInjectedLogBasalIsUnknownNotEmpty() {
+        MainActivity.basalLogFactory = null
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click(scenario, "tab:/notifications")
+            click(scenario, "link:/basal")
+            await(scenario, "unavailable log") { view(it, "basal:state") != null }
+            scenario.onActivity { activity ->
+                assertEquals(BasalText.unavailable("basal_log.unavailable_in_instrumentation"), text(activity, "basal:state"))
+                // The chart says why it has nothing: the real Dexcom log is denied during instrumentation.
+                assertNull(view(activity, "glucose_chart_plot"))
+            }
+        }
+    }
+}

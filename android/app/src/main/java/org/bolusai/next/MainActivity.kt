@@ -76,6 +76,20 @@ import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.next.application.CalculationAudit
 import org.bolusai.next.application.IobChoice
+import org.bolusai.basal.BasalClock
+import org.bolusai.basal.BasalDoseLog
+import org.bolusai.basal.BasalAppendOutcome
+import org.bolusai.dexcomg7.PresentGlucoseChart
+import org.bolusai.next.basal.BasalStorageGuard
+import org.bolusai.next.basal.ClosableBasalLog
+import org.bolusai.next.basal.SqliteBasalLog
+import org.bolusai.next.basal.UnavailableBasalLog
+import org.bolusai.next.ui.BasalChange
+import org.bolusai.next.ui.BasalEditing
+import org.bolusai.next.ui.BasalModel
+import org.bolusai.next.ui.BasalPart
+import org.bolusai.next.ui.BasalScreen
+import org.bolusai.next.ui.BasalText
 import org.bolusai.next.doses.ClosableDoseLedger
 import org.bolusai.next.doses.DoseStorageGuard
 import org.bolusai.next.doses.SqliteDoseLedger
@@ -175,6 +189,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
+    /** ADR 0046: the local basal log, its forms and page; forms reset on leaving Basal. */
+    private lateinit var basal: BasalModel
     private lateinit var dualPlans: DualPlanModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
@@ -234,12 +250,12 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 // An injected presentation never reads the log: its chart is the injected one or the denial itself.
-                val reader: (Long) -> DexcomScreenRead = dexcomPresentationReader?.let { latest ->
-                    { now ->
+                val reader: (Long, Long) -> DexcomScreenRead = dexcomPresentationReader?.let { latest ->
+                    { now, _ ->
                         DexcomScreenRead(latest(now), dexcomChartReader?.invoke(now) ?: GlucoseChartPresentation.Unavailable(
                             NoReadingCause.LOG_UNREADABLE, DexcomStorageGuard.REAL_DATABASE_DENIED))
                     }
-                } ?: { now -> readDexcomScreen(applicationContext, now) }
+                } ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window) }
                 return DexcomReadingModel(reader, clock) as T
             }
         })[DexcomReadingModel::class.java]
@@ -261,6 +277,13 @@ class MainActivity : ComponentActivity() {
                 return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) as T
             }
         })[MealLogModel::class.java]
+        basal = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val store = basalLog(applicationContext)
+                return BasalModel(store, BasalDoseLog(store, BasalClock { clock() }, writer())) as T
+            }
+        })[BasalModel::class.java]
         dualPlans = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -275,7 +298,7 @@ class MainActivity : ComponentActivity() {
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods)
+            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -359,6 +382,7 @@ class MainActivity : ComponentActivity() {
             loadDualPlans()
             if (navigation.current == Destination.HISTORY) render()
         }
+        if (navigation.current == Destination.BASAL) { basal.load(); render() }
         if (showsDexcomReading(navigation.current)) dexcomReading.load()
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         dexcomRefreshHandler.postDelayed(dexcomRefresh, DexcomReadingModel.REFRESH_INTERVAL_MS)
@@ -476,7 +500,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun showsDexcomReading(destination: Destination): Boolean =
         destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS ||
-            destination == Destination.FORECAST
+            destination == Destination.FORECAST || destination == Destination.BASAL
 
     /**
      * ADR 0036: Inicio and Historial read the local dose ledger, read-only, on every entry and resume; Predicción too
@@ -634,6 +658,73 @@ class MainActivity : ComponentActivity() {
             },
             refresh = ::repaint,
         ).render()
+    }
+
+    /**
+     * ADR 0046: Basal notes long-acting doses in the local basal log with one «Guardar», lists them by day and corrects
+     * or voids one from its form (a new event; the old one stays stored). Nothing is calculated, synchronised or sent.
+     */
+    private fun renderBasal(part: BasalPart) {
+        val zone = java.time.ZoneId.systemDefault()
+        if (basal.state == null) basal.load()
+        if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
+        val state = (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state
+        fun dose(id: String) = state?.doses?.firstOrNull { it.eventId == id }
+        fun repaint() { rememberScroll(); render() }
+        fun stored(outcome: BasalAppendOutcome?) {
+            basal.saved = false
+            if (outcome == null) { basal.edit = null; basal.rejection = null; basal.load() }
+            else if (basal.applied(outcome)) basal.edit = null
+            repaint()
+        }
+        BasalScreen(this, findViewById(R.id.screen_content),
+            BasalText.view(basal.state, zone, clock(), basal.shown), basal, zone,
+            save = save@{
+                val form = basal.form ?: return@save
+                basal.edit = null
+                when (val change = BasalEditing.read(form, null, zone)) {
+                    is BasalChange.Invalid -> { basal.saved = false; basal.rejection = change.code; repaint() }
+                    BasalChange.Unchanged -> repaint()
+                    is BasalChange.Dose -> {
+                        val outcome = basal.log.noteDose(form.eventId, change.unitsText, change.takenAtEpochMs,
+                            change.effectiveDate, change.note)
+                        if (basal.applied(outcome)) {
+                            // The next dose is a new intent: a new id and the instant of now.
+                            basal.form = null
+                            basal.saved = true
+                        } else basal.saved = false
+                        repaint()
+                    }
+                }
+            },
+            edit = { entry ->
+                basal.rejection = null
+                basal.saved = false
+                basal.edit = dose(entry.eventId)?.let { BasalEditing.edit(it, basalEventIds(), zone) }
+                repaint()
+            },
+            saveEdit = saveEdit@{
+                val edit = basal.edit ?: return@saveEdit
+                val original = edit.targetId?.let(::dose) ?: return@saveEdit stored(null)
+                when (val change = BasalEditing.read(edit, original, zone)) {
+                    is BasalChange.Invalid -> { basal.rejection = change.code; repaint() }
+                    BasalChange.Unchanged -> { basal.edit = null; basal.rejection = null; repaint() }
+                    is BasalChange.Dose -> stored(basal.log.correctDose(edit.eventId, original, change.unitsText,
+                        change.takenAtEpochMs, change.effectiveDate, change.note))
+                }
+            },
+            cancel = { basal.edit = null; basal.rejection = null; repaint() },
+            void = void@{
+                val edit = basal.edit ?: return@void
+                val target = edit.targetId?.let(::dose) ?: return@void stored(null)
+                android.app.AlertDialog.Builder(this).setMessage(BasalText.voidQuestion(target, zone))
+                    .setNegativeButton(BasalText.CANCEL, null)
+                    .setPositiveButton(BasalText.CONFIRM) { _, _ -> stored(basal.log.voidDose(basalEventIds(), target.eventId)) }
+                    .show()
+            },
+            more = { basal.shown += BasalText.PAGE; repaint() },
+            refresh = ::repaint,
+        ).render(part)
     }
 
     /**
@@ -980,6 +1071,9 @@ class MainActivity : ComponentActivity() {
             blockingDetailsDestination = destination
             // ADR 0021, F2: each entry into Diagnóstico reads the log afresh; no other screen reads it.
             if (destination == Destination.DIAGNOSTICS) dexcomLog.load()
+            // ADR 0046: Basal draws the last 24 h; every other chart the last 3 h.
+            dexcomReading.windowMs = if (destination == Destination.BASAL) PresentGlucoseChart.BASAL_WINDOW_MS
+            else PresentGlucoseChart.WINDOW_MS
             if (showsDexcomReading(destination)) dexcomReading.load()
             // ADR 0028: each entry into Bolo reads the local dose ledger afresh.
             if (destination == Destination.BOLUS || showsDoseSummary(destination)) {
@@ -988,6 +1082,8 @@ class MainActivity : ComponentActivity() {
                 loadDualPlans()
             }
             history.reset()
+            basal.reset()
+            if (destination == Destination.BASAL) basal.load()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
         val state = overview.execute()
@@ -997,6 +1093,10 @@ class MainActivity : ComponentActivity() {
         val charted = destination == Destination.HOME || destination == Destination.FORECAST
         val chart = if (charted) {
             GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state)
+        } else if (destination == Destination.BASAL) {
+            // bolus_ai's basal chart has the readings only: no doses, meals or target lines (ADR 0046).
+            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(),
+                windowMs = PresentGlucoseChart.BASAL_WINDOW_MS)
         } else null
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
             reading, chart, if (destination == Destination.HOME) homeSummary() else null,
@@ -1079,6 +1179,18 @@ class MainActivity : ComponentActivity() {
         internal fun doseLedger(context: Context): ClosableDoseLedger =
             doseLedgerFactory?.invoke(context) ?: if (DoseStorageGuard.active) UnavailableDoseLedger
             else SqliteDoseLedger(context)
+
+        /** Process-local test seam for the basal log (ADR 0046); production uses the app database. */
+        var basalLogFactory: ((Context) -> ClosableBasalLog)? = null
+        var basalEventIds: () -> String = { UUID.randomUUID().toString() }
+
+        /**
+         * The basal log the activity uses. During instrumentation a missing synthetic factory gives an unavailable
+         * log, so the app's own file is never opened and the log is unknown, not empty.
+         */
+        internal fun basalLog(context: Context): ClosableBasalLog =
+            basalLogFactory?.invoke(context) ?: if (BasalStorageGuard.active) UnavailableBasalLog
+            else SqliteBasalLog(context)
 
         /** Process-local test seam for the dual plan record (ADR 0038); production uses the app database. */
         var dualPlanFactory: ((Context) -> ClosableDualPlans)? = null

@@ -44,6 +44,8 @@ internal class ScreenRenderer(
     private val renderSecondDose: (() -> Unit)? = null,
     /** ADR 0044: «Base de alimentos», composed elsewhere. */
     private val renderFoods: (() -> Unit)? = null,
+    /** ADR 0046: the form and the history of Basal, composed elsewhere; the 24 h chart is drawn between them. */
+    private val renderBasal: ((BasalPart) -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -192,10 +194,13 @@ internal class ScreenRenderer(
                 activityLane(activityLane)
                 info(R.string.forecast_band_title, R.string.forecast_detail)
             }
-            Destination.BASAL -> {
-                info(R.string.basal, R.string.basal_detail)
-                disabled(R.string.basal_disabled, "basal")
-            }
+            // ADR 0046: the local basal log and bolus_ai's chart of the last 24 h of readings, without target lines.
+            Destination.BASAL -> if (renderBasal != null) {
+                glucose(state, current = dexcomReading?.current)
+                renderBasal.invoke(BasalPart.FORM)
+                glucoseChart(glucoseChart)
+                renderBasal.invoke(BasalPart.HISTORY)
+            } else info(R.string.basal, R.string.basal_detail)
             Destination.LEARNING -> info(R.string.learning, R.string.learning_detail)
             Destination.SUGGESTIONS -> info(R.string.suggestions, R.string.suggestions_detail)
             Destination.BODY_MAP -> info(R.string.body_map, R.string.body_map_detail)
@@ -240,7 +245,8 @@ internal class ScreenRenderer(
         }
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
                 Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.FORECAST) &&
-            !(destination == Destination.FOODS && renderFoods != null)) {
+            !(destination == Destination.FOODS && renderFoods != null) &&
+            !(destination == Destination.BASAL && renderBasal != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }

@@ -52,17 +52,19 @@ internal fun readDexcomScreen(
     context: Context,
     nowEpochMs: Long,
     name: String = SqliteDexcomObservationStore.DATABASE_NAME,
+    /** Span of the chart: Inicio and Predicción use [PresentGlucoseChart.WINDOW_MS], Basal its 24 h (ADR 0046). */
+    windowMs: Long = PresentGlucoseChart.WINDOW_MS,
 ): DexcomScreenRead {
     fun unreadable(detail: String) = DexcomScreenRead(
         LatestReadingPresentation.NoReading(NoReadingCause.LOG_UNREADABLE, detail),
         GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, detail))
-    val from = PresentGlucoseChart.fromSeconds(nowEpochMs)
+    val from = PresentGlucoseChart.fromSeconds(nowEpochMs, windowMs)
     val to = PresentGlucoseChart.toSeconds(nowEpochMs)
     val emptyLatest = ObservationLatestRead.Loaded(ObservationLatest(null, emptyList()))
     val emptyWindow = ObservationWindowRead.Loaded(ObservationWindow(from, to, emptyList()))
     fun present(status: ReceptionGateStatus, latest: ObservationLatestRead, window: ObservationWindowRead) = DexcomScreenRead(
         PresentLatestDexcomReading.present(status.gate, status.detail, latest, nowEpochMs),
-        PresentGlucoseChart.present(status.gate, status.detail, window, nowEpochMs))
+        PresentGlucoseChart.present(status.gate, status.detail, window, nowEpochMs, windowMs))
     val app = context.applicationContext
     val component = DexcomReceiverStatus.read(app).component
     val holdsPermission = nextHoldsDexcomPermission(app)
