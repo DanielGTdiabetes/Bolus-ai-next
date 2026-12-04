@@ -154,8 +154,10 @@ class ActivityDeviceTest {
                 assertFalse(requireNotNull(view(activity, "history:calc:d2")).isVisible)
                 assertNull(view(activity, "history:calc:d1"))
                 assertNull(view(activity, "history:more"))
-                // New doses are noted in Bolo; Historial only edits and voids what is noted (ADR 0045).
-                assertNull(view(activity, "doses:note"))
+                // ADR 0047: Historial notes new doses and meals (folded once started) and edits and voids the rest.
+                assertNotNull(view(activity, "doses:note"))
+                assertNotNull(view(activity, "meals_log:note"))
+                assertFalse(requireNotNull(view(activity, "doses:card:body")).isVisible)
                 assertNull(view(activity, "doses:void:d1"))
             }
             click(scenario, "history:calc_toggle:d2")
@@ -235,21 +237,29 @@ class ActivityDeviceTest {
     @Test fun aLedgerNotStartedShowsNoValueAndHistorialLeadsToBolo() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "the cause of the missing IOB") {
-                text(it, "home:note:0") == "IOB y Último bolo: registro de dosis sin empezar; se empieza en Bolo"
+                text(it, "home:note:0") == "IOB y Último bolo: registro de dosis sin empezar; se empieza en Historial"
             }
             scenario.onActivity { activity ->
                 assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:cob"))
-                assertEquals("COB: registro de comidas sin empezar; se empieza en Bolo", text(activity, "home:note:1"))
+                assertEquals("COB: registro de comidas sin empezar; se empieza en Historial", text(activity, "home:note:1"))
             }
             scenario.onActivity { activity ->
                 assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:iob"))
                 assertEquals(HomeSummaryText.NO_DATA, text(activity, "home:last_bolus"))
-                assertEquals("Registro de dosis sin empezar; se empieza en Bolo", text(activity, "home:recent:empty"))
+                assertEquals("Registro de dosis sin empezar; se empieza en Historial", text(activity, "home:recent:empty"))
             }
             click(scenario, "link:/history")
             await(scenario, "Historial without a ledger") { text(it, "history:state") == HistoryText.NOT_STARTED }
-            click(scenario, "history:open_bolus")
-            await(scenario, "Bolo") { view(it, "doses:start") != null && view(it, "meals_log:start") != null }
+            // ADR 0047: both logs start from Historial, open while not started; Bolo no longer shows them.
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(view(activity, "doses:start")).isShown)
+                assertTrue(requireNotNull(view(activity, "meals_log:start")).isShown)
+            }
+            click(scenario, "tab:/bolus")
+            await(scenario, "Bolo") { view(it, "test_calc:run") != null }
+            scenario.onActivity { activity ->
+                listOf("doses:start", "meals_log:start", "doses:units", "meals_log:carbs").forEach { assertNull(view(activity, it)) }
+            }
         }
     }
 

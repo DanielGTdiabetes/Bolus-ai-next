@@ -46,6 +46,8 @@ internal class ScreenRenderer(
     private val renderFoods: (() -> Unit)? = null,
     /** ADR 0046: the form and the history of Basal, composed elsewhere; the 24 h chart is drawn between them. */
     private val renderBasal: ((BasalPart) -> Unit)? = null,
+    /** ADR 0047: the settings Bolo uses and the identity of its last calculation, in Diagnóstico. */
+    private val renderCalculationDiagnostics: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -232,6 +234,7 @@ internal class ScreenRenderer(
                 dexcomReadingState(dexcomReading)
                 info(R.string.diagnostics, R.string.sync_detail)
                 details(blocking)
+                renderCalculationDiagnostics?.invoke()
                 dexcomLog(requireNotNull(dexcomLog) { "dexcom_log.missing" })
             }
             Destination.MOBILE_SETTINGS -> {
@@ -463,7 +466,8 @@ internal class ScreenRenderer(
         }
         // ADR 0024: the calculation of the single engine, only in Bolo.
         if (destination == Destination.BOLUS) renderTestCalculation?.invoke()
-        link(Destination.SETTINGS)
+        // ADR 0047: the registers, the limits and the engine identity live in Historial and Diagnóstico; the blocking
+        // codes stay here folded behind one button (ADR 0017).
         details(blocking)
     }
 

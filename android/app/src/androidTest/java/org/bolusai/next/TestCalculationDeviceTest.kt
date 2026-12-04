@@ -114,7 +114,9 @@ class TestCalculationDeviceTest {
                 // Owner decision 2026-11-28: the result no longer repeats the pending-policy notices.
                 assertNull(view(it, "test_calc:banner"))
                 assertNull(view(it, "test_calc:warning:${Warnings.TEST_ONLY}"))
-                assertNotNull(view(it, "test_calc:fingerprint"))
+                // ADR 0047: the engine identity and input fingerprint are in Diagnóstico, not in Bolo.
+                assertNull(view(it, "test_calc:fingerprint"))
+                assertNull(view(it, "test_calc:identity"))
             }
             enter(scenario, "carbs", "61")
             scenario.onActivity {

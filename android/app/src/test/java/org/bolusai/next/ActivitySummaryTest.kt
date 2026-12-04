@@ -63,7 +63,7 @@ class ActivitySummaryTest {
     private val log = DoseHistoryLog(ledger, { now }, "test/synthetic")
     private val mealStore = InMemoryMealLog()
     private val mealLog = MealHistoryLog(mealStore, { now }, "test/synthetic")
-    private val mealsNotStarted = "COB: registro de comidas sin empezar; se empieza en Bolo"
+    private val mealsNotStarted = "COB: registro de comidas sin empezar; se empieza en Historial"
 
     private fun entered(text: String) = ProfileValue.Entered(CanonicalDecimal(text))
 
@@ -106,7 +106,7 @@ class ActivitySummaryTest {
         val failed = home(LedgerRead.Failed("dose_ledger.read_failed"))
         assertEquals("IOB y Último bolo: registro de dosis no disponible (dose_ledger.read_failed)", failed.notes.first())
         assertEquals("Registro de dosis no disponible (dose_ledger.read_failed)", failed.recentEmpty)
-        assertEquals("IOB y Último bolo: registro de dosis sin empezar; se empieza en Bolo", home().notes.first())
+        assertEquals("IOB y Último bolo: registro de dosis sin empezar; se empieza en Historial", home().notes.first())
     }
 
     @Test fun theIobIsTheEngineValueAndTheLastBolusTheNewestActiveDose() {
@@ -366,7 +366,7 @@ class ActivitySummaryTest {
     @Test fun anUnknownSeriesIsNotDrawnAndSaysItsCauseNeverZero() {
         val view = lane(doses = null)
         assertEquals(listOf("Insulina activa: Sin dato — leyendo los datos",
-            "Hidratos por absorber: Sin dato — registro de comidas sin empezar; se empieza en Bolo"), view.lines)
+            "Hidratos por absorber: Sin dato — registro de comidas sin empezar; se empieza en Historial"), view.lines)
         assertNull(view.plot)
         assertFalse(view.lines.any { "0 U" in it || "0 g" in it })
     }

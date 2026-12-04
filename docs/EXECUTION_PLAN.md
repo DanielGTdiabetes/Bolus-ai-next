@@ -998,6 +998,15 @@ sus vectores de Legacy; sin reglas nuevas ni cambio de versión del motor).
 Inicio y Predicción muestran «Lo que queda por actuar» y la gráfica marca las
 dosis y comidas anotadas. No se dibuja glucosa futura: la banda es la fase 3.
 
+### Bolo solo con el cálculo — 2026-12-04
+
+[ADR 0047](adr/0047-bolus-screen-only-the-calculation.md). A petición del
+propietario, Bolo deja solo el cálculo y un botón para registrar el total.
+Empezar los registros y anotar dosis o comidas a mano pasan a Historial; los
+límites del perfil, la identidad del motor y la huella pasan a Diagnóstico.
+Solo presentación: motor, bloqueos y persistencia sin cambios. La estrategia
+Warsaw sigue en Bolo hasta decidir su campo en el perfil.
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como

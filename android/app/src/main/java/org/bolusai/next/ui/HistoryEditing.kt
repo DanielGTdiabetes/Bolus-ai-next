@@ -178,6 +178,8 @@ internal object HistoryEditing {
 internal class HistoryModel : ViewModel() {
     var shown = HistoryText.PAGE
     val open = mutableSetOf<String>()
+    /** Folded «Anotar dosis» and «Anotar comida» (ADR 0047); kept while Historial repaints. */
+    val folds = mutableMapOf<String, Boolean>()
     var period: HistoryPeriod = HistoryPeriod.LastWeek
     /** Whether the two date fields of the custom period are shown. */
     var choosingDates = false
@@ -191,6 +193,7 @@ internal class HistoryModel : ViewModel() {
     fun reset() {
         shown = HistoryText.PAGE
         open.clear()
+        folds.clear()
         period = HistoryPeriod.LastWeek
         choosingDates = false
         fromText = ""
