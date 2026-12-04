@@ -40,6 +40,9 @@ import org.bolusai.dexcomg7.LatestReadingPresentation
 import org.bolusai.dexcomg7.NoReadingCause
 import org.bolusai.next.glucose.dexcom.storage.DexcomStorageGuard
 import org.bolusai.next.ui.GlucoseChartBlock
+import org.bolusai.next.ui.ActivityLaneBlock
+import org.bolusai.next.ui.ActivityLaneData
+import org.bolusai.engine.forecast.CandidateActivityLane
 import org.bolusai.dexcomg7.ObservationSummaryRead
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.ui.DexcomReadingBlock
@@ -260,10 +263,11 @@ class MainActivity : ComponentActivity() {
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
-        // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036).
+        // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036), and so does Predicción,
+        // whose lane is that IOB carried forward (ADR 0040).
         profile.changed = {
             if (navigation.current == Destination.SETTINGS || navigation.current == Destination.HOME ||
-                navigation.current in BlockingDetails.destinations) {
+                navigation.current == Destination.FORECAST || navigation.current in BlockingDetails.destinations) {
                 rememberScroll()
                 render()
             }
@@ -437,15 +441,19 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state,
-     * read-only, on every entry and resume.
+     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state;
+     * Predicción draws its readings (ADR 0040). All of it read-only, on every entry and resume.
      */
     private fun showsDexcomReading(destination: Destination): Boolean =
-        destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS
+        destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS ||
+            destination == Destination.FORECAST
 
-    /** ADR 0036: Inicio and Historial read the local dose ledger, read-only, on every entry and resume. */
+    /**
+     * ADR 0036: Inicio and Historial read the local dose ledger, read-only, on every entry and resume; Predicción too
+     * for its marks and lane (ADR 0040).
+     */
     private fun showsDoseSummary(destination: Destination): Boolean =
-        destination == Destination.HOME || destination == Destination.HISTORY
+        destination == Destination.HOME || destination == Destination.HISTORY || destination == Destination.FORECAST
 
     /**
      * ADR 0036: IOB, last bolus and latest doses of Inicio. The IOB is the candidate IOB of the single engine at this
@@ -453,13 +461,35 @@ class MainActivity : ComponentActivity() {
      * reads (ADR 0033). The profile read is the read-only `ensureLoaded` of Bolo. Nothing is stored or sent.
      */
     private fun homeSummary(): HomeSummary {
-        profile.ensureLoaded()
+        val gate = insulinProfile()
         val now = clock()
         val doses = doseHistory.state
         // ADR 0037: the COB is the candidate COB of the single engine from the local meal log.
-        return HomeSummaryText.compose(now, TestCalculation.iob(now, profile.gate, doses),
+        return HomeSummaryText.compose(now, TestCalculation.iob(now, gate, doses),
             TestCalculation.lastBolus(now, doses), doses, MealActivity.cob(now, mealLog.state), mealLog.state,
             java.time.ZoneId.systemDefault())
+    }
+
+    /**
+     * ADR 0040: the lane «Lo que queda por actuar», the candidate IOB and COB of Inicio carried forward by the single
+     * engine from the same profile, ledger and meal log, at the same instant. Nothing is stored or sent.
+     */
+    private fun activityLane(): ActivityLaneData {
+        val gate = insulinProfile()
+        val now = clock()
+        val doses = doseHistory.state
+        val meals = mealLog.state
+        return ActivityLaneBlock.view(CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doses),
+            MealActivity.cobRequest(now, meals)), doses, meals, java.time.ZoneId.systemDefault())
+    }
+
+    /**
+     * The insulin action Inicio (ADR 0036) and the lane (ADR 0040) read: the read-only `ensureLoaded` of Bolo, the
+     * second and last place that starts a profile read (ADR 0017, section 14).
+     */
+    private fun insulinProfile(): org.bolusai.profile.ProfileGateState? {
+        profile.ensureLoaded()
+        return profile.gate
     }
 
     /** ADR 0036: Historial lists the local dose ledger by day. It only reads; doses are noted and voided in Bolo. */
@@ -824,11 +854,13 @@ class MainActivity : ComponentActivity() {
         val reading = if (showsDexcomReading(destination)) {
             DexcomReadingBlock.view(dexcomReading.state, java.time.ZoneId.systemDefault(), clock())
         } else null
-        val chart = if (destination == Destination.HOME) {
-            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault())
+        val charted = destination == Destination.HOME || destination == Destination.FORECAST
+        val chart = if (charted) {
+            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state)
         } else null
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
-            reading, chart, if (destination == Destination.HOME) homeSummary() else null)
+            reading, chart, if (destination == Destination.HOME) homeSummary() else null,
+            if (charted) activityLane() else null)
         val bar = findViewById<LinearLayout>(R.id.bottom_navigation)
         bar.removeAllViews()
         Destination.primary.forEach { tab ->

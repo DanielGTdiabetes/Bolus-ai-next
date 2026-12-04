@@ -149,11 +149,12 @@ internal class ScreenRenderer(
 
     fun render(destination: Destination, state: UnavailableOverview, settings: SettingsSection,
                blocking: BlockingView? = null, dexcomLog: DexcomLogView? = null, dexcomReading: DexcomReadingView? = null,
-               glucoseChart: GlucoseChartData? = null, homeSummary: HomeSummary? = null) {
+               glucoseChart: GlucoseChartData? = null, homeSummary: HomeSummary? = null,
+               activityLane: ActivityLaneData? = null) {
         check(!state.allowsCalculation && !state.allowsTreatment)
         content.removeAllViews()
         when (destination) {
-            Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary)
+            Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane)
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, blocking, dexcomReading)
             Destination.COMPANION -> {
@@ -182,7 +183,12 @@ internal class ScreenRenderer(
             Destination.FAVORITES -> renderMeals?.invoke(MealKind.DISH)
                 ?: info(R.string.favorites, R.string.favorites_detail)
             Destination.FOODS -> info(R.string.foods, R.string.foods_detail)
-            Destination.FORECAST -> info(R.string.forecast, R.string.forecast_detail)
+            // ADR 0040: the readings with their doses and meals, and what is still to act. No future glucose is drawn.
+            Destination.FORECAST -> {
+                glucoseChart(glucoseChart)
+                activityLane(activityLane)
+                info(R.string.forecast_band_title, R.string.forecast_detail)
+            }
             Destination.BASAL -> {
                 info(R.string.basal, R.string.basal_detail)
                 disabled(R.string.basal_disabled, "basal")
@@ -230,7 +236,7 @@ internal class ScreenRenderer(
             }
         }
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
-                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS)) {
+                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.FORECAST)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -302,7 +308,8 @@ internal class ScreenRenderer(
             val lines = chart.lines.map(::resolve)
             chart.plot?.let { plot ->
                 box.addView(GlucoseChartCanvas(context).apply {
-                    show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text))
+                    show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text),
+                        color(R.color.lane_insulin), color(R.color.lane_carbs))
                     tag = "glucose_chart_plot"
                     contentDescription = lines.joinToString(". ")
                     layoutParams = LinearLayout.LayoutParams(-1, dp(180)).apply { bottomMargin = dp(8) }
@@ -315,11 +322,40 @@ internal class ScreenRenderer(
     }
 
     /**
+     * The lane «Lo que queda por actuar» (ADR 0040): the insulin and carbohydrate series of the single engine as
+     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve.
+     */
+    private fun activityLane(lane: ActivityLaneData?) {
+        if (lane == null) return
+        card().also { box ->
+            box.tag = "activity_lane"
+            text(box, lane.title, 15f, true)
+            lane.plot?.let { plot ->
+                box.addView(ActivityLaneCanvas(context).apply {
+                    show(plot, color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.status_border),
+                        color(R.color.secondary_text))
+                    tag = "activity_lane_plot"
+                    contentDescription = lane.lines.joinToString(". ")
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(96)).apply { bottomMargin = dp(8) }
+                })
+            }
+            lane.lines.forEachIndexed { index, line ->
+                val ink = when (index) {
+                    0 -> R.color.lane_insulin
+                    1 -> R.color.lane_carbs
+                    else -> R.color.secondary_text
+                }
+                text(box, line, 13f, ink = ink).tag = "activity_lane_line_$index"
+            }
+        }
+    }
+
+    /**
      * [summary] is the composed insulin summary (ADR 0036): IOB from the single engine, last bolus and latest doses from
      * the local dose ledger, each absent value with its cause. Without it the cells say only that nothing is known.
      */
     private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?,
-                     summary: HomeSummary?) {
+                     summary: HomeSummary?, lane: ActivityLaneData?) {
         heading(R.string.overview_intro)
         text(content, R.string.overview_detail, ink = R.color.secondary_text)
         card().also {
@@ -329,6 +365,7 @@ internal class ScreenRenderer(
             link(Destination.FORECAST, parent = it)
         }
         glucoseChart(chart)
+        activityLane(lane)
         renderSecondDose?.invoke()
         val metrics = LinearLayout(context).apply {
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
