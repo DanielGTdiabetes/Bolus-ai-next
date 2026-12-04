@@ -1,8 +1,6 @@
 package org.bolusai.next
 
 import org.bolusai.engine.candidate.Input
-import org.bolusai.engine.cob.CarbHistory
-import org.bolusai.engine.iob.DoseHistory
 import org.bolusai.insulin.AppendOutcome
 import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseLedgerCodes
@@ -137,10 +135,11 @@ class HistoryEditingTest {
         assertEquals(MealAppendOutcome.Appended, meals.correctMeal("c2", meal, mealChange.meal, mealChange.takenAtEpochMs, null))
 
         val seven = at - 210 * 60_000L
-        val history = (TestCalculation.doseHistory(at, doses.read()) as Input.Provided<DoseHistory>).value
+        // The history the test calculation hands to the engine; the engine itself is not called here.
+        val history = TestCalculation.doseHistory(at, doses.read()).let { check(it is Input.Provided); it.value }
         assertEquals(listOf("c1" to seven), history.doses.map { it.id to it.administeredAtEpochMs })
         assertEquals("2.5", history.doses.single().units.text)
-        val carbs = (MealActivity.carbHistory(at, mealStore.read()) as Input.Provided<CarbHistory>).value
+        val carbs = MealActivity.carbHistory(at, mealStore.read()).let { check(it is Input.Provided); it.value }
         assertEquals(listOf("c2" to seven), carbs.entries.map { it.id to it.eatenAtEpochMs })
         assertEquals(listOf("d1"), doseState().replaced.map { it.eventId })
         assertEquals("d1", mealState().meals.single().doseEventId)
