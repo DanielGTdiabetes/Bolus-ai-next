@@ -164,6 +164,21 @@ paralelo para comparar resultados y funciones»). En consecuencia:
 - La promoción de Next a autoridad (y el relevo de la escritura externa) sigue
   exigiendo la autorización expresa del propietario; esta decisión no la da.
 
+### Campos en blanco y cálculo sin glucosa — 2026-12-04
+
+Decisión del propietario (ADR 0039), para que Next calcule como `bolus_ai` en
+el uso en paralelo:
+
+- en el formulario manual de Bolo, hidratos, fibra, grasa y proteína en blanco
+  cuentan como `0`; un valor no numérico sigue bloqueando y una comida elegida
+  conserva como desconocido lo que no tenga anotado;
+- sin glucosa utilizable no se calcula corrección, la comida se dosifica y el
+  resultado lleva un aviso visible de que no se ha comprobado la glucosa;
+- el IOB no cambia: desconocido o con historial insuficiente bloquea, nunca `0`.
+
+Son las únicas excepciones a «ausente no es cero» de esta sección y de §5; no
+se extienden por analogía a otros datos.
+
 ### Ajustes como formulario — 2026-11-29
 
 Decisión del propietario (ADR 0034): toda pantalla editable de Next es un

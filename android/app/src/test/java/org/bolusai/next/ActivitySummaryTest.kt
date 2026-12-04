@@ -277,9 +277,10 @@ class ActivitySummaryTest {
     @Test fun theMealOfACalculationIsNotedOnlyWithKnownCarbohydrates() {
         fun request(carbs: String, fiber: String = "") = TestCalculation.request(at, profile(), null, null,
             org.bolusai.next.application.TestCalculationForm(carbs = carbs, fiber = fiber, fat = "10"), log.read())
-        assertEquals(MealNote("45.5", null, "10", null, "Lentejas"), MealActivity.note(request("45.5"), " Lentejas "))
-        assertEquals(MealNote("45", "6", "10", null, null), MealActivity.note(request("45", "6"), " "))
-        // No carbohydrates known, or none declared: there is no meal to note.
+        // ADR 0039: an amount left blank in the manual form is none, and it is noted as that.
+        assertEquals(MealNote("45.5", "0", "10", "0", "Lentejas"), MealActivity.note(request("45.5"), " Lentejas "))
+        assertEquals(MealNote("45", "6", "10", "0", null), MealActivity.note(request("45", "6"), " "))
+        // No carbohydrates: there is no meal to note.
         assertNull(MealActivity.note(request(""), "Lentejas"))
         assertNull(MealActivity.note(request("0"), "Lentejas"))
     }

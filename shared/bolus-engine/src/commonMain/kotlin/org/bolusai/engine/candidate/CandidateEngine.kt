@@ -10,7 +10,7 @@ import kotlin.math.round
  * every result is a test result.
  */
 public object CandidateRuleSet {
-    public const val ID: String = "legacy-backend-core-candidate-v5"
+    public const val ID: String = "legacy-backend-core-candidate-v6"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "bcac891d85e6fb3e84398c118061e6aeae3f73f1"
     public const val LEGACY_SOURCE: String = "backend/app/services/bolus_engine.py::_calculate_core"
@@ -54,7 +54,6 @@ public object CandidateRuleSet {
     /** Legacy features outside this candidate set. They are not applied and the result says so. */
     public val NOT_APPLIED: List<String> = listOf(
         "autosens", "techne_rounding",
-        "glucose_staleness",
     )
 
     /**
@@ -304,7 +303,13 @@ public object CandidateEngine {
                 if (glucose.value.unit != GlucoseUnitCode.MG_DL) Input.Unavailable("glucose.unit_not_traced_for_candidate")
                 else Input.Provided(glucose.value.value.value)
         }
+        // ADR 0039, as Legacy `bg_mgdl=None` and a stale reading: without a usable glucose there is no correction, the
+        // meal is still dosed and the result says so. Only an absent glucose does this; a glucose in a unit this rule
+        // set does not trace still blocks.
+        val noGlucose = glucose is Input.Unavailable
+        if (noGlucose) warnings += Warnings.NO_GLUCOSE_NO_CORRECTION
         val correction: StepOutcome = run {
+            if (noGlucose) return@run StepOutcome.Computed(0.0, listOf(Fact("glucose_known", 0.0)))
             val causes = mutableListOf<String>()
             if (glucoseMgDl is Input.Unavailable) causes += glucoseMgDl.cause
             when (profileUnit) {
@@ -328,6 +333,8 @@ public object CandidateEngine {
         steps += StepResult(CandidateStep.CORRECTION, correction)
 
         val limited: StepOutcome = after(correction, CandidateStep.CORRECTION) { raw ->
+            // No correction to limit: the maximum correction is not needed, as in Legacy.
+            if (noGlucose) return@after StepOutcome.Computed(0.0, listOf(Fact("glucose_known", 0.0)))
             val limit = when (val m = maxCorrection) {
                 is Input.Unavailable -> return@after blocked(m.cause)
                 is Input.Provided -> m.value.value
@@ -488,7 +495,10 @@ public object CandidateEngine {
         if (belowHypoStop == true) warnings += Warnings.BELOW_HYPO_STOP
         val total: StepOutcome = after(capped, CandidateStep.MAX_BOLUS) { value ->
             when (belowHypoStop) {
-                null -> blocked((glucoseMgDl as Input.Unavailable).cause)
+                // Legacy evaluates its hard stop only with a glucose value (`if inp.bg_mgdl and inp.bg_mgdl < 70`).
+                null -> if (noGlucose) StepOutcome.Computed(value, listOf(Fact("before_stop_u", value),
+                    Fact("glucose_known", 0.0), Fact("applied", 0.0)))
+                    else blocked((glucoseMgDl as Input.Unavailable).cause)
                 true -> StepOutcome.Computed(0.0, listOf(Fact("before_stop_u", value),
                     Fact("threshold_mg_dl", CandidateRuleSet.LEGACY_HYPO_STOP_MG_DL), Fact("applied", 1.0)))
                 false -> StepOutcome.Computed(value, listOf(Fact("before_stop_u", value),
@@ -575,6 +585,8 @@ public object Warnings {
 
     /** No minimum interval is declared in the profile version used, so the check could not be made. */
     public const val STACKING_INTERVAL_UNKNOWN: String = "stacking.min_interval_unknown"
+    /** No usable glucose: no correction was calculated and the low-glucose stop could not be checked (ADR 0039). */
+    public const val NO_GLUCOSE_NO_CORRECTION: String = "glucose.unavailable_no_correction"
     public const val BELOW_HYPO_STOP: String = "glucose.below_legacy_hypo_stop"
 }
 

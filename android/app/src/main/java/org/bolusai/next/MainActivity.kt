@@ -479,6 +479,11 @@ class MainActivity : ComponentActivity() {
     private fun renderTestCalculation() {
         if (doseHistory.state == null) doseHistory.load()
         if (mealLog.state == null) mealLog.load()
+        // ADR 0039: Bolo starts from Dexcom and from the dose ledger when they can answer, until the user chooses.
+        testCalculation.preselect(
+            (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
+                org.bolusai.dexcomg7.ReadingFreshness.CURRENT,
+            (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state?.trackingSinceEpochMs != null)
         testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
             dexcomReading.state, testCalculation.form, doseHistory.state))
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,

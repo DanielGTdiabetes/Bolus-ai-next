@@ -118,13 +118,17 @@ class CandidateEngineTest {
     }
 
     @Test
-    fun missingGlucoseBlocksCorrectionAndTotalButKeepsTheMealComponent() {
+    fun missingGlucoseGivesNoCorrectionKeepsTheMealAndSaysSo() {
+        // ADR 0039, as Legacy: 60 g at 10 g/U is 6 U; without a glucose nothing is corrected and the stop is not checked.
         val result = CandidateEngine.calculate(request(glucose = Input.Unavailable("glucose.missing")))
         assertEquals(6.0, units(result.step(CandidateStep.MEAL)))
-        assertEquals(listOf("glucose.missing"), causes(result.step(CandidateStep.CORRECTION)))
-        assertEquals(listOf("depends_on.correction"), causes(result.step(CandidateStep.CORRECTION_LIMIT)))
-        assertTrue(result.total is StepOutcome.Blocked)
+        assertEquals(0.0, units(result.step(CandidateStep.CORRECTION)))
+        assertEquals(0.0, units(result.step(CandidateStep.CORRECTION_LIMIT)))
+        assertEquals(6.0, units(result.total))
+        assertTrue(Warnings.NO_GLUCOSE_NO_CORRECTION in result.warnings)
+        assertFalse(Warnings.BELOW_HYPO_STOP in result.warnings)
         assertFalse(Warnings.FRESHNESS_NOT_APPROVED in result.warnings)
+        assertFalse(Warnings.NO_GLUCOSE_NO_CORRECTION in CandidateEngine.calculate(request()).warnings)
     }
 
     @Test
