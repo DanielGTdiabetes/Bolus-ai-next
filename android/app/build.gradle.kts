@@ -53,6 +53,10 @@ dependencies {
     implementation(project(":shared:meal-log"))
     // ADR 0046: local basal dose log; no engine, IOB or calculation reads it.
     implementation(project(":shared:basal-log"))
+    // ADR 0050: rotation of injection sites; no engine, IOB or calculation reads it.
+    implementation(project(":shared:injection-sites"))
+    // ADR 0052: local stock of supplies; no engine, IOB or calculation reads it.
+    implementation(project(":shared:supplies"))
     // ADR 0032: interpretation of the MyFitnessPal diary; verify.ps1 limits it to the link files.
     implementation(project(":shared:mfp-import"))
 

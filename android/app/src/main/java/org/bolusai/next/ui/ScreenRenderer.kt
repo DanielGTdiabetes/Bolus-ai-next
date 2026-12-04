@@ -48,6 +48,10 @@ internal class ScreenRenderer(
     private val renderBasal: ((BasalPart) -> Unit)? = null,
     /** ADR 0047: the settings Bolo uses and the identity of its last calculation, in Diagnóstico. */
     private val renderCalculationDiagnostics: (() -> Unit)? = null,
+    /** ADR 0050: «Mapa corporal», composed elsewhere. */
+    private val renderBodyMap: (() -> Unit)? = null,
+    /** ADR 0052: «Suministros», composed elsewhere. */
+    private val renderSupplies: (() -> Unit)? = null,
     /** ADR 0053: the glucose alerts of Compañero, composed elsewhere. */
     private val renderAlerts: (() -> Unit)? = null,
 ) {
@@ -214,13 +218,15 @@ internal class ScreenRenderer(
             } else info(R.string.basal, R.string.basal_detail)
             Destination.LEARNING -> info(R.string.learning, R.string.learning_detail)
             Destination.SUGGESTIONS -> info(R.string.suggestions, R.string.suggestions_detail)
-            Destination.BODY_MAP -> info(R.string.body_map, R.string.body_map_detail)
+            // ADR 0050: bolus_ai's body map of the last and next injection sites, composed elsewhere.
+            Destination.BODY_MAP -> renderBodyMap?.invoke() ?: info(R.string.body_map, R.string.body_map_detail)
             Destination.PROFILE -> {
                 info(R.string.sick_mode, R.string.sick_detail)
                 info(R.string.profile_account, R.string.profile_account_detail)
                 link(Destination.SETTINGS)
             }
-            Destination.SUPPLIES -> info(R.string.supplies, R.string.supplies_detail)
+            // ADR 0052: the local stock of needles and sensors, composed elsewhere.
+            Destination.SUPPLIES -> renderSupplies?.invoke() ?: info(R.string.supplies, R.string.supplies_detail)
             Destination.STATUS -> {
                 info(R.string.local_operation, R.string.local_detail)
                 info(R.string.authority_title, R.string.authority_detail)
@@ -259,6 +265,8 @@ internal class ScreenRenderer(
                 Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.FORECAST) &&
             !(destination == Destination.FOODS && renderFoods != null) &&
             !(destination == Destination.BASAL && renderBasal != null) &&
+            !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
+            !(destination == Destination.SUPPLIES && renderSupplies != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }

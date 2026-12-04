@@ -149,6 +149,41 @@ import org.bolusai.next.mfp.VolatileMfpLinkSwitch
 import org.bolusai.next.ui.MfpLinkModel
 import org.bolusai.next.ui.MfpLinkScreen
 import org.bolusai.next.ui.MfpLinkText
+import org.bolusai.injection.InjectionSiteLog
+import org.bolusai.injection.InjectionSites
+import org.bolusai.injection.InsulinKind
+import org.bolusai.injection.SiteClock
+import org.bolusai.next.basal.BasalReminder
+import org.bolusai.next.basal.BasalReminderGuard
+import org.bolusai.next.basal.BasalReminderStore
+import org.bolusai.next.basal.SqliteBasalReminderStore
+import org.bolusai.next.basal.UnavailableBasalReminderStore
+import org.bolusai.next.injection.ClosableSiteLog
+import org.bolusai.next.injection.InjectionSiteStorageGuard
+import org.bolusai.next.injection.SqliteInjectionSiteLog
+import org.bolusai.next.injection.UnavailableSiteLog
+import org.bolusai.next.supplies.ClosableSupplyStore
+import org.bolusai.next.supplies.SqliteSupplyStore
+import org.bolusai.next.supplies.SupplyNotifier
+import org.bolusai.next.supplies.SupplyStorageGuard
+import org.bolusai.next.supplies.UnavailableSupplyStore
+import org.bolusai.next.ui.BodyMapScreen
+import org.bolusai.next.ui.InjectionSiteModel
+import org.bolusai.next.ui.ReminderCard
+import org.bolusai.next.ui.ReminderChange
+import org.bolusai.next.ui.ReminderModel
+import org.bolusai.next.ui.ReminderText
+import org.bolusai.next.ui.SiteText
+import org.bolusai.next.ui.SitePicker
+import org.bolusai.next.ui.SuppliesScreen
+import org.bolusai.next.ui.SupplyChange
+import org.bolusai.next.ui.SupplyModel
+import org.bolusai.next.ui.SupplyText
+import org.bolusai.supplies.SupplyAppendOutcome
+import org.bolusai.supplies.SupplyClock
+import org.bolusai.supplies.SupplyItem
+import org.bolusai.supplies.SupplyLog
+import org.bolusai.supplies.SupplyRead
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -209,6 +244,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var alerts: org.bolusai.next.ui.GlucoseAlertModel
     private var alertNoticesAsked = false
     private lateinit var dualPlans: DualPlanModel
+    /** ADR 0050: the injection sites, the choice of each dose form and of the body map. */
+    private lateinit var sites: InjectionSiteModel
+    /** Folded rows of the site pickers; not saved. */
+    private val siteFolds = mutableMapOf<String, Boolean>()
+    /** ADR 0052: the stock of supplies and its form. */
+    private lateinit var supplies: SupplyModel
+    /** ADR 0051: the basal reminder and its form. */
+    private lateinit var reminder: ReminderModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
@@ -306,6 +349,24 @@ class MainActivity : ComponentActivity() {
                 return BasalModel(store, BasalDoseLog(store, BasalClock { clock() }, writer())) as T
             }
         })[BasalModel::class.java]
+        sites = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val store = siteLog(applicationContext)
+                return InjectionSiteModel(store, InjectionSiteLog(store, SiteClock { clock() }, writer())) as T
+            }
+        })[InjectionSiteModel::class.java]
+        supplies = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val store = supplyStore(applicationContext)
+                return SupplyModel(store, SupplyLog(store, SupplyClock { clock() }, writer())) as T
+            }
+        })[SupplyModel::class.java]
+        reminder = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = ReminderModel(reminderStore(applicationContext)) as T
+        })[ReminderModel::class.java]
         alerts = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -326,7 +387,7 @@ class MainActivity : ComponentActivity() {
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics, ::renderAlerts)
+            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -360,6 +421,9 @@ class MainActivity : ComponentActivity() {
         when (intent?.action) {
             // ADR 0038: the reminder of a second dose only opens Inicio, where the plan is shown.
             DualReminder.ACTION_OPEN_HOME -> open(Destination.HOME)
+            // ADR 0051 and ADR 0052: the basal reminder opens Basal and the low-stock notice Suministros.
+            BasalReminder.ACTION_OPEN_BASAL -> open(Destination.BASAL)
+            SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
@@ -374,7 +438,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() }
+        if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES)) {
+            rememberScroll()
+            render()
+        }
     }
 
     /** Opens a screen of the system settings. Nothing is changed there by Next; the user decides. */
@@ -412,7 +479,11 @@ class MainActivity : ComponentActivity() {
             loadDualPlans()
             if (navigation.current == Destination.HISTORY) render()
         }
-        if (navigation.current == Destination.BASAL) { basal.load(); render() }
+        if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
+        if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
+        if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
+        // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
+        syncReminder()
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
@@ -757,6 +828,13 @@ class MainActivity : ComponentActivity() {
      * or voids one from its form (a new event; the old one stays stored). Nothing is calculated, synchronised or sent.
      */
     private fun renderBasal(part: BasalPart) {
+        if (part == BasalPart.HISTORY) {
+            renderBasalPart(part)
+            renderReminder()
+        } else renderBasalPart(part)
+    }
+
+    private fun renderBasalPart(part: BasalPart) {
         val zone = java.time.ZoneId.systemDefault()
         if (basal.state == null) basal.load()
         if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
@@ -781,6 +859,8 @@ class MainActivity : ComponentActivity() {
             basal.saved = false
             if (outcome == null) { basal.edit = null; basal.rejection = null; basal.load() }
             else if (basal.applied(outcome)) basal.edit = null
+            // A corrected or voided dose can change whether today's basal is noted (ADR 0051).
+            syncReminder()
             repaint()
         }
         BasalScreen(this, findViewById(R.id.screen_content),
@@ -792,9 +872,16 @@ class MainActivity : ComponentActivity() {
                     is BasalChange.Invalid -> { basal.saved = false; basal.rejection = change.code; repaint() }
                     BasalChange.Unchanged -> repaint()
                     is BasalChange.Dose -> {
+                        // The site is the one shown when «Guardar» is pressed (ADR 0050).
+                        val site = SiteText.formChoice(InsulinKind.BASAL, sites.formChoice, sites.state)
                         val outcome = basal.log.noteDose(form.eventId, change.unitsText, change.takenAtEpochMs,
                             change.effectiveDate, change.note)
                         if (basal.applied(outcome)) {
+                            // The dose is stored; its site and its needle are separate notes, as in bolus_ai.
+                            noteSite(InsulinKind.BASAL, site, form.eventId, change.takenAtEpochMs)
+                            useNeedle(form.eventId)
+                            sites.formChoice.remove(InsulinKind.BASAL)
+                            syncReminder()
                             // The next dose is a new intent: a new id and the instant of now.
                             basal.form = null
                             basal.saved = true
@@ -854,7 +941,116 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             nowEpochMs = clock(),
+            beforeSave = { box -> SitePicker.formRow(this, box, InsulinKind.BASAL, sites, "basal:site", siteFolds, ::repaint) },
         ).render(part)
+    }
+
+    /**
+     * ADR 0051: the basal reminder of Basal, a form with one «Guardar». Saving sets or cancels the local alarm; the
+     * notice itself is shown by the receiver, never here.
+     */
+    private fun renderReminder() {
+        fun repaint() { rememberScroll(); render() }
+        ReminderCard(this, findViewById(R.id.screen_content), reminder, noticesAllowed(),
+            save = {
+                when (val change = ReminderText.read(reminder.typed.orEmpty())) {
+                    is ReminderChange.Invalid -> { reminder.saved = false; reminder.rejection = change.code }
+                    is ReminderChange.Time -> {
+                        reminder.rejection = reminder.store.save(change.time)
+                        reminder.saved = reminder.rejection == null
+                        reminder.load()
+                        if (reminder.saved) reminder.typed = null
+                        syncReminder()
+                    }
+                }
+                repaint()
+            },
+            allowNotices = ::allowNotices,
+        ).render()
+    }
+
+    /** ADR 0051: sets the next alarm of the basal reminder from what is stored, or cancels it. */
+    private fun syncReminder() {
+        BasalReminder.sync(this, clock(), reminder.store, basal.log.read())
+    }
+
+    private fun noticesAllowed(): Boolean =
+        getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled() &&
+            (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED)
+
+    /** Android shows its permission dialog once; after that the button opens the notification settings. */
+    private fun allowNotices() {
+        if (Build.VERSION.SDK_INT >= 33 && !mfpNoticesAsked &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            mfpNoticesAsked = true
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
+        } else {
+            openSystemSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+    }
+
+    /**
+     * ADR 0050: notes [site] (an id of [kind], or null for none) as the site of the dose [doseEventId], once the dose is
+     * stored. Its id derives from the dose, so a retry replays. A rejection is shown; the dose stays stored.
+     */
+    private fun noteSite(kind: InsulinKind, site: String?, doseEventId: String, usedAtEpochMs: Long) {
+        val parsed = site?.let { InjectionSites.parse(kind, it) } ?: return
+        sites.applied(sites.log.noteWithDose("s-$doseEventId", kind, parsed, usedAtEpochMs, doseEventId))
+    }
+
+    /**
+     * ADR 0052: one needle less for the dose [doseEventId], as bolus_ai after a bolus or a basal, and the local notice
+     * when fewer remain than the user's threshold. The dose stays stored whatever happens here.
+     */
+    private fun useNeedle(doseEventId: String) {
+        val outcome = supplies.log.use(SupplyItem.NEEDLES, doseEventId)
+        if (outcome is SupplyAppendOutcome.Rejected &&
+            outcome.code != org.bolusai.supplies.SupplyCodes.UNAVAILABLE_IN_INSTRUMENTATION) {
+            supplies.rejection = outcome.code
+        }
+        supplies.load()
+        val day = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+        SupplyNotifier.notifyIfLow(this, supplies.log, SupplyItem.NEEDLES, day)
+    }
+
+    /** ADR 0050: «Mapa corporal», the last and next sites of each kind; a point marked is saved with one «Guardar». */
+    private fun renderBodyMap() {
+        if (sites.state == null) sites.load()
+        fun repaint() { rememberScroll(); render() }
+        BodyMapScreen(this, findViewById(R.id.screen_content), sites, java.time.ZoneId.systemDefault(),
+            save = save@{ kind ->
+                val site = sites.mapChoice[kind]?.let { InjectionSites.parse(kind, it) } ?: return@save
+                if (sites.applied(sites.log.markLast(siteEventIds(), kind, site))) {
+                    sites.mapChoice.remove(kind)
+                    sites.saved = kind
+                } else sites.saved = null
+                repaint()
+            },
+            repaint = ::repaint,
+        ).render()
+    }
+
+    /** ADR 0052: «Suministros» as a form; «Guardar» stores the counts and thresholds that changed, all together. */
+    private fun renderSupplies() {
+        if (supplies.state == null) supplies.load()
+        fun repaint() { rememberScroll(); render() }
+        SuppliesScreen(this, findViewById(R.id.screen_content), supplies, noticesAllowed(),
+            save = save@{
+                val state = (supplies.state as? SupplyRead.Available)?.state ?: return@save
+                when (val change = SupplyText.read(supplies.fields.orEmpty(), state)) {
+                    is SupplyChange.Invalid -> { supplies.saved = false; supplies.rejection = change.code }
+                    is SupplyChange.Entries -> {
+                        supplies.saved = supplies.applied(supplies.log.save(state, change.entries) { supplyEventIds() })
+                        if (supplies.saved) supplies.fields = null
+                    }
+                }
+                repaint()
+            },
+            allowNotices = ::allowNotices,
+        ).render()
     }
 
     /**
@@ -1067,6 +1263,11 @@ class MainActivity : ComponentActivity() {
                     testCalculation.iobRequest)
                 confirmed(DoseHistoryText.noteQuestion(units),
                     { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit) }) { doseEventId ->
+                    // ADR 0050 and ADR 0052: the site shown and one needle, as bolus_ai when a bolus is saved.
+                    noteSite(InsulinKind.RAPID, SiteText.formChoice(InsulinKind.RAPID, sites.formChoice, sites.state),
+                        doseEventId, clock())
+                    sites.formChoice.remove(InsulinKind.RAPID)
+                    useNeedle(doseEventId)
                     // The dose is stored. The meal is a second, separate note: if it fails, its code is shown.
                     if (mealNote != null && mealsStarted) {
                         mealLog.applied(mealLog.log.noteMeal("m-$doseEventId", mealNote, doseEventId))
@@ -1083,6 +1284,11 @@ class MainActivity : ComponentActivity() {
                 }
             },
             openHistory = { open(Destination.HISTORY) },
+            beforeRegister = { parent ->
+                SitePicker.formRow(this, parent, InsulinKind.RAPID, sites, "doses:site", siteFolds) {
+                    rememberScroll(); render()
+                }
+            },
         ).render()
     }
 
@@ -1177,17 +1383,7 @@ class MainActivity : ComponentActivity() {
                 render()
             },
             openWatchSettings = { openSystemSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-            allowNotices = {
-                if (Build.VERSION.SDK_INT >= 33 && !mfpNoticesAsked &&
-                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
-                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    mfpNoticesAsked = true
-                    requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 0)
-                } else {
-                    openSystemSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
-                }
-            },
+            allowNotices = ::allowNotices,
         ).render()
     }
 
@@ -1239,7 +1435,14 @@ class MainActivity : ComponentActivity() {
             }
             history.reset()
             basal.reset()
-            if (destination == Destination.BASAL) basal.load()
+            sites.reset()
+            supplies.reset()
+            reminder.reset()
+            if (destination == Destination.BASAL) { basal.load(); reminder.load() }
+            if (destination == Destination.BASAL || destination == Destination.BOLUS || destination == Destination.BODY_MAP) {
+                sites.load()
+            }
+            if (destination == Destination.SUPPLIES) supplies.load()
             alerts.reset()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
@@ -1350,6 +1553,32 @@ class MainActivity : ComponentActivity() {
         internal fun basalLog(context: Context): ClosableBasalLog =
             basalLogFactory?.invoke(context) ?: if (BasalStorageGuard.active) UnavailableBasalLog
             else SqliteBasalLog(context)
+
+        /** Process-local test seams for the injection sites (ADR 0050); production uses the app database. */
+        var siteLogFactory: ((Context) -> ClosableSiteLog)? = null
+        var siteEventIds: () -> String = { UUID.randomUUID().toString() }
+
+        /** The site log the activity uses; during instrumentation a missing synthetic one is unavailable, never empty. */
+        internal fun siteLog(context: Context): ClosableSiteLog =
+            siteLogFactory?.invoke(context) ?: if (InjectionSiteStorageGuard.active) UnavailableSiteLog
+            else SqliteInjectionSiteLog(context)
+
+        /** Process-local test seams for the supplies (ADR 0052); production uses the app database. */
+        var supplyStoreFactory: ((Context) -> ClosableSupplyStore)? = null
+        var supplyEventIds: () -> String = { UUID.randomUUID().toString() }
+
+        /** The supply store the activity uses; during instrumentation a missing synthetic one is unavailable. */
+        internal fun supplyStore(context: Context): ClosableSupplyStore =
+            supplyStoreFactory?.invoke(context) ?: if (SupplyStorageGuard.active) UnavailableSupplyStore
+            else SqliteSupplyStore(context)
+
+        /** Process-local test seam for the basal reminder settings (ADR 0051); production uses the app database. */
+        var reminderStoreFactory: ((Context) -> BasalReminderStore)? = null
+
+        /** The reminder store the activity uses; during instrumentation a missing synthetic one is unavailable. */
+        internal fun reminderStore(context: Context): BasalReminderStore =
+            reminderStoreFactory?.invoke(context) ?: if (BasalReminderGuard.active) UnavailableBasalReminderStore
+            else SqliteBasalReminderStore(context)
 
         /** Process-local test seam for the dual plan record (ADR 0038); production uses the app database. */
         var dualPlanFactory: ((Context) -> ClosableDualPlans)? = null

@@ -122,6 +122,8 @@ internal class DoseRegisterScreen(
     private val totalNote: String?,
     private val registerTotal: (String) -> Unit,
     private val openHistory: () -> Unit,
+    /** ADR 0050: the injection site of the dose, drawn before the button that notes it. */
+    private val beforeRegister: ((LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -140,6 +142,7 @@ internal class DoseRegisterScreen(
                 label(DoseHistoryText.REGISTER_NOT_STARTED, "doses:state")
                 kit.views.secondary(content, DoseHistoryText.OPEN_HISTORY, "doses:open_history", true, openHistory)
             } else {
+                beforeRegister?.invoke(content)
                 kit.views.primary(content, DoseHistoryText.registerTotal(units), "doses:register_total", true) {
                     registerTotal(units)
                 }

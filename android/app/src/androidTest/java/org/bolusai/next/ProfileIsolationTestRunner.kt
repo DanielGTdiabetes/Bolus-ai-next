@@ -23,6 +23,12 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.doses.DualPlanStorageGuard.activateForInstrumentation()
         // ADR 0046: no test opens the app's own basal-doses.db.
         org.bolusai.next.basal.BasalStorageGuard.activateForInstrumentation()
+        // ADR 0050: no test opens the app's own injection-sites.db.
+        org.bolusai.next.injection.InjectionSiteStorageGuard.activateForInstrumentation()
+        // ADR 0052: no test opens the app's own supplies.db or posts a low-stock notice.
+        org.bolusai.next.supplies.SupplyStorageGuard.activateForInstrumentation()
+        // ADR 0051: no test opens the app's own basal-reminder.db or sets a real reminder alarm.
+        org.bolusai.next.basal.BasalReminderGuard.activateForInstrumentation()
         // ADR 0053: no test opens the app's own glucose-alerts.db, evaluates in the background, sets the alarm or shows a notice.
         org.bolusai.next.alerts.GlucoseAlertStorageGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
