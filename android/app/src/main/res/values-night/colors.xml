@@ -13,4 +13,6 @@
     <color name="hero_start">#17365D</color>
     <color name="hero_end">#204D74</color>
     <color name="on_hero">#FFFFFF</color>
+    <color name="lane_insulin">#9CC2FF</color>
+    <color name="lane_carbs">#FFB870</color>
 </resources>

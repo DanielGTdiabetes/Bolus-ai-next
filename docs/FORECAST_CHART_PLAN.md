@@ -1,7 +1,10 @@
 # Plan de la gráfica de pronóstico de Next (LF-015)
 
 Fecha: 2026-12-03. Pedido por el propietario tras la medición del pronóstico de
-bolus_ai. Estado: **propuesta**; nada está implementado ni aprobado.
+bolus_ai. Estado: el 2026-12-04 el propietario pidió prepararla «nueva»
+(decisiones 1 y 2 del §5); **fase 1 implementada** en el
+[ADR 0040](adr/0040-forecast-chart-activity-lane.md). Las fases 2 a 5 siguen
+como propuesta.
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
 (Legacy `e48c4ab896751091f323379b17c6211aff793487`).
@@ -60,6 +63,10 @@ Cada fase es una entrega completa, con sus pruebas y `scripts/verify.ps1`.
 
 ### Fase 1 — Carril de insulina e hidratos que quedan y marcas de eventos
 
+**Hecha el 2026-12-04** ([ADR 0040](adr/0040-forecast-chart-activity-lane.md)):
+`engine.forecast.CandidateActivityLane`, tarjeta «Lo que queda por actuar» en
+Inicio y en Predicción, y marcas de dosis y comidas en la gráfica.
+
 - Motor: función pura que, dado el registro de dosis, el de comidas, el perfil
   y un instante, devuelve la serie futura de IOB y de COB cada 5 min hasta
   cero. Reutiliza las reglas candidatas de ADR 0026/0028 (IOB) y ADR 0037 (COB);
@@ -117,8 +124,8 @@ Cada fase es una entrega completa, con sus pruebas y `scripts/verify.ps1`.
 
 | N.º | Decisión | Recomendación | Motivo |
 |---:|---|---|---|
-| 1 | Aceptar que Next no dibuja una línea de fórmula hasta que supere a «se queda igual» | **Sí** | Es lo que dicen sus datos; dibujarla hoy sería enseñar algo peor que nada |
-| 2 | Empezar por la fase 1 (carril de insulina e hidratos, marcas) | **Sí, ya** | No necesita decisiones clínicas nuevas y es útil desde el primer día |
+| 1 | Aceptar que Next no dibuja una línea de fórmula hasta que supere a «se queda igual» | **Sí** — aceptada el 2026-12-04 («se decidió hacerla nueva») | Es lo que dicen sus datos; dibujarla hoy sería enseñar algo peor que nada |
+| 2 | Empezar por la fase 1 (carril de insulina e hidratos, marcas) | **Sí, ya** — aceptada el 2026-12-04 («prepara la gráfica de pronóstico») | No necesita decisiones clínicas nuevas y es útil desde el primer día |
 | 3 | Percentiles de la banda | **10–90, con mediana** | Es el margen de 8 de cada 10 veces; un 5–95 sería demasiado ancho para informar |
 | 4 | Casos mínimos para dibujar la banda | **A fijar por el propietario**; propuesta de partida: 20 por contexto | Con menos, los percentiles 10 y 90 bailan. Es un umbral estadístico, no clínico, pero lo decide él |
 | 5 | Horizonte | **2 h** | A 4 h el margen real tras un bolo va de −44 a +69 mg/dL |

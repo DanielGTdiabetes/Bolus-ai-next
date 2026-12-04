@@ -988,6 +988,16 @@ Bolo elige la entrega; al registrar se anota la dosis de ahora y un plan en
 recalcular) y una notificación local avisa a su hora. La dosis prevista no
 entra en el IOB hasta anotarse.
 
+### Gráfica de pronóstico, fase 1 — 2026-12-04
+
+[ADR 0040](adr/0040-forecast-chart-activity-lane.md). El propietario pidió la
+gráfica nueva del plan [`FORECAST_CHART_PLAN.md`](FORECAST_CHART_PLAN.md).
+`engine.forecast.CandidateActivityLane` lleva el IOB y el COB candidatos hacia
+delante cada 5 min hasta cero con los calculadores canónicos (bit a bit con
+sus vectores de Legacy; sin reglas nuevas ni cambio de versión del motor).
+Inicio y Predicción muestran «Lo que queda por actuar» y la gráfica marca las
+dosis y comidas anotadas. No se dibuja glucosa futura: la banda es la fase 3.
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como

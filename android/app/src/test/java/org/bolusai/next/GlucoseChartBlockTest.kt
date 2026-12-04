@@ -4,13 +4,21 @@ import org.bolusai.dexcomg7.GlucoseChartGap
 import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.NoReadingCause
+import org.bolusai.insulin.DoseHistoryLog
+import org.bolusai.insulin.DoseOrigin
+import org.bolusai.insulin.InMemoryDoseLedger
+import org.bolusai.meallog.InMemoryMealLog
+import org.bolusai.meallog.MealHistoryLog
+import org.bolusai.meallog.MealNote
 import org.bolusai.next.ui.ChartDot
+import org.bolusai.next.ui.ChartMarker
 import org.bolusai.next.ui.ChartTick
 import org.bolusai.next.ui.GlucoseChartBlock
 import org.bolusai.next.ui.GlucoseChartData
 import org.bolusai.next.ui.UiText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 
@@ -88,5 +96,31 @@ class GlucoseChartBlockTest {
         ), blocked.lines)
         assertEquals(GlucoseChartData(title, null, listOf(UiText(R.string.dexcom_reading_reading))),
             GlucoseChartBlock.view(null, utc))
+    }
+
+    /** ADR 0040: every active dose and every meal inside the window is marked at its time; voided doses are not. */
+    @Test fun theChartMarksTheDosesAndMealsOfItsWindow() {
+        var now = 0L
+        val ledger = InMemoryDoseLedger()
+        val doses = DoseHistoryLog(ledger, { now }, "test/synthetic")
+        val mealStore = InMemoryMealLog()
+        val meals = MealHistoryLog(mealStore, { now }, "test/synthetic")
+        doses.startTracking("t1")
+        meals.startTracking("t1")
+        now = from - 3_600_000L
+        doses.noteDose("old", "1", DoseOrigin.USER_NOTE, null)
+        now = from + 3_600_000L
+        doses.noteDose("d1", "2.5", DoseOrigin.USER_NOTE, null)
+        now = from + 5_400_000L
+        meals.noteMeal("m1", MealNote("45.5"))
+        now = from + 7_200_000L
+        doses.noteDose("d2", "1", DoseOrigin.USER_NOTE, null)
+        doses.voidDose("v1", "d2")
+        val presentation = series(listOf(GlucoseChartPoint(10_800_000L, 120)))
+        val plot = requireNotNull(GlucoseChartBlock.view(presentation, utc, doses.read(), mealStore.read()).plot)
+        assertEquals(listOf(ChartMarker(1f / 3f, ChartMarker.Kind.DOSE, "2,5 U"), ChartMarker(0.5f, ChartMarker.Kind.MEAL, "45,5 g")),
+            plot.markers)
+        // Without the logs the chart has only its readings.
+        assertTrue(requireNotNull(GlucoseChartBlock.view(presentation, utc).plot).markers.isEmpty())
     }
 }

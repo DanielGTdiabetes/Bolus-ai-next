@@ -11,6 +11,11 @@ import org.bolusai.meallog.MealLogRead
 import org.bolusai.meallog.MealNote
 import org.bolusai.next.application.MealActivity
 import org.bolusai.next.application.TestCalculation
+import org.bolusai.engine.forecast.CandidateActivityLane
+import org.bolusai.next.ui.ActivityLaneBlock
+import org.bolusai.next.ui.ActivityLaneData
+import org.bolusai.next.ui.ChartDot
+import org.bolusai.next.ui.ChartTick
 import org.bolusai.next.ui.HistoryText
 import org.bolusai.next.ui.HistoryView
 import org.bolusai.next.ui.HomeSummary
@@ -310,5 +315,50 @@ class ActivitySummaryTest {
         assertEquals(4, view.total)
         // The same log gives the COB of Inicio: 45.5 g at 180 min leave 11.375 g and 20 g at 90 min leave 12.5 g.
         assertEquals("24 g", home().cob.value)
+    }
+
+    private fun lane(doses: LedgerRead? = log.read(), meals: MealLogRead? = mealStore.read()): ActivityLaneData =
+        ActivityLaneBlock.view(CandidateActivityLane.calculate(TestCalculation.iobRequest(at, profile(), doses),
+            MealActivity.cobRequest(at, meals)), doses, meals, zone)
+
+    /** ADR 0040: the lane is the IOB and COB of Inicio carried forward by the engine; times in the device zone. */
+    @Test fun theLaneStartsAtTheValuesOfInicioAndSaysWhenEachRunsOut() {
+        log.startTracking("t1")
+        mealLog.startTracking("t1")
+        now = at - 2 * hour
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        now = at - 90 * 60_000
+        mealLog.noteMeal("m1", MealNote("60"))
+        val view = lane()
+        // Linear, DIA 4 h: 1 U left now (10:30), none at 12:30. 37.5 g now, none four hours after 09:00.
+        assertEquals(listOf("Insulina activa: 1 U ahora, se acaba hacia las 12:30",
+            "Hidratos por absorber: 38 g ahora, se acaban hacia las 13:00", ActivityLaneBlock.ASSUMPTION), view.lines)
+        val plot = requireNotNull(view.plot)
+        // Time from now to the later end (2.5 h); each curve on its own scale, from its top to zero.
+        assertEquals(listOf(ChartTick(0f, "Ahora"), ChartTick(0.2f, "11:00"), ChartTick(0.6f, "12:00"), ChartTick(1f, "13:00")),
+            plot.timeTicks)
+        val insulin = requireNotNull(plot.insulin)
+        assertEquals(ChartDot(0f, 1f), insulin.first())
+        assertEquals(ChartDot(0.8f, 0f), insulin.last())
+        val carbs = requireNotNull(plot.carbs)
+        assertEquals(ChartDot(0f, 1f), carbs.first())
+        assertEquals(ChartDot(1f, 0f), carbs.last())
+        assertEquals(home().iob.value, "1 U")
+    }
+
+    @Test fun anUnknownSeriesIsNotDrawnAndSaysItsCauseNeverZero() {
+        val view = lane(doses = null)
+        assertEquals(listOf("Insulina activa: Sin dato — leyendo los datos",
+            "Hidratos por absorber: Sin dato — registro de comidas sin empezar; se empieza en Bolo"), view.lines)
+        assertNull(view.plot)
+        assertFalse(view.lines.any { "0 U" in it || "0 g" in it })
+    }
+
+    @Test fun aCoveredHistoryWithNothingToActSaysNothingAndDrawsNothing() {
+        log.startTracking("t1")
+        mealLog.startTracking("t1")
+        val view = lane()
+        assertEquals(listOf("Insulina activa: nada", "Hidratos por absorber: nada"), view.lines)
+        assertNull(view.plot)
     }
 }
