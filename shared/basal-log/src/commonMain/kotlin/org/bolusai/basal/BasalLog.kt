@@ -28,6 +28,9 @@ object BasalLogCodes {
     const val UNSUPPORTED_SCHEMA = "basal_log.unsupported_schema"
     const val CORRUPT_ROW = "basal_log.corrupt_row"
     const val UNAVAILABLE_IN_INSTRUMENTATION = "basal_log.unavailable_in_instrumentation"
+    const val GLUCOSE_NOT_CANONICAL = "basal_log.glucose_not_canonical"
+    const val GLUCOSE_NOT_POSITIVE = "basal_log.glucose_not_positive"
+    const val INVALID_SOURCE = "basal_log.invalid_check_in_source"
 }
 
 /** One appended fact. [eventId] is the idempotency key chosen once per user intent. [atEpochMs] is the injected clock. */
@@ -54,6 +57,27 @@ sealed interface BasalEvent {
         val replacesEventId: String? = null,
     ) : BasalEvent
 
+    /**
+     * The glucose on waking of [checkInDate] (ADR 0049), Legacy's `basal_checkin`: [mgDlText] is the canonical decimal
+     * text of the value in mg/dL, measured at [measuredAtEpochMs] (never later than it is noted) and taken from
+     * [source] ([SOURCE_DEXCOM] for the local reading as received, [SOURCE_MANUAL] for a typed value). As Legacy's
+     * upsert, the last check-in noted for a day is the one that counts; the earlier ones stay in the log.
+     */
+    data class CheckIn(
+        override val eventId: String,
+        override val atEpochMs: Long,
+        override val writer: String,
+        val mgDlText: String,
+        val measuredAtEpochMs: Long,
+        val checkInDate: String,
+        val source: String,
+    ) : BasalEvent {
+        companion object {
+            const val SOURCE_DEXCOM = "dexcom"
+            const val SOURCE_MANUAL = "manual"
+        }
+    }
+
     /** Voids the dose [doseEventId]; the dose row stays in the log. */
     data class Void(
         override val eventId: String,
@@ -66,6 +90,8 @@ sealed interface BasalEvent {
 object BasalEvents {
     private val EVENT_ID = Regex("[A-Za-z0-9_-]{1,64}")
     private val UNITS = Regex("^(0|[1-9][0-9]{0,5})(\\.[0-9]{0,2}[1-9])?$")
+    /** Representation bound of a glucose value, the same canonical form as units; not a clinical range. */
+    private val GLUCOSE = Regex("^(0|[1-9][0-9]{0,3})(\\.[0-9]{0,1}[1-9])?$")
     private val DATE = Regex("^([0-9]{4})-([0-9]{2})-([0-9]{2})$")
 
     /** Technical storage bound of a note, not a clinical limit. */
@@ -96,6 +122,15 @@ object BasalEvents {
         }
         return when (event) {
             is BasalEvent.Void -> if (EVENT_ID.matches(event.doseEventId)) null else BasalLogCodes.INVALID_EVENT_ID
+            is BasalEvent.CheckIn -> when {
+                !GLUCOSE.matches(event.mgDlText) -> BasalLogCodes.GLUCOSE_NOT_CANONICAL
+                event.mgDlText == "0" -> BasalLogCodes.GLUCOSE_NOT_POSITIVE
+                !isDate(event.checkInDate) -> BasalLogCodes.INVALID_DATE
+                event.source != BasalEvent.CheckIn.SOURCE_DEXCOM && event.source != BasalEvent.CheckIn.SOURCE_MANUAL ->
+                    BasalLogCodes.INVALID_SOURCE
+                event.measuredAtEpochMs > event.atEpochMs -> BasalLogCodes.OCCURRED_AFTER_NOTE
+                else -> null
+            }
             is BasalEvent.Dose -> when {
                 !UNITS.matches(event.unitsText) -> BasalLogCodes.UNITS_NOT_CANONICAL
                 event.unitsText == "0" -> BasalLogCodes.UNITS_NOT_POSITIVE
@@ -112,13 +147,19 @@ object BasalEvents {
 
 /**
  * What the log holds. [doses] are the doses in force (neither voided nor replaced), in the order they were appended;
- * [voided] the voided ones and [replaced] the corrected ones, both kept for audit.
+ * [voided] the voided ones and [replaced] the corrected ones, both kept for audit. [checkIns] are every check-in in
+ * append order (ADR 0049).
  */
 data class BasalLogState(
     val doses: List<BasalEvent.Dose>,
     val voided: List<BasalEvent.Dose>,
     val replaced: List<BasalEvent.Dose>,
+    val checkIns: List<BasalEvent.CheckIn> = emptyList(),
 ) {
+    /** The check-in that counts for each day: the last one noted, as Legacy's upsert on `(user_id, checkin_date)`. */
+    val wakeByDate: Map<String, BasalEvent.CheckIn>
+        get() = checkIns.associateBy { it.checkInDate }
+
     /**
      * The latest dose in force, ordered as Legacy's `get_latest_basal_dose`: by day, then by the instant it was
      * injected; null when there is none. It is only shown: no rate, remainder or action is derived from it.
@@ -134,6 +175,7 @@ data class BasalLogState(
             val doses = LinkedHashMap<String, BasalEvent.Dose>()
             val voided = LinkedHashMap<String, BasalEvent.Dose>()
             val replaced = LinkedHashMap<String, BasalEvent.Dose>()
+            val checkIns = mutableListOf<BasalEvent.CheckIn>()
             val ids = HashSet<String>()
             for (event in events) {
                 if (BasalEvents.defect(event) != null || !ids.add(event.eventId)) return null
@@ -143,9 +185,10 @@ data class BasalLogState(
                         doses[event.eventId] = event
                     }
                     is BasalEvent.Void -> voided[event.doseEventId] = doses.remove(event.doseEventId) ?: return null
+                    is BasalEvent.CheckIn -> checkIns += event
                 }
             }
-            return BasalLogState(doses.values.toList(), voided.values.toList(), replaced.values.toList())
+            return BasalLogState(doses.values.toList(), voided.values.toList(), replaced.values.toList(), checkIns)
         }
     }
 }
@@ -185,6 +228,7 @@ object BasalLogRules {
     fun sameIntent(stored: BasalEvent, event: BasalEvent): Boolean = when (stored) {
         is BasalEvent.Dose -> event is BasalEvent.Dose && stored.copy(atEpochMs = event.atEpochMs) == event
         is BasalEvent.Void -> event is BasalEvent.Void && stored.copy(atEpochMs = event.atEpochMs) == event
+        is BasalEvent.CheckIn -> event is BasalEvent.CheckIn && stored.copy(atEpochMs = event.atEpochMs) == event
     }
 
     /** [stored] is the event already stored under the same id, if any. */
@@ -197,6 +241,7 @@ object BasalLogRules {
         val target = when (event) {
             is BasalEvent.Dose -> event.replacesEventId ?: return BasalAppendOutcome.Appended
             is BasalEvent.Void -> event.doseEventId
+            is BasalEvent.CheckIn -> return BasalAppendOutcome.Appended
         }
         return when {
             state.voided.any { it.eventId == target } -> BasalAppendOutcome.Rejected(BasalLogCodes.ALREADY_VOIDED)
@@ -226,6 +271,11 @@ class BasalDoseLog(private val store: BasalLogStore, private val clock: BasalClo
 
     fun voidDose(eventId: String, doseEventId: String): BasalAppendOutcome =
         store.append(BasalEvent.Void(eventId, clock.nowEpochMs(), writer, doseEventId))
+
+    /** Notes the glucose on waking of [checkInDate]; a later check-in of the same day takes its place (ADR 0049). */
+    fun noteCheckIn(eventId: String, mgDlText: String, measuredAtEpochMs: Long, checkInDate: String, source: String):
+        BasalAppendOutcome = store.append(BasalEvent.CheckIn(eventId, clock.nowEpochMs(), writer, mgDlText,
+            measuredAtEpochMs, checkInDate, source))
 }
 
 /** In-memory log for tests and previews. Not durable. */
