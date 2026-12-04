@@ -112,6 +112,9 @@ class Column:
     def desc(self):
         return (self.name, True)
 
+    def asc(self):
+        return (self.name, False)
+
 
 def model(name, columns):
     attributes = {column: Column(column) for column in columns}
@@ -187,7 +190,7 @@ def load(checkout):
     postgresql.insert = None
     sys.modules["sqlalchemy.dialects.postgresql"] = postgresql
     models = types.ModuleType("app.models.basal")
-    models.BasalEntry = model("BasalEntry", ["user_id", "effective_from"])
+    models.BasalEntry = model("BasalEntry", ["user_id", "effective_from", "created_at"])
     models.BasalCheckin = model("BasalCheckin", ["user_id", "checkin_date"])
     models.BasalNightSummary = model("BasalNightSummary", ["user_id", "night_date"])
     models.BasalAdviceDaily = model("BasalAdviceDaily", [])

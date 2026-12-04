@@ -845,6 +845,13 @@ class MainActivity : ComponentActivity() {
             basal.checkIn = org.bolusai.next.ui.BasalCheckIns.new(wake?.eventId ?: basalEventIds(), dexcomReading.state,
                 clock(), zone)
         }
+        if (part == BasalPart.LATE || part == BasalPart.STATUS || part == BasalPart.TIMELINE) {
+            // ADR 0054: «Estado basal», the 14-day history and the late-dose calculation; nights from the Dexcom log.
+            org.bolusai.next.ui.BasalStatusScreen(this, findViewById(R.id.screen_content), basal, zone, clock(),
+                basalNightsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart },
+                { rememberScroll(); render() }).render(part)
+            return
+        }
         val state = (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state
         fun dose(id: String) = state?.doses?.firstOrNull { it.eventId == id }
         fun repaint() { rememberScroll(); render() }

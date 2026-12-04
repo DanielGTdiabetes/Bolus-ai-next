@@ -83,6 +83,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/alerts/CandidateGlucoseAlerts.kt",
     ),
     (
+        "capture_basal_status_vectors.py",
+        REPOSITORY / "shared/basal-log/src/commonTest/kotlin/org/bolusai/basal/BasalStatusLegacyVectors.kt",
+        REPOSITORY / "shared/basal-log/src/commonMain/kotlin/org/bolusai/basal/BasalStatus.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,

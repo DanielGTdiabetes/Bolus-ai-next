@@ -413,6 +413,8 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
     var checkInSaved = false
     /** The last «Evaluar» of «Impacto cambios»; it is not stored. */
     var impact: BasalImpact? = null
+    /** ADR 0054: the nights read for «Estado basal» and the history, and the late-dose form. */
+    val status = BasalStatusModel()
 
     fun load() {
         state = log.read()
@@ -436,13 +438,15 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
         checkInRejection = null
         checkInSaved = false
         impact = null
+        status.reset()
     }
 
     override fun onCleared() = store.close()
 }
 
 /** Which part of Basal to draw: the chart of the last 24 h sits between the forms and «Impacto cambios» (ADR 0046). */
-internal enum class BasalPart { FORM, WAKE, IMPACT, HISTORY }
+/** ADR 0054 adds the late-dose calculation, «Estado basal» and the 14-day history, drawn by [BasalStatusScreen]. */
+internal enum class BasalPart { FORM, LATE, WAKE, STATUS, IMPACT, TIMELINE, HISTORY }
 
 /**
  * Views of Basal. It builds views from a composed [BasalView] and the [model]; the activity stores, confirms and
@@ -493,6 +497,7 @@ internal class BasalScreen(
         BasalPart.WAKE -> wake()
         BasalPart.IMPACT -> impact()
         BasalPart.HISTORY -> history()
+        BasalPart.LATE, BasalPart.STATUS, BasalPart.TIMELINE -> Unit
     }
 
     /** «Glucosa al levantarme»: the latest reading, or a typed value, with its time; one «Guardar». */

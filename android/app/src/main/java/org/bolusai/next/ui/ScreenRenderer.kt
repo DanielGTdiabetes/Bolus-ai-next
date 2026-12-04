@@ -206,10 +206,14 @@ internal class ScreenRenderer(
             Destination.BASAL -> if (renderBasal != null) {
                 glucose(state, current = dexcomReading?.current)
                 renderBasal.invoke(BasalPart.FORM)
+                // ADR 0054: bolus_ai's late-dose calculation, «Estado basal» and 14-day history.
+                renderBasal.invoke(BasalPart.LATE)
                 // ADR 0049: bolus_ai's «Al Levantarme» and «Impacto cambios».
                 renderBasal.invoke(BasalPart.WAKE)
+                renderBasal.invoke(BasalPart.STATUS)
                 glucoseChart(glucoseChart)
                 renderBasal.invoke(BasalPart.IMPACT)
+                renderBasal.invoke(BasalPart.TIMELINE)
                 renderBasal.invoke(BasalPart.HISTORY)
             } else info(R.string.basal, R.string.basal_detail)
             Destination.LEARNING -> info(R.string.learning, R.string.learning_detail)
