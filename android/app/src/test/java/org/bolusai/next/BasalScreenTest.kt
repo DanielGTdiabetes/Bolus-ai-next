@@ -11,7 +11,17 @@ import org.bolusai.dexcomg7.GlucoseChartGap
 import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.PresentGlucoseChart
+import org.bolusai.basal.BasalChangeEvaluation
+import org.bolusai.basal.BasalChangeVerdict
+import org.bolusai.basal.BasalInsufficientReason
+import org.bolusai.dexcomg7.NoReadingCause
 import org.bolusai.next.ui.BasalChange
+import org.bolusai.next.ui.BasalCheckIns
+import org.bolusai.next.ui.BasalImpact
+import org.bolusai.next.ui.BasalImpactReader
+import org.bolusai.next.ui.CheckInChange
+import org.bolusai.next.ui.CheckInForm
+import org.bolusai.next.ui.CheckInPrefill
 import org.bolusai.next.ui.BasalEditing
 import org.bolusai.next.ui.BasalForm
 import org.bolusai.next.ui.BasalText
@@ -132,5 +142,85 @@ class BasalScreenTest {
         assertEquals(UiText(R.string.glucose_chart_empty, listOf(24)), GlucoseChartBlock.view(
             GlucoseChartPresentation.Series(from, to, emptyList(), emptyList(), 0), utc,
             windowMs = PresentGlucoseChart.BASAL_WINDOW_MS).lines.single())
+    }
+
+    /** ADR 0049: the check-in is Dexcom only while it still shows the reading as it came; its day is the local one. */
+    @Test fun aCheckInKeepsTheReadingOrBecomesManual() {
+        val measured = now - 7 * 60_000L - 12_345L
+        val form = CheckInForm("w1", "112", HistoryEditing.whenText(measured, madrid), CheckInPrefill("112", measured))
+        assertEquals(CheckInChange.CheckIn("112", measured, "2026-12-04", BasalEvent.CheckIn.SOURCE_DEXCOM),
+            BasalCheckIns.read(form, madrid))
+        val typed = BasalCheckIns.read(form.copy(value = "108,5"), madrid) as CheckInChange.CheckIn
+        assertEquals("108.5" to BasalEvent.CheckIn.SOURCE_MANUAL, typed.mgDlText to typed.source)
+        val early = BasalCheckIns.read(form.copy(whenText = "04/12/2026 00:20"), madrid) as CheckInChange.CheckIn
+        assertEquals("2026-12-04" to BasalEvent.CheckIn.SOURCE_MANUAL, early.checkInDate to early.source)
+        assertEquals(CheckInChange.Invalid(BasalCheckIns.VALUE_INVALID), BasalCheckIns.read(form.copy(value = ""), madrid))
+        assertEquals(CheckInChange.Invalid(BasalCheckIns.VALUE_INVALID), BasalCheckIns.read(form.copy(value = "0"), madrid))
+        assertEquals("Lectura Dexcom de las 21:22 (hace 7 min). Si la cambias, se guarda como manual.",
+            BasalText.prefillLine(form.prefill, now, madrid))
+        assertEquals("Sin lectura Dexcom: escribe la glucosa.", BasalText.prefillLine(null, now, madrid))
+    }
+
+    private fun at(day: Int, hour: Int, minute: Int = 0) =
+        LocalDateTime.of(2026, 1, day, hour, minute).atZone(madrid).toInstant().toEpochMilli()
+
+    /** Nights are 00:00–06:00 of each day in the zone of the phone, both ends included, and only once they ended. */
+    @Test fun nightsAreReadBetweenMidnightAndSixOnlyOnceEnded() {
+        val points = listOf(GlucoseChartPoint(at(2, 0), 65), GlucoseChartPoint(at(2, 6), 90),
+            GlucoseChartPoint(at(2, 6, 5), 50), GlucoseChartPoint(at(3, 3), 110), GlucoseChartPoint(at(4, 2), 60))
+        val nights = BasalImpactReader.nights("2026-01-01", "2026-01-04", points, at(4, 5, 59), madrid)
+        assertEquals(listOf(org.bolusai.basal.BasalNight("2026-01-02", 65, 1), org.bolusai.basal.BasalNight("2026-01-03", 110, 0)),
+            nights)
+    }
+
+    private fun weekOfDoses() {
+        log.noteDose("d1", "18", at(1, 22), "2026-01-01", null)
+        log.noteDose("d2", "20", at(8, 22), "2026-01-08", null)
+        (1..14).forEach { day ->
+            log.noteCheckIn("c$day", if (day < 8) "150" else "110", at(day, 7), "2026-01-${day.toString().padStart(2, '0')}",
+                BasalEvent.CheckIn.SOURCE_MANUAL)
+        }
+    }
+
+    /** The whole comparison on the phone: the change, the readings of the span and the verdict with its evidence. */
+    @Test fun theImpactComparesTheDaysAroundTheChange() {
+        weekOfDoses()
+        val asked = mutableListOf<Pair<Long, Long>>()
+        val evaluationNow = at(20, 12)
+        val impact = BasalImpactReader.evaluate(log.read(), 7, evaluationNow, madrid) { now, window ->
+            asked += now to window
+            GlucoseChartPresentation.Series(now - window, now, listOf(GlucoseChartPoint(at(9, 3), 64)), emptyList(), 0)
+        }
+        // The readings span from 00:00 of the first day before the change.
+        assertEquals(listOf(evaluationNow to evaluationNow - at(1, 0)), asked)
+        val result = (impact as BasalImpact.Done).result as BasalChangeEvaluation.Evaluated
+        assertEquals(BasalChangeVerdict.IMPROVED, result.verdict)
+        assertEquals(1, result.after.nightHypos)
+        assertEquals(listOf("Mejoría", "Bajó la inestabilidad (1 → 0).", "Cambio: 18 → 20 U al día desde el 08/01/2026",
+            "Antes (7 días): 7 despertares, media 150 mg/dL, 100 % por encima de 130, 0 % por debajo de 80, 0 noches con hipo (< 70)",
+            "Después (7 días): 7 despertares, media 110 mg/dL, 0 % por encima de 130, 0 % por debajo de 80, 1 noche con hipo (< 70)"),
+            BasalText.impact(impact))
+    }
+
+    /** An unreadable Dexcom log or basal log compares nothing: an unread night is not a night without hypo. */
+    @Test fun withoutNightsOrLogNothingIsCompared() {
+        weekOfDoses()
+        val unread = BasalImpactReader.evaluate(log.read(), 7, at(20, 12), madrid) { _, _ ->
+            GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_storage.denied")
+        }
+        assertEquals(BasalImpact.NightsUnavailable("dexcom_storage.denied"), unread)
+        assertEquals(listOf("No se pueden leer las noches de Dexcom (dexcom_storage.denied): no se compara sin ellas."),
+            BasalText.impact(unread))
+        assertEquals(BasalImpact.LogUnavailable(BasalLogCodes.READ_FAILED), BasalImpactReader.evaluate(
+            BasalLogRead.Failed(BasalLogCodes.READ_FAILED), 7, now, madrid) { _, _ -> error("not read") })
+    }
+
+    @Test fun aStableDoseNeedsNoReadings() {
+        log.noteDose("d1", "18", at(1, 22), "2026-01-01", null)
+        log.noteDose("d2", "18", at(2, 22), "2026-01-02", null)
+        val impact = BasalImpactReader.evaluate(log.read(), 14, at(20, 12), madrid) { _, _ -> error("not read") }
+        assertEquals(BasalImpact.Done(BasalChangeEvaluation.Insufficient(BasalInsufficientReason.STABLE_DOSE, null, null), 14),
+            impact)
+        assertEquals(listOf("Insuficiente", "Dosis estable, sin cambios recientes."), BasalText.impact(impact))
     }
 }

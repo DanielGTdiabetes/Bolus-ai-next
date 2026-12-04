@@ -689,6 +689,13 @@ class MainActivity : ComponentActivity() {
         val zone = java.time.ZoneId.systemDefault()
         if (basal.state == null) basal.load()
         if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
+        // ADR 0049: the check-in starts from the latest reading; an untouched blank form takes it once it is read.
+        val wake = basal.checkIn
+        if (wake == null || (wake.prefill == null && wake.value.isBlank() &&
+                org.bolusai.next.ui.BasalCheckIns.prefill(dexcomReading.state) != null)) {
+            basal.checkIn = org.bolusai.next.ui.BasalCheckIns.new(wake?.eventId ?: basalEventIds(), dexcomReading.state,
+                clock(), zone)
+        }
         val state = (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state
         fun dose(id: String) = state?.doses?.firstOrNull { it.eventId == id }
         fun repaint() { rememberScroll(); render() }
@@ -745,6 +752,30 @@ class MainActivity : ComponentActivity() {
             },
             more = { basal.shown += BasalText.PAGE; repaint() },
             refresh = ::repaint,
+            saveCheckIn = saveCheckIn@{
+                val form = basal.checkIn ?: return@saveCheckIn
+                when (val change = org.bolusai.next.ui.BasalCheckIns.read(form, zone)) {
+                    is org.bolusai.next.ui.CheckInChange.Invalid -> {
+                        basal.checkInSaved = false; basal.checkInRejection = change.code
+                    }
+                    is org.bolusai.next.ui.CheckInChange.CheckIn -> {
+                        val outcome = basal.log.noteCheckIn(form.eventId, change.mgDlText, change.measuredAtEpochMs,
+                            change.checkInDate, change.source)
+                        basal.checkInRejection = (outcome as? BasalAppendOutcome.Rejected)?.code
+                        basal.load()
+                        basal.checkInSaved = outcome !is BasalAppendOutcome.Rejected
+                        // The next check-in is a new intent: a new id, from the reading of then.
+                        if (basal.checkInSaved) basal.checkIn = null
+                    }
+                }
+                repaint()
+            },
+            evaluate = { days ->
+                basal.impact = org.bolusai.next.ui.BasalImpactReader.evaluate(basal.state, days, clock(), zone,
+                    basalNightsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart })
+                repaint()
+            },
+            nowEpochMs = clock(),
         ).render(part)
     }
 
@@ -1230,6 +1261,8 @@ class MainActivity : ComponentActivity() {
         /** Process-local test seam for the basal log (ADR 0046); production uses the app database. */
         var basalLogFactory: ((Context) -> ClosableBasalLog)? = null
         var basalEventIds: () -> String = { UUID.randomUUID().toString() }
+        /** Process-local test seam for the readings of the nights of «Impacto cambios» (ADR 0049): (now, window). */
+        var basalNightsReader: ((Long, Long) -> GlucoseChartPresentation)? = null
 
         /**
          * The basal log the activity uses. During instrumentation a missing synthetic factory gives an unavailable
