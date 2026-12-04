@@ -150,6 +150,42 @@ internal class MealDraftModel(
         }
     }
 
+    /** What the last import of bolus_ai's dishes did (ADR 0041); shown above Mis platos until another one runs. */
+    sealed interface DishImport {
+        data object Running : DishImport
+        data object Unreadable : DishImport
+        data class Rejected(val code: String, val line: Int?) : DishImport
+        data class Done(val report: DishImportReport) : DishImport
+    }
+    var dishImport: DishImport? = null
+        private set
+
+    /**
+     * ADR 0041: reads a file of bolus_ai's dishes with [read] and adds every dish that is not in Mis platos yet, on this
+     * model's storage worker. A file that does not parse adds nothing; a stored dish is never overwritten. The open form
+     * and the Bolo selection are not touched.
+     */
+    fun importDishes(read: () -> String?) {
+        if (disposed.get() || dishImport == DishImport.Running) return
+        dishImport = DishImport.Running
+        changed?.invoke()
+        worker.execute {
+            val text = try { read() } catch (_: java.io.IOException) { null } catch (_: SecurityException) { null }
+            val result = when (val parsed = text?.let { LegacyDishFile.parse(it) }) {
+                null -> DishImport.Unreadable
+                is LegacyDishFile.Parse.Rejected -> DishImport.Rejected(parsed.code, parsed.line)
+                is LegacyDishFile.Parse.Parsed ->
+                    DishImport.Done(ImportLegacyDishes(useCases::save) { useCases.read(MealKind.DISH) }.run(parsed))
+            }
+            main.post {
+                if (disposed.get()) return@post
+                dishImport = result
+                lists.remove(MealKind.DISH)
+                changed?.invoke()
+            }
+        }
+    }
+
     fun retry(kind: MealKind) { lists.remove(kind); load(kind); changed?.invoke() }
     fun new(kind: MealKind) = open(useCases.new(kind))
     fun edit(record: MealRecord) = open(record)

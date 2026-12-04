@@ -80,8 +80,8 @@
     <string name="forecast_detail">No se dibuja una línea de glucosa futura: con los datos de los últimos días, ninguna fórmula acierta más que suponer que la glucosa se queda como está. Más adelante aparecerá aquí la banda de lo que suele pasar, sacada de su propia historia.</string>
     <string name="basal_detail">Registro y revisión de la basal pendientes. No hay pauta ni dosis disponibles en Next.</string>
     <string name="basal_disabled">Registrar basal · bloqueado</string>
-    <string name="foods_detail">Catálogo y búsqueda local pendientes. No se han importado alimentos ni valores nutricionales.</string>
-    <string name="favorites_detail">Biblioteca personal pendiente. Los platos guardados en Legacy no se han importado a Next.</string>
+    <string name="foods_detail">Catálogo de alimentos de bolus_ai, local y sin conexión.</string>
+    <string name="favorites_detail">Platos guardados en el móvil, incluidos los importados de bolus_ai.</string>
     <string name="learning_detail">Patrones y absorción no disponibles todavía.</string>
     <string name="suggestions_detail">Recomendaciones para revisar no disponibles. Next todavía no genera ni aplica sugerencias.</string>
     <string name="body_map_detail">Rotación de zonas de inyección pendiente. No hay zonas recomendadas ni registros locales.</string>

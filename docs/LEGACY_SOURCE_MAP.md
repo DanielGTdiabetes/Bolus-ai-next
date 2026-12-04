@@ -570,3 +570,15 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/pages/HomePage.jsx`; `frontend/src/pages/BolusPage.jsx` | panel de la segunda dosis; auto-activación | poner, cancelar y recalcular; grasa ≥ 15 g o proteína ≥ 20 g |
 | `backend/app/bot/proactive.py`; `backend/app/bot/service.py` | `check_active_plans`, `accept_manual`, `accept_dual` | aviso «Es hora de la segunda dosis» y sus botones |
 | `backend/app/services/iob.py` | tratamiento con `duration` | la parte pendiente no cuenta en el IOB hasta registrarse |
+
+## 14. Fuentes de platos y base de alimentos — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0041](adr/0041-legacy-dishes-and-food-catalog.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/models/user_data.py` | `FavoriteFood` | columnas e identidad uuid de un plato guardado; cantidades del plato entero |
+| `frontend/src/lib/foodData.json` | `version`, `source`, `foods[].category/name/ch_per_100g/ig/measure` | catálogo copiado sin cambios (335 alimentos) |
+| `frontend/src/pages/FoodDatabasePage.jsx` | búsqueda, `handleAddToCart`, `handleCheckout`, `raciones_calculadas`, `getGIRating`, `toggleFavorite` | búsqueda, redondeo a décimas, total a los hidratos de Bolo, raciones, etiqueta del índice; la estrella con cantidades `0` no se porta |
+| Base de datos del NAS (solo lectura) | `favorite_foods` | 23 platos del usuario de la app; md5 canónico del ADR 0041 reproducido en SQL |

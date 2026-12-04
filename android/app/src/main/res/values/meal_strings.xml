@@ -51,4 +51,12 @@
     <string name="meal_selection_basis_missing">Base y unidades sin declarar: no se suponen.</string>
     <string name="meal_selection_edit">Abrir la comida guardada</string>
     <string name="meal_selection_clear">Quitar del bolo · la comida sigue guardada</string>
+    <!-- ADR 0041: import of bolus_ai's saved dishes. -->
+    <string name="dish_import">Importar platos de bolus_ai</string>
+    <string name="dish_import_busy">Importando…</string>
+    <string name="dish_import_done">Platos añadidos: %1$d. Ya estaban: %2$d.</string>
+    <string name="dish_import_partial">Platos añadidos: %1$d. Ya estaban: %2$d. No se pudieron guardar: %3$d (%4$s).</string>
+    <string name="dish_import_rejected">El archivo no se ha importado: %1$s. No se ha añadido ningún plato.</string>
+    <string name="dish_import_rejected_line">El archivo no se ha importado: %1$s en la línea %2$d. No se ha añadido ningún plato.</string>
+    <string name="dish_import_unreadable">No se pudo leer el archivo. No se ha añadido ningún plato.</string>
 </resources>

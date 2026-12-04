@@ -142,13 +142,15 @@ class NavigationDeviceTest {
                 assertFalse("Operation has a click handler: ${it.tag}", it.hasOnClickListeners())
             }
             // ADR 0024 and 0034: the only editable fields of the navigation shell are the test calculation inputs of Bolo,
-            // the settings form of Settings → Cálculo and the meal forms of Mis platos and Comidas.
+            // the settings form of Settings → Cálculo, the meal forms of Mis platos and Comidas and the search and grams
+            // of Base de alimentos (ADR 0041).
             val fields = views(root).filter { it is android.widget.EditText }
             assertTrue(fields.all {
                 val tag = it.tag?.toString().orEmpty()
                 (destination == Destination.BOLUS && tag.startsWith("test_calc:")) ||
                     (destination == Destination.SETTINGS && tag.startsWith("profile:")) ||
-                    (destination in listOf(Destination.FAVORITES, Destination.MEALS) && tag.startsWith("meal:"))
+                    (destination in listOf(Destination.FAVORITES, Destination.MEALS) && tag.startsWith("meal:")) ||
+                    (destination == Destination.FOODS && tag.startsWith("foods:"))
             })
         }
     }

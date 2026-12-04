@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base de alimentos (ADR 0041): bolus_ai's catalog, local and offline. -->
+    <string name="foods_ration_help">1 ración = 10 g de HC. Toca un alimento para poner los gramos.</string>
+    <string name="foods_search_hint">Buscar alimento (arroz, pan, leche…)</string>
+    <string name="foods_all">Todos</string>
+    <plurals name="foods_count">
+        <item quantity="one">%d alimento</item>
+        <item quantity="other">%d alimentos</item>
+    </plurals>
+    <string name="foods_none">Sin resultados. Prueba con palabras más generales.</string>
+    <string name="foods_line">%1$s · HC/100 g: %2$s g · %3$s</string>
+    <string name="foods_measure">Medida habitual: %1$s</string>
+    <string name="foods_measure_missing">sin especificar</string>
+    <string name="foods_gi">IG %1$d (%2$s)</string>
+    <string name="foods_gi_missing">IG sin datos</string>
+    <string name="foods_gi_low">bajo</string>
+    <string name="foods_gi_medium">medio</string>
+    <string name="foods_gi_high">alto</string>
+    <string name="foods_grams">Gramos</string>
+    <string name="foods_portion_blank">Escribe los gramos</string>
+    <string name="foods_grams_invalid">Los gramos no son una cantidad válida</string>
+    <string name="foods_portion">%1$s g HC · %2$s raciones</string>
+    <string name="foods_add">Añadir al plato</string>
+    <string name="foods_plate">Tu plato</string>
+    <string name="foods_plate_item">%1$s · %2$s g · %3$s g HC</string>
+    <string name="foods_remove">Quitar</string>
+    <string name="foods_plate_total">Total: %1$s g HC</string>
+    <string name="foods_to_bolus">Calcular bolo</string>
+    <string name="foods_clear">Vaciar el plato</string>
+    <string name="foods_source">Datos: %1$s, versión %2$s (catálogo de bolus_ai).</string>
+</resources>

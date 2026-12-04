@@ -12,6 +12,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -48,6 +49,8 @@ import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.ui.DexcomReadingBlock
 import org.bolusai.next.ui.DexcomReadingModel
 import org.bolusai.next.ui.TestCalculationModel
+import org.bolusai.next.ui.FoodCatalogModel
+import org.bolusai.next.ui.FoodCatalogScreen
 import org.bolusai.next.ui.TestCalculationScreen
 import org.bolusai.next.ui.ScreenRenderer
 import org.bolusai.next.ui.SettingsSection
@@ -158,6 +161,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private lateinit var testCalculation: TestCalculationModel
+    private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
     private lateinit var dualPlans: DualPlanModel
@@ -231,6 +235,7 @@ class MainActivity : ComponentActivity() {
         })[DexcomReadingModel::class.java]
         dexcomReading.changed = { if (showsDexcomReading(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
+        foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -259,7 +264,7 @@ class MainActivity : ComponentActivity() {
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose)
+            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -401,9 +406,45 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderMeals(kind: MealKind) {
-        MealDraftScreen(this, findViewById(R.id.screen_content), meals, { open(Destination.BOLUS) }) {
+        MealDraftScreen(this, findViewById(R.id.screen_content), meals, { open(Destination.BOLUS) },
+            pickDishFile = { pickDishFile.launch(arrayOf("text/plain", "application/octet-stream")) }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
         }.render(kind)
+    }
+
+    /**
+     * ADR 0041: the user picks a file of bolus_ai's dishes in the system picker; only that file is read, once, and only
+     * up to [MAX_DISH_FILE_BYTES]. Nothing is read without the pick.
+     */
+    private val pickDishFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val resolver = applicationContext.contentResolver
+        meals.importDishes {
+            resolver.openInputStream(uri)?.use { stream ->
+                val bytes = stream.readNBytesCompat(MAX_DISH_FILE_BYTES + 1)
+                if (bytes.size > MAX_DISH_FILE_BYTES) null else bytes.toString(Charsets.UTF_8)
+            }
+        }
+    }
+
+    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (out.size() < limit) {
+            val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
+    }
+
+    /** ADR 0041: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
+    private fun renderFoods() {
+        FoodCatalogScreen(this, findViewById(R.id.screen_content), foods) { carbs ->
+            testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,
+                carbs = carbs, fat = "", protein = "", fiber = ""))
+            open(Destination.BOLUS)
+        }.render()
     }
 
     private fun renderProfile() {
@@ -877,6 +918,8 @@ class MainActivity : ComponentActivity() {
     }
 
     internal companion object {
+        /** ADR 0041: a file of dishes larger than this is not read. Technical limit, not clinical. */
+        const val MAX_DISH_FILE_BYTES = 1_048_576
         /** Process-local test seam. No Intent or external caller can select volatile storage. */
         var mealRepositoryFactory: ((Context) -> SqliteMealRepository)? = null
         /** Process-local test seams for the clinical profile; production always uses the app database and clock. */
