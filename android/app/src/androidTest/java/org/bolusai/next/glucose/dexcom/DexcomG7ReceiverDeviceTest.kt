@@ -85,14 +85,18 @@ class DexcomG7ReceiverDeviceTest {
             ),
         )
         // ADR 0038: besides it there is only the reminder of a dual plan, not exported and without a permission.
-        val reminder = info.receivers.orEmpty().single { it.name == org.bolusai.next.doses.DualReminderReceiver::class.java.name }
-        assertFalse(reminder.exported)
-        assertEquals(null, reminder.permission)
-        // ADR 0053: and the alarm and notice buttons of the glucose alerts, also not exported and without a permission.
-        val alerts = info.receivers.orEmpty().single { it.name == org.bolusai.next.alerts.GlucoseAlertReceiver::class.java.name }
-        assertFalse(alerts.exported)
-        assertEquals(null, alerts.permission)
-        val receiver = info.receivers.orEmpty().single { it !== reminder && it !== alerts }
+        // ADR 0051 and ADR 0053: and the basal reminder and the glucose alerts, the same kind of receiver for Next's
+        // own alarms and notice buttons.
+        val reminderNames = setOf(org.bolusai.next.doses.DualReminderReceiver::class.java.name,
+            org.bolusai.next.basal.BasalReminderReceiver::class.java.name,
+            org.bolusai.next.alerts.GlucoseAlertReceiver::class.java.name)
+        val reminders = info.receivers.orEmpty().filter { it.name in reminderNames }
+        assertEquals(3, reminders.size)
+        reminders.forEach { reminder ->
+            assertFalse(reminder.exported)
+            assertEquals(null, reminder.permission)
+        }
+        val receiver = info.receivers.orEmpty().single { it.name !in reminderNames }
         assertEquals(DexcomG7Receiver::class.java.name, receiver.name)
         assertFalse(receiver.enabled)
         assertTrue(receiver.exported)

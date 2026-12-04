@@ -465,6 +465,8 @@ internal class BasalScreen(
     private val saveCheckIn: () -> Unit = {},
     private val evaluate: (Int) -> Unit = {},
     private val nowEpochMs: Long = 0L,
+    /** ADR 0050: the injection site of the new dose, drawn inside the form before «Guardar». */
+    private val beforeSave: ((LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -540,6 +542,7 @@ internal class BasalScreen(
             pickWhen(form.whenText) { text -> update { it.copy(whenText = text) } }
         }
         kit.field(box, BasalText.NOTE, "basal:form:note", form.note) { v -> update { it.copy(note = v) } }.asText()
+        beforeSave?.invoke(box)
         kit.views.primary(box, BasalText.SAVE, "basal:form:save", true, save)
         kit.views.help(box, BasalText.LOCAL, "basal:form:local")
     }

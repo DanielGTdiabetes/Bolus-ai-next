@@ -148,11 +148,14 @@ try {
         $allReceivers = @($manifestXml.SelectNodes("//receiver"))
         # ADR 0038: the reminder of the second dose of a dual plan is the only other receiver. It takes Next's own
         # alarm and nothing else: not exported, no intent filter, no permission, never disabled by a test.
-        $reminderName = "org.bolusai.next.doses.DualReminderReceiver"
-        $reminders = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $reminderName })
-        if ($reminders.Count -ne 1 -or $reminders[0].GetAttribute("exported", $androidNs) -cne "false" -or
-                $reminders[0].SelectNodes("*").Count -ne 0 -or $reminders[0].HasAttribute("permission", $androidNs)) {
-            throw "The dual reminder receiver must be declared once, not exported and without filters (ADR 0038): $manifest"
+        # ADR 0051: the basal reminder is the same kind of receiver, for its own alarm and notice buttons.
+        $reminderNames = @("org.bolusai.next.doses.DualReminderReceiver", "org.bolusai.next.basal.BasalReminderReceiver")
+        foreach ($reminderName in $reminderNames) {
+            $reminders = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $reminderName })
+            if ($reminders.Count -ne 1 -or $reminders[0].GetAttribute("exported", $androidNs) -cne "false" -or
+                    $reminders[0].SelectNodes("*").Count -ne 0 -or $reminders[0].HasAttribute("permission", $androidNs)) {
+                throw "The reminder receiver $reminderName must be declared once, not exported and without filters (ADR 0038, ADR 0051): $manifest"
+            }
         }
         # ADR 0053: the alarm and notice buttons of the glucose alerts take the same shape.
         $alertName = "org.bolusai.next.alerts.GlucoseAlertReceiver"
@@ -161,7 +164,7 @@ try {
                 $alertReceivers[0].SelectNodes("*").Count -ne 0 -or $alertReceivers[0].HasAttribute("permission", $androidNs)) {
             throw "The glucose alert receiver must be declared once, not exported and without filters (ADR 0053): $manifest"
         }
-        $receivers = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -cne $reminderName -and
+        $receivers = @($allReceivers | Where-Object { $reminderNames -cnotcontains $_.GetAttribute("name", $androidNs) -and
             $_.GetAttribute("name", $androidNs) -cne $alertName })
         $dexcomValues = @($manifestXml.SelectNodes("//@*[starts-with(., 'com.dexcom.')]"))
         $dexcomRequests = @($manifestXml.SelectNodes("/manifest/uses-permission") |
@@ -274,6 +277,8 @@ try {
         # ADR 0046: the 24 h chart of Basal, with synthetic readings only.
         "android\app\src\test\java\org\bolusai\next\BasalScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\BasalDeviceTest.kt",
+        # ADR 0050 to ADR 0052: the rotation and supplies screens, with no reading at all.
+        "android\app\src\androidTest\java\org\bolusai\next\RotationSuppliesDeviceTest.kt",
         # ADR 0049: the check-in starts from the latest presented reading and the nights come from the presented chart.
         "android\app\src\main\java\org\bolusai\next\ui\BasalBlock.kt",
         "android\app\src\main\java\org\bolusai\next\application\TestCalculation.kt",
@@ -472,6 +477,51 @@ try {
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'BasalStorageGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the basal log barrier (ADR 0046)"
+    }
+    # ADR 0050 and ADR 0052: the injection sites and the supplies are self-contained local notes, append-only, read by
+    # no calculation and never sent anywhere. ADR 0051: the basal reminder keeps its settings locally and sends nothing.
+    foreach ($local in @(
+            @{ Module = "injection-sites"; Package = "injection"; Pattern = "injection-sites|org\.bolusai\.injection"; Source = "injection\SqliteInjectionSiteLog.kt"; Status = "local_note_not_treatment_authority"; Table = "site_events"; Guard = "InjectionSiteStorageGuard"; Adr = "ADR 0050" },
+            @{ Module = "supplies"; Package = "supplies"; Pattern = "shared:supplies|org\.bolusai\.supplies"; Source = "supplies\SqliteSupplyStore.kt"; Status = "local_inventory_not_clinical"; Table = "supply_events"; Guard = "SupplyStorageGuard"; Adr = "ADR 0052" })) {
+        $references = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\$($local.Module)") -Recurse -File |
+            Where-Object { $_.FullName -notmatch '\\build\\' } |
+            Select-String -Pattern 'org\.bolusai\.(engine|profile|meals|meallog|dexcomg7|insulin|basal|next)|^import (android|java)\.' -List)
+        if ($references.Count -gt 0) {
+            throw "The $($local.Module) module must stay self-contained ($($local.Adr)): $($references.Path -join ', ')"
+        }
+        $consumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared") -Recurse -File |
+            Where-Object { $_.FullName -notmatch '\\build\\' -and $_.FullName -notmatch "\\shared\\$($local.Module)\\" } |
+            Select-String -Pattern $local.Pattern -List) +
+            @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\application") -Recurse -File |
+            Select-String -Pattern $local.Pattern -List)
+        if ($consumers.Count -gt 0) {
+            throw "No shared module or calculation use case may read the $($local.Module) module ($($local.Adr)): $($consumers.Path -join ', ')"
+        }
+        $source = Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\$($local.Source)")
+        if ($source -notmatch [regex]::Escape("status = '$($local.Status)'") -or
+                $source -notmatch "$($local.Table)_immutable_update" -or $source -notmatch "$($local.Table)_immutable_delete") {
+            throw "The $($local.Module) store must stay append-only and without clinical authority ($($local.Adr))"
+        }
+        $network = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\$($local.Package)"),
+                (Join-Path $repositoryRoot "shared\$($local.Module)\src\commonMain") -Recurse -File |
+            Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast' -List)
+        if ($network.Count -gt 0) {
+            throw "The $($local.Module) store must not send or synchronise anything ($($local.Adr)): $($network.Path -join ', ')"
+        }
+        if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+                -Pattern "$($local.Guard).activateForInstrumentation()")) {
+            throw "The instrumentation runner must activate the $($local.Module) barrier ($($local.Adr))"
+        }
+    }
+    $reminderNetwork = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\basal\BasalReminder.kt"),
+            (Join-Path $repositoryRoot "shared\basal-log\src\commonMain\kotlin\org\bolusai\basal\BasalReminder.kt") |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast|setExact|USE_EXACT_ALARM|SCHEDULE_EXACT_ALARM' -List)
+    if ($reminderNetwork.Count -gt 0) {
+        throw "The basal reminder must use an inexact local alarm and send nothing (ADR 0051): $($reminderNetwork.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'BasalReminderGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the basal reminder barrier (ADR 0051)"
     }
     # ADR 0053: the glucose alerts stay on the phone and closed to instrumentation.
     $alertSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\alerts") -Recurse -File)
@@ -899,7 +949,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Could not wake the display for UI instrumentation" }
             # Direct instrumentation avoids collecting unrelated device logcat or clinical data.
             $instrumentation = @(adb shell am instrument -w -r `
-                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest `
+                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest `
                 "$testPackage/$isolationRunner")
             $instrumentationExit = $LASTEXITCODE
             $instrumentation | Write-Output

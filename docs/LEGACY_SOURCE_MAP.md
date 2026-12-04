@@ -666,3 +666,23 @@ reglas candidatas de `CandidateGlucoseAlerts` y sus vectores
 | `backend/app/services/companion_service.py` | `_upsert_episode`, `_resolve_absent`, `list_active_episodes` | reapertura, resolución, caducidad, fin del aplazamiento y orden |
 | `backend/app/services/companion_service.py` | `episodes_due_for_notification`, `_inside_quiet_hours` | modo, descanso y repeticiones |
 | `backend/app/services/companion_service.py` | `act_on_episode`, `get_or_create_preferences` | efecto de los botones (aplazamiento de 30 min) y preferencias por defecto de Legacy (Next no las copia) |
+
+## 21. Fuentes de rotación, recordatorio de basal y suministros — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan los
+[ADR 0050](adr/0050-injection-site-rotation.md),
+[ADR 0051](adr/0051-basal-reminder.md) y [ADR 0052](adr/0052-supplies-stock.md);
+los vectores de rotación los reproduce
+`scripts/legacy-vectors/capture_injection_rotation_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/injection_sites.py` | `ZONES`, `_calc_next`, `_get_site_from_id` | zonas, puntos, etiquetas y rotación; desconocido propone el primer punto |
+| `backend/app/services/async_injection_manager.py`, `api/injection.py` | `injection_states`, `/state`, `/manual`, `/rotate` | un último punto por tipo, sin historial; marca manual del último |
+| `frontend/src/components/injection/InjectionSiteSelector.jsx` | `AbdomenImageVisual`, `LegsImageVisual`, colores de último, sugerido y elegido | imágenes, recorte cuadrado y presentación de los puntos |
+| `frontend/public/body_abdomen.png`, `body_legs.png` | 682×1024 | imágenes copiadas sin cambios a `res/drawable-nodpi` |
+| `frontend/src/hooks/useBolusCalculator.js`, `pages/BasalPage.jsx`, `pages/BodyMapPage.jsx` | guardado del punto si la dosis es mayor que cero; resta de una aguja | punto y aguja con cada dosis; corrección del último |
+| `backend/app/bot/service.py`, `bot/tools.py` | rotación al aceptar un bolo y al confirmar una basal | uso del bot cubierto por el punto anotado con la dosis |
+| `backend/app/jobs.py`, `bot/proactive.py`, `bot/router.py` | `basal_reminder` (cada 45 min), `BasalReminderConfig`, botones `basal_yes/later/no`, `SILENCE_WINDOWS_MINUTES["basal"] = 180` | recordatorio, posponer 15 min, omitir hoy y repetición cada 3 h; «smart timing» sin portar |
+| `backend/app/models/user_data.py`, `api/user_data.py`, `pages/SuppliesPage.jsx`, `NotificationsPage.jsx` | `SupplyItem`, `/user/supplies`, umbrales de página y de notificaciones | inventario por artículo; los umbrales literales no se portan |
+| `backend/app/bot/proactive.py` | `check_supplies_status` a las 09:00, silencio de 0,9 días, «Quedan pocas agujas» | aviso de stock bajo como mucho una vez al día |

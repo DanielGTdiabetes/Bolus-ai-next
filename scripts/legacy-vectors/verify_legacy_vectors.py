@@ -68,6 +68,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/cob/CandidateCob.kt",
     ),
     (
+        "capture_injection_rotation_vectors.py",
+        REPOSITORY / "shared/injection-sites/src/commonTest/kotlin/org/bolusai/injection/InjectionRotationLegacyVectors.kt",
+        REPOSITORY / "shared/injection-sites/src/commonMain/kotlin/org/bolusai/injection/InjectionSites.kt",
+    ),
+    (
         "capture_basal_change_vectors.py",
         REPOSITORY / "shared/basal-log/src/commonTest/kotlin/org/bolusai/basal/BasalChangeLegacyVectors.kt",
         REPOSITORY / "shared/basal-log/src/commonMain/kotlin/org/bolusai/basal/BasalChangeEvaluation.kt",
