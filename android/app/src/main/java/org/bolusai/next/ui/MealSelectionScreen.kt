@@ -74,7 +74,10 @@ internal class MealSelectionScreen(
                     tag = "${BolusLayout.SELECTION_DETAILS}:body"
                     isVisible = folds[BolusLayout.SELECTION_DETAILS] == true
                 }
-                val actions = kit.views.horizontal(box)
+                // Side by side; stacked with large fonts so no label is squeezed.
+                val actions = kit.views.horizontal(box).apply {
+                    if (context.resources.configuration.fontScale > 1.3f) orientation = android.widget.LinearLayout.VERTICAL
+                }
                 kit.views.inline(actions, context.getString(R.string.meal_selection_edit), "selection:edit", !model.busy) {
                     // The form opens the latest saved record; the pinned snapshot stays unchanged.
                     edit(state.latest)
