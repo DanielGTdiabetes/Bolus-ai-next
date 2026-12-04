@@ -546,7 +546,8 @@ internal class ClinicalProfileScreen(
 
     /**
      * Fibre and Warsaw settings of content schema 4 (ADR 0029), with validation pending and no default. A factor of 0
-     * switches its rule off; empty stays not configured and blocks a meal that would need the rule.
+     * switches its rule off; empty stays not configured and blocks a meal that would need the rule. The Warsaw strategy
+     * of content schema 7 (ADR 0048) is chosen here too, never in Bolo, and nothing is preselected.
      */
     private fun nutritionRules(editor: ProfileEditor, refresh: () -> Unit) {
         val card = groupCard(R.string.profile_nutrition_title, "profile:nutrition", R.string.profile_nutrition_explanation,
@@ -555,6 +556,47 @@ internal class ClinicalProfileScreen(
             ui.notice(card, s(R.string.profile_nutrition_not_in_schema_notice), "profile:nutrition:not_in_schema")
         }
         limitFields(card, ProfileFieldGroup.NUTRITION_RULES, refresh)
+        warsawStrategy(card, editor, refresh)
+    }
+
+    /** Radio group of the Warsaw strategy (ADR 0048), built like the insulin curve: rendering never declares one. */
+    private fun warsawStrategy(card: LinearLayout, editor: ProfileEditor, refresh: () -> Unit) {
+        ui.text(card, s(R.string.profile_warsaw_strategy_label), size = 14f, ink = R.color.secondary_text)
+        if (editor.start.warsawStrategy == null) {
+            ui.notice(card, s(R.string.profile_warsaw_strategy_not_in_schema_notice), "profile:warsaw_strategy:not_in_schema")
+        }
+        val options = listOf<Pair<Setting<WarsawStrategyCode>, String>>(Setting.NotConfigured to "none") +
+            WarsawStrategyCode.entries.map { Setting.Declared(it) to it.code }
+        val group = RadioGroup(context).apply { orientation = RadioGroup.VERTICAL }
+        val current = editor.content.warsawStrategy ?: Setting.NotConfigured
+        options.forEach { (strategy, key) ->
+            group.addView(RadioButton(context).apply {
+                id = View.generateViewId()
+                tag = "profile:warsaw_strategy:$key"
+                text = when (strategy) {
+                    Setting.NotConfigured -> s(R.string.profile_not_configured)
+                    is Setting.Declared -> s(when (strategy.value) {
+                        WarsawStrategyCode.AUTO -> R.string.profile_warsaw_strategy_auto
+                        WarsawStrategyCode.NORMAL -> R.string.profile_warsaw_strategy_normal
+                    })
+                }
+                minHeight = dp(48)
+                setTextColor(context.getColor(R.color.primary_text))
+                buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+                isEnabled = !model.busy
+                isChecked = current == strategy
+            })
+        }
+        card.addView(group, LinearLayout.LayoutParams(-1, -2))
+        options.forEachIndexed { index, (strategy, _) ->
+            (group.getChildAt(index) as RadioButton).setOnCheckedChangeListener { _, checked ->
+                if (checked) {
+                    model.setWarsawStrategy(strategy)
+                    refresh()
+                }
+            }
+        }
+        ui.help(card, s(R.string.profile_warsaw_strategy_help), "profile:warsaw_strategy:help")
     }
 
     /**

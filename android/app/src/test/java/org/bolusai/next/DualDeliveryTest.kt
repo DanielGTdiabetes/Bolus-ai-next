@@ -32,6 +32,7 @@ import org.bolusai.profile.ProfileValue
 import org.bolusai.profile.ProfileVersion
 import org.bolusai.profile.Setting
 import org.bolusai.profile.TimeZoneRules
+import org.bolusai.profile.WarsawStrategyCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -48,7 +49,10 @@ class DualDeliveryTest {
 
     private fun entered(text: String) = ProfileValue.Entered(CanonicalDecimal(text))
 
-    /** [dual] is default, percentage now and minutes; null leaves a schema 5 profile, which has no dual settings. */
+    /**
+     * [dual] is default, percentage now and minutes, with the Warsaw strategy `auto`; null leaves a schema 5 profile,
+     * which has no dual settings and no strategy.
+     */
     private fun profile(dual: Triple<String?, String?, String?>? = Triple("0", "70", "120"), step: String = "0.1"): ProfileGateState {
         var content = ProfileContent(2, Setting.Declared(GlucoseUnit.MG_DL), Setting.Declared(ProfileTimeZone("Europe/Madrid")),
             listOf(ParameterSchedule.allDay(ProfileParameter.CARB_RATIO, entered("10")),
@@ -64,6 +68,8 @@ class DualDeliveryTest {
             dual.first?.let { content = content.withLimit(ProfileLimit.DUAL_DEFAULT, entered(it)) }
             dual.second?.let { content = content.withLimit(ProfileLimit.DUAL_PERCENT_NOW, entered(it)) }
             dual.third?.let { content = content.withLimit(ProfileLimit.DUAL_SECOND_DOSE_AFTER, entered(it)) }
+            // ADR 0048: the Warsaw strategy of the profile (content schema 7), `auto` as in the Legacy vectors.
+            content = content.withWarsawStrategy(Setting.Declared(WarsawStrategyCode.AUTO))
         }
         val version = ProfileVersion(1, content, ProfileCodec.sha256(content), ProfileOrigin.MANUAL, null, 1L, "test/synthetic")
         val events = listOf(ConfirmationEvent(1, OperationId("00000000-0000-4000-8000-000000000001"),

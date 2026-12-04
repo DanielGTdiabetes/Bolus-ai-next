@@ -117,13 +117,29 @@ enum class InsulinCurveCode(val code: String, val usesPeak: Boolean) {
 }
 
 /**
+ * Warsaw strategy of content schema 7 (ADR 0048), with the names of Legacy `BolusRequestV2.strategy`: `auto` lets the
+ * Warsaw trigger select the dual factor, `normal` never does. In Legacy it is a field of each request whose default is
+ * `auto`; here it is a declaration of the user in Ajustes, never a default. Earlier schemas do not have it.
+ */
+enum class WarsawStrategyCode(val code: String) {
+    AUTO("auto"),
+    NORMAL("normal"),
+    ;
+
+    companion object {
+        fun fromCode(code: String): WarsawStrategyCode? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/**
  * Content schema catalogs. A new parameter or field is a new content schema, never a change to an earlier one:
  * schema 1 has no limits, schemas 1 and 2 have no insulin action, schemas 1 to 3 have no nutrition rules and schemas
- * 1 to 4 have no IOB ceiling or bolus interval and schemas 1 to 5 have no dual delivery settings, so those versions
- * keep them unknown forever and are never filled in.
+ * 1 to 4 have no IOB ceiling or bolus interval, schemas 1 to 5 have no dual delivery settings and schemas 1 to 6
+ * have no Warsaw strategy, so those versions keep them unknown forever and are never filled in. Schema 7 (ADR 0048)
+ * adds no limit: only the Warsaw strategy.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 6
+    const val CURRENT_SCHEMA = 7
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
@@ -141,12 +157,15 @@ object ProfileCatalog {
         3 -> limits3
         4 -> limits4
         5 -> limits5
-        6 -> limits6
+        6, 7 -> limits6
         else -> null
     }
 
     /** Whether [schemaVersion] declares the insulin curve (ADR 0027). */
     fun hasInsulinCurve(schemaVersion: Int): Boolean = schemaVersion >= 3
+
+    /** Whether [schemaVersion] declares the Warsaw strategy (ADR 0048). */
+    fun hasWarsawStrategy(schemaVersion: Int): Boolean = schemaVersion >= 7
 
     /** Smallest known schema, at least [from], that holds [limit]; null when none does. */
     fun firstSchemaWith(limit: ProfileLimit, from: Int): Int? =
@@ -185,7 +204,8 @@ data class ParameterSchedule(val parameter: ProfileParameter, val segments: List
  * Content of one profile version. Construction enforces the structural invariants of ADR 0012:
  * catalog complete and ordered, full-day contiguous segments, and no unit-dependent value without a unit.
  * [limits] holds exactly the profile-wide fields of the schema (none in schema 1); the default marks them not
- * configured. [insulinCurve] is null when the schema has no curve (schemas 1 and 2), which means unknown.
+ * configured. [insulinCurve] is null when the schema has no curve (schemas 1 and 2), which means unknown, and so is
+ * [warsawStrategy] before schema 7 (ADR 0048).
  * No clinical range is checked.
  */
 data class ProfileContent(
@@ -196,6 +216,8 @@ data class ProfileContent(
     val limits: Map<ProfileLimit, ProfileValue> = ProfileCatalog.unconfiguredLimits(schemaVersion),
     val insulinCurve: Setting<InsulinCurveCode>? =
         if (ProfileCatalog.hasInsulinCurve(schemaVersion)) Setting.NotConfigured else null,
+    val warsawStrategy: Setting<WarsawStrategyCode>? =
+        if (ProfileCatalog.hasWarsawStrategy(schemaVersion)) Setting.NotConfigured else null,
 ) {
     init {
         val problem = problem(schemaVersion, glucoseUnit, schedules)
@@ -204,6 +226,9 @@ data class ProfileContent(
             ProfileFailure.INVALID_PARAMETERS.code
         }
         require((insulinCurve != null) == ProfileCatalog.hasInsulinCurve(schemaVersion)) {
+            ProfileFailure.INVALID_PARAMETERS.code
+        }
+        require((warsawStrategy != null) == ProfileCatalog.hasWarsawStrategy(schemaVersion)) {
             ProfileFailure.INVALID_PARAMETERS.code
         }
         require(limits.all { (limit, value) -> limit.accepts(value) }) { ProfileFailure.NOT_WHOLE_NUMBER.code }
@@ -234,9 +259,21 @@ data class ProfileContent(
             .withInsulinCurve(curve)
     }
 
+    /**
+     * Declares the Warsaw strategy (ADR 0048). A schema without it moves to the first schema that has one, with every
+     * new field not configured; nothing is copied from Legacy or elsewhere.
+     */
+    fun withWarsawStrategy(strategy: Setting<WarsawStrategyCode>): ProfileContent = when {
+        warsawStrategy != null -> copy(warsawStrategy = strategy)
+        strategy is Setting.NotConfigured -> this
+        else -> upgradedTo((schemaVersion + 1..ProfileCatalog.CURRENT_SCHEMA).first { ProfileCatalog.hasWarsawStrategy(it) })
+            .withWarsawStrategy(strategy)
+    }
+
     private fun upgradedTo(schema: Int): ProfileContent = ProfileContent(schema, glucoseUnit, timeZone, schedules,
         ProfileCatalog.unconfiguredLimits(schema) + limits,
-        insulinCurve ?: if (ProfileCatalog.hasInsulinCurve(schema)) Setting.NotConfigured else null)
+        insulinCurve ?: if (ProfileCatalog.hasInsulinCurve(schema)) Setting.NotConfigured else null,
+        warsawStrategy ?: if (ProfileCatalog.hasWarsawStrategy(schema)) Setting.NotConfigured else null)
 
     /**
      * The same content in the smallest schema, at least [minimum], that keeps every configured value; this content
@@ -247,9 +284,11 @@ data class ProfileContent(
             val catalog = ProfileCatalog.limits(schema) ?: continue
             val dropsValue = limits.any { (limit, value) -> limit !in catalog && value is ProfileValue.Entered }
             val dropsCurve = !ProfileCatalog.hasInsulinCurve(schema) && insulinCurve is Setting.Declared
-            if (!dropsValue && !dropsCurve) {
+            val dropsStrategy = !ProfileCatalog.hasWarsawStrategy(schema) && warsawStrategy is Setting.Declared
+            if (!dropsValue && !dropsCurve && !dropsStrategy) {
                 return ProfileContent(schema, glucoseUnit, timeZone, schedules, limits.filterKeys { it in catalog },
-                    if (ProfileCatalog.hasInsulinCurve(schema)) insulinCurve else null)
+                    if (ProfileCatalog.hasInsulinCurve(schema)) insulinCurve else null,
+                    if (ProfileCatalog.hasWarsawStrategy(schema)) warsawStrategy else null)
             }
         }
         return this

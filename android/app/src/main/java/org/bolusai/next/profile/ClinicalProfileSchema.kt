@@ -14,6 +14,7 @@ internal object ClinicalProfileSchema {
     const val V3 = 3
     const val V4 = 4
     const val V5 = 5
+    const val V6 = 6
 
     internal class Mismatch(message: String) : RuntimeException(message)
 
@@ -239,6 +240,28 @@ internal object ClinicalProfileSchema {
     val SCHEMA_V5: List<String> =
         SCHEMA_V4.filterNot { TRIGGER_NAME.find(it)?.groupValues?.get(1) in V5_DROPPED_TRIGGERS } + V5_ADDITIONS
 
+    /**
+     * Objects added by v6 (ADR 0048): the Warsaw strategy of content schema 7, one row per schema 7 version, with the
+     * same immutability and retention rules as the insulin curve. Earlier versions have no row, so their strategy stays
+     * unknown; nothing is backfilled. v1 to v5 objects are kept unchanged.
+     */
+    val V6_ADDITIONS: List<String> = listOf(
+        """
+        CREATE TABLE profile_warsaw_strategy (
+            version INTEGER PRIMARY KEY REFERENCES profile_versions(version),
+            strategy TEXT CHECK(strategy IS NULL OR (length(strategy) BETWEEN 1 AND 32 AND strategy NOT GLOB '*[^a-z]*'))
+        )
+        """.trimIndent(),
+        "CREATE TRIGGER profile_warsaw_strategy_immutable_update BEFORE UPDATE ON profile_warsaw_strategy " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.storage.immutable'); END",
+        "CREATE TRIGGER profile_warsaw_strategy_latest_only BEFORE INSERT ON profile_warsaw_strategy " +
+            "WHEN NEW.version <> (SELECT MAX(version) FROM profile_versions) " +
+            "BEGIN SELECT RAISE(ABORT, 'profile.storage.immutable'); END",
+        removedVersionsOnly("profile_warsaw_strategy"),
+    )
+
+    val SCHEMA_V6: List<String> = SCHEMA_V5 + V6_ADDITIONS
+
     private class Index(val name: String, val unique: Boolean, val origin: String, val partial: Boolean, val columns: List<String>)
 
     private val SEGMENTS_PK = Index("sqlite_autoindex_profile_segments_1", true, "pk", false,
@@ -257,6 +280,7 @@ internal object ClinicalProfileSchema {
         // INTEGER PRIMARY KEY is the rowid: no automatic index.
         V4 -> indexes(V3) + ("profile_insulin_curve" to emptyList())
         V5 -> indexes(V4) + ("profile_retention" to emptyList())
+        V6 -> indexes(V5) + ("profile_warsaw_strategy" to emptyList())
         else -> throw Mismatch("version")
     }
 
@@ -266,6 +290,7 @@ internal object ClinicalProfileSchema {
         V3 -> SCHEMA_V3
         V4 -> SCHEMA_V4
         V5 -> SCHEMA_V5
+        V6 -> SCHEMA_V6
         else -> throw Mismatch("version")
     }
 

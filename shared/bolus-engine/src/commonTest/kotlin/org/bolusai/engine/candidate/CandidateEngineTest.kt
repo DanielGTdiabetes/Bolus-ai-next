@@ -61,7 +61,7 @@ internal fun request(
         GlucoseOrigin.MANUAL_ENTRY, 1_000L, measurementTimeVerified = false, sourceReference = "manual")),
     iob: String? = "0",
     nutrition: MealNutrition = NO_NUTRIENTS,
-    strategy: WarsawStrategy = WarsawStrategy.AUTO,
+    strategy: Input<WarsawStrategy> = Input.Provided(WarsawStrategy.AUTO),
     exercise: Input<ExercisePlan> = Input.Provided(ExercisePlan.NotPlanned),
     lastBolus: Input<LastBolus> = Input.Unavailable("last_bolus.unknown"),
 ) = CandidateRequest(

@@ -117,6 +117,9 @@ class TestCalculationDeviceTest {
                 // ADR 0047: the engine identity and input fingerprint are in Diagnóstico, not in Bolo.
                 assertNull(view(it, "test_calc:fingerprint"))
                 assertNull(view(it, "test_calc:identity"))
+                // ADR 0048: the Warsaw strategy is chosen only in Ajustes → Cálculo, never in Bolo.
+                assertNull(view(it, "test_calc:warsaw:auto"))
+                assertNull(view(it, "test_calc:warsaw:normal"))
             }
             enter(scenario, "carbs", "61")
             scenario.onActivity {

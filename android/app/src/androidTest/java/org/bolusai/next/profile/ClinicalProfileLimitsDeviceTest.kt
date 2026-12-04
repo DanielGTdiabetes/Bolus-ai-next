@@ -91,9 +91,9 @@ class ClinicalProfileLimitsDeviceTest {
                     assertEquals(confirmed, state.confirmation is VersionConfirmation.Active)
                     ProfileLimit.entries.forEach { assertNull(state.latest.content.limit(it)) }
                 }
-                assertEquals(ClinicalProfileSchema.V5, userVersion(name))
+                assertEquals(ClinicalProfileSchema.V6, userVersion(name))
                 assertEquals(emptyList<String>(), limitRows(name))
-                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V5) }
+                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V6) }
             }
         }
     }
@@ -150,7 +150,7 @@ class ClinicalProfileLimitsDeviceTest {
                     "profile_limits_latest_only")
                 triggers.forEach { db.execSQL("DROP TRIGGER $it") }
                 change(db)
-                triggers.forEach { trigger -> db.execSQL(ClinicalProfileSchema.SCHEMA_V5.single { it.startsWith("CREATE TRIGGER $trigger ") }) }
+                triggers.forEach { trigger -> db.execSQL(ClinicalProfileSchema.SCHEMA_V6.single { it.startsWith("CREATE TRIGGER $trigger ") }) }
             }
             SqliteClinicalProfileRepository(context, name).use {
                 assertEquals(ProfileRecordRead.Failed(ProfileFailure.INVALID_RECORD), it.readRecord())

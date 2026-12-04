@@ -591,3 +591,14 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/lib/foodData.json` | `version`, `source`, `foods[].category/name/ch_per_100g/ig/measure` | catálogo copiado sin cambios (335 alimentos) |
 | `frontend/src/pages/FoodDatabasePage.jsx` | búsqueda, `handleAddToCart`, `handleCheckout`, `raciones_calculadas`, `getGIRating`, `toggleFavorite` | búsqueda, redondeo a décimas, total a los hidratos de Bolo, raciones, etiqueta del índice; la estrella con cantidades `0` no se porta |
 | Base de datos del NAS (solo lectura) | `favorite_foods` | 23 platos del usuario de la app, traídos una sola vez; md5 canónico del ADR 0044 reproducido en SQL |
+
+## 16. Fuentes de la estrategia Warsaw — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0048](adr/0048-warsaw-strategy-in-settings.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/models/bolus_v2.py` | `BolusRequestV2.strategy: Literal["auto", "normal"] = "auto"` | la estrategia es un campo de la petición con `auto` por omisión, no un ajuste |
+| `backend/app/services/bolus_engine.py` | `_calculate_core`: `total_kcal >= warsaw_trigger and inp.strategy != "normal"` | `normal` nunca usa el factor dual |
+| `frontend/src/lib/onlineBolusPayload.js`; `backend/app/bot/service.py`, `bot/tools.py`, `bot/bolus_snapshot.py`, `api/vision.py`, `services/bolus_split.py` | construcción de la petición y de `BolusRequestV2(...)` | ningún cliente envía `strategy`: bolus_ai calcula siempre en `auto` |

@@ -106,10 +106,10 @@ class ClinicalProfileInsulinActionDeviceTest {
                     assertNull(state.latest.content.limit(ProfileLimit.INSULIN_DIA))
                     assertNull(state.latest.content.limit(ProfileLimit.INSULIN_PEAK))
                 }
-                assertEquals(ClinicalProfileSchema.V5, userVersion(name))
+                assertEquals(ClinicalProfileSchema.V6, userVersion(name))
                 assertEquals(emptyList<String>(), curveRows(name))
                 assertEquals(emptyList<String>(), actionLimitRows(name))
-                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V5) }
+                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V6) }
             }
         }
     }
@@ -164,7 +164,7 @@ class ClinicalProfileInsulinActionDeviceTest {
                 it.save(ProfileWrite(1, action(), ProfileOrigin.MANUAL, null), 2, writer)
             }
             raw(name) { db ->
-                val triggers = ClinicalProfileSchema.SCHEMA_V5.filter {
+                val triggers = ClinicalProfileSchema.SCHEMA_V6.filter {
                     it.startsWith("CREATE TRIGGER ") && (it.contains(" ON profile_limits ") || it.contains(" ON profile_insulin_curve "))
                 }
                 triggers.forEach { db.execSQL("DROP TRIGGER ${it.removePrefix("CREATE TRIGGER ").substringBefore(' ')}") }

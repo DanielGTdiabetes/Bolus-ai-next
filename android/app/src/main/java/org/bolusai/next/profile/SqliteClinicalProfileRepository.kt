@@ -39,22 +39,22 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
                 "name NOT LIKE 'sqlite_%' AND name != 'android_metadata'", null).use {
                 if (it.moveToFirst()) throw UnsupportedProfileSchema()
             }
-            ClinicalProfileSchema.SCHEMA_V5.forEach(db::execSQL)
+            ClinicalProfileSchema.SCHEMA_V6.forEach(db::execSQL)
             db.execSQL(ClinicalProfileSchema.INITIAL_RETENTION)
-            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V5)
+            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V6)
         }
 
         /**
-         * v1 to v4 -> v5 inside the helper's transaction (ADR 0014, section 8.4, ADR 0025, ADR 0027 and ADR 0034). Any
-         * exception rolls back: the file stays at its version exactly as it was and the next start retries from the same
-         * state. No row is rewritten or repaired, no confirmation is created and no limit, DIA, peak or curve is filled
-         * in: earlier content schemas keep them unknown. Versions are proven again with the v5 reader. Then, once and only
-         * when versions and events prove a valid record, the copies no calculation needs are removed with the same plan
-         * as every save (ADR 0034); a record that cannot be proven is left exactly as it was and keeps failing every read
-         * with its own stable reason.
+         * v1 to v5 -> v6 inside the helper's transaction (ADR 0014, section 8.4, ADR 0025, ADR 0027, ADR 0034 and ADR
+         * 0048). Any exception rolls back: the file stays at its version exactly as it was and the next start retries from
+         * the same state. No row is rewritten or repaired, no confirmation is created and no limit, DIA, peak, curve or
+         * Warsaw strategy is filled in: earlier content schemas keep them unknown. Versions are proven again with the v6
+         * reader. Then, only when versions and events prove a valid record, the copies no calculation needs are removed
+         * with the same plan as every save (ADR 0034; a v5 file has none left); a record that cannot be proven is left
+         * exactly as it was and keeps failing every read with its own stable reason.
          */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (newVersion != ClinicalProfileSchema.V5 || oldVersion !in ClinicalProfileSchema.V1..ClinicalProfileSchema.V4) {
+            if (newVersion != ClinicalProfileSchema.V6 || oldVersion !in ClinicalProfileSchema.V1..ClinicalProfileSchema.V5) {
                 throw UnsupportedProfileSchema()
             }
             ClinicalProfileSchema.verify(db, oldVersion)
@@ -65,13 +65,17 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
             if (oldVersion < ClinicalProfileSchema.V2) ClinicalProfileSchema.V2_ADDITIONS.forEach(db::execSQL)
             if (oldVersion < ClinicalProfileSchema.V3) ClinicalProfileSchema.V3_ADDITIONS.forEach(db::execSQL)
             if (oldVersion < ClinicalProfileSchema.V4) ClinicalProfileSchema.V4_ADDITIONS.forEach(db::execSQL)
-            ClinicalProfileSchema.V5_DROPPED_TRIGGERS.forEach { db.execSQL("DROP TRIGGER $it") }
-            ClinicalProfileSchema.V5_ADDITIONS.forEach(db::execSQL)
-            db.execSQL(ClinicalProfileSchema.INITIAL_RETENTION)
-            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V5)
-            // Versions are proven with the v5 reader, from version 1 as every earlier schema stored them.
+            if (oldVersion < ClinicalProfileSchema.V5) {
+                ClinicalProfileSchema.V5_DROPPED_TRIGGERS.forEach { db.execSQL("DROP TRIGGER $it") }
+                ClinicalProfileSchema.V5_ADDITIONS.forEach(db::execSQL)
+                db.execSQL(ClinicalProfileSchema.INITIAL_RETENTION)
+            }
+            ClinicalProfileSchema.V6_ADDITIONS.forEach(db::execSQL)
+            ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V6)
+            // Versions are proven with the v6 reader. Before v5 every version from 1 was kept; a v5 file starts at its
+            // retention mark, which the record validation below checks.
             val versions = ClinicalProfileRows.readVersions(db)
-            if (versions.isNotEmpty()) {
+            if (versions.isNotEmpty() && oldVersion < ClinicalProfileSchema.V5) {
                 val history = ProfileHistory.Loaded(versions.sortedByDescending { it.version })
                 require(history.oldest.version == 1L) { ProfileFailure.INVALID_RECORD.code }
             }
@@ -82,8 +86,8 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
 
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedProfileSchema() }
 
-        /** Every opening compares definitions with the frozen v5 text; a mismatch closes the file untouched. */
-        override fun onOpen(db: SQLiteDatabase) { ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V5) }
+        /** Every opening compares definitions with the frozen v6 text; a mismatch closes the file untouched. */
+        override fun onOpen(db: SQLiteDatabase) { ClinicalProfileSchema.verify(db, ClinicalProfileSchema.V6) }
     }
 
     override fun readVersions(): ProfileRead = when (val read = readRecord()) {
@@ -205,7 +209,7 @@ internal class SqliteClinicalProfileRepository(context: Context, name: String? =
 
     internal companion object {
         const val DATABASE_NAME = "clinical-profile.db"
-        const val SCHEMA_VERSION = ClinicalProfileSchema.V5
+        const val SCHEMA_VERSION = ClinicalProfileSchema.V6
     }
 }
 

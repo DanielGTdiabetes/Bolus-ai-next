@@ -138,6 +138,10 @@ data class ProfileEditor(
     fun withInsulinCurve(curve: Setting<InsulinCurveCode>): ProfileEditor =
         copy(content = content.withInsulinCurve(curve).compactedTo(start.schemaVersion))
 
+    /** Declares the Warsaw strategy (ADR 0048), with the same schema rule as [withLimit]. */
+    fun withWarsawStrategy(strategy: Setting<WarsawStrategyCode>): ProfileEditor =
+        copy(content = content.withWarsawStrategy(strategy).compactedTo(start.schemaVersion))
+
     /**
      * Editor-only indicator (ADR 0013, §8): the segment's interval does not exist in [start] for the same parameter, or
      * exists with another value. Derived from [start] and [content]; never stored, fingerprinted or used for origin.

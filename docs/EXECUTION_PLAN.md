@@ -988,6 +988,17 @@ Bolo elige la entrega; al registrar se anota la dosis de ahora y un plan en
 recalcular) y una notificación local avisa a su hora. La dosis prevista no
 entra en el IOB hasta anotarse.
 
+### Estrategia Warsaw en Ajustes — 2026-12-04
+
+[ADR 0048](adr/0048-warsaw-strategy-in-settings.md). A petición del
+propietario, «Automática» / «Factor simple» deja la fila «Hidratos» de Bolo y
+pasa a Ajustes → Cálculo, junto a fibra y Warsaw. Esquema de contenido 7 del
+perfil y `clinical-profile.db` v6 (migración desde v1–v5, probada en
+dispositivo); sin valor por defecto: los ajustes guardados antes la tienen
+desconocida y solo bloquea la comida con grasa y proteína que la necesita, con
+su causa. bolus_ai (`e48c4ab`) calcula siempre en automática porque ningún
+cliente envía `strategy`. Motor `0.10.0-candidate`, códec v7.
+
 ### Gráfica de pronóstico, fase 1 — 2026-12-04
 
 [ADR 0040](adr/0040-forecast-chart-activity-lane.md). El propietario pidió la

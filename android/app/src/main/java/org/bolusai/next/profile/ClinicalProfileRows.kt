@@ -9,10 +9,11 @@ import org.bolusai.profile.*
 internal class UnsupportedProfileSchema : RuntimeException()
 
 /**
- * Strict row codec of `clinical-profile.db` v5, shared by the adapter and the migration. Any unexpected storage type,
+ * Strict row codec of `clinical-profile.db` v6, shared by the adapter and the migration. Any unexpected storage type,
  * unknown code or impossible value throws; nothing is coerced or defaulted. Limit rows exist only for content schemas
  * that define limits (ADR 0025): a schema 1 version with a limit row, or a schema 2 version missing one, is corrupt.
- * Exactly one curve row exists for each content schema 3 version and none for earlier ones (ADR 0027).
+ * Exactly one curve row exists for each content schema 3 version and none for earlier ones (ADR 0027), and exactly one
+ * Warsaw strategy row for each content schema 7 version and none for earlier ones (ADR 0048).
  */
 internal object ClinicalProfileRows {
     fun insertVersion(db: SQLiteDatabase, version: ProfileVersion) {
@@ -67,6 +68,15 @@ internal object ClinicalProfileRows {
                 }
             })
         }
+        content.warsawStrategy?.let { strategy ->
+            db.insertOrThrow("profile_warsaw_strategy", null, ContentValues().apply {
+                put("version", version.version)
+                when (strategy) {
+                    Setting.NotConfigured -> putNull("strategy")
+                    is Setting.Declared -> put("strategy", strategy.value.code)
+                }
+            })
+        }
     }
 
     fun insertEvent(db: SQLiteDatabase, event: ConfirmationEvent) {
@@ -96,6 +106,9 @@ internal object ClinicalProfileRows {
     /** One curve row; [curve] null is a stored "not configured". */
     private class CurveRow(val curve: String?)
 
+    /** One Warsaw strategy row; [strategy] null is a stored "not configured". */
+    private class StrategyRow(val strategy: String?)
+
     /** Every version, decoded and individually validated; chain rules are validated by the shared domain. */
     fun readVersions(db: SQLiteDatabase): List<ProfileVersion> {
         val rows = db.rawQuery("SELECT * FROM profile_versions ORDER BY version", null).use { cursor ->
@@ -113,12 +126,17 @@ internal object ClinicalProfileRows {
         val curves = db.rawQuery("SELECT version, curve FROM profile_insulin_curve ORDER BY version", null).use { cursor ->
             buildList { while (cursor.moveToNext()) add(cursor.getLong(0) to curveRow(cursor)) }
         }.groupBy({ it.first }, { it.second })
-        // Orphan segments, limits or curves (no version row) are corruption, never ignored.
+        val strategies = db.rawQuery("SELECT version, strategy FROM profile_warsaw_strategy ORDER BY version", null)
+            .use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getLong(0) to strategyRow(cursor)) } }
+            .groupBy({ it.first }, { it.second })
+        // Orphan segments, limits, curves or strategies (no version row) are corruption, never ignored.
         require(segments.keys.all { number -> rows.any { it.version == number } })
         require(limits.keys.all { number -> rows.any { it.version == number } })
         require(curves.keys.all { number -> rows.any { it.version == number } })
+        require(strategies.keys.all { number -> rows.any { it.version == number } })
         return rows.map {
-            decode(it, segments[it.version].orEmpty(), limits[it.version].orEmpty(), curves[it.version].orEmpty())
+            decode(it, segments[it.version].orEmpty(), limits[it.version].orEmpty(), curves[it.version].orEmpty(),
+                strategies[it.version].orEmpty())
         }
     }
 
@@ -133,7 +151,9 @@ internal object ClinicalProfileRows {
             arrayOf(number.toString())).use { cursor -> buildList { while (cursor.moveToNext()) add(limitRow(cursor)) } }
         val curves = db.rawQuery("SELECT version, curve FROM profile_insulin_curve WHERE version = ?",
             arrayOf(number.toString())).use { cursor -> buildList { while (cursor.moveToNext()) add(curveRow(cursor)) } }
-        return decode(row, segments, limits, curves)
+        val strategies = db.rawQuery("SELECT version, strategy FROM profile_warsaw_strategy WHERE version = ?",
+            arrayOf(number.toString())).use { cursor -> buildList { while (cursor.moveToNext()) add(strategyRow(cursor)) } }
+        return decode(row, segments, limits, curves, strategies)
     }
 
     /** Every confirmation event, in seq order, each well formed; history rules are validated by the shared domain. */
@@ -175,8 +195,8 @@ internal object ClinicalProfileRows {
     /**
      * Applies [retention] inside the caller's transaction (ADR 0034): raises the mark first, because the v5 delete
      * triggers only allow rows the mark has passed, then deletes events newest first (a revocation before the
-     * confirmation it revokes) and then each removed version's segments, limits and curve before the version itself,
-     * newest first. Every statement must remove exactly the expected rows; anything else throws and rolls back.
+     * confirmation it revokes) and then each removed version's segments, limits, curve and Warsaw strategy before the
+     * version itself, newest first. Every statement must remove exactly the expected rows; anything else throws and rolls back.
      */
     fun applyRetention(db: SQLiteDatabase, retention: RetentionPlan) {
         val mark = retention.mark
@@ -194,6 +214,7 @@ internal object ClinicalProfileRows {
             check(db.delete("profile_segments", "version = ?", version) > 0)
             db.delete("profile_limits", "version = ?", version)
             db.delete("profile_insulin_curve", "version = ?", version)
+            db.delete("profile_warsaw_strategy", "version = ?", version)
             check(db.delete("profile_versions", "version = ?", version) == 1)
         }
     }
@@ -242,8 +263,14 @@ internal object ClinicalProfileRows {
         return CurveRow(if (cursor.isNull(1)) null else cursor.getString(1))
     }
 
-    private fun decode(row: Row, segments: List<SegmentRow>, limitRows: List<LimitRow>, curveRows: List<CurveRow>):
-        ProfileVersion {
+    private fun strategyRow(cursor: Cursor): StrategyRow {
+        require(cursor.getType(0) == Cursor.FIELD_TYPE_INTEGER &&
+            cursor.getType(1) in listOf(Cursor.FIELD_TYPE_NULL, Cursor.FIELD_TYPE_STRING))
+        return StrategyRow(if (cursor.isNull(1)) null else cursor.getString(1))
+    }
+
+    private fun decode(row: Row, segments: List<SegmentRow>, limitRows: List<LimitRow>, curveRows: List<CurveRow>,
+                       strategyRows: List<StrategyRow>): ProfileVersion {
         val catalog = ProfileCatalog.parameters(row.schemaVersion) ?: throw UnsupportedProfileSchema()
         val limitCatalog = ProfileCatalog.limits(row.schemaVersion) ?: throw UnsupportedProfileSchema()
         val limits = limitRows.associate { limit ->
@@ -258,6 +285,13 @@ internal object ClinicalProfileRows {
             val stored = curveRows.single().curve
             stored?.let { Setting.Declared(requireNotNull(InsulinCurveCode.fromCode(it))) } ?: Setting.NotConfigured
         }
+        val strategy: Setting<WarsawStrategyCode>? = if (!ProfileCatalog.hasWarsawStrategy(row.schemaVersion)) {
+            require(strategyRows.isEmpty())
+            null
+        } else {
+            val stored = strategyRows.single().strategy
+            stored?.let { Setting.Declared(requireNotNull(WarsawStrategyCode.fromCode(it))) } ?: Setting.NotConfigured
+        }
         val unit: Setting<GlucoseUnit> = row.unit?.let { Setting.Declared(requireNotNull(GlucoseUnit.fromCode(it))) }
             ?: Setting.NotConfigured
         val zone: Setting<ProfileTimeZone> = row.zone?.let { Setting.Declared(ProfileTimeZone(it)) } ?: Setting.NotConfigured
@@ -268,7 +302,7 @@ internal object ClinicalProfileRows {
                 TimeSegment(it.start, it.end, it.value?.let { text -> ProfileValue.Entered(CanonicalDecimal(text)) }
                     ?: ProfileValue.NotConfigured)
             })
-        }, limits, curve)
+        }, limits, curve, strategy)
         val origin = requireNotNull(ProfileOrigin.fromCode(row.origin))
         // ProfileVersion re-derives the fingerprint from the decoded content and rejects any mismatch.
         return ProfileVersion(row.version, content, row.sha, origin, row.restoredFrom, row.createdAt, row.writer)

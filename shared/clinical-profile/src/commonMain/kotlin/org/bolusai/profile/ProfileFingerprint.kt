@@ -5,6 +5,7 @@ package org.bolusai.profile
  * same fingerprint. Limits (schema 2, ADR 0025) and parameters are ordered by code and segments by start minute;
  * "~" marks not configured. A schema 1 content has no limit lines, so its text and fingerprint never change. Schema 3
  * (ADR 0027) adds the insulin action fields as limit lines and one `insulin_curve` line; schema 1 and 2 texts and
+ * fingerprints never change. Schema 7 (ADR 0048) adds one `warsaw_strategy` line after the curve; earlier texts and
  * fingerprints never change.
  */
 object ProfileCodec {
@@ -32,6 +33,12 @@ object ProfileCodec {
             append("insulin_curve=").append(when (curve) {
                 Setting.NotConfigured -> MISSING
                 is Setting.Declared -> curve.value.code
+            }).append('\n')
+        }
+        content.warsawStrategy?.let { strategy ->
+            append("warsaw_strategy=").append(when (strategy) {
+                Setting.NotConfigured -> MISSING
+                is Setting.Declared -> strategy.value.code
             }).append('\n')
         }
         content.schedules.sortedBy { it.parameter.code }.forEach { schedule ->
@@ -77,6 +84,10 @@ object ProfileCodec {
             val code = field("insulin_curve")
             if (code == MISSING) Setting.NotConfigured else Setting.Declared(requireNotNull(InsulinCurveCode.fromCode(code)))
         }
+        val strategy: Setting<WarsawStrategyCode>? = if (!ProfileCatalog.hasWarsawStrategy(schema)) null else {
+            val code = field("warsaw_strategy")
+            if (code == MISSING) Setting.NotConfigured else Setting.Declared(requireNotNull(WarsawStrategyCode.fromCode(code)))
+        }
         val schedules = mutableMapOf<ProfileParameter, ParameterSchedule>()
         while (index < lines.size - 1) {
             val parameter = requireNotNull(ProfileParameter.fromCode(field("parameter")))
@@ -90,7 +101,7 @@ object ProfileCodec {
             }
             require(schedules.put(parameter, ParameterSchedule(parameter, segments)) == null)
         }
-        val content = ProfileContent(schema, unit, zone, catalog.map { requireNotNull(schedules[it]) }, limits, curve)
+        val content = ProfileContent(schema, unit, zone, catalog.map { requireNotNull(schedules[it]) }, limits, curve, strategy)
         content.takeIf { encode(it) == text }
     } catch (_: IllegalArgumentException) {
         null

@@ -87,8 +87,6 @@ internal data class TestCalculationForm(
     val fiber: String = "",
     val fat: String = "",
     val protein: String = "",
-    /** Legacy request default `strategy = "auto"`; shown and switchable in the form. */
-    val warsawStrategy: WarsawStrategy = WarsawStrategy.AUTO,
     /** Exercise (ADR 0031). Not planned is a declaration; planned needs whole minutes and an intensity. */
     val exercisePlanned: Boolean = false,
     val exerciseMinutes: String = "",
@@ -151,7 +149,7 @@ internal object TestCalculation {
             IobChoice.DOSE_HISTORY -> iob(atEpochMs, profile, doses).asCandidateInput()
         },
         nutrition = nutrition,
-        warsawStrategy = form.warsawStrategy,
+        warsawStrategy = warsawStrategy(profile),
         exercise = exercise(form),
         lastBolus = lastBolus(atEpochMs, doses),
         dualDelivery = dual(profile, form, nutrition),
@@ -205,6 +203,22 @@ internal object TestCalculation {
         IobRequest(atEpochMs, insulinAction(profile), doseHistory(atEpochMs, doses))
 
     fun iob(request: IobRequest): IobResult = CandidateIob.calculate(request)
+
+    /**
+     * The Warsaw strategy declared in the latest profile version (ADR 0048), copied without a default: a version saved
+     * before content schema 7 does not have it, and the engine blocks only a meal that needs it.
+     */
+    fun warsawStrategy(state: ProfileGateState?): Input<WarsawStrategy> = when (state) {
+        null, ProfileGateState.ReadPending -> Input.Unavailable("profile.read.pending")
+        is ProfileGateState.Unreadable -> Input.Unavailable("profile.unreadable")
+        is ProfileGateState.Missing -> Input.Unavailable("profile.missing")
+        is ProfileGateState.Evaluated -> when (val declared = state.latest.content.warsawStrategy) {
+            null -> Input.Unavailable("profile.warsaw_strategy.not_in_schema")
+            Setting.NotConfigured -> Input.Unavailable("profile.warsaw_strategy.not_configured")
+            is Setting.Declared -> WarsawStrategy.entries.firstOrNull { it.code == declared.value.code }
+                ?.let { Input.Provided(it) } ?: Input.Unavailable("profile.warsaw_strategy.unrecognized")
+        }
+    }
 
     /** DIA, curve and peak of the latest profile version (ADR 0027), copied without defaults. */
     fun insulinAction(state: ProfileGateState?): Input<InsulinAction> = when (state) {

@@ -57,6 +57,11 @@
     <string name="profile_nutrition_warsaw_simple">Warsaw: factor simple</string>
     <string name="profile_nutrition_warsaw_dual">Warsaw: factor dual</string>
     <string name="profile_nutrition_warsaw_trigger">Warsaw: umbral de grasa y proteína</string>
+    <string name="profile_warsaw_strategy_label">Warsaw: estrategia</string>
+    <string name="profile_warsaw_strategy_help">Automática: a partir del umbral de kcal usa el factor dual y suma una parte extendida. Factor simple: usa siempre el factor simple. bolus_ai calcula siempre en automática. Sin elegir bloquea la comida con grasa y proteína que la necesite.</string>
+    <string name="profile_warsaw_strategy_auto">Automática</string>
+    <string name="profile_warsaw_strategy_normal">Factor simple</string>
+    <string name="profile_warsaw_strategy_not_in_schema_notice">Los ajustes guardados no tienen estrategia Warsaw: sigue desconocida hasta que la elijas, y una comida con grasa y proteína que la necesite queda bloqueada. Nada se rellena automáticamente.</string>
     <string name="profile_nutrition_preview_unknown">Se guardará: desconocido (versión sin reglas de fibra y Warsaw)</string>
     <string name="profile_curve_walsh">Walsh</string>
     <string name="profile_curve_bilinear">Bilineal</string>
