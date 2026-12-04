@@ -666,3 +666,22 @@ reglas candidatas de `CandidateGlucoseAlerts` y sus vectores
 | `backend/app/services/companion_service.py` | `_upsert_episode`, `_resolve_absent`, `list_active_episodes` | reapertura, resolución, caducidad, fin del aplazamiento y orden |
 | `backend/app/services/companion_service.py` | `episodes_due_for_notification`, `_inside_quiet_hours` | modo, descanso y repeticiones |
 | `backend/app/services/companion_service.py` | `act_on_episode`, `get_or_create_preferences` | efecto de los botones (aplazamiento de 30 min) y preferencias por defecto de Legacy (Next no las copia) |
+
+## 22. Fuentes de «Estado basal», historial, aviso matinal y retraso — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0054](adr/0054-basal-status-timeline-and-late-dose.md); los vectores los
+reproduce `scripts/legacy-vectors/capture_basal_status_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/basal_engine.py` | `get_timeline_service`: `start_date = today − days`, filas `range(days)`, `d_map[...] += dose_u`, `data_quality` con `len(checkins)`, `len(nights)`, `len(d_map)` | filas del historial; los contadores miran un día más y los días futuros (defecto corregido en Next) |
+| `backend/app/services/basal_engine.py` | `get_advice_service`: `n_checks >= 3 and n_nights >= 2`, `>= 1 and >= 1`, `night_hypos >= 2`, `== 1`, `n_checks >= 2`, `avg_wake > 130`, `< 80`, `"Basal OK"`, `round(..., 0)` | regla candidata de «Estado basal»; sin datos dice «Basal OK» (defecto corregido en Next) |
+| `backend/app/services/basal_engine.py` | `calculate_late_basal`: `hours_late <= 2.0`, `0.05 * (hours_late - 2.0)`, `min(..., 0.5)`, `round()` | calculadora de retraso del bot, portada |
+| `backend/app/bot/service.py` | rama `basal_yes`: `diff = now − hora del recordatorio de hoy`, `if diff > 0`, `hours_late > 1.0` | el retraso se cuenta desde la hora del mismo día; antes de ella vale 0 (Next no calcula) |
+| `backend/app/api/basal.py` | `create_checkin`: `list_checkins(days=7)`, `history[:3]`, `TARGET = 110`, `THRESHOLD = 20`, `consecutive_high >= 3`, `signal` | aviso de glucosa matinal elevada; no exige días seguidos ni recientes (defecto corregido en Next) |
+| `backend/app/services/basal_repo.py` | `list_checkins`: `ORDER BY checkin_date DESC LIMIT :limit`, sin filtro de fechas; rama en memoria `_mem_checkins` | qué registros ve el aviso; la captura usa la rama en memoria |
+| `backend/app/api/basal.py` | `get_active_basal`: `duration = 24.0`, `remaining_pct = max(0, 1 − elapsed_h / duration)`, `dose_u or 0.0` | «Basal activa» lineal de 24 h; no portada |
+| `frontend/src/lib/api.ts`, `AUDIT_REPORT_V2.md`, `backend/app/api/ml_features.py`, `services/ml_training_pipeline.py` | `getBasalActive` sin llamadas; la misma cuenta repetida para ML | la «Basal activa» no tiene uso en la interfaz |
+| `frontend/src/pages/BasalPage.jsx` | `calculateLateDose`: `diff <= 0.5`, `diff > 12`, `usualDose * ((24 − diff) / 24)`, `Math.round(x * 2) / 2`, iniciales `22:00` y `16`; `applyCalc` | segunda regla de retraso, distinta de la del bot, no portada; «Usar esta dosis» rellena el formulario |
+| `frontend/src/pages/BasalPage.jsx` | `BasalAdviceSection` (`getBasalAdvice(3)`, `includes("alza")`), `BasalTimelineSection` (`getBasalTimeline(14)`, columnas Fecha, Basal, Despertar, Noche), `handleCheckinWake` (descarta la respuesta) | 3 y 14 días; presentación; la web no muestra el aviso matinal |

@@ -138,6 +138,11 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`
 - Recordatorio y bot (LF-026), zona de inyección (LF-020) y envío a Dexcom
   (LF-031).
 
+El aviso, «Estado basal», la calculadora de retraso y el historial de 14 días
+se añadieron después en el
+[ADR 0054](0054-basal-status-timeline-and-late-dose.md); la «Basal activa» no
+se porta, por decisión del propietario del 2026-12-04.
+
 ## Pruebas
 
 - **Vectores de Legacy.** `scripts/legacy-vectors/capture_basal_change_vectors.py`

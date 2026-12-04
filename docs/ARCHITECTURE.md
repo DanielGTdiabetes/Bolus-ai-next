@@ -272,6 +272,14 @@ candidata de «Impacto cambios» de Legacy con sus vectores. La pantalla Basal
 calcula las noches de 00:00 a 06:00 con las lecturas Dexcom locales que muestra
 la gráfica y no compara si no puede leerlas.
 
+Desde el [ADR 0054](adr/0054-basal-status-timeline-and-late-dose.md) el módulo
+contiene también `BasalStatus.kt`: el historial de 14 días, «Estado basal», el
+aviso de glucosa matinal elevada y la dosis con retraso del bot de Legacy, como
+reglas candidatas con sus vectores. La pantalla (`ui/BasalStatusBlock.kt`) los
+calcula al dibujar con los check-ins y las noches del registro Dexcom local; no
+guarda nada y, si no puede leer las noches, muestra la causa en vez de un
+estado.
+
 ## Bolo dual (ADR 0038)
 
 El motor devuelve cómo se entrega el total (`CandidateResult.delivery`) y

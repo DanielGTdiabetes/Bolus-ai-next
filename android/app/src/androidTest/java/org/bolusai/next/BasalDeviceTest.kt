@@ -302,8 +302,10 @@ class BasalDeviceTest {
                 assertTrue(wakeCard < impact && impact < history)
             }
         }
-        // The nights are read from 00:00 of the first day before the change.
-        assertEquals(listOf(at to at - day(-12).atStartOfDay(zone).toInstant().toEpochMilli()), asked)
+        // The nights are read from 00:00 of the first day before the change; the read before it is the one of
+        // «Estado basal» and the 14-day history (ADR 0054).
+        assertEquals(at to at - day(-12).atStartOfDay(zone).toInstant().toEpochMilli(), asked.last())
+        assertEquals(2, asked.size)
     }
 
     /** Without the local Dexcom log the nights are unknown, so nothing is compared. */
