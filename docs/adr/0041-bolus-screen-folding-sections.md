@@ -23,8 +23,8 @@ claro) se conservan.
    técnicos.
 2. **Comida elegida, compacta.** Nombre como título, «Elegida para el bolo» (o
    la causa real si la comida cambió), los cuatro valores en una fila y
-   «Abrir · Quitar del bolo · Más datos». Origen, biblioteca, base declarada y
-   notas quedan plegados en «Más datos». Una base sin declarar bloquea el
+   «Abrir · Quitar del bolo · Más datos». Origen, biblioteca, alimentos de la
+   comida (ADR 0043), base declarada y notas quedan plegados en «Más datos». Una base sin declarar bloquea el
    cálculo y por eso sigue a la vista.
 3. **Entradas en una tarjeta de filas plegables** (hidratos, glucosa, IOB,
    ejercicio, entrega, límites). Cada fila muestra lo elegido mientras está
