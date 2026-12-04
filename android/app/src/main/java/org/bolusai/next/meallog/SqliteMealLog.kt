@@ -111,18 +111,21 @@ internal object MealLogSchema {
     val CURRENT: List<String> get() = V1 + V2
 
     /**
-     * The objects and SQL text the current version must hold, as this device's SQLite writes them: built once in a
-     * private in-memory database from [CURRENT], since `ALTER TABLE` rewrites the stored text of the table.
+     * The objects and SQL text a version must hold, as this device's SQLite writes them: built once in a private
+     * in-memory database from its statements, since `ALTER TABLE` rewrites the stored text of the table.
      */
-    private val expected: Map<String, String?> by lazy {
+    private fun reference(statements: List<String>): Map<String, String?> {
         val db = SQLiteDatabase.create(null)
         try {
-            CURRENT.forEach(db::execSQL)
-            objects(db)
+            statements.forEach(db::execSQL)
+            return objects(db)
         } finally {
             db.close()
         }
     }
+
+    private val expected: Map<String, String?> by lazy { reference(CURRENT) }
+    private val expectedV1: Map<String, String?> by lazy { reference(V1) }
 
     private fun objects(db: SQLiteDatabase): Map<String, String?> {
         val actual = HashMap<String, String?>()
@@ -134,6 +137,9 @@ internal object MealLogSchema {
 
     /** True when the file holds exactly the objects of the current version with identical SQL. */
     fun matches(db: SQLiteDatabase): Boolean = objects(db) == expected
+
+    /** True when the file holds exactly the v1 objects: the only file the upgrade to v2 touches. */
+    fun matchesV1(db: SQLiteDatabase): Boolean = objects(db) == expectedV1
 }
 
 /**
@@ -161,7 +167,7 @@ internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : 
 
         /** ADR 0045: v1 gains the v2 columns inside the open transaction; any other version is left untouched. */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (oldVersion != 1 || newVersion != 2) throw UnsupportedSchema()
+            if (oldVersion != 1 || newVersion != 2 || !MealLogSchema.matchesV1(db)) throw UnsupportedSchema()
             MealLogSchema.V2.forEach(db::execSQL)
         }
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
