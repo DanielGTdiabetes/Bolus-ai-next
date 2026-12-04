@@ -134,12 +134,11 @@ class TestCalculationTest {
         assertFalse(withEmptyHistory.usableForTreatment)
     }
 
-    @Test fun insufficientOrUnavailableSyntheticHistoryDoesNotBecomeZeroIob() {
+    @Test fun anUnavailableSyntheticHistoryDoesNotBecomeZeroIob() {
         val profile = insulinActionProfile()
         val action = Input.Provided(syntheticAction(profile))
-        val shortHistory = Input.Provided(syntheticDoseHistory().copy(coveredFromEpochMs = at - 2 * 3_600_000L))
         val missingHistory = Input.Unavailable("iob.history.unavailable")
-        for ((history, cause) in listOf(shortHistory to "iob.history.insufficient_window", missingHistory to missingHistory.cause)) {
+        for ((history, cause) in listOf(missingHistory to missingHistory.cause)) {
             val blocked = CandidateIob.calculate(IobRequest(at, action, history)).outcome as IobOutcome.Blocked
             assertEquals(listOf(cause), blocked.causes)
             val result = TestCalculation.calculate(requestWithSyntheticIob(profile, blocked))

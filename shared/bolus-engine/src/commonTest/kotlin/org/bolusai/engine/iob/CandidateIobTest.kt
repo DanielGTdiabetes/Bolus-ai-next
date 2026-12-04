@@ -124,19 +124,38 @@ class CandidateIobTest {
     }
 
     @Test
-    fun historyMustCoverDiaPlusDeclaredExtendedDurationUpToNow() {
+    fun aHistoryShorterThanTheActionComputesFromItsDosesWithAWarningCode() {
+        // ADR 0055 (owner decision 2026-12-04): Legacy has no coverage check; the history is used as it is.
         val a = Input.Provided(action(dia = "4.5"))
+        val short = IobWarnings.HISTORY_SHORTER_THAN_ACTION
         val exact = calculate(a, Input.Provided(history(emptyList(), from = NOW - 4 * HOUR - HOUR / 2)))
         assertTrue(exact.outcome is IobOutcome.Computed)
-        assertEquals(listOf("iob.history.insufficient_window"),
-            causes(calculate(a, Input.Provided(history(emptyList(), from = NOW - 4 * HOUR - HOUR / 2 + 1)))))
-        assertEquals(listOf("iob.history.insufficient_window"),
-            causes(calculate(a, Input.Provided(history(emptyList(), from = NOW - 5 * HOUR, maxExtended = 31)))))
-        assertTrue(calculate(a, Input.Provided(history(emptyList(), from = NOW - 5 * HOUR, maxExtended = 30)))
-            .outcome is IobOutcome.Computed)
+        assertFalse(short in exact.warnings)
+        val oneMsShort = calculate(a, Input.Provided(history(emptyList(), from = NOW - 4 * HOUR - HOUR / 2 + 1)))
+        assertEquals(0.0, (oneMsShort.outcome as IobOutcome.Computed).units)
+        assertTrue(short in oneMsShort.warnings)
+        assertEquals(NOW - 4 * HOUR - HOUR / 2, (oneMsShort.outcome as IobOutcome.Computed).requiredCoverageFromEpochMs)
+        assertTrue(short in calculate(a, Input.Provided(history(emptyList(), from = NOW - 5 * HOUR, maxExtended = 31))).warnings)
+        assertFalse(short in calculate(a, Input.Provided(history(emptyList(), from = NOW - 5 * HOUR, maxExtended = 30))).warnings)
+        // The doses of a short history count exactly as in a complete one, and the two fingerprints differ.
+        val doses = listOf(dose("a", 30, "2"), dose("b", 50, "1.5"))
+        val young = calculate(a, Input.Provided(history(doses, from = NOW - HOUR)))
+        val complete = calculate(a, Input.Provided(history(doses)))
+        assertEquals((complete.outcome as IobOutcome.Computed).units.toRawBits(),
+            (young.outcome as IobOutcome.Computed).units.toRawBits())
+        assertTrue(short in young.warnings)
+        assertFalse(short in complete.warnings)
+        assertTrue(young.inputFingerprintSha256 != complete.inputFingerprintSha256)
+        assertFalse(young.usableForTreatment)
+        // A history that was never started or read is still unknown, never zero.
+        assertEquals(listOf("iob.history.tracking_not_started"),
+            causes(calculate(a, Input.Unavailable("iob.history.tracking_not_started"))))
+        // A dose from before the history starts is still an inconsistency.
+        assertEquals(listOf("iob.history.dose_outside_coverage"),
+            causes(calculate(a, Input.Provided(history(listOf(dose("old", 120, "1")), from = NOW - HOUR)))))
         assertEquals(listOf("iob.history.not_current"),
             causes(calculate(a, Input.Provided(history(emptyList(), until = NOW - 1)))))
-        assertEquals(listOf("iob.history.coverage_invalid", "iob.history.not_current", "iob.history.insufficient_window"),
+        assertEquals(listOf("iob.history.coverage_invalid", "iob.history.not_current"),
             causes(calculate(a, Input.Provided(history(emptyList(), from = NOW, until = NOW - 1)))))
     }
 
@@ -146,8 +165,8 @@ class CandidateIobTest {
         // still leaves insulin, so a history that only covers the DIA could miss an active dose.
         val fiasp = Input.Provided(action(InsulinCurve.FIASP, dia = "4.99"))
         val diaOnly = NOW - 299L * 60_000L - 24_000L
-        assertEquals(listOf("iob.history.insufficient_window"),
-            causes(calculate(fiasp, Input.Provided(history(emptyList(), from = diaOnly)))))
+        assertTrue(IobWarnings.HISTORY_SHORTER_THAN_ACTION in
+            calculate(fiasp, Input.Provided(history(emptyList(), from = diaOnly))).warnings)
         val tableEnd = NOW - 300L * 60_000L
         val activeOutsideDia = InsulinDose("a", NOW - 17_982_000L, Quantity("3"), 0)
         val covered = calculate(fiasp, Input.Provided(history(listOf(activeOutsideDia), from = tableEnd)))
@@ -156,6 +175,7 @@ class CandidateIobTest {
         assertTrue(computed.units > 0.0, "the dose beyond the DIA is still active")
         assertEquals(300.0, computed.effectiveActionMinutes)
         assertTrue(IobWarnings.TABULATED_DURATION_NOT_STRETCHED in covered.warnings)
+        assertFalse(IobWarnings.HISTORY_SHORTER_THAN_ACTION in covered.warnings)
     }
 
     @Test

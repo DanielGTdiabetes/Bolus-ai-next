@@ -146,8 +146,9 @@ class ActivitySummaryTest {
     @Test fun everyBlockedIobNamesItsCause() {
         now = at - hour
         log.startTracking("t1")
-        assertEquals("IOB: el registro de dosis aún no cubre toda la acción de la insulina", home().notes.first())
-        // The last bolus is still known when the IOB is not.
+        // ADR 0055: a ledger started an hour ago gives its IOB, without a note about the IOB.
+        assertEquals("0 U", home().iob.value)
+        assertTrue(home().notes.none { it.startsWith("IOB") })
         assertEquals(HomeSummaryText.NO_BOLUS, home().lastBolus.value)
         val covering = InMemoryDoseLedger().also { DoseHistoryLog(it, { at - 5 * hour }, "test/synthetic").startTracking("t1") }
         assertEquals("IOB: revisa la acción de la insulina en Ajustes → Cálculo (profile.insulin_curve.not_configured)",
@@ -248,7 +249,9 @@ class ActivitySummaryTest {
             home(meals = MealLogRead.Failed("meal_log.read_failed")).notes)
         now = at - hour
         mealLog.startTracking("t1")
-        assertTrue("COB: el registro de comidas aún no cubre las últimas 4 horas" in home().notes)
+        // ADR 0055: a meal log started an hour ago gives its COB, without a note.
+        assertEquals("0 g", home().cob.value)
+        assertTrue(home().notes.none { it.startsWith("COB") })
 
         val covering = InMemoryMealLog()
         var clock = at - 5 * hour

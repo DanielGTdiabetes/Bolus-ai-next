@@ -8,10 +8,11 @@ package org.bolusai.engine
  * result that cannot be used for treatment. [IMPLEMENTS_APPROVED_CLINICAL_RULES] stays false until a rule is approved.
  * Since 0.3.0 the rounding step and both maximums come from the profile version used (ADR 0025). Since 0.4.0 the
  * engine also computes a candidate IOB from an explicit dose history (ADR 0026). Since 0.10.0 the Warsaw strategy is an
- * input that may be unavailable, and blocks only a meal that needs it (ADR 0048).
+ * input that may be unavailable, and blocks only a meal that needs it (ADR 0048). Since 0.11.0 a dose or meal history younger than its window computes from
+ * what it has instead of blocking (ADR 0055).
  */
 public object EngineIdentity {
     public const val ARTIFACT_NAME: String = "bolus-engine"
-    public const val VERSION: String = "0.10.0-candidate"
+    public const val VERSION: String = "0.11.0-candidate"
     public const val IMPLEMENTS_APPROVED_CLINICAL_RULES: Boolean = false
 }

@@ -51,11 +51,16 @@ class CandidateCobTest {
             causes(CandidateCob.calculate(CobRequest(now, Input.Unavailable("cob.history.read_pending")))))
     }
 
-    @Test fun theHistoryMustCoverTheFourHoursAndReachTheInstant() {
+    @Test fun aHistoryShorterThanFourHoursComputesWithAWarningCodeAndMustReachTheInstant() {
+        // ADR 0055 (owner decision 2026-12-04): Legacy has no coverage check; the history is used as it is.
         val exact = CandidateCob.calculate(CobRequest(now, history(emptyList(), from = now - 4 * hour)))
         assertEquals(0.0, computed(exact).grams)
-        assertEquals(listOf("cob.history.insufficient_window"),
-            causes(CandidateCob.calculate(CobRequest(now, history(emptyList(), from = now - 4 * hour + 1)))))
+        assertTrue(CobWarnings.HISTORY_SHORTER_THAN_WINDOW !in exact.warnings)
+        val short = CandidateCob.calculate(CobRequest(now, history(listOf(entry("a", 3600, "40")), from = now - 2 * hour)))
+        assertEquals(30.0, computed(short).grams)
+        assertTrue(CobWarnings.HISTORY_SHORTER_THAN_WINDOW in short.warnings)
+        assertTrue(CobWarnings.TEST_ONLY in short.warnings)
+        assertTrue(!short.usableForTreatment)
         assertEquals(listOf("cob.history.not_current"),
             causes(CandidateCob.calculate(CobRequest(now, history(emptyList(), until = now - 1)))))
         assertEquals(listOf("cob.history.coverage_invalid", "cob.history.not_current"),

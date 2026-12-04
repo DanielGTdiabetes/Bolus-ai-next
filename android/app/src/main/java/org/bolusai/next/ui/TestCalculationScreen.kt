@@ -275,7 +275,6 @@ internal object TestCalculationText {
         code == "iob.unknown" -> "Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"
         code == "iob.manual.invalid" -> "El IOB no es un número válido"
         code == "iob.history.tracking_not_started" -> "El registro de dosis está sin empezar"
-        code == "iob.history.insufficient_window" -> "El registro de dosis aún no cubre toda la acción de la insulina"
         code.startsWith("iob.") -> "No se puede calcular el IOB del registro ($code)"
         code.startsWith("exercise.") -> "Faltan los minutos o la intensidad del ejercicio"
         code == "profile.missing" -> "Faltan los ajustes de cálculo (Ajustes → Cálculo)"

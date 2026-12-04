@@ -174,10 +174,27 @@ el uso en paralelo:
   conserva como desconocido lo que no tenga anotado;
 - sin glucosa utilizable no se calcula corrección, la comida se dosifica y el
   resultado lleva un aviso visible de que no se ha comprobado la glucosa;
-- el IOB no cambia: desconocido o con historial insuficiente bloquea, nunca `0`.
+- el IOB desconocido bloquea, nunca `0` (lo del historial insuficiente lo
+  cambia la decisión siguiente).
 
-Son las únicas excepciones a «ausente no es cero» de esta sección y de §5; no
-se extienden por analogía a otros datos.
+Son, con la decisión siguiente, las únicas excepciones a «ausente no es cero»
+de esta sección y de §5; no se extienden por analogía a otros datos.
+
+### Registro recién empezado — 2026-12-04
+
+Decisión del propietario (ADR 0055), tras probar en el Pixel («es una regla
+ilógica», «no hace falta ni que avise», «quiero que funcione ya
+completamente»): un registro de dosis o de comidas que lleva abierto menos que
+su ventana (acción de la insulina, 4 horas de hidratos) ya no bloquea. El IOB
+y el COB se calculan con lo que haya anotado, como en `bolus_ai`, sin aviso en
+pantalla; el resultado y la auditoría conservan el código
+`iob.history.shorter_than_action` o `cob.history.shorter_than_window`.
+
+- Sigue bloqueando un registro sin empezar, sin leer, ilegible o incoherente,
+  y una acción de la insulina ausente o inválida: nunca `0`.
+- §5, «bloquear si no se puede demostrar que el historial requerido es
+  suficiente», se lee con esta decisión para la ventana de cobertura.
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
 ### Ajustes como formulario — 2026-11-29
 

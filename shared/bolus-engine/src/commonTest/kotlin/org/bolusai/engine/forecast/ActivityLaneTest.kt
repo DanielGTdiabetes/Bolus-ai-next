@@ -125,8 +125,9 @@ class ActivityLaneTest {
         assertTrue(noProfile.cob is LaneSeries.Computed)
 
         val shortWindow = lane(action(), doses(emptyList(), from = NOW - HOUR), carbs(emptyList(), from = NOW - HOUR))
-        assertEquals(LaneSeries.Blocked(listOf("iob.history.insufficient_window")), shortWindow.iob)
-        assertEquals(LaneSeries.Blocked(listOf("cob.history.insufficient_window")), shortWindow.cob)
+        // ADR 0055: a log younger than its window is used as it is.
+        assertTrue(shortWindow.iob is LaneSeries.Computed)
+        assertTrue(shortWindow.cob is LaneSeries.Computed)
 
         val unread = lane(action(), Input.Unavailable("iob.history.unreadable"), Input.Unavailable("cob.history.unreadable"))
         assertEquals(LaneSeries.Blocked(listOf("iob.history.unreadable")), unread.iob)
