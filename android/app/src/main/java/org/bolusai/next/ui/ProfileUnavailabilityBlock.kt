@@ -2,6 +2,7 @@ package org.bolusai.next.ui
 
 import org.bolusai.engine.InputUnavailability
 import org.bolusai.engine.InputUnavailabilityReport
+import org.bolusai.engine.UnavailabilityReasonV2
 import org.bolusai.profile.ProfileGateState
 import org.bolusai.profileunavailability.ProfileUnavailability
 import org.bolusai.profileunavailability.ProfileUnavailabilityErrors
@@ -15,9 +16,19 @@ internal sealed interface ProfileUnavailabilityBlock {
     /** One `code` per line followed by its details in brackets, in report order (A5). */
     val lines: List<String>
 
+    /**
+     * [lines] without the standing policy cause (owner decisions 2026-11-28 and 2026-12-04): what Ajustes → Cálculo
+     * shows. That cause is in every report whatever is stored, so on the form it reads as a block that nothing the
+     * user does removes. Empty when it was the only cause. Presentation only: [lines], the report and the gate keep it.
+     */
+    val causeLines: List<String>
+
     data class Report(val report: InputUnavailabilityReport) : ProfileUnavailabilityBlock {
         override val lines: List<String>
             get() = report.entries.map { cause -> ProfileUnavailabilityBlock.line(cause) }
+        override val causeLines: List<String>
+            get() = report.entries.filterNot { it.reason == UnavailabilityReasonV2.POLICY_NOT_APPROVED }
+                .map { cause -> ProfileUnavailabilityBlock.line(cause) }
     }
 
     /**
@@ -26,6 +37,7 @@ internal sealed interface ProfileUnavailabilityBlock {
      */
     data class Rejected(val identifier: String) : ProfileUnavailabilityBlock {
         override val lines: List<String> get() = listOf(identifier)
+        override val causeLines: List<String> get() = lines
     }
 
     companion object {

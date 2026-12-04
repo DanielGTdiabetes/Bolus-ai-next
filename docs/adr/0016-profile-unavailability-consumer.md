@@ -232,3 +232,28 @@ commit `c583e6a3cdeb34fb4ddaf75bbcffdc620c629f0b`, comprobando esa cabeza exacta
 [Verify 37177820636](https://github.com/DanielGTdiabetes/Bolus-ai-next/actions/runs/37177820636), evento `push`, conclusión `success`.
 
 Evidencia: [validación](../validation/profile-unavailability-screen-2026-10-04.md).
+
+## 12. La causa de política fija sale de Ajustes → Cálculo (2026-12-04)
+
+Decisión del propietario tras probar en el Pixel: con los ajustes guardados y
+en uso, el bloque mostraba «Detalles del bloqueo» con
+`input.profile.policy_not_approved [profile.not_approved_for_calculation]` y
+debajo «Función local pendiente». Esa causa está en todos los informes, guarde
+lo que guarde el usuario (ADR 0015, D7), así que en el formulario se lee como un
+bloqueo que nada quita. Sigue AGENTS.md §3, «Avisos de política en la interfaz»
+y «Uso en paralelo sin bloqueos de pantalla». Solo cambia la presentación:
+
+| Elemento | Cambio |
+|---|---|
+| A5 | Ajustes → Cálculo lista `ProfileUnavailabilityBlock.causeLines`: las causas del informe sin `policy_not_approved`. Si no queda ninguna (ajustes en uso) no hay bloque ni botón |
+| A6 | el título en esta pantalla es `R.string.profile_technical_details` («Detalles técnicos»). Diagnóstico conserva «Detalles del bloqueo» |
+| `profile:block` | la línea con `profile.not_approved_for_calculation` ya no se añade al formulario |
+| Pie | «Función local pendiente» no se muestra en Ajustes → Cálculo, que es un formulario en uso (ADR 0034) |
+
+No cambian el informe v2, `lines`, la puerta del perfil (`allowsCalculation` y
+`allowsTreatment` siguen en `false`), el motor, lo que se persiste ni
+Diagnóstico, que sigue mostrando el informe completo (ADR 0017). Las causas
+reales (lectura pendiente o fallida, ajustes incompletos, sin guardar para su
+uso, zona no reconocida) se siguen mostrando. Pruebas:
+`ProfileUnavailabilityBlockTest.causeLinesLeaveOutOnlyTheStandingPolicyCause` y
+`ClinicalProfileUnavailabilityDeviceTest`.

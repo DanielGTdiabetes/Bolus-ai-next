@@ -68,23 +68,23 @@ internal class ClinicalProfileScreen(
             }
         }
         unavailabilityBlock()
-        // The contract code stays in the view tree for traceability, inside the technical details (owner decision 2026-11-28).
-        ui.text(content, ProfileVersion.NOT_APPROVED_CODE, "profile:block", 12f, ink = R.color.secondary_text).isVisible = detailsOpen
     }
 
     /**
-     * ADR 0016, option A: contract codes of the state above, folded by default, one cause per line (A5). No new user
-     * text (A6): the title is the one of Bolo's technical details and the explanation stays in the texts of E1 to E11.
+     * ADR 0016, option A: contract codes of the state above, folded by default, one cause per line (A5). Owner decision
+     * 2026-12-04: the standing policy cause is not one of them, and with no other cause there is no block at all, so
+     * saved settings never show «bloqueo». Diagnóstico keeps the whole report.
      */
     private fun unavailabilityBlock() {
-        val codes = ui.text(content, model.unavailability.lines.joinToString("\n"), "profile:unavailability", 12f,
+        val lines = model.unavailability.causeLines
+        if (lines.isEmpty()) return
+        val codes = ui.text(content, lines.joinToString("\n"), "profile:unavailability", 12f,
             ink = R.color.secondary_text).apply {
             setTextIsSelectable(true)
             isVisible = detailsOpen
         }
-        ui.inline(content, s(R.string.technical_details), "profile:unavailability:toggle", true) {
+        ui.inline(content, s(R.string.profile_technical_details), "profile:unavailability:toggle", true) {
             codes.isVisible = !codes.isVisible
-            content.findViewWithTag<View>("profile:block")?.isVisible = codes.isVisible
             onDetailsToggled(codes.isVisible)
         }
     }

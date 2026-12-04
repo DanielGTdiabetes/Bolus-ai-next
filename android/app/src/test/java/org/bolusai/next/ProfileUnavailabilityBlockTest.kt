@@ -72,6 +72,30 @@ class ProfileUnavailabilityBlockTest {
         assertEquals(listOf("input.profile.policy_not_approved"), bare.lines)
     }
 
+    /** Owner decision 2026-12-04: Ajustes → Cálculo lists the causes without the standing policy one. */
+    @Test fun causeLinesLeaveOutOnlyTheStandingPolicyCause() {
+        fun causes(gate: ProfileGateState?) = ProfileUnavailabilityBlock.of(gate).causeLines
+        assertEquals(listOf("input.profile.unknown [profile.read.pending]"), causes(null))
+        assertEquals(listOf("input.profile.persistence_failed [profile.storage.read_failed]"),
+            causes(ProfileGateState.Unreadable(ProfileFailure.READ_FAILED)))
+        assertEquals(listOf("input.profile.unconfirmed [profile.confirmation.missing]"), causes(state(listOf(version(content())))))
+        // Settings in use: nothing is left to show, and the full report still carries the policy cause.
+        val v = version(content())
+        val inUse = state(listOf(v), listOf(confirmed(v)))
+        assertEquals(emptyList<String>(), causes(inUse))
+        assertEquals(listOf(policy), lines(inUse))
+        assertFalse(inUse.allowsCalculation || inUse.allowsTreatment)
+        // Every other state keeps all its other causes, in order.
+        listOf(ProfileGateState.Unreadable(ProfileFailure.CORRUPT_STORAGE), state(emptyList()),
+            state(listOf(version(content(sensitivity = ProfileValue.NotConfigured))))).forEach { gate ->
+            assertEquals(lines(gate) - policy, causes(gate))
+            assertTrue(causes(gate).isNotEmpty())
+        }
+        // The translator's rejection is not a policy line: it stays.
+        val rejected = ProfileUnavailabilityBlock.of(ProfileGateState.Unreadable(ProfileFailure.SAVE_FAILED))
+        assertEquals(rejected.lines, rejected.causeLines)
+    }
+
     @Test fun theKnownRejectionShowsItsIdentifierWithoutFabricatingAReport() {
         ProfileFailure.entries.filterNot { it in setOf(ProfileFailure.READ_FAILED, ProfileFailure.CORRUPT_STORAGE,
             ProfileFailure.INVALID_RECORD, ProfileFailure.UNSUPPORTED_SCHEMA) }.forEach { failure ->

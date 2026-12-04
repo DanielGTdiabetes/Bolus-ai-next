@@ -154,7 +154,7 @@ class ClinicalProfileDeviceTest {
             // Nothing stored: the empty form opens by itself.
             gate(scenario, R.string.profile_form_empty)
             scenario.onActivity {
-                assertEquals(ProfileVersion.NOT_APPROVED_CODE, text(it, "profile:block"))
+                assertNull(viewOrNull(it, "profile:block"))
                 assertFalse(isShown(it, "profile:discard"))
                 // Nothing is configured and nothing can be saved yet.
                 assertEquals("", text(it, "profile:value:carb_ratio@0-1440"))
