@@ -618,3 +618,18 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/models/bolus_v2.py` | `BolusRequestV2.strategy: Literal["auto", "normal"] = "auto"` | la estrategia es un campo de la petición con `auto` por omisión, no un ajuste |
 | `backend/app/services/bolus_engine.py` | `_calculate_core`: `total_kcal >= warsaw_trigger and inp.strategy != "normal"` | `normal` nunca usa el factor dual |
 | `frontend/src/lib/onlineBolusPayload.js`; `backend/app/bot/service.py`, `bot/tools.py`, `bot/bolus_snapshot.py`, `api/vision.py`, `services/bolus_split.py` | construcción de la petición y de `BolusRequestV2(...)` | ningún cliente envía `strategy`: bolus_ai calcula siempre en `auto` |
+
+## 18. Fuentes del bolo extendido — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan que
+el bolo extendido no aplica a Next (decisión del propietario del 2026-12-04:
+usa plumas; inventario, LF-009).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/bolus_engine.py` | `_calculate_core`, cálculo de `duration_min` | solo hay duración cuando queda parte «después» (`final_later > 0`), es decir, con reparto dual |
+| `frontend/src/lib/onlineBolusPayload.js`, `lib/api.ts`, `lib/dualPlan.js` | registro de la dosis y del plan | la web nunca envía `duration` al registrar: la duración solo mueve la cuenta atrás del plan |
+| `backend/app/bot/service.py` | `_handle_snapshot_callback`, «Duration Extraction» | con parte «después» registra duración `0`; sin ella, el motor ya da `duration_min = 0` |
+| `backend/app/bot/tools.py` | `AddTreatmentRequest.duration`, `add_treatment` | único camino con duración: que el LLM del bot la pase a la herramienta |
+| `backend/app/api/bolus.py` | `BolusAcceptRequest.duration` («extended bolus») | la API la admite; ningún cliente de Legacy la rellena |
+| `backend/app/services/iob.py` | `compute_iob_from_sources` (troceo si `duration > 10`) | el IOB sabe repartir un extendido, pensado para bombas o tratamientos importados |
