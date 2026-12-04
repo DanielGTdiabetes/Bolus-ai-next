@@ -254,6 +254,12 @@ class BolusProfileDetailsDeviceTest {
             shows(scenario, policy)
             openDiagnostics(scenario)
             shows(scenario, policy)
+            // ADR 0047: the version and limits Bolo calculates with are in Diagnóstico, read from the same state.
+            scenario.onActivity { activity ->
+                val limits = (viewOrNull(activity, "test_calc:limits") as TextView).text.toString()
+                assertTrue(limits, limits.startsWith("Perfil v") && limits.lines().first().endsWith(" confirmado"))
+                assertNotNull(viewOrNull(activity, "test_calc:identity"))
+            }
         }
         revoke()
         launch().use { scenario ->

@@ -404,9 +404,6 @@ internal class TestCalculationScreen(
             }))
         if (form.iobChoice == IobChoice.MANUAL) {
             field(iob, R.string.test_calc_iob, "test_calc:iob", form.iobUnits, result) { model.form.copy(iobUnits = it) }
-        } else {
-            kit.views.help(iob, "Se calcula con las dosis anotadas en este móvil. Si el registro no cubre toda la acción de " +
-                "la insulina, el IOB se bloquea: nunca se toma como 0.", "test_calc:iob:history_note")
         }
 
         val exercise = fold("Ejercicio", BolusLayout.exerciseSummary(form), BolusLayout.EXERCISE,
@@ -433,9 +430,6 @@ internal class TestCalculationScreen(
             option(DualText.CHOICE_SINGLE, "test_calc:dual:off", !dual) { model.form.copy(dual = false) },
             option(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) { model.form.copy(dual = true) }))
         kit.views.help(deliveryCard, DualText.CHOICE_HELP)
-
-        val limits = fold(s(R.string.test_calc_limits), null, BolusLayout.LIMITS, false)
-        kit.views.help(limits, TestCalculationText.limits(profile), "test_calc:limits")
 
         kit.views.primary(content, s(R.string.test_calc_run), "test_calc:run", true) { calculate() }
         content.addView(result, LinearLayout.LayoutParams(-1, -2))
@@ -492,11 +486,5 @@ internal class TestCalculationScreen(
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
-        label(breakdown, context.getString(R.string.test_calc_not_applied, result.notApplied.joinToString(", ")), size = 13f,
-            ink = R.color.secondary_text)
-        label(breakdown, context.getString(R.string.test_calc_identity, result.engineVersion, result.ruleSetId,
-            result.legacySha.take(12)), size = 12f, ink = R.color.secondary_text)
-        label(breakdown, context.getString(R.string.test_calc_fingerprint, result.inputFingerprintSha256), "test_calc:fingerprint",
-            12f, ink = R.color.secondary_text)
     }
 }

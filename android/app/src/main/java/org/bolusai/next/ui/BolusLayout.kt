@@ -17,18 +17,13 @@ internal object BolusLayout {
     const val IOB = "test_calc:card:iob"
     const val EXERCISE = "test_calc:card:exercise"
     const val DELIVERY = "test_calc:card:delivery"
-    const val LIMITS = "test_calc:card:limits"
     const val SELECTION_DETAILS = "selection:details"
-    const val DOSES = "doses:card"
-    const val MEAL_LOG = "meals_log:card"
 
     /** Typing by hand needs the fields; a chosen meal (MyFitnessPal, Mis platos, Comidas) does not. */
     fun carbsOpen(form: TestCalculationForm) = form.carbsChoice == CarbsChoice.MANUAL
     fun glucoseOpen(form: TestCalculationForm) = form.glucoseChoice == GlucoseChoice.MANUAL
     fun iobOpen(form: TestCalculationForm) = form.iobChoice == IobChoice.MANUAL
     fun exerciseOpen(form: TestCalculationForm) = form.exercisePlanned
-    /** The ledger opens once there is a total to note; otherwise it stays folded under the result. */
-    fun dosesOpen(hasTotal: Boolean) = hasTotal
 
     private fun typed(value: String, unit: String) = if (value.isBlank()) "en blanco" else "${value.trim()} $unit"
 

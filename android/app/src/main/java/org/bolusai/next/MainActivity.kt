@@ -81,7 +81,9 @@ import org.bolusai.next.doses.DoseStorageGuard
 import org.bolusai.next.doses.SqliteDoseLedger
 import org.bolusai.next.doses.UnavailableDoseLedger
 import org.bolusai.next.ui.DoseHistoryModel
-import org.bolusai.next.ui.DoseHistoryScreen
+import org.bolusai.next.ui.DoseNotesScreen
+import org.bolusai.next.ui.DoseRegisterScreen
+import org.bolusai.next.ui.FormKit
 import org.bolusai.next.ui.DoseHistoryText
 import org.bolusai.next.ui.HistoryChange
 import org.bolusai.next.ui.HistoryEditing
@@ -105,7 +107,8 @@ import org.bolusai.next.doses.SqliteDualPlans
 import org.bolusai.next.doses.UnavailableDualPlans
 import org.bolusai.insulin.DualPlanEvent
 import org.bolusai.insulin.DualPlanOutcome
-import org.bolusai.next.ui.MealLogScreen
+import org.bolusai.next.ui.MealNotesScreen
+import org.bolusai.next.ui.TestCalculationText
 import org.bolusai.next.ui.MealLogText
 import org.bolusai.next.application.MealActivity
 import org.bolusai.next.meallog.ClosableMealLog
@@ -275,7 +278,8 @@ class MainActivity : ComponentActivity() {
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods)
+            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods,
+            ::renderCalculationDiagnostics)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -542,11 +546,11 @@ class MainActivity : ComponentActivity() {
             mealLog.load()
             repaint()
         }
+        renderLogNotes()
         HistoryScreen(this, findViewById(R.id.screen_content),
             HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period),
             history, zone,
             more = { history.shown += HistoryText.PAGE; repaint() },
-            openBolus = { open(Destination.BOLUS) },
             lastWeek = {
                 history.period = HistoryPeriod.LastWeek
                 history.choosingDates = false
@@ -683,37 +687,62 @@ class MainActivity : ComponentActivity() {
             },
             changed = { rememberScroll(); render() },
         ).render()
-        renderDoseHistory()
-        renderMealLog()
+        renderDoseRegister()
     }
 
     /**
-     * ADR 0037: the local meal log under the dose ledger. Every append is confirmed explicitly, uses one event id per
-     * intent and is stored durably before the screen repaints. Nothing is synchronised or sent anywhere.
+     * ADR 0047: Historial starts the dose and meal logs and notes a dose or a meal given now; Historial itself lists,
+     * edits and voids them (ADR 0045). Every append is confirmed explicitly, uses one event id per intent and is stored
+     * durably before the screen repaints. Nothing is synchronised or sent anywhere.
      */
-    private fun renderMealLog() {
-        fun confirmed(question: String, append: (String) -> MealAppendOutcome, after: () -> Unit = {}) {
-            val eventId = mealEventIds()
+    private fun renderLogNotes() {
+        fun repaint() { rememberScroll(); render() }
+        fun confirmed(question: String, append: () -> Unit) {
             android.app.AlertDialog.Builder(this).setMessage(question)
                 .setNegativeButton(DoseHistoryText.CANCEL, null)
-                .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ ->
-                    if (mealLog.applied(append(eventId))) after()
-                    rememberScroll()
-                    render()
-                }.show()
+                .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ -> append(); repaint() }.show()
         }
-        val zone = java.time.ZoneId.systemDefault()
-        MealLogScreen(this, findViewById(R.id.screen_content), mealLog, zone, folds = testCalculation.folds, open = false,
-            start = { confirmed(MealLogText.START_QUESTION, { mealLog.log.startTracking(it) }) },
+        val content = findViewById<LinearLayout>(R.id.screen_content)
+        DoseNotesScreen(this, content, doseHistory,
+            start = {
+                val eventId = doseEventIds()
+                confirmed(DoseHistoryText.START_QUESTION) { doseHistory.applied(doseHistory.log.startTracking(eventId)) }
+            },
+            note = { typed ->
+                when (val parsed = DecimalInputs.parse(typed)) {
+                    is DecimalInput.Valid -> {
+                        val eventId = doseEventIds()
+                        confirmed(DoseHistoryText.noteQuestion(parsed.value.text)) {
+                            if (doseHistory.applied(doseHistory.log.noteDose(eventId, parsed.value.text, DoseOrigin.USER_NOTE,
+                                    null))) doseHistory.typedUnits = ""
+                        }
+                    }
+                    else -> {
+                        doseHistory.applied(AppendOutcome.Rejected("dose_ledger.units_missing_or_invalid"))
+                        repaint()
+                    }
+                }
+            },
+            folds = history.folds,
+        ).render()
+        MealNotesScreen(this, content, mealLog,
+            start = {
+                val eventId = mealEventIds()
+                confirmed(MealLogText.START_QUESTION) { mealLog.applied(mealLog.log.startTracking(eventId)) }
+            },
             note = {
                 val note = MealLogText.note(mealLog.typedCarbs, mealLog.typedFiber, mealLog.typedFat, mealLog.typedProtein)
                 if (note == null) {
                     mealLog.applied(MealAppendOutcome.Rejected(MealLogText.INVALID))
-                    rememberScroll()
-                    render()
-                } else confirmed(MealLogText.noteQuestion(note), { mealLog.log.noteMeal(it, note) }) { mealLog.clearTyped() }
+                    repaint()
+                } else {
+                    val eventId = mealEventIds()
+                    confirmed(MealLogText.noteQuestion(note)) {
+                        if (mealLog.applied(mealLog.log.noteMeal(eventId, note))) mealLog.clearTyped()
+                    }
+                }
             },
-            void = { meal -> confirmed(MealLogText.voidQuestion(meal, zone), { mealLog.log.voidMeal(it, meal.eventId) }) },
+            folds = history.folds,
         ).render()
     }
 
@@ -782,7 +811,7 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    private fun renderDoseHistory() {
+    private fun renderDoseRegister() {
         val result = testCalculation.result
         val request = testCalculation.request
         // ADR 0038: with a dual delivery the dose noted now is its first part; the second stays as a pending plan.
@@ -805,7 +834,6 @@ class MainActivity : ComponentActivity() {
                     render()
                 }.show()
         }
-        val zone = java.time.ZoneId.systemDefault()
         // ADR 0037: the meal of the calculation is noted with its dose, when there is one and its log is started.
         val mealName = ((meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot?.content?.name
             as? org.bolusai.meals.DraftField.Entered)?.text
@@ -816,22 +844,7 @@ class MainActivity : ComponentActivity() {
             else if (mealsStarted) MealLogText.WITH_DOSE else MealLogText.WITH_DOSE_NOT_STARTED
         val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
             .joinToString("\n").ifEmpty { null }
-        DoseHistoryScreen(this, findViewById(R.id.screen_content), doseHistory, zone, total, totalNote,
-            folds = testCalculation.folds, open = BolusLayout.dosesOpen(total != null),
-            start = { confirmed(DoseHistoryText.START_QUESTION, { doseHistory.log.startTracking(it) }) },
-            note = { typed ->
-                when (val parsed = DecimalInputs.parse(typed)) {
-                    is DecimalInput.Valid -> confirmed(DoseHistoryText.noteQuestion(parsed.value.text),
-                        { doseHistory.log.noteDose(it, parsed.value.text, DoseOrigin.USER_NOTE, null) }) { _ ->
-                        doseHistory.typedUnits = ""
-                    }
-                    else -> {
-                        doseHistory.applied(AppendOutcome.Rejected("dose_ledger.units_missing_or_invalid"))
-                        rememberScroll()
-                        render()
-                    }
-                }
-            },
+        DoseRegisterScreen(this, findViewById(R.id.screen_content), doseHistory, total, totalNote,
             registerTotal = { units ->
                 val audit = CalculationAudit.record(checkNotNull(request), checkNotNull(result), testCalculation.iob,
                     testCalculation.iobRequest)
@@ -852,10 +865,27 @@ class MainActivity : ComponentActivity() {
                     testCalculation.discard()
                 }
             },
-            void = { dose ->
-                confirmed(DoseHistoryText.voidQuestion(dose, zone), { doseHistory.log.voidDose(it, dose.eventId) })
-            },
+            openHistory = { open(Destination.HISTORY) },
         ).render()
+    }
+
+    /**
+     * ADR 0047: Diagnóstico shows the profile version and limits Bolo calculates with and the identity of the last
+     * calculation (engine, rules, Legacy SHA, input fingerprint, rules not applied). Display only; nothing is read anew.
+     */
+    private fun renderCalculationDiagnostics() {
+        val kit = FormKit(this)
+        val card = kit.card(findViewById(R.id.screen_content), getString(R.string.test_calc_diagnostics), "test_calc:diagnostics")
+        kit.views.help(card, getString(R.string.test_calc_limits), null)
+        kit.views.text(card, TestCalculationText.limits(TestCalculation.profile(profile.gate)), "test_calc:limits", 13f, false,
+            R.color.secondary_text).setTextIsSelectable(true)
+        val result = testCalculation.result
+        val lines = if (result == null) listOf(getString(R.string.test_calc_diagnostics_none)) else listOf(
+            getString(R.string.test_calc_identity, result.engineVersion, result.ruleSetId, result.legacySha.take(12)),
+            getString(R.string.test_calc_fingerprint, result.inputFingerprintSha256),
+            getString(R.string.test_calc_not_applied, result.notApplied.joinToString(", ")))
+        kit.views.text(card, lines.joinToString("\n"), "test_calc:identity", 12f, false, R.color.secondary_text)
+            .setTextIsSelectable(true)
     }
 
     /** The session of the link, built on first use. Never built while the link is off. */
