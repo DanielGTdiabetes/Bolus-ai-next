@@ -8,6 +8,10 @@ package org.bolusai.insulin
  *
  * No clinical value lives here: no DIA, no window, no maximum dose. Units are the canonical decimal text the user
  * confirmed (at most 6 integer and 3 fractional digits, a representation bound).
+ *
+ * ADR 0045: a dose is corrected by a new dose that names the one it replaces ([DoseEvent.Dose.replacesEventId]); the
+ * replaced dose stays stored and leaves every total and IOB. A dose may declare when it was given
+ * ([DoseEvent.Dose.occurredAtEpochMs]), never after the instant it is noted and never before the ledger started.
  */
 enum class DoseOrigin(val code: String) {
     /** The total of a test calculation that the user confirmed as administered. */
@@ -37,6 +41,11 @@ object DoseLedgerCodes {
     const val CLOCK_BEFORE_TRACKING = "dose_ledger.clock_before_tracking_start"
     const val UNKNOWN_DOSE = "dose_ledger.unknown_dose"
     const val ALREADY_VOIDED = "dose_ledger.dose_already_voided"
+    const val ALREADY_REPLACED = "dose_ledger.dose_already_replaced"
+    const val CORRECTION_ORIGIN_MISMATCH = "dose_ledger.correction_origin_mismatch"
+    const val OCCURRED_AFTER_NOTE = "dose_ledger.occurred_after_note"
+    const val OCCURRED_BEFORE_TRACKING = "dose_ledger.occurred_before_tracking_start"
+    const val INVALID_NOTE = "dose_ledger.invalid_note"
     const val EVENT_ID_CONFLICT = "dose_ledger.event_id_conflict"
     const val WRITE_FAILED = "dose_ledger.write_failed"
     const val READ_FAILED = "dose_ledger.read_failed"
@@ -71,7 +80,10 @@ sealed interface DoseEvent {
     data class TrackingStarted(override val eventId: String, override val atEpochMs: Long, override val writer: String) :
         DoseEvent
 
-    /** A dose administered at [atEpochMs]. Extended boluses are not recorded yet: every dose is an ordinary bolus. */
+    /**
+     * A dose noted at [atEpochMs] and administered at [takenAtEpochMs]. Extended boluses are not recorded yet: every
+     * dose is an ordinary bolus.
+     */
     data class Dose(
         override val eventId: String,
         override val atEpochMs: Long,
@@ -80,7 +92,16 @@ sealed interface DoseEvent {
         val origin: DoseOrigin,
         /** The test calculation the dose came from; present exactly for [DoseOrigin.TEST_CALCULATION]. */
         val calculation: CalculationRecord?,
-    ) : DoseEvent
+        /** When it was given, if the user stated it (ADR 0045); null means at [atEpochMs]. */
+        val occurredAtEpochMs: Long? = null,
+        /** Free text of the user, or null. */
+        val note: String? = null,
+        /** The dose this one corrects (ADR 0045), or null. */
+        val replacesEventId: String? = null,
+    ) : DoseEvent {
+        /** The instant the insulin was given: the one IOB, totals, days and marks use. */
+        val takenAtEpochMs: Long get() = occurredAtEpochMs ?: atEpochMs
+    }
 
     /** Voids the dose [doseEventId]; the dose row stays in the ledger. */
     data class Void(
@@ -95,6 +116,12 @@ object DoseEvents {
     private val EVENT_ID = Regex("[A-Za-z0-9_-]{1,64}")
     private val UNITS = Regex("^(0|[1-9][0-9]{0,5})(\\.[0-9]{0,2}[1-9])?$")
     private val SHA256 = Regex("[0-9a-f]{64}")
+
+    /** Technical storage bound of a note, not a clinical limit. */
+    const val MAX_NOTE_LENGTH = 500
+
+    /** A note is one line of visible text: not blank, bounded, without control characters. */
+    fun isNote(text: String): Boolean = text.isNotBlank() && text.length <= MAX_NOTE_LENGTH && text.none { it.isISOControl() }
 
     /** Structural validation shared by the use case and the storage codec. Returns a stable code or null. */
     fun defect(event: DoseEvent): String? {
@@ -115,6 +142,11 @@ object DoseEvents {
                     DoseLedgerCodes.INVALID_CALCULATION_RECORD
                 (event.origin == DoseOrigin.TEST_CALCULATION) != (event.calculation != null) ->
                     DoseLedgerCodes.FINGERPRINT_ORIGIN_MISMATCH
+                event.note != null && !isNote(event.note) -> DoseLedgerCodes.INVALID_NOTE
+                event.replacesEventId != null && (!EVENT_ID.matches(event.replacesEventId) ||
+                    event.replacesEventId == event.eventId) -> DoseLedgerCodes.INVALID_EVENT_ID
+                event.occurredAtEpochMs != null && event.occurredAtEpochMs > event.atEpochMs ->
+                    DoseLedgerCodes.OCCURRED_AFTER_NOTE
                 else -> null
             }
         }
@@ -122,13 +154,15 @@ object DoseEvents {
 }
 
 /**
- * What the ledger holds. [trackingSinceEpochMs] is null until the user starts the ledger. [doses] are the doses not
- * voided, in the order they were appended; [voided] the voided ones, kept for audit.
+ * What the ledger holds. [trackingSinceEpochMs] is null until the user starts the ledger. [doses] are the doses in
+ * force (neither voided nor replaced), in the order they were appended; [voided] the voided ones and [replaced] the
+ * corrected ones (ADR 0045), both kept for audit.
  */
 data class LedgerState(
     val trackingSinceEpochMs: Long?,
     val doses: List<DoseEvent.Dose>,
     val voided: List<DoseEvent.Dose>,
+    val replaced: List<DoseEvent.Dose> = emptyList(),
 ) {
     companion object {
         /** Folds events in append order. Returns null when they are inconsistent, which the store reports as corrupt. */
@@ -136,16 +170,21 @@ data class LedgerState(
             var since: Long? = null
             val doses = LinkedHashMap<String, DoseEvent.Dose>()
             val voided = LinkedHashMap<String, DoseEvent.Dose>()
+            val replaced = LinkedHashMap<String, DoseEvent.Dose>()
             val ids = HashSet<String>()
             for (event in events) {
                 if (DoseEvents.defect(event) != null || !ids.add(event.eventId)) return null
                 when (event) {
                     is DoseEvent.TrackingStarted -> if (since != null) return null else since = event.atEpochMs
-                    is DoseEvent.Dose -> if (since == null) return null else doses[event.eventId] = event
+                    is DoseEvent.Dose -> {
+                        if (since == null) return null
+                        event.replacesEventId?.let { replaced[it] = doses.remove(it) ?: return null }
+                        doses[event.eventId] = event
+                    }
                     is DoseEvent.Void -> voided[event.doseEventId] = doses.remove(event.doseEventId) ?: return null
                 }
             }
-            return LedgerState(since, doses.values.toList(), voided.values.toList())
+            return LedgerState(since, doses.values.toList(), voided.values.toList(), replaced.values.toList())
         }
     }
 }
@@ -204,20 +243,36 @@ object DoseLedgerRules {
             is DoseEvent.Dose -> when {
                 since == null -> AppendOutcome.Rejected(DoseLedgerCodes.TRACKING_NOT_STARTED)
                 event.atEpochMs < since -> AppendOutcome.Rejected(DoseLedgerCodes.CLOCK_BEFORE_TRACKING)
+                event.takenAtEpochMs < since -> AppendOutcome.Rejected(DoseLedgerCodes.OCCURRED_BEFORE_TRACKING)
+                event.replacesEventId != null -> correction(state, event)
                 else -> AppendOutcome.Appended
             }
             is DoseEvent.Void -> when {
                 state.voided.any { it.eventId == event.doseEventId } -> AppendOutcome.Rejected(DoseLedgerCodes.ALREADY_VOIDED)
+                state.replaced.any { it.eventId == event.doseEventId } -> AppendOutcome.Rejected(DoseLedgerCodes.ALREADY_REPLACED)
                 state.doses.none { it.eventId == event.doseEventId } -> AppendOutcome.Rejected(DoseLedgerCodes.UNKNOWN_DOSE)
                 else -> AppendOutcome.Appended
             }
         }
     }
+
+    /** A correction replaces a dose in force and keeps its origin and calculation record. */
+    private fun correction(state: LedgerState, event: DoseEvent.Dose): AppendOutcome {
+        val target = event.replacesEventId
+        val original = state.doses.firstOrNull { it.eventId == target } ?: return AppendOutcome.Rejected(when {
+            state.voided.any { it.eventId == target } -> DoseLedgerCodes.ALREADY_VOIDED
+            state.replaced.any { it.eventId == target } -> DoseLedgerCodes.ALREADY_REPLACED
+            else -> DoseLedgerCodes.UNKNOWN_DOSE
+        })
+        return if (original.origin != event.origin || original.calculation != event.calculation) {
+            AppendOutcome.Rejected(DoseLedgerCodes.CORRECTION_ORIGIN_MISMATCH)
+        } else AppendOutcome.Appended
+    }
 }
 
 /**
  * Use cases of the ledger. The caller passes one [eventId] per user intent and keeps it across retries. The instant
- * always comes from the injected clock: a dose is noted when it is administered, never back-dated.
+ * a dose is noted comes from the injected clock; only a correction states when it was given (ADR 0045).
  */
 class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseClock, private val writer: String) {
     fun read(): LedgerRead = ledger.read()
@@ -230,6 +285,14 @@ class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseCloc
 
     fun voidDose(eventId: String, doseEventId: String): AppendOutcome =
         ledger.append(DoseEvent.Void(eventId, clock.nowEpochMs(), writer, doseEventId))
+
+    /**
+     * ADR 0045: corrects [original] with the units, the instant it was given and the note the user states now. The
+     * correction keeps the origin and the calculation record of [original]; [original] stays stored for audit.
+     */
+    fun correctDose(eventId: String, original: DoseEvent.Dose, unitsText: String, takenAtEpochMs: Long, note: String?):
+        AppendOutcome = ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, original.origin,
+            original.calculation, takenAtEpochMs, note, original.eventId))
 }
 
 /** In-memory ledger for tests and previews. Not durable. */

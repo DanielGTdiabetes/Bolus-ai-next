@@ -110,10 +110,10 @@ internal object GlucoseChartBlock {
     private fun markers(series: GlucoseChartPresentation.Series, doses: LedgerRead?, meals: MealLogRead?,
                         across: (Long) -> Float): List<ChartMarker> {
         fun inside(epochMs: Long) = epochMs in series.fromEpochMs..series.toEpochMs
-        val dose = (doses as? LedgerRead.Available)?.state?.doses.orEmpty().filter { inside(it.atEpochMs) }
-            .map { it.atEpochMs to ChartMarker(across(it.atEpochMs), ChartMarker.Kind.DOSE, "${DoseHistoryText.units(it.unitsText)} U") }
-        val meal = (meals as? MealLogRead.Available)?.state?.meals.orEmpty().filter { inside(it.atEpochMs) }
-            .map { it.atEpochMs to ChartMarker(across(it.atEpochMs), ChartMarker.Kind.MEAL, "${it.carbsText.replace('.', ',')} g") }
+        val dose = (doses as? LedgerRead.Available)?.state?.doses.orEmpty().filter { inside(it.takenAtEpochMs) }
+            .map { it.takenAtEpochMs to ChartMarker(across(it.takenAtEpochMs), ChartMarker.Kind.DOSE, "${DoseHistoryText.units(it.unitsText)} U") }
+        val meal = (meals as? MealLogRead.Available)?.state?.meals.orEmpty().filter { inside(it.takenAtEpochMs) }
+            .map { it.takenAtEpochMs to ChartMarker(across(it.takenAtEpochMs), ChartMarker.Kind.MEAL, "${it.carbsText.replace('.', ',')} g") }
         return (dose + meal).sortedBy { it.first }.map { it.second }
     }
 

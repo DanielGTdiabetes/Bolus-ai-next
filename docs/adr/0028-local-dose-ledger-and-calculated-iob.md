@@ -4,6 +4,7 @@
   propietario de 2026-10-12 (AGENTS.md §3) y su decisión de 2026-11-28 sobre el
   origen del historial. No aprueba ningún valor ni uso terapéutico
 - Fecha: 2026-11-28
+- Ampliado por: ADR 0045 (corregir un registro con un evento enlazado, hora declarada, nota, periodo a medida; esquemas v2)
 - Fase y criterio de aceptación: fase 6, puntos 4 y 5 (IOB local desde un
   historial verificable), y fase 7 en modo de prueba (revisión, confirmación y
   registro local de la dosis)

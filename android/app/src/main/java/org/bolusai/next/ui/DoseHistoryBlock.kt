@@ -81,7 +81,7 @@ internal object DoseHistoryText {
     }
 
     fun dose(dose: DoseEvent.Dose, zone: ZoneId) =
-        "${time(dose.atEpochMs, zone)} · ${units(dose.unitsText)} U · ${origin(dose.origin)}"
+        "${time(dose.takenAtEpochMs, zone)} · ${units(dose.unitsText)} U · ${origin(dose.origin)}"
 
     fun voided(count: Int) = "Dosis anuladas (se conservan en el registro): $count"
 
@@ -168,7 +168,7 @@ internal class DoseHistoryScreen(
                 if (read.state.doses.size > DoseHistoryText.PAGE) {
                     label(DoseHistoryText.page(read.state.doses.size), "doses:page", 13f, ink = R.color.secondary_text)
                 }
-                read.state.doses.asReversed().take(DoseHistoryText.PAGE).forEach { dose ->
+                read.state.doses.sortedByDescending { it.takenAtEpochMs }.take(DoseHistoryText.PAGE).forEach { dose ->
                     kit.views.divider(box)
                     label(DoseHistoryText.dose(dose, zone), "doses:dose:${dose.eventId}", 14f)
                     kit.views.inline(box, DoseHistoryText.VOID, "doses:void:${dose.eventId}", true) { void(dose) }

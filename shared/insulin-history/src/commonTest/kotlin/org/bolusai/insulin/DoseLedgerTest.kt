@@ -116,4 +116,91 @@ class DoseLedgerTest {
         assertNull(LedgerState.fold(listOf(start, dose.copy(unitsText = "0"))))
         assertEquals(LedgerState(1, listOf(dose), emptyList()), LedgerState.fold(listOf(start, dose)))
     }
+
+    // ADR 0045: correction, stated instant and note.
+
+    @Test fun aCorrectionReplacesTheDoseKeepsItForAuditAndCarriesItsOrigin() {
+        log.startTracking("t1")
+        now = 5_000
+        log.noteDose("d1", "2", DoseOrigin.TEST_CALCULATION, sha)
+        val original = state().doses.single()
+        now = 9_000
+        assertEquals(AppendOutcome.Appended, log.correctDose("c1", original, "2.5", 4_000, "antes de cenar"))
+        val corrected = state().doses.single()
+        assertEquals("c1", corrected.eventId)
+        assertEquals(9_000L, corrected.atEpochMs)
+        assertEquals(4_000L, corrected.takenAtEpochMs)
+        assertEquals(DoseOrigin.TEST_CALCULATION, corrected.origin)
+        assertEquals(sha, corrected.calculation)
+        assertEquals("antes de cenar", corrected.note)
+        assertEquals(listOf(original), state().replaced)
+        assertTrue(state().voided.isEmpty())
+        assertEquals(AppendOutcome.Replayed, log.correctDose("c1", original, "2.5", 4_000, "antes de cenar"))
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.EVENT_ID_CONFLICT),
+            log.correctDose("c1", original, "3", 4_000, "antes de cenar"))
+    }
+
+    @Test fun aReplacedOrVoidedDoseCannotBeCorrectedOrVoidedAgain() {
+        log.startTracking("t1")
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        log.noteDose("d2", "3", DoseOrigin.USER_NOTE, null)
+        val d1 = state().doses[0]
+        val d2 = state().doses[1]
+        log.correctDose("c1", d1, "1", 1_000, null)
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.ALREADY_REPLACED), log.correctDose("c2", d1, "4", 1_000, null))
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.ALREADY_REPLACED), log.voidDose("v1", "d1"))
+        log.voidDose("v2", "d2")
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.ALREADY_VOIDED), log.correctDose("c3", d2, "4", 1_000, null))
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.UNKNOWN_DOSE),
+            log.correctDose("c4", d1.copy(eventId = "nope"), "4", 1_000, null))
+        // A correction can itself be corrected and voided.
+        val c1 = state().doses.single()
+        assertEquals(AppendOutcome.Appended, log.correctDose("c5", c1, "1.5", 1_000, null))
+        assertEquals(AppendOutcome.Appended, log.voidDose("v3", "c5"))
+        assertTrue(state().doses.isEmpty())
+        assertEquals(listOf("d1", "c1"), state().replaced.map { it.eventId })
+    }
+
+    @Test fun aStatedInstantIsNeverAfterTheNoteNorBeforeTheTrackingStart() {
+        now = 1_000
+        log.startTracking("t1")
+        now = 5_000
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        val original = state().doses.single()
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.OCCURRED_AFTER_NOTE),
+            log.correctDose("c1", original, "2", 5_001, null))
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.OCCURRED_BEFORE_TRACKING),
+            log.correctDose("c2", original, "2", 999, null))
+        assertEquals(AppendOutcome.Appended, log.correctDose("c3", original, "2", 1_000, null))
+    }
+
+    @Test fun aCorrectionKeepsTheOriginOfTheDoseItReplaces() {
+        log.startTracking("t1")
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        val original = state().doses.single()
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.CORRECTION_ORIGIN_MISMATCH),
+            ledger.append(DoseEvent.Dose("c1", 1_000, "w", "2", DoseOrigin.TEST_CALCULATION, sha, 1_000, null, original.eventId)))
+    }
+
+    @Test fun invalidNotesAndReferencesAreRejected() {
+        log.startTracking("t1")
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        val original = state().doses.single()
+        listOf(" ", "a\nb", "x".repeat(DoseEvents.MAX_NOTE_LENGTH + 1)).forEachIndexed { index, note ->
+            assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.INVALID_NOTE), log.correctDose("c$index", original, "2", 1_000, note))
+        }
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.INVALID_EVENT_ID),
+            ledger.append(DoseEvent.Dose("c9", 1_000, "w", "2", DoseOrigin.USER_NOTE, null, null, null, "c9")))
+        assertEquals(AppendOutcome.Appended, log.correctDose("c8", original, "2", 1_000, "x".repeat(DoseEvents.MAX_NOTE_LENGTH)))
+    }
+
+    @Test fun aCorrectionOfAnUnknownDoseDoesNotFold() {
+        val start = DoseEvent.TrackingStarted("t1", 1, "w")
+        val dose = DoseEvent.Dose("d1", 2, "w", "1", DoseOrigin.USER_NOTE, null)
+        val correction = DoseEvent.Dose("c1", 3, "w", "2", DoseOrigin.USER_NOTE, null, 2, null, "d1")
+        assertNull(LedgerState.fold(listOf(start, correction)))
+        assertNull(LedgerState.fold(listOf(start, dose, correction, correction.copy(eventId = "c2"))))
+        assertEquals(LedgerState(1, listOf(correction), emptyList(), listOf(dose)),
+            LedgerState.fold(listOf(start, dose, correction)))
+    }
 }

@@ -81,4 +81,42 @@ class MealLogTest {
         assertNull(MealLogState.fold(listOf(start, MealEvent.Void("v1", 3, "w", "m1"))))
         assertNull(MealLogState.fold(listOf(start, start.copy(eventId = "t2"))))
     }
+
+    // ADR 0045: correction, stated instant and note.
+
+    @Test fun aCorrectionReplacesTheMealKeepsItForAuditAndItsDose() {
+        log.startTracking("t1")
+        now = 5_000
+        log.noteMeal("m1", MealNote("40", name = "Pasta"), "d1")
+        val original = state().meals.single()
+        now = 9_000
+        assertEquals(MealAppendOutcome.Appended,
+            log.correctMeal("c1", original, MealNote("45", "3", null, "10", "Pasta con atún"), 4_000, "media ración"))
+        val corrected = state().meals.single()
+        assertEquals(MealEvent.Meal("c1", 9_000, "test/synthetic", "45", "3", null, "10", "Pasta con atún", "d1", 4_000,
+            "media ración", "m1"), corrected)
+        assertEquals(4_000L, corrected.takenAtEpochMs)
+        assertEquals(listOf(original), state().replaced)
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.ALREADY_REPLACED), log.voidMeal("v1", "m1"))
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.ALREADY_REPLACED),
+            log.correctMeal("c2", original, MealNote("1"), 4_000, null))
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_DOSE_MISMATCH),
+            store.append(corrected.copy(eventId = "c3", replacesEventId = "c1", doseEventId = null)))
+    }
+
+    @Test fun aMealStatedInstantIsNeverAfterTheNoteNorBeforeTheTrackingStart() {
+        log.startTracking("t1")
+        now = 5_000
+        log.noteMeal("m1", MealNote("40"))
+        val original = state().meals.single()
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.OCCURRED_AFTER_NOTE),
+            log.correctMeal("c1", original, MealNote("40"), 5_001, null))
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.OCCURRED_BEFORE_TRACKING),
+            log.correctMeal("c2", original, MealNote("40"), 999, null))
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.INVALID_NOTE),
+            log.correctMeal("c3", original, MealNote("40"), 1_000, " "))
+        log.voidMeal("v1", "m1")
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.ALREADY_VOIDED),
+            log.correctMeal("c4", original, MealNote("40"), 1_000, null))
+    }
 }

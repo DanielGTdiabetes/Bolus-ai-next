@@ -155,6 +155,19 @@ internal class MealDraftModel(
     fun edit(record: MealRecord) = open(record)
     fun copy(record: MealRecord) = open(useCases.copyDish(record))
 
+    /**
+     * ADR 0045: a new meal of [kind] whose form already shows [content], as a change of a blank form: it is unsaved
+     * and dirty until «Guardar», so leaving it asks before discarding.
+     */
+    fun newWith(kind: MealKind, content: MealContent) {
+        if (busy) return
+        val blank = useCases.new(kind)
+        editor = useCases.change(blank, content, blank)
+        opened = blank
+        failure = null
+        changed?.invoke()
+    }
+
     private fun open(record: MealRecord) {
         if (busy) return
         editor = record

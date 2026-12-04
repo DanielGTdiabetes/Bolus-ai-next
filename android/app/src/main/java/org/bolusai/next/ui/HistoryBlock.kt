@@ -1,0 +1,413 @@
+package org.bolusai.next.ui
+
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Context
+import android.graphics.Typeface
+import android.text.InputType
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.isVisible
+import org.bolusai.insulin.DoseEvent
+import org.bolusai.insulin.DoseLedgerCodes
+import org.bolusai.insulin.LedgerRead
+import org.bolusai.meallog.MealEvent
+import org.bolusai.meallog.MealLogCodes
+import org.bolusai.meallog.MealLogRead
+import org.bolusai.next.R
+import java.math.BigDecimal
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+internal data class HistoryEntry(
+    val eventId: String,
+    val line: String,
+    val voided: Boolean,
+    val calculation: String?,
+    val kind: HistoryKind = HistoryKind.DOSE,
+    /** An entry in force can be edited and voided from Historial (ADR 0045); a voided one is only listed. */
+    val editable: Boolean = false,
+)
+
+internal data class HistoryDay(val header: String, val entries: List<HistoryEntry>)
+
+internal sealed interface HistoryView {
+    /** The ledger is unread or unreadable: the history is unknown, not empty. */
+    data class Unavailable(val line: String) : HistoryView
+    data object NotStarted : HistoryView
+    data class Loaded(val since: String, val period: String, val meals: String, val days: List<HistoryDay>,
+                      val shown: Int, val total: Int) : HistoryView
+}
+
+/**
+ * Pure text of Historial (ADR 0036, 0037, 0045): the local dose ledger and meal log by day, newest first. Voided and
+ * replaced entries never count in a total; voided ones stay listed and marked, replaced ones are kept in the logs for
+ * audit and their correction is listed and marked instead. Totals are exact decimal sums of what was noted; nothing is
+ * estimated, and no total claims a period the logs do not cover.
+ */
+internal object HistoryText {
+    /** Entries per page; a display size, not a clinical window. */
+    const val PAGE = 50
+    const val NOT_STARTED = "Registros de dosis y de comidas sin empezar. Se empiezan en Bolo y, desde entonces, cada " +
+        "dosis y cada comida anotada aparece aquí."
+    const val DOSES_NOT_STARTED = "Registro de dosis sin empezar"
+    const val MEALS_NOT_STARTED = "Registro de comidas sin empezar"
+    const val OPEN_BOLUS = "Abrir Bolo"
+    const val EMPTY = "Sin dosis ni comidas anotadas"
+    const val MORE = "Ver más antiguas"
+    const val CALCULATION = "Ver u ocultar el cálculo"
+    const val VOIDED = "anulada"
+    const val CORRECTED = "corregida"
+    const val LAST_WEEK = "Últimos 7 días"
+    const val CHOOSE_DATES = "Elegir fechas"
+    const val FROM = "Desde (dd/mm/aaaa)"
+    const val TO = "Hasta (dd/mm/aaaa)"
+    const val SEARCH = "Buscar"
+    const val CALENDAR = "Calendario"
+    const val EDIT = "Editar"
+    const val SAVE = "Guardar"
+    const val CANCEL = "Cancelar"
+    const val VOID = "Anular registro"
+    const val TO_DISH = "Guardar en Mis platos"
+    const val UNITS = "Insulina (U)"
+    const val CARBS = "Hidratos (g)"
+    const val FIBER = "Fibra (g)"
+    const val FAT = "Grasa (g)"
+    const val PROTEIN = "Proteína (g)"
+    const val NAME = "Nombre"
+    const val WHEN = "Fecha y hora (dd/mm/aaaa hh:mm)"
+    const val NOTE = "Nota"
+    const val EDIT_HELP = "Guardar deja este registro corregido: el anterior se conserva en el registro y deja de contar."
+    private const val WEEK_MS = 7 * 24 * 3_600_000L
+    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
+    private val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
+
+    fun unavailable(code: String) = "Historial no disponible ($code)"
+
+    fun page(shown: Int, total: Int) = "Se muestran las $shown anotaciones más recientes de $total."
+
+    /** Why an action of Historial did nothing, in plain words, with its stable code. */
+    fun rejected(code: String): String = when (code) {
+        HistoryEditing.UNITS_INVALID -> "Escribe la insulina, mayor que cero"
+        HistoryEditing.CARBS_INVALID -> "Escribe los hidratos; 0 también es un dato"
+        HistoryEditing.QUANTITY_INVALID -> "Fibra, grasa y proteína: un número o en blanco si no se sabe"
+        HistoryEditing.TIME_INVALID -> "Escribe la fecha y hora como dd/mm/aaaa hh:mm"
+        HistoryEditing.TIME_AMBIGUOUS -> "Esa hora no existe o se repite por el cambio de hora; elige otra"
+        HistoryEditing.NAME_INVALID -> "El nombre es demasiado largo o tiene caracteres no válidos"
+        HistoryEditing.NOTE_INVALID -> "La nota es demasiado larga o tiene saltos de línea"
+        HistoryEditing.DATES_INVALID -> "Escribe las dos fechas como dd/mm/aaaa"
+        HistoryEditing.DATES_REVERSED -> "La fecha «Desde» es posterior a «Hasta»"
+        DoseLedgerCodes.OCCURRED_AFTER_NOTE, MealLogCodes.OCCURRED_AFTER_NOTE -> "La hora no puede ser posterior a ahora"
+        DoseLedgerCodes.OCCURRED_BEFORE_TRACKING, MealLogCodes.OCCURRED_BEFORE_TRACKING ->
+            "La hora es anterior al inicio del registro"
+        else -> "No se ha guardado"
+    } + " ($code)."
+
+    /** Exact sum of canonical decimal texts, with the Spanish comma. */
+    fun total(doses: List<DoseEvent.Dose>): String =
+        doses.fold(BigDecimal.ZERO) { sum, dose -> sum + BigDecimal(dose.unitsText) }.let {
+            if (it.signum() == 0) "0" else it.stripTrailingZeros().toPlainString().replace('.', ',')
+        }
+
+    private fun day(date: LocalDate, today: LocalDate): String = when (date) {
+        today -> "Hoy"
+        today.minusDays(1) -> "Ayer"
+        else -> DATE.format(date)
+    }
+
+    /** Exact sum of canonical decimal texts, or null when any of them is unknown: a partial sum is never shown. */
+    private fun sum(values: List<String?>): String? {
+        if (values.any { it == null }) return null
+        return values.fold(BigDecimal.ZERO) { sum, text -> sum + BigDecimal(text) }.let {
+            if (it.signum() == 0) "0" else it.stripTrailingZeros().toPlainString().replace('.', ',')
+        }
+    }
+
+    fun carbs(meals: List<MealEvent.Meal>): String = checkNotNull(sum(meals.map { it.carbsText }))
+
+    /** The instants a period covers, both included, and how it is named. */
+    private class Range(val fromMs: Long, val toMs: Long, val dates: HistoryPeriod.Dates?) {
+        fun covers(epochMs: Long) = epochMs in fromMs..toMs
+
+        val name: String? get() = dates?.let {
+            if (it.from == it.to) "El ${DATE.format(it.from)}" else "Del ${DATE.format(it.from)} al ${DATE.format(it.to)}"
+        }
+    }
+
+    private fun range(period: HistoryPeriod, atEpochMs: Long, zone: ZoneId): Range = when (period) {
+        HistoryPeriod.LastWeek -> Range(atEpochMs - WEEK_MS, atEpochMs, null)
+        is HistoryPeriod.Dates -> Range(period.from.atStartOfDay(zone).toInstant().toEpochMilli(),
+            period.to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1, period)
+    }
+
+    /**
+     * How the total of a period is named. The last seven days, or since the log started when it is younger (ADR 0036);
+     * a chosen period names its dates and says when the log started inside it, or that it started after it.
+     */
+    private fun label(range: Range, since: Long, started: String, zone: ZoneId): String? = when (val name = range.name) {
+        null -> if (since <= range.fromMs) LAST_WEEK else started
+        else -> when {
+            since > range.toMs -> null
+            since > range.fromMs -> "$name, desde el inicio del registro (${DoseHistoryText.time(since, zone)})"
+            else -> name
+        }
+    }
+
+    private fun doseTotal(range: Range, since: Long, doses: List<DoseEvent.Dose>, zone: ZoneId): String {
+        val label = label(range, since, "Desde el inicio del registro", zone)
+            ?: return "${range.name}: el registro de dosis empezó después (${DoseHistoryText.time(since, zone)})"
+        val counted = doses.filter { range.covers(it.takenAtEpochMs) }
+        return "$label: ${total(counted)} U en ${counted.size} dosis"
+    }
+
+    /**
+     * Carbohydrates, fibre, fat and protein of the same period as the insulin total, from the meal log. A nutrient
+     * that some meal did not state has no total.
+     */
+    private fun mealTotal(range: Range, meals: MealLogRead?, zone: ZoneId): String = when (meals) {
+        null -> "Comidas no disponibles (meal_log.read_pending)"
+        is MealLogRead.Failed -> "Comidas no disponibles (${meals.code})"
+        is MealLogRead.Available -> run {
+            val since = meals.state.trackingSinceEpochMs ?: return@run MEALS_NOT_STARTED
+            val label = label(range, since, "Desde el inicio del registro de comidas", zone)
+                ?: return@run "${range.name}: el registro de comidas empezó después (${DoseHistoryText.time(since, zone)})"
+            val counted = meals.state.meals.filter { range.covers(it.takenAtEpochMs) }
+            fun nutrient(name: String, read: (MealEvent.Meal) -> String?) =
+                sum(counted.map(read))?.let { "$name $it g" } ?: "$name sin dato en alguna comida"
+            "$label: ${carbs(counted)} g HC en ${counted.size} ${if (counted.size == 1) "comida" else "comidas"}" +
+                if (counted.isEmpty()) "" else " · " + listOf(nutrient("fibra") { it.fiberText },
+                    nutrient("grasa") { it.fatText }, nutrient("proteína") { it.proteinText }).joinToString(" · ")
+        }
+    }
+
+    private class Item(val eventId: String, val atEpochMs: Long, val text: String, val voided: Boolean,
+                       val calculation: String?, val kind: HistoryKind)
+
+    private fun marks(replaces: String?, note: String?, voided: Boolean) =
+        listOfNotNull(replaces?.let { CORRECTED }, note?.let { "«$it»" }, if (voided) VOIDED else null)
+            .joinToString("") { " · $it" }
+
+    fun view(read: LedgerRead?, meals: MealLogRead?, zone: ZoneId, atEpochMs: Long, limit: Int,
+             period: HistoryPeriod = HistoryPeriod.LastWeek): HistoryView = when (read) {
+        null -> HistoryView.Unavailable(unavailable("dose_ledger.read_pending"))
+        is LedgerRead.Failed -> HistoryView.Unavailable(unavailable(read.code))
+        is LedgerRead.Available -> run {
+            val mealState = (meals as? MealLogRead.Available)?.state
+            val since = read.state.trackingSinceEpochMs
+            if (since == null && mealState?.trackingSinceEpochMs == null && meals is MealLogRead.Available) {
+                return@run HistoryView.NotStarted
+            }
+            fun date(epochMs: Long) = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+            val today = date(atEpochMs)
+            val range = range(period, atEpochMs, zone)
+            fun dose(it: DoseEvent.Dose, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
+                "${DoseHistoryText.units(it.unitsText)} U · ${DoseHistoryText.origin(it.origin)}" +
+                    marks(it.replacesEventId, it.note, voided), voided, it.calculation?.resultText, HistoryKind.DOSE)
+            fun meal(it: MealEvent.Meal, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
+                "Comida · ${MealLogText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,
+                HistoryKind.MEAL)
+            val items = read.state.doses.map { dose(it, false) } + read.state.voided.map { dose(it, true) } +
+                mealState?.meals.orEmpty().map { meal(it, false) } + mealState?.voided.orEmpty().map { meal(it, true) }
+            // The last seven days add up a week but list everything page by page; a chosen period lists only itself.
+            val all = items.filter { period == HistoryPeriod.LastWeek || range.covers(it.atEpochMs) }
+                .sortedByDescending { it.atEpochMs }
+            // Day totals count every active dose and meal of the day, also those beyond the page.
+            val activeDoses = read.state.doses.groupBy { date(it.takenAtEpochMs) }
+            val activeMeals = mealState?.meals.orEmpty().groupBy { date(it.takenAtEpochMs) }
+            val days = all.take(limit).groupBy { date(it.atEpochMs) }.map { (date, entries) ->
+                val counted = activeDoses[date].orEmpty()
+                val eaten = activeMeals[date]
+                HistoryDay("${day(date, today)} · ${counted.size} dosis · ${total(counted)} U" +
+                    (eaten?.let { " · ${carbs(it)} g HC" } ?: ""), entries.map { item ->
+                    HistoryEntry(item.eventId, "${CLOCK.format(Instant.ofEpochMilli(item.atEpochMs).atZone(zone))} · ${item.text}",
+                        item.voided, item.calculation, item.kind, !item.voided)
+                })
+            }
+            HistoryView.Loaded(since?.let { DoseHistoryText.since(it, zone) } ?: DOSES_NOT_STARTED,
+                since?.let { doseTotal(range, it, read.state.doses, zone) } ?: DOSES_NOT_STARTED,
+                mealTotal(range, meals, zone), days, minOf(limit, all.size), all.size)
+        }
+    }
+}
+
+/**
+ * Views of Historial. It builds views from a composed [HistoryView] and the [model]; the activity stores, confirms
+ * and repaints. Typing only updates the model, so a field keeps its focus and caret.
+ */
+internal class HistoryScreen(
+    private val context: Context,
+    private val content: LinearLayout,
+    private val view: HistoryView,
+    private val model: HistoryModel,
+    private val zone: ZoneId,
+    private val more: () -> Unit,
+    private val openBolus: () -> Unit,
+    private val lastWeek: () -> Unit,
+    private val chooseDates: () -> Unit,
+    private val search: () -> Unit,
+    private val edit: (HistoryEntry) -> Unit,
+    private val save: () -> Unit,
+    private val cancel: () -> Unit,
+    private val void: () -> Unit,
+    private val toDish: () -> Unit,
+    /** Repaints after a picker filled a field. */
+    private val refresh: () -> Unit,
+) {
+    private val kit = FormKit(context)
+
+    private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
+
+    private fun label(text: String, tag: String, size: Float = 15f, bold: Boolean = false,
+                      ink: Int = R.color.primary_text, parent: LinearLayout = content) = TextView(context).apply {
+        this.text = text
+        this.tag = tag
+        textSize = size
+        setTextColor(context.getColor(ink))
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+        setTextIsSelectable(true)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+        parent.addView(this)
+    }
+
+    private fun button(text: String, tag: String, run: () -> Unit) = Button(context).apply {
+        this.text = text
+        this.tag = tag
+        isAllCaps = false
+        setOnClickListener { run() }
+        content.addView(this, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun EditText.asText(kind: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) = apply {
+        inputType = kind
+    }
+
+    fun render() {
+        when (view) {
+            is HistoryView.Unavailable -> label(view.line, "history:state", ink = R.color.error_text)
+            HistoryView.NotStarted -> {
+                label(HistoryText.NOT_STARTED, "history:state")
+                button(HistoryText.OPEN_BOLUS, "history:open_bolus", openBolus)
+            }
+            is HistoryView.Loaded -> loaded(view)
+        }
+    }
+
+    private fun loaded(view: HistoryView.Loaded) {
+        label(view.since, "history:since", 13f, ink = R.color.secondary_text)
+        periodChooser()
+        model.rejection?.takeIf { model.edit == null }?.let {
+            label(HistoryText.rejected(it), "history:rejected", ink = R.color.error_text)
+        }
+        label(view.period, "history:period", bold = true)
+        label(view.meals, "history:meals", bold = true)
+        if (view.total == 0) label(HistoryText.EMPTY, "history:empty", 13f, ink = R.color.secondary_text)
+        view.days.forEachIndexed { index, day ->
+            label(day.header, "history:day:$index", 17f, bold = true)
+            day.entries.forEach { entry ->
+                label(entry.line, "history:entry:${entry.eventId}",
+                    ink = if (entry.voided) R.color.secondary_text else R.color.primary_text)
+                entry.calculation?.let { calculation ->
+                    // The stored record of the calculation as it was written (ADR 0028): folded technical detail.
+                    val detail = label(calculation, "history:calc:${entry.eventId}", 12f, ink = R.color.secondary_text)
+                    detail.isVisible = entry.eventId in model.open
+                    button(HistoryText.CALCULATION, "history:calc_toggle:${entry.eventId}") {
+                        detail.isVisible = !detail.isVisible
+                        if (detail.isVisible) model.open += entry.eventId else model.open -= entry.eventId
+                    }
+                }
+                val editing = model.edit
+                if (editing != null && editing.targetId == entry.eventId) form(editing)
+                else if (entry.editable) kit.views.inline(content, HistoryText.EDIT, "history:edit:${entry.eventId}", true) {
+                    edit(entry)
+                }
+            }
+        }
+        if (view.shown < view.total) {
+            label(HistoryText.page(view.shown, view.total), "history:page", 13f, ink = R.color.secondary_text)
+            button(HistoryText.MORE, "history:more", more)
+        }
+    }
+
+    /** «Últimos 7 días» or two dates, as in bolus_ai; the chosen one is the primary button. */
+    private fun periodChooser() {
+        val row = kit.views.horizontal(content)
+        val week = model.period == HistoryPeriod.LastWeek && !model.choosingDates
+        val left = kit.cell(row)
+        val right = kit.cell(row)
+        if (week) kit.views.primary(left, HistoryText.LAST_WEEK, "history:period:week", true, lastWeek)
+        else kit.views.secondary(left, HistoryText.LAST_WEEK, "history:period:week", true, lastWeek)
+        if (week) kit.views.secondary(right, HistoryText.CHOOSE_DATES, "history:period:dates", true, chooseDates)
+        else kit.views.primary(right, HistoryText.CHOOSE_DATES, "history:period:dates", true, chooseDates)
+        if (!model.choosingDates) return
+        val dates = kit.columns(content)
+        val from = kit.cell(dates)
+        val to = kit.cell(dates)
+        kit.field(from, HistoryText.FROM, "history:from", model.fromText) { model.fromText = it }
+            .asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE)
+        kit.views.inline(from, HistoryText.CALENDAR, "history:from:pick", true) { pickDay(model.fromText) { model.fromText = it } }
+        kit.field(to, HistoryText.TO, "history:to", model.toText) { model.toText = it }
+            .asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE)
+        kit.views.inline(to, HistoryText.CALENDAR, "history:to:pick", true) { pickDay(model.toText) { model.toText = it } }
+        kit.views.primary(content, HistoryText.SEARCH, "history:search", true, search)
+    }
+
+    /** The form of the entry being edited (ADR 0045): tap, change, one «Guardar», as every form of Next. */
+    private fun form(edit: HistoryEdit) {
+        val box = kit.card(content, null, "history:form")
+        kit.views.help(box, HistoryText.EDIT_HELP, "history:form:help")
+        model.rejection?.let { label(HistoryText.rejected(it), "history:form:rejected", ink = R.color.error_text, parent = box) }
+        fun update(change: (HistoryEdit) -> HistoryEdit) { model.edit = model.edit?.let(change) }
+        when (edit.kind) {
+            HistoryKind.DOSE -> kit.field(box, HistoryText.UNITS, "history:form:units", edit.units) { v -> update { it.copy(units = v) } }
+            HistoryKind.MEAL -> {
+                val first = kit.columns(box)
+                kit.field(kit.cell(first), HistoryText.CARBS, "history:form:carbs", edit.carbs) { v -> update { it.copy(carbs = v) } }
+                kit.field(kit.cell(first), HistoryText.FIBER, "history:form:fiber", edit.fiber) { v -> update { it.copy(fiber = v) } }
+                val second = kit.columns(box)
+                kit.field(kit.cell(second), HistoryText.FAT, "history:form:fat", edit.fat) { v -> update { it.copy(fat = v) } }
+                kit.field(kit.cell(second), HistoryText.PROTEIN, "history:form:protein", edit.protein) { v ->
+                    update { it.copy(protein = v) }
+                }
+                kit.field(box, HistoryText.NAME, "history:form:name", edit.name) { v -> update { it.copy(name = v) } }.asText()
+            }
+        }
+        kit.field(box, HistoryText.WHEN, "history:form:when", edit.whenText) { v -> update { it.copy(whenText = v) } }
+            .asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL)
+        kit.views.inline(box, HistoryText.CALENDAR, "history:form:when:pick", true) { pickWhen() }
+        kit.field(box, HistoryText.NOTE, "history:form:note", edit.note) { v -> update { it.copy(note = v) } }.asText()
+        kit.views.primary(box, HistoryText.SAVE, "history:form:save", true, save)
+        if (edit.kind == HistoryKind.MEAL) kit.views.secondary(box, HistoryText.TO_DISH, "history:form:dish", true, toDish)
+        kit.views.secondary(box, HistoryText.CANCEL, "history:form:cancel", true, cancel)
+        kit.views.secondary(box, HistoryText.VOID, "history:form:void", true, void)
+    }
+
+    private val day = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+
+    /** The system date picker, opened on the typed day when it can be read, else on today. */
+    private fun pickDay(typed: String, set: (String) -> Unit) {
+        val start = runCatching { LocalDate.parse(typed.trim(), day) }.getOrNull() ?: LocalDate.now(zone)
+        DatePickerDialog(context, { _, year, month, dayOfMonth ->
+            set(HistoryEditing.dayText(LocalDate.of(year, month + 1, dayOfMonth)))
+            refresh()
+        }, start.year, start.monthValue - 1, start.dayOfMonth).show()
+    }
+
+    /** Date and then time pickers for the edited entry; the result is the same text the field accepts. */
+    private fun pickWhen() {
+        val current = model.edit ?: return
+        val pattern = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm")
+        val start = runCatching { LocalDateTime.parse(current.whenText.trim(), pattern) }.getOrNull() ?: LocalDateTime.now(zone)
+        DatePickerDialog(context, { _, year, month, dayOfMonth ->
+            TimePickerDialog(context, { _, hour, minute ->
+                val chosen = LocalDateTime.of(year, month + 1, dayOfMonth, hour, minute)
+                model.edit = model.edit?.copy(whenText = pattern.format(chosen))
+                refresh()
+            }, start.hour, start.minute, true).show()
+        }, start.year, start.monthValue - 1, start.dayOfMonth).show()
+    }
+}

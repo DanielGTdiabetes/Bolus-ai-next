@@ -85,7 +85,7 @@ internal object MealLogText {
         listOfNotNull(meal.fiberText?.let { "fibra ${grams(it)} g" }, meal.fatText?.let { "grasa ${grams(it)} g" },
             meal.proteinText?.let { "proteína ${grams(it)} g" }, meal.name)).joinToString(" · ")
 
-    fun meal(meal: MealEvent.Meal, zone: ZoneId) = "${DoseHistoryText.time(meal.atEpochMs, zone)} · ${content(meal)}"
+    fun meal(meal: MealEvent.Meal, zone: ZoneId) = "${DoseHistoryText.time(meal.takenAtEpochMs, zone)} · ${content(meal)}"
 
     fun page(total: Int) = "Se muestran las $PAGE comidas más recientes de $total; todas cuentan para el COB."
 
@@ -166,7 +166,7 @@ internal class MealLogScreen(
                 if (read.state.meals.size > MealLogText.PAGE) {
                     label(MealLogText.page(read.state.meals.size), "meals_log:page", 13f, ink = R.color.secondary_text)
                 }
-                read.state.meals.asReversed().take(MealLogText.PAGE).forEach { meal ->
+                read.state.meals.sortedByDescending { it.takenAtEpochMs }.take(MealLogText.PAGE).forEach { meal ->
                     kit.views.divider(box)
                     label(MealLogText.meal(meal, zone), "meals_log:meal:${meal.eventId}", 14f)
                     kit.views.inline(box, MealLogText.VOID, "meals_log:void:${meal.eventId}", true) { void(meal) }

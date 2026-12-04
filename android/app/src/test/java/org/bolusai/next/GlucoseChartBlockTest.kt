@@ -122,5 +122,12 @@ class GlucoseChartBlockTest {
             plot.markers)
         // Without the logs the chart has only its readings.
         assertTrue(requireNotNull(GlucoseChartBlock.view(presentation, utc).plot).markers.isEmpty())
+
+        // ADR 0045: a corrected dose is marked once, at the instant its correction states.
+        now = from + 9_000_000L
+        val original = (doses.read() as org.bolusai.insulin.LedgerRead.Available).state.doses.single { it.eventId == "d1" }
+        doses.correctDose("c1", original, "3", from + 7_200_000L, null)
+        assertEquals(listOf(ChartMarker(0.5f, ChartMarker.Kind.MEAL, "45,5 g"), ChartMarker(2f / 3f, ChartMarker.Kind.DOSE, "3 U")),
+            requireNotNull(GlucoseChartBlock.view(presentation, utc, doses.read(), mealStore.read()).plot).markers)
     }
 }

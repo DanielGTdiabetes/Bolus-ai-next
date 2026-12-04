@@ -49,9 +49,13 @@ internal object UnavailableMealLog : ClosableMealLog {
     override fun close() = Unit
 }
 
-/** Schema text of `meal-log.db` v1 (ADR 0037), frozen: SQLite keeps it in `sqlite_master.sql`. */
+/**
+ * Schema of `meal-log.db`. v1 (ADR 0037) is frozen: SQLite keeps it in `sqlite_master.sql`. v2 (ADR 0045) only adds
+ * columns, an index and a trigger to it, so a v1 file is upgraded in place without rewriting any row and a new file is
+ * created through the same statements.
+ */
 internal object MealLogSchema {
-    const val VERSION = 1
+    const val VERSION = 2
 
     val V1: List<String> = listOf(
         """
@@ -86,24 +90,62 @@ internal object MealLogSchema {
             "BEGIN SELECT RAISE(ABORT, 'meal_log.invalid_void_target'); END",
     )
 
-    private val CREATE_NAME = Regex("^CREATE (?:TABLE|UNIQUE INDEX|TRIGGER) ([a-z_0-9]+) ")
+    /**
+     * v1 to v2 (ADR 0045): when the meal was eaten if stated, a note and the meal a correction replaces. Only a meal
+     * row may carry them; a stated instant is never after the row's own instant; a meal is replaced at most once and
+     * only by a correction that names a stored meal.
+     */
+    val V2: List<String> = listOf(
+        "ALTER TABLE meal_events ADD COLUMN occurred_ms INTEGER " +
+            "CHECK (occurred_ms IS NULL OR (kind = 'meal' AND occurred_ms <= at_ms))",
+        "ALTER TABLE meal_events ADD COLUMN note TEXT CHECK (note IS NULL OR (kind = 'meal' AND length(note) > 0))",
+        "ALTER TABLE meal_events ADD COLUMN replaces TEXT REFERENCES meal_events(event_id) " +
+            "CHECK (replaces IS NULL OR (kind = 'meal' AND replaces != event_id))",
+        "CREATE UNIQUE INDEX meal_events_single_replacement ON meal_events (replaces) WHERE replaces IS NOT NULL",
+        "CREATE TRIGGER meal_events_replace_target BEFORE INSERT ON meal_events WHEN NEW.replaces IS NOT NULL " +
+            "AND NOT EXISTS (SELECT 1 FROM meal_events e WHERE e.event_id = NEW.replaces AND e.kind = 'meal') " +
+            "BEGIN SELECT RAISE(ABORT, 'meal_log.invalid_replace_target'); END",
+    )
 
-    /** True when the file holds exactly the v1 objects with identical SQL (plus SQLite's own objects). */
-    fun matches(db: SQLiteDatabase): Boolean {
-        val expected = V1.associateBy { requireNotNull(CREATE_NAME.find(it)).groupValues[1] }
+    /** Every statement that builds the current version on an empty file. */
+    val CURRENT: List<String> get() = V1 + V2
+
+    /**
+     * The objects and SQL text a version must hold, as this device's SQLite writes them: built once in a private
+     * in-memory database from its statements, since `ALTER TABLE` rewrites the stored text of the table.
+     */
+    private fun reference(statements: List<String>): Map<String, String?> {
+        val db = SQLiteDatabase.create(null)
+        try {
+            statements.forEach(db::execSQL)
+            return objects(db)
+        } finally {
+            db.close()
+        }
+    }
+
+    private val expected: Map<String, String?> by lazy { reference(CURRENT) }
+    private val expectedV1: Map<String, String?> by lazy { reference(V1) }
+
+    private fun objects(db: SQLiteDatabase): Map<String, String?> {
         val actual = HashMap<String, String?>()
         db.rawQuery("SELECT name, sql FROM sqlite_master", null).use {
             while (it.moveToNext()) actual[it.getString(0)] = if (it.isNull(1)) null else it.getString(1)
         }
-        val own = actual.filterKeys { it != "android_metadata" && !it.startsWith("sqlite_autoindex_") }
-        return own == expected
+        return actual.filterKeys { it != "android_metadata" && !it.startsWith("sqlite_autoindex_") }
     }
+
+    /** True when the file holds exactly the objects of the current version with identical SQL. */
+    fun matches(db: SQLiteDatabase): Boolean = objects(db) == expected
+
+    /** True when the file holds exactly the v1 objects: the only file the upgrade to v2 touches. */
+    fun matchesV1(db: SQLiteDatabase): Boolean = objects(db) == expectedV1
 }
 
 /**
  * Device adapter of the meal log (ADR 0037). Append-only by triggers, `synchronous=FULL`, one exclusive transaction
- * per append. It never deletes, rewrites or repairs: a file that is not exactly v1 or holds an inconsistent row is
- * reported as failed and left untouched.
+ * per append. It never deletes, rewrites or repairs: a file that is not exactly the current version (or a v1 file it
+ * upgrades in place, ADR 0045) or holds an inconsistent row is reported as failed and left untouched.
  */
 internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : ClosableMealLog {
     private class UnsupportedSchema : RuntimeException()
@@ -120,10 +162,14 @@ internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : 
         override fun onCreate(db: SQLiteDatabase) {
             db.rawQuery("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
                 null).use { if (it.moveToFirst()) throw UnsupportedSchema() }
-            MealLogSchema.V1.forEach(db::execSQL)
+            MealLogSchema.CURRENT.forEach(db::execSQL)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
+        /** ADR 0045: v1 gains the v2 columns inside the open transaction; any other version is left untouched. */
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion != 1 || newVersion != 2 || !MealLogSchema.matchesV1(db)) throw UnsupportedSchema()
+            MealLogSchema.V2.forEach(db::execSQL)
+        }
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
         override fun onOpen(db: SQLiteDatabase) { if (!MealLogSchema.matches(db)) throw UnsupportedSchema() }
     }
@@ -167,8 +213,8 @@ internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : 
     /** Every event in append order, or null when a row cannot be decoded strictly. */
     private fun events(db: SQLiteDatabase): List<MealEvent>? {
         val events = mutableListOf<MealEvent>()
-        db.rawQuery("SELECT event_id, kind, at_ms, writer, carbs, fiber, fat, protein, name, dose_event_id, void_of, status " +
-            "FROM meal_events ORDER BY seq", null).use {
+        db.rawQuery("SELECT event_id, kind, at_ms, writer, carbs, fiber, fat, protein, name, dose_event_id, void_of, status, " +
+            "occurred_ms, note, replaces FROM meal_events ORDER BY seq", null).use {
             while (it.moveToNext()) events += decode(it) ?: return null
         }
         return events
@@ -182,7 +228,8 @@ internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : 
         val writer = c.getString(3)
         return when (c.getString(1)) {
             "tracking_started" -> MealEvent.TrackingStarted(id, at, writer)
-            "meal" -> MealEvent.Meal(id, at, writer, c.getString(4), text(5), text(6), text(7), text(8), text(9))
+            "meal" -> MealEvent.Meal(id, at, writer, c.getString(4), text(5), text(6), text(7), text(8), text(9),
+                if (c.isNull(12)) null else c.getLong(12), text(13), text(14))
             "void" -> MealEvent.Void(id, at, writer, c.getString(10))
             else -> null
         }
@@ -203,6 +250,9 @@ internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : 
                 event.proteinText?.let { put("protein", it) }
                 event.name?.let { put("name", it) }
                 event.doseEventId?.let { put("dose_event_id", it) }
+                event.occurredAtEpochMs?.let { put("occurred_ms", it) }
+                event.note?.let { put("note", it) }
+                event.replacesEventId?.let { put("replaces", it) }
             }
             is MealEvent.Void -> {
                 put("kind", "void")

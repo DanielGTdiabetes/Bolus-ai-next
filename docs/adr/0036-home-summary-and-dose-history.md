@@ -3,6 +3,7 @@
 - Estado: **aceptado e implementado el 2026-12-03** (pruebas JVM y de
   dispositivo; véase «Pruebas»)
 - Fecha: 2026-12-03
+- Ampliado por: ADR 0045 (corregir un registro con un evento enlazado, hora declarada, nota, periodo a medida; esquemas v2)
 - Fase y criterio de aceptación: fase 7 («revisión humana» con IOB, último
   bolo e historial a la vista) y cobertura funcional de LF-009, LF-010 y LF-029
 - Responsables de decisión: Claude para lo técnico (delegación del propietario

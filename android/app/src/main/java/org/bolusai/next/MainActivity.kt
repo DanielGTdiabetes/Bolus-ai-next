@@ -83,6 +83,11 @@ import org.bolusai.next.doses.UnavailableDoseLedger
 import org.bolusai.next.ui.DoseHistoryModel
 import org.bolusai.next.ui.DoseHistoryScreen
 import org.bolusai.next.ui.DoseHistoryText
+import org.bolusai.next.ui.HistoryChange
+import org.bolusai.next.ui.HistoryEditing
+import org.bolusai.next.ui.HistoryKind
+import org.bolusai.next.ui.HistoryModel
+import org.bolusai.next.ui.HistoryPeriod
 import org.bolusai.next.ui.HistoryScreen
 import org.bolusai.next.ui.HistoryText
 import org.bolusai.next.ui.HomeSummary
@@ -172,9 +177,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var mealLog: MealLogModel
     private lateinit var dualPlans: DualPlanModel
     private lateinit var mfp: MfpLinkModel
-    /** Historial (ADR 0036): entries shown and stored calculations unfolded. Not saved; reset on leaving the screen. */
-    private var historyShown = HistoryText.PAGE
-    private val historyOpen = mutableSetOf<String>()
+    /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
+    private lateinit var history: HistoryModel
     /**
      * ADR 0032: the MyFitnessPal session exists only while the link is on and its screen is open. It is built by an
      * explicit action of the user and destroyed on leaving the screen, on switching the link off and with the activity.
@@ -241,6 +245,7 @@ class MainActivity : ComponentActivity() {
         })[DexcomReadingModel::class.java]
         dexcomReading.changed = { if (showsDexcomReading(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
+        history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -517,13 +522,118 @@ class MainActivity : ComponentActivity() {
         return profile.gate
     }
 
-    /** ADR 0036: Historial lists the local dose ledger by day. It only reads; doses are noted and voided in Bolo. */
+    /**
+     * ADR 0036: Historial lists the local dose ledger and meal log by day. ADR 0045: a chosen period; an entry is
+     * corrected from its form with one «Guardar» (a new event that replaces it; the replaced one stays stored), voided
+     * after an explicit confirmation, and a meal can become a new dish of Mis platos. Nothing is sent anywhere.
+     */
     private fun renderHistory() {
+        val zone = java.time.ZoneId.systemDefault()
+        val doses = (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state
+        val mealState = (mealLog.state as? org.bolusai.meallog.MealLogRead.Available)?.state
+        fun repaint() { rememberScroll(); render() }
+        fun dose(id: String) = doses?.doses?.firstOrNull { it.eventId == id }
+        fun meal(id: String) = mealState?.meals?.firstOrNull { it.eventId == id }
+        /** Re-reads both logs after an append, so every screen shows what is stored now. */
+        fun stored(rejection: String?) {
+            history.rejection = rejection
+            if (rejection == null) history.edit = null
+            doseHistory.load()
+            mealLog.load()
+            repaint()
+        }
         HistoryScreen(this, findViewById(R.id.screen_content),
-            HistoryText.view(doseHistory.state, mealLog.state, java.time.ZoneId.systemDefault(), clock(), historyShown),
-            historyOpen,
-            more = { historyShown += HistoryText.PAGE; rememberScroll(); render() },
-            openBolus = { open(Destination.BOLUS) }).render()
+            HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period),
+            history, zone,
+            more = { history.shown += HistoryText.PAGE; repaint() },
+            openBolus = { open(Destination.BOLUS) },
+            lastWeek = {
+                history.period = HistoryPeriod.LastWeek
+                history.choosingDates = false
+                history.rejection = null
+                history.shown = HistoryText.PAGE
+                repaint()
+            },
+            chooseDates = {
+                if (!history.choosingDates) {
+                    val today = java.time.Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+                    val current = history.period as? HistoryPeriod.Dates
+                    history.fromText = HistoryEditing.dayText(current?.from ?: today.minusDays(6))
+                    history.toText = HistoryEditing.dayText(current?.to ?: today)
+                    history.choosingDates = true
+                }
+                repaint()
+            },
+            search = {
+                val (period, code) = HistoryEditing.dates(history.fromText, history.toText)
+                history.rejection = code
+                if (period != null) {
+                    history.period = period
+                    history.shown = HistoryText.PAGE
+                }
+                repaint()
+            },
+            edit = { entry ->
+                history.rejection = null
+                history.edit = when (entry.kind) {
+                    HistoryKind.DOSE -> dose(entry.eventId)?.let { HistoryEditing.dose(it, doseEventIds(), zone) }
+                    HistoryKind.MEAL -> meal(entry.eventId)?.let { HistoryEditing.meal(it, mealEventIds(), zone) }
+                }
+                repaint()
+            },
+            save = save@{
+                val edit = history.edit ?: return@save
+                val change = when (edit.kind) {
+                    HistoryKind.DOSE -> dose(edit.targetId)?.let { HistoryEditing.dose(edit, it, zone) }
+                    HistoryKind.MEAL -> meal(edit.targetId)?.let { HistoryEditing.meal(edit, it, zone) }
+                }
+                when (change) {
+                    // The entry is no longer in force (voided or corrected elsewhere): the form closes on the new state.
+                    null -> stored(null)
+                    HistoryChange.Unchanged -> { history.edit = null; history.rejection = null; repaint() }
+                    is HistoryChange.Invalid -> { history.rejection = change.code; repaint() }
+                    is HistoryChange.Dose -> stored((doseHistory.log.correctDose(edit.eventId, checkNotNull(dose(edit.targetId)),
+                        change.unitsText, change.takenAtEpochMs, change.note) as? AppendOutcome.Rejected)?.code)
+                    is HistoryChange.Meal -> stored((mealLog.log.correctMeal(edit.eventId, checkNotNull(meal(edit.targetId)),
+                        change.meal, change.takenAtEpochMs, change.note) as? MealAppendOutcome.Rejected)?.code)
+                }
+            },
+            cancel = { history.edit = null; history.rejection = null; repaint() },
+            void = void@{
+                val edit = history.edit ?: return@void
+                val (question, append) = when (edit.kind) {
+                    HistoryKind.DOSE -> {
+                        val target = dose(edit.targetId) ?: return@void stored(null)
+                        DoseHistoryText.voidQuestion(target, zone) to {
+                            (doseHistory.log.voidDose(doseEventIds(), target.eventId) as? AppendOutcome.Rejected)?.code
+                        }
+                    }
+                    HistoryKind.MEAL -> {
+                        val target = meal(edit.targetId) ?: return@void stored(null)
+                        MealLogText.voidQuestion(target, zone) to {
+                            (mealLog.log.voidMeal(mealEventIds(), target.eventId) as? MealAppendOutcome.Rejected)?.code
+                        }
+                    }
+                }
+                android.app.AlertDialog.Builder(this).setMessage(question)
+                    .setNegativeButton(DoseHistoryText.CANCEL, null)
+                    .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ -> stored(append()) }.show()
+            },
+            toDish = {
+                val edit = history.edit
+                if (edit != null) {
+                    val go = {
+                        meals.newWith(MealKind.DISH, HistoryEditing.dish(edit))
+                        open(Destination.FAVORITES)
+                    }
+                    if (meals.dirty) android.app.AlertDialog.Builder(this).setMessage(R.string.draft_discard_question)
+                        .setNegativeButton(R.string.draft_keep, null)
+                        .setPositiveButton(R.string.draft_discard) { _, _ -> go() }.show()
+                    else go()
+                }
+            },
+            refresh = ::repaint,
+        ).render()
     }
 
     /**
@@ -877,8 +987,7 @@ class MainActivity : ComponentActivity() {
                 mealLog.load()
                 loadDualPlans()
             }
-            historyShown = HistoryText.PAGE
-            historyOpen.clear()
+            history.reset()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
         val state = overview.execute()
