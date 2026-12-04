@@ -68,7 +68,9 @@ del ADR 0036; `main` no ha cambiado), `frontend/src/pages/HistoryPage.jsx`:
    0036. «Elegir fechas» pide «Desde» y «Hasta» (dd/mm/aaaa, con calendario) y
    lista y suma solo esos días locales. Si el registro empezó dentro del
    periodo, el total lo dice; si empezó después, no hay total (no se muestra
-   `0`).
+   `0`). Lo mismo vale para la cabecera de cada día: un día anterior al inicio
+   del registro de dosis (que aparece porque tiene comidas) dice «dosis sin
+   registrar ese día», y el día en que empezó suma «desde las HH:mm».
 7. **«Guardar en Mis platos».** Desde el formulario de una comida abre un
    plato nuevo de Mis platos con nombre, hidratos, grasa, proteína, fibra y
    nota, como gramos totales; lo vacío queda vacío. Se revisa y se guarda con
