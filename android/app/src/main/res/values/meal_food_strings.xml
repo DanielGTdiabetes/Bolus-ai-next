@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR 0043: the foods of a meal, editable in its form. -->
+<resources>
+    <string name="meal_foods_title">Alimentos (%1$d)</string>
+    <string name="meal_foods_help">Toca un alimento para corregirlo o quitarlo. Hidratos, grasa, proteína y fibra de la comida son la suma de sus alimentos; un alimento sin el dato deja ese total «Sin dato». Los cambios se guardan con «Guardar».</string>
+    <string name="meal_foods_empty">Sin alimentos: la comida no tiene totales. Añade un alimento o descarta los cambios.</string>
+    <string name="meal_food_row">%1$s · Hidratos %2$s</string>
+    <string name="meal_food_row_quantity">%1$s (%2$s) · Hidratos %3$s</string>
+    <string name="meal_food_open">Corregir o quitar %1$s</string>
+    <string name="meal_food_add">Añadir alimento</string>
+    <string name="meal_food_new">Nuevo alimento</string>
+    <string name="meal_food_edit">Corregir alimento</string>
+    <string name="meal_food_quantity">Cantidad (texto, no se usa en el cálculo)</string>
+    <string name="meal_food_grams">%1$s (g)</string>
+    <string name="meal_food_apply">Aplicar</string>
+    <string name="meal_food_remove">Quitar</string>
+    <string name="meal_food_cancel">Cancelar</string>
+    <string name="meal_food_remove_question">¿Quitar «%1$s» de la comida?</string>
+    <string name="meal_food_name_missing">Escribe el nombre del alimento.</string>
+    <string name="meal_food_invalid">No es un número válido: %1$s. Usa solo cifras y una coma o un punto decimal.</string>
+    <string name="meal_food_sum">Suma de los alimentos; se cambia corrigiendo los alimentos.</string>
+</resources>

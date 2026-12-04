@@ -27,6 +27,11 @@ data class MealContent(
     val fiber: DraftField = DraftField.Missing,
     val notes: DraftField = DraftField.Missing,
     val basis: NutritionBasis = NutritionBasis.UNSPECIFIED,
+    /**
+     * ADR 0043: the foods of a meal that is made of them (a MyFitnessPal meal), or `null` for a meal typed as totals.
+     * When present, [carbs], [fat], [protein] and [fiber] are their sum ([MealFoods.withFoods]) and are not typed.
+     */
+    val foods: List<MealFood>? = null,
 ) {
     val fields: List<DraftField> get() = listOf(name, carbs, fat, protein, fiber, notes)
 

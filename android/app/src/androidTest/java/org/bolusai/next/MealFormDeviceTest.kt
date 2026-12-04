@@ -131,6 +131,100 @@ class MealFormDeviceTest {
     private val complete = MealContent(draftField("Lentejas"), draftField("45"), draftField("8"), draftField("12"),
         draftField("6"), draftField("  nota exacta  "), NutritionBasis.TOTAL_GRAMS)
 
+    /** The active window's dialog: waits for [text] and returns the root that shows it. */
+    private fun dialogShowing(text: String): android.view.accessibility.AccessibilityNodeInfo {
+        val limit = SystemClock.uptimeMillis() + 5_000
+        while (SystemClock.uptimeMillis() < limit) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            if (root != null && root.findAccessibilityNodeInfosByText(text).isNotEmpty()) return root
+            SystemClock.sleep(25)
+        }
+        fail("Dialog with '$text' not shown")
+        error("unreachable")
+    }
+
+    private fun clickDialogButton(root: android.view.accessibility.AccessibilityNodeInfo, label: String) {
+        val target = root.findAccessibilityNodeInfosByText(label)
+            .first { it.isClickable && it.text?.toString().equals(label, ignoreCase = true) }
+        assertTrue(target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun editables(node: android.view.accessibility.AccessibilityNodeInfo): List<android.view.accessibility.AccessibilityNodeInfo> =
+        (if (node.isEditable) listOf(node) else emptyList()) +
+            (0 until node.childCount).mapNotNull { node.getChild(it) }.flatMap { editables(it) }
+
+    private fun setText(node: android.view.accessibility.AccessibilityNodeInfo, value: String) {
+        val arguments = android.os.Bundle().apply {
+            putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+        }
+        assertTrue(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT, arguments))
+    }
+
+    private fun fieldText(scenario: ActivityScenario<MainActivity>, tag: String): String {
+        var text = ""
+        scenario.onActivity { text = (view(it, tag) as TextView).text.toString() }
+        return text
+    }
+
+    /**
+     * ADR 0043: a meal made of foods, as an imported MyFitnessPal meal. A food is removed and another added in the form,
+     * the totals follow the foods and are not typed, and only «Guardar» stores the change.
+     */
+    @Test fun foodsOfAMealAreCorrectedRemovedAndAddedAndTheTotalsFollow() {
+        val foods = listOf(MealFood(draftField("Pan"), draftField("1 rebanada"), draftField("12.5"), draftField("1"),
+            draftField("2"), draftField("1")), MealFood(draftField("Leche"), draftField("200 ml"), draftField("9.6"),
+            draftField("3"), draftField("6.2"), draftField("0")))
+        val saved = seed(MealRecord("foods", 0, MealKind.DRAFT,
+            MealFoods.withFoods(MealContent(name = draftField("MyFitnessPal · comida"), basis = NutritionBasis.TOTAL_GRAMS), foods)))
+        launch().use { scenario ->
+            openLibrary(scenario, MealKind.DRAFT)
+            awaitView(scenario, "meal:edit:${saved.id}")
+            scenario.onActivity { assertTrue(view(it, "meal:edit:${saved.id}").performClick()) }
+            awaitView(scenario, "meal:foods:title", s(R.string.meal_foods_title, 2))
+            scenario.onActivity { activity ->
+                val carbs = view(activity, "meal:carbs") as EditText
+                assertEquals("22.1", carbs.text.toString())
+                assertFalse(carbs.isEnabled)
+                assertEquals(s(R.string.meal_food_row_quantity, "Pan", "1 rebanada", "12.5 g"),
+                    (view(activity, "meal:food:0") as TextView).text.toString())
+                assertTrue(view(activity, "meal:food:0").performClick())
+            }
+            val remove = s(R.string.meal_food_remove)
+            clickDialogButton(dialogShowing(s(R.string.meal_food_edit)), remove)
+            clickDialogButton(dialogShowing(s(R.string.meal_food_remove_question, "Pan")), remove)
+            awaitView(scenario, "meal:foods:title", s(R.string.meal_foods_title, 1))
+            awaitView(scenario, "meal:status", s(R.string.meal_form_dirty))
+            assertEquals("9.6", fieldText(scenario, "meal:carbs"))
+
+            scenario.onActivity { assertTrue(view(it, "meal:foods:add").performClick()) }
+            val form = dialogShowing(s(R.string.meal_food_new))
+            val fields = editables(form)
+            assertEquals(6, fields.size)
+            setText(fields[2], "x")
+            clickDialogButton(form, s(R.string.meal_food_apply))
+            dialogShowing(s(R.string.meal_food_name_missing))
+            val again = dialogShowing(s(R.string.meal_food_new))
+            editables(again).let { setText(it[0], "Fruta"); setText(it[2], "15,5") }
+            clickDialogButton(again, s(R.string.meal_food_apply))
+            awaitView(scenario, "meal:foods:title", s(R.string.meal_foods_title, 2))
+            assertEquals("25.1", fieldText(scenario, "meal:carbs"))
+            // Fruta has no fat, so the meal's fat is unknown, never a partial sum.
+            assertEquals("", fieldText(scenario, "meal:fat"))
+
+            scenario.onActivity { assertTrue(view(it, "meal:save").performClick()) }
+            awaitView(scenario, "meal:status", s(R.string.meal_form_incomplete, s(R.string.draft_fat) + ", " +
+                s(R.string.draft_protein) + ", " + s(R.string.draft_fiber)))
+        }
+        SqliteMealRepository(context, name).use { repository ->
+            val record = (repository.read(MealKind.DRAFT) as MealRead.Loaded).records.single()
+            assertEquals(listOf("Leche", "Fruta"), record.content.foods!!.map { it.name.editText() })
+            assertEquals(draftField("25.1"), record.content.carbs)
+            assertEquals(DraftField.Missing, record.content.fat)
+            assertEquals(2L, record.revision)
+        }
+    }
+
     @Test fun tappingADishCardOpensItsFormReadyToEdit() = tapCardOpensForm(MealKind.DISH)
     @Test fun tappingADraftCardOpensItsFormReadyToEdit() = tapCardOpensForm(MealKind.DRAFT)
 
