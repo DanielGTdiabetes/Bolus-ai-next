@@ -48,6 +48,8 @@ import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.ui.DexcomReadingBlock
 import org.bolusai.next.ui.DexcomReadingModel
 import org.bolusai.next.ui.TestCalculationModel
+import org.bolusai.next.ui.FoodCatalogModel
+import org.bolusai.next.ui.FoodCatalogScreen
 import org.bolusai.next.ui.TestCalculationScreen
 import org.bolusai.next.ui.ScreenRenderer
 import org.bolusai.next.ui.SettingsSection
@@ -158,6 +160,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private lateinit var testCalculation: TestCalculationModel
+    private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
     private lateinit var dualPlans: DualPlanModel
@@ -231,6 +234,7 @@ class MainActivity : ComponentActivity() {
         })[DexcomReadingModel::class.java]
         dexcomReading.changed = { if (showsDexcomReading(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
+        foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -259,7 +263,7 @@ class MainActivity : ComponentActivity() {
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose)
+            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -404,6 +408,15 @@ class MainActivity : ComponentActivity() {
         MealDraftScreen(this, findViewById(R.id.screen_content), meals, { open(Destination.BOLUS) }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
         }.render(kind)
+    }
+
+    /** ADR 0044: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
+    private fun renderFoods() {
+        FoodCatalogScreen(this, findViewById(R.id.screen_content), foods) { carbs ->
+            testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,
+                carbs = carbs, fat = "", protein = "", fiber = ""))
+            open(Destination.BOLUS)
+        }.render()
     }
 
     private fun renderProfile() {

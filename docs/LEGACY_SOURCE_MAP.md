@@ -579,3 +579,15 @@ SHA `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el [ADR 0043](adr/0043-
 |---|---|---|
 | `backend/app/bot/service.py` | callbacks `im_edit`, `im_food`, `im_qty`, `im_carbs`, `im_add`, `im_del`, `im_del_yes`; paso de texto `imported_meal_edit` | desde la tarjeta de Telegram se listan los alimentos y se corrige cantidad o HC (0–500 g), se elimina con confirmación o se añade (nombre y HC) |
 | `backend/app/services/imported_meal_service.py` | `edit_food`, `add_food`, `delete_food`, `_apply_manual_foods` | el total de HC es la suma de los alimentos; grasa, proteína y fibra de la comida no se recalculan; un alimento añadido lleva `0` en ellas; sin alimentos, `missing_food_items`; `manual_override` deja pendiente una lectura posterior distinta |
+
+## 15. Fuentes de platos y base de alimentos — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0044](adr/0044-legacy-dishes-and-food-catalog.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/models/user_data.py` | `FavoriteFood` | columnas e identidad uuid de un plato guardado; cantidades del plato entero |
+| `frontend/src/lib/foodData.json` | `version`, `source`, `foods[].category/name/ch_per_100g/ig/measure` | catálogo copiado sin cambios (335 alimentos) |
+| `frontend/src/pages/FoodDatabasePage.jsx` | búsqueda, `handleAddToCart`, `handleCheckout`, `raciones_calculadas`, `getGIRating`, `toggleFavorite` | búsqueda, redondeo a décimas, total a los hidratos de Bolo, raciones, etiqueta del índice; la estrella con cantidades `0` no se porta |
+| Base de datos del NAS (solo lectura) | `favorite_foods` | 23 platos del usuario de la app, traídos una sola vez; md5 canónico del ADR 0044 reproducido en SQL |

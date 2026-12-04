@@ -18,6 +18,7 @@ rootProject.name = "bolus-ai-next"
 
 include(":shared:bolus-engine")
 include(":shared:meal-drafts")
+include(":shared:food-catalog")
 include(":shared:clinical-profile")
 include(":shared:profile-unavailability")
 include(":shared:dexcom-g7-payload")
