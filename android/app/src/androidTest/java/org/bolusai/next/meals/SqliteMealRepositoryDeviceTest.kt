@@ -224,7 +224,7 @@ class SqliteMealRepositoryDeviceTest {
                         as MealSave.Saved).record.revision)
                 }
                 SQLiteDatabase.openDatabase(context.getDatabasePath(database).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    assertEquals(4, db.version)
+                    assertEquals(5, db.version)
                     db.rawQuery("SELECT revision, carbs, restored_from FROM meal_revisions WHERE id='v1' ORDER BY revision", null).use {
                         // Revision 2 stays while pinned for Bolo; revision 1 was removed by the migration.
                         assertEquals(2, it.count)
@@ -294,7 +294,7 @@ class SqliteMealRepositoryDeviceTest {
                     assertEquals(listOf(4L), revisions(database, "v2"))
                 }
                 SQLiteDatabase.openDatabase(context.getDatabasePath(database).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    assertEquals(4, db.version)
+                    assertEquals(5, db.version)
                     db.rawQuery("SELECT id, revision FROM meal_selection", null).use {
                         assertTrue(it.moveToFirst()); assertEquals("v2", it.getString(0)); assertEquals(4L, it.getLong(1))
                     }
@@ -359,9 +359,41 @@ class SqliteMealRepositoryDeviceTest {
                     assertNull(saved.restoredFrom)
                 }
                 SQLiteDatabase.openDatabase(context.getDatabasePath(database).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    assertEquals(4, db.version)
+                    assertEquals(5, db.version)
                 }
             }
+        }
+    }
+
+    @Test fun migrationFromV4KeepsEveryMealAsTotalsAndFoodsSurviveARestart() = withDatabase { name ->
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use { db ->
+            createV3(db)
+            SqliteMealRepository.V4_TRIGGERS.forEach(db::execSQL)
+            db.execSQL("INSERT INTO meal_revisions(id,revision,schema_version,kind,basis,carbs) VALUES ('v4',1,1,'DRAFT','TOTAL_GRAMS','40')")
+            db.version = 4
+        }
+        val foods = listOf(MealFood(draftField("Pan"), draftField("1 rebanada"), draftField("12.5")),
+            MealFood(draftField("Leche\tentera"), carbs = draftField("9.6"), fat = draftField("3")))
+        SqliteMealRepository(context, name).use { migrated ->
+            val v4 = (migrated.read(MealKind.DRAFT) as MealRead.Loaded).records.single()
+            // ADR 0043: a meal saved before foods existed is a meal of totals, exactly as it was.
+            assertNull(v4.content.foods)
+            assertEquals(draftField("40"), v4.content.carbs)
+            val saved = (migrated.save(v4.copy(content = MealFoods.withFoods(v4.content, foods))) as MealSave.Saved).record
+            assertEquals(draftField("22.1"), saved.content.carbs)
+            assertEquals(DraftField.Missing, saved.content.fat)
+        }
+        SqliteMealRepository(context, name).use { reopened ->
+            val record = (reopened.read(MealKind.DRAFT) as MealRead.Loaded).records.single()
+            assertEquals(foods, record.content.foods)
+            assertEquals(listOf(2L), revisions(name, "v4"))
+            val emptied = (reopened.save(record.copy(content = MealFoods.withFoods(record.content, emptyList())))
+                as MealSave.Saved).record
+            assertEquals(emptyList<MealFood>(), (reopened.read(MealKind.DRAFT) as MealRead.Loaded).records.single().content.foods)
+            assertEquals(DraftField.Missing, emptied.content.carbs)
+        }
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            assertEquals(5, db.version)
         }
     }
 

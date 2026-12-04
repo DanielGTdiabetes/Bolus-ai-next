@@ -2,6 +2,8 @@ package org.bolusai.next.application
 
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealContent
+import org.bolusai.meals.MealFood
+import org.bolusai.meals.MealFoods
 import org.bolusai.meals.MealKind
 import org.bolusai.meals.MealRead
 import org.bolusai.meals.MealRecord
@@ -9,6 +11,7 @@ import org.bolusai.meals.MealSave
 import org.bolusai.meals.NutritionBasis
 import org.bolusai.meals.draftField
 import org.bolusai.mfp.MfpAmount
+import org.bolusai.mfp.MfpFood
 import org.bolusai.mfp.MfpImportKind
 import org.bolusai.mfp.MfpMeal
 import org.bolusai.mfp.MfpNutrient
@@ -29,6 +32,9 @@ internal object MfpDraftImport {
     const val REVISION_MARKER = "mfp-revision="
     const val READ_AT_MARKER = "mfp-read-at="
 
+    /** Display name of a MyFitnessPal food whose name is empty; a label, not a value. */
+    const val UNNAMED_FOOD = "Alimento sin nombre"
+
     fun draftId(meal: MfpMeal): String = meal.id.text
 
     /**
@@ -46,33 +52,40 @@ internal object MfpDraftImport {
         return if (fraction.isEmpty()) integer else "$integer.$fraction"
     }
 
-    fun content(meal: MfpMeal, readAtEpochMs: Long): MealContent = MealContent(
-        name = draftField("MyFitnessPal · ${meal.name} · ${meal.id.text.removePrefix("mfp:").substringBefore(':')}"),
-        carbs = field(meal.totals.carbohydrates),
-        fat = field(meal.totals.fat),
-        protein = field(meal.totals.protein),
-        fiber = field(meal.totals.fiber),
-        notes = draftField(notes(meal, readAtEpochMs)),
-        basis = NutritionBasis.TOTAL_GRAMS,
+    /**
+     * ADR 0043: the foods are the meal's own list, editable in its form, and the four totals are their sum, as
+     * MyFitnessPal's. Calories are not part of a meal draft.
+     */
+    fun content(meal: MfpMeal, readAtEpochMs: Long): MealContent = MealFoods.withFoods(
+        MealContent(
+            name = draftField("MyFitnessPal · ${meal.name} · ${meal.id.text.removePrefix("mfp:").substringBefore(':')}"),
+            notes = draftField(notes(meal, readAtEpochMs)),
+            basis = NutritionBasis.TOTAL_GRAMS,
+        ),
+        meal.foods.map(::food),
     )
 
-    /** Origin, identity, revision, reading instant, what is unknown and why, and the foods as MyFitnessPal lists them. */
+    fun food(food: MfpFood): MealFood = MealFood(
+        name = draftField(oneLine(food.shortName).ifBlank { oneLine(food.name) }.ifBlank { UNNAMED_FOOD }),
+        quantity = draftField(listOfNotNull(food.quantity, food.unit).joinToString(" ")),
+        carbs = field(food.nutrients.carbohydrates),
+        fat = field(food.nutrients.fat),
+        protein = field(food.nutrients.protein),
+        fiber = field(food.nutrients.fiber),
+    )
+
+    private fun oneLine(text: String) = text.replace('\n', ' ').replace('\r', ' ').trim()
+
+    /**
+     * Origin, identity, revision, reading instant and what MyFitnessPal leaves unknown and why. The foods are not
+     * repeated here: they are the draft's own list (ADR 0043), so an edit never leaves a stale copy in the notes.
+     */
     fun notes(meal: MfpMeal, readAtEpochMs: Long): String = buildList {
         add("Origen: MyFitnessPal (${meal.id.text}). Datos declarados por un tercero; revisar antes de usar.")
         add(REVISION_MARKER + meal.revision.sha256)
         add(READ_AT_MARKER + Instant.ofEpochMilli(readAtEpochMs).toString())
         MfpNutrient.entries.forEach { nutrient ->
             (meal.totals[nutrient] as? MfpAmount.Unknown)?.let { add("Sin dato: ${nutrient.column} (${it.reason.code})") }
-        }
-        add("Alimentos (${meal.foods.size}):")
-        meal.foods.forEach { food ->
-            val values = MfpNutrient.entries.joinToString(" · ") { nutrient ->
-                "${nutrient.column} " + when (val amount = food.nutrients[nutrient]) {
-                    is MfpAmount.Known -> decimal(amount)
-                    is MfpAmount.Unknown -> "sin dato"
-                }
-            }
-            add("- ${food.name.replace('\n', ' ').replace('\r', ' ')} · $values")
         }
     }.joinToString("\n")
 

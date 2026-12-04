@@ -570,3 +570,12 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/pages/HomePage.jsx`; `frontend/src/pages/BolusPage.jsx` | panel de la segunda dosis; auto-activación | poner, cancelar y recalcular; grasa ≥ 15 g o proteína ≥ 20 g |
 | `backend/app/bot/proactive.py`; `backend/app/bot/service.py` | `check_active_plans`, `accept_manual`, `accept_dual` | aviso «Es hora de la segunda dosis» y sus botones |
 | `backend/app/services/iob.py` | tratamiento con `duration` | la parte pendiente no cuenta en el IOB hasta registrarse |
+
+## 14. Fuentes de la corrección de alimentos importados — lote 2026-12-04
+
+SHA `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el [ADR 0043](adr/0043-edit-foods-of-an-imported-meal.md).
+
+| Ruta | Símbolo / contrato | Afirmación |
+|---|---|---|
+| `backend/app/bot/service.py` | callbacks `im_edit`, `im_food`, `im_qty`, `im_carbs`, `im_add`, `im_del`, `im_del_yes`; paso de texto `imported_meal_edit` | desde la tarjeta de Telegram se listan los alimentos y se corrige cantidad o HC (0–500 g), se elimina con confirmación o se añade (nombre y HC) |
+| `backend/app/services/imported_meal_service.py` | `edit_food`, `add_food`, `delete_food`, `_apply_manual_foods` | el total de HC es la suma de los alimentos; grasa, proteína y fibra de la comida no se recalculan; un alimento añadido lleva `0` en ellas; sin alimentos, `missing_food_items`; `manual_override` deja pendiente una lectura posterior distinta |

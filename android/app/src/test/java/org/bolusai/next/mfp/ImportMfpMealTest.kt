@@ -3,6 +3,8 @@ package org.bolusai.next.mfp
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealContent
 import org.bolusai.meals.MealFailure
+import org.bolusai.meals.MealFood
+import org.bolusai.meals.MealFoods
 import org.bolusai.meals.MealKind
 import org.bolusai.meals.MealRead
 import org.bolusai.meals.MealRecord
@@ -73,8 +75,26 @@ class ImportMfpMealTest {
         assertTrue(notes[0].startsWith("Origen: MyFitnessPal (mfp:2026-01-15:breakfast)"))
         assertEquals("mfp-revision=${meal.revision.sha256}", notes[1])
         assertEquals("mfp-read-at=2026-01-15T12:00:00Z", notes[2])
-        assertTrue("- Synthetic oats, 40 g · carbohydrates 27 · fat 2.5 · protein 5 · fiber 4 · calories 150" in notes)
+        // ADR 0043: the foods are the draft's own editable list, not lines of the notes.
+        assertTrue(notes.none { it.startsWith("- ") || it.startsWith("Alimentos") })
+        assertEquals(MealFood(draftField("Synthetic oats"), draftField("40 g"), draftField("27"), draftField("2.5"),
+            draftField("5"), draftField("4")), record.content.foods!!.first())
+        assertEquals(2, record.content.foods!!.size)
+        assertEquals(record.content, MealFoods.withFoods(record.content, record.content.foods!!))
         assertFalse(record.allowsCalculation || record.allowsTreatment)
+    }
+
+    @Test fun correctingTheFoodsKeepsTheRevisionSoTheSameReadingDoesNotUndoIt() {
+        val drafts = Drafts()
+        val meal = MfpTestData.meal(MfpTestData.oats, MfpTestData.milk)
+        val imported = (drafts.import.import(meal, readAt) as MfpImportOutcome.Imported).record
+        val corrected = imported.copy(content = MealFoods.withFoods(imported.content, imported.content.foods!!.drop(1)))
+        val saved = drafts.save(corrected) as MealSave.Saved
+
+        val again = drafts.import.import(meal, readAt)
+
+        assertEquals(MfpImportOutcome.AlreadyImported(saved.record), again)
+        assertEquals(draftField("9.6"), saved.record.content.carbs)
     }
 
     @Test fun everyKnownTotalIsAcceptedByTheDraftDecimalReader() {
@@ -98,7 +118,7 @@ class ImportMfpMealTest {
         val notes = (record.content.notes as DraftField.Entered).text
         assertTrue("Sin dato: carbohydrates (mfp.value.food_unknown)" in notes)
         assertTrue("Sin dato: fiber (mfp.value.column_absent)" in notes)
-        assertTrue("carbohydrates sin dato" in notes)
+        assertEquals(DraftField.Missing, record.content.foods!!.single().carbs)
     }
 
     @Test fun aRealZeroIsKeptAsZero() {

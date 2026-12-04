@@ -93,10 +93,24 @@ internal class MealSelectionScreen(
                     else R.string.draft_library), "selection:identity")
                 kit.views.help(details, context.getString(if (record.copiedFrom != null) R.string.meal_selection_copy
                     else R.string.meal_selection_manual), "selection:origin")
+                // ADR 0043: the foods the totals add up, as saved, so a correction is visible where the meal is used.
+                record.content.foods?.let { foods ->
+                    kit.views.help(details, context.getString(R.string.meal_foods_title, foods.size))
+                    kit.views.text(details, foods.joinToString("\n") { food ->
+                        val carbs = (food.carbs as? DraftField.Entered)?.let { "${it.text} g" }
+                            ?: context.getString(R.string.draft_missing)
+                        when (val quantity = food.quantity) {
+                            DraftField.Missing -> context.getString(R.string.meal_food_row, food.name.editText(), carbs)
+                            is DraftField.Entered -> context.getString(R.string.meal_food_row_quantity,
+                                food.name.editText(), quantity.text, carbs)
+                        }
+                    }.ifEmpty { context.getString(R.string.meal_foods_empty) }, "selection:foods", 13f,
+                        ink = R.color.secondary_text)
+                }
                 if (grams) kit.views.help(details, context.getString(R.string.meal_selection_grams), "selection:basis")
                 val notes = values[tags.indexOf("notes")]
                 kit.views.help(details, context.getString(R.string.draft_notes))
-                // Notes can be long (an imported meal lists its foods and its import record): small and folded to a
+                // Notes can be long (an imported meal keeps its import record): small and folded to a
                 // few lines until asked for. The text itself is never changed.
                 val notesView = kit.views.text(details, notes, "selection:notes", 13f, ink = R.color.secondary_text).apply {
                     setTextIsSelectable(true)

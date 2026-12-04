@@ -41,6 +41,7 @@ internal class SqliteMealRepository(context: Context, name: String? = "meal-draf
                     name TEXT, carbs TEXT, fat TEXT, protein TEXT, fiber TEXT, notes TEXT,
                     source_id TEXT, source_revision INTEGER,
                     $RESTORED_FROM_COLUMN,
+                    $FOODS_COLUMN,
                     PRIMARY KEY(id, revision),
                     CHECK((source_id IS NULL AND source_revision IS NULL) OR
                         (kind = 'DRAFT' AND source_id IS NOT NULL AND source_revision > 0))
@@ -54,20 +55,25 @@ internal class SqliteMealRepository(context: Context, name: String? = "meal-draf
          * Runs inside the helper's upgrade transaction: any invalid row rolls everything back and leaves the file at its
          * version exactly as it was. v1 and v2 -> v3 add restoration provenance as NULL, which is exact because
          * restoration did not exist before v3. v1, v2 and v3 -> v4 (ADR 0034) add the retention triggers and then, once,
-         * remove every revision that is neither the latest of its meal nor the one pinned for Bolo. No row is rewritten.
+         * remove every revision that is neither the latest of its meal nor the one pinned for Bolo. Every version -> v5
+         * (ADR 0043) adds the foods column as NULL. No row is rewritten.
          */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (oldVersion !in 1..3 || newVersion != SCHEMA_VERSION) throw UnsupportedSchema()
+            if (oldVersion !in 1..4 || newVersion != SCHEMA_VERSION) throw UnsupportedSchema()
             if (oldVersion < 3) db.execSQL("ALTER TABLE meal_revisions ADD COLUMN $RESTORED_FROM_COLUMN")
             if (oldVersion == 1) createSelectionTable(db)
+            // v5 (ADR 0043): every meal saved before it was typed as totals, so its foods are NULL, which is exact.
+            db.execSQL("ALTER TABLE meal_revisions ADD COLUMN $FOODS_COLUMN")
             db.rawQuery("SELECT * FROM meal_revisions", null).use {
                 while (it.moveToNext()) decode(it)
             }
             db.rawQuery("PRAGMA foreign_key_check", null).use {
                 if (it.moveToFirst()) throw SQLiteDatabaseCorruptException(MealFailure.CORRUPT_STORAGE.code)
             }
-            V4_TRIGGERS.forEach(db::execSQL)
-            keepCurrentOnly(db)
+            if (oldVersion < 4) {
+                V4_TRIGGERS.forEach(db::execSQL)
+                keepCurrentOnly(db)
+            }
         }
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
     }
@@ -224,6 +230,7 @@ internal class SqliteMealRepository(context: Context, name: String? = "meal-draf
         }
         record.copiedFrom?.let { put("source_id", it.id); put("source_revision", it.revision) }
         record.restoredFrom?.let { put("restored_from", it) }
+        record.content.foods?.let { put("foods", MealFoods.encode(it)) }
     }
 
     private fun decode(cursor: Cursor): MealRecord {
@@ -239,7 +246,7 @@ internal class SqliteMealRepository(context: Context, name: String? = "meal-draf
         if (value("schema_version") != "1") throw UnsupportedSchema()
         return MealRecord(value("id")!!, revision, MealKind.valueOf(value("kind")!!),
             MealContent(field("name"), field("carbs"), field("fat"), field("protein"), field("fiber"),
-                field("notes"), NutritionBasis.valueOf(value("basis")!!)),
+                field("notes"), NutritionBasis.valueOf(value("basis")!!), value("foods")?.let(MealFoods::decode)),
             sourceId?.let { DishReference(it, sourceRevision!!.toLong()) },
             value("restored_from")?.toLong()).also { require(it.hasValidSavedProvenance) }
     }
@@ -253,7 +260,7 @@ internal class SqliteMealRepository(context: Context, name: String? = "meal-draf
     @Volatile internal var pruneHook: ((SQLiteDatabase) -> Unit)? = null
 
     internal companion object {
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 5
 
         /** Rows a write removes: older than the latest of their meal and not pinned for Bolo (ADR 0034). */
         private const val PRUNABLE = "WHERE revision < (SELECT MAX(revision) FROM meal_revisions latest " +
@@ -285,6 +292,8 @@ internal class SqliteMealRepository(context: Context, name: String? = "meal-draf
         /** Shared by onCreate and the v1/v2 upgrade so both paths enforce the same invariant. */
         const val RESTORED_FROM_COLUMN = "restored_from INTEGER CHECK(restored_from IS NULL OR " +
             "(restored_from > 0 AND restored_from < revision - 1))"
+        /** ADR 0043: the foods of a meal made of them, as [MealFoods.encode] writes them; NULL for a meal of totals. */
+        const val FOODS_COLUMN = "foods TEXT"
         val fieldNames = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
     }
 }
