@@ -151,7 +151,9 @@ class NavigationDeviceTest {
                     (destination == Destination.SETTINGS && tag.startsWith("profile:")) ||
                     (destination in listOf(Destination.FAVORITES, Destination.MEALS) && tag.startsWith("meal:")) ||
                     (destination == Destination.FOODS && tag.startsWith("foods:")) ||
-                    (destination == Destination.BASAL && tag.startsWith("basal:"))
+                    // ADR 0051 and ADR 0052: the reminder time of Basal and the form of Suministros.
+                    (destination == Destination.BASAL && (tag.startsWith("basal:") || tag.startsWith("reminder:"))) ||
+                    (destination == Destination.SUPPLIES && tag.startsWith("supplies:"))
             })
         }
     }

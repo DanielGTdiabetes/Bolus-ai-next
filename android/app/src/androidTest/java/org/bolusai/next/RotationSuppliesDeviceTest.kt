@@ -156,7 +156,7 @@ class RotationSuppliesDeviceTest {
             open(scenario, "/notifications", "/basal")
             await(scenario, "basal") { view(it, "basal:form") != null && view(it, "basal:site:fold") != null }
             // The suggestion of an empty history is bolus_ai's first basal point; the user picks the left glute.
-            click(scenario, "basal:site:fold")
+            click(scenario, "basal:site:fold:toggle")
             click(scenario, "basal:site:glute_left:1")
             type(scenario, "basal:form:units", "14")
             click(scenario, "basal:form:save")
