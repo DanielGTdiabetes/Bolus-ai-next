@@ -37,7 +37,7 @@ capturaron ejecutando la función pura sobre una copia desconectada.
 - `backend/app/services/async_injection_manager.py` y `api/injection.py`: una
   fila por usuario y tipo con el último punto (`source` manual/auto), sin
   historial; `/manual` marca el último, `/rotate` avanza.
-- Web: `InjectionSiteSelector.jsx` (preselecciona el recomendado), 
+- Web: `InjectionSiteSelector.jsx` (preselecciona el recomendado),
   `useBolusCalculator.js` y `BasalPage.jsx` guardan el punto solo si la dosis
   es mayor que cero, `BodyMapPage.jsx` pide «¿Marcar este punto como el ÚLTIMO
   utilizado?». Bot: `service.py` rota al aceptar un bolo y al confirmar una
