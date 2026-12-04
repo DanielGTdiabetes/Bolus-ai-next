@@ -253,6 +253,18 @@ modelo lineal de 4 h observado en Legacy). El motor no conoce el registro y el
 COB no entra en ninguna dosis. Detalle en el
 [ADR 0037](adr/0037-meal-log-and-candidate-cob.md).
 
+## Registro local de basal (ADR 0046)
+
+`shared/basal-log` es el registro de la insulina lenta: eventos append-only
+(dosis con día e instante, anulación y corrección enlazada), sin dependencias.
+El adaptador Android (`basal/SqliteBasalLog`, `basal-doses.db` v1) los guarda
+con triggers que impiden modificar o borrar. Solo la pantalla Basal lo lee y lo
+escribe; ningún módulo común ni caso de uso de cálculo lo conoce, así que la
+basal no entra en el IOB, la predicción ni el bolo. La misma pantalla dibuja
+las lecturas Dexcom de las últimas 24 h con la composición de la gráfica de
+Inicio (ventana como parámetro), sin líneas de rango. Detalle en el
+[ADR 0046](adr/0046-basal-log-and-24h-chart.md).
+
 ## Bolo dual (ADR 0038)
 
 El motor devuelve cómo se entrega el total (`CandidateResult.delivery`) y

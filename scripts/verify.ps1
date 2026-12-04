@@ -263,6 +263,9 @@ try {
         "android\app\src\main\java\org\bolusai\next\ui\GlucoseChartBlock.kt",
         "android\app\src\test\java\org\bolusai\next\GlucoseChartBlockTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\GlucoseChartDeviceTest.kt",
+        # ADR 0046: the 24 h chart of Basal, with synthetic readings only.
+        "android\app\src\test\java\org\bolusai\next\BasalScreenTest.kt",
+        "android\app\src\androidTest\java\org\bolusai\next\BasalDeviceTest.kt",
         "android\app\src\main\java\org\bolusai\next\application\TestCalculation.kt",
         "android\app\src\test\java\org\bolusai\next\glucose\dexcom\DexcomPermissionGateTest.kt",
         "android\app\src\test\java\org\bolusai\next\DexcomReadingBlockTest.kt",
@@ -424,6 +427,37 @@ try {
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast' -List)
     if ($mealLogNetwork.Count -gt 0) {
         throw "The meal log must not send or synchronise anything (ADR 0037): $($mealLogNetwork.Path -join ', ')"
+    }
+    # ADR 0046: the basal log module is self-contained; no other shared module and no calculation use case reads it.
+    # Entries stay local notes without authority, append-only, never sent anywhere.
+    $basalReferences = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\basal-log") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|meals|meallog|dexcomg7|insulin|next)|^import (android|java)\.' -List)
+    if ($basalReferences.Count -gt 0) {
+        throw "The basal log module must stay self-contained (ADR 0046): $($basalReferences.Path -join ', ')"
+    }
+    $basalConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' -and $_.FullName -notmatch '\\shared\\basal-log\\' } |
+        Select-String -Pattern 'basal-log|org\.bolusai\.basal' -List) +
+        @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\application") -Recurse -File |
+        Select-String -Pattern 'org\.bolusai\.basal' -List)
+    if ($basalConsumers.Count -gt 0) {
+        throw "No shared module or calculation use case may read the basal log (ADR 0046): $($basalConsumers.Path -join ', ')"
+    }
+    $basalSource = Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\basal\SqliteBasalLog.kt")
+    if ($basalSource -notmatch "status = 'local_note_not_treatment_authority'" -or
+        $basalSource -notmatch 'basal_events_immutable_update' -or $basalSource -notmatch 'basal_events_immutable_delete') {
+        throw "The basal log must stay append-only and without treatment authority (ADR 0046)"
+    }
+    $basalNetwork = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\basal"),
+            (Join-Path $repositoryRoot "shared\basal-log\src\commonMain") -Recurse -File |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast' -List)
+    if ($basalNetwork.Count -gt 0) {
+        throw "The basal log must not send or synchronise anything (ADR 0046): $($basalNetwork.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'BasalStorageGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the basal log barrier (ADR 0046)"
     }
     # ADR 0032: the MyFitnessPal import module only interprets the text it is handed. It depends on no other module
     # and on no platform API, opens no connection and holds no session.
@@ -842,7 +876,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Could not wake the display for UI instrumentation" }
             # Direct instrumentation avoids collecting unrelated device logcat or clinical data.
             $instrumentation = @(adb shell am instrument -w -r `
-                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest `
+                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest `
                 "$testPackage/$isolationRunner")
             $instrumentationExit = $LASTEXITCODE
             $instrumentation | Write-Output

@@ -592,7 +592,23 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/pages/FoodDatabasePage.jsx` | búsqueda, `handleAddToCart`, `handleCheckout`, `raciones_calculadas`, `getGIRating`, `toggleFavorite` | búsqueda, redondeo a décimas, total a los hidratos de Bolo, raciones, etiqueta del índice; la estrella con cantidades `0` no se porta |
 | Base de datos del NAS (solo lectura) | `favorite_foods` | 23 platos del usuario de la app, traídos una sola vez; md5 canónico del ADR 0044 reproducido en SQL |
 
-## 16. Fuentes de la estrategia Warsaw — lote 2026-12-04
+## 16. Fuentes de la basal — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0046](adr/0046-basal-log-and-24h-chart.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `frontend/src/components/charts/BasalGlucoseChart.jsx` | `getGlucoseEntries(288)`, `ReferenceLine` 70 y 160, `rate = dose / 24` | 24 h de glucosa; líneas fijas y «basal estimada» sin procedencia clínica, no copiadas |
+| `backend/app/models/basal.py` | `BasalEntry` (`basal_dose`): `dose_u`, `effective_from`, `created_at` | una dosis tiene unidades, día e instante |
+| `backend/app/services/basal_repo.py` | `upsert_basal_dose` (`INSERT` sin `ON CONFLICT`), `get_latest_basal_dose` (orden `effective_from DESC, created_at DESC`), `get_dose_history`, `delete_old_data(90)` | varias dosis por día; orden de la última; purga no portada |
+| `backend/app/api/basal.py` | `BasalDoseCreate` (`dose_u > 0`, alias `dose_units`), `/dose`, `/entry`, `/latest`, `/history`, `/active`, `DELETE /history/{date}` | validación de la dosis; borrado por día no portado; basal activa sin regla aprobada |
+| `backend/app/services/basal_engine.py` | `get_timeline_service` (`d_map[...] += dose_u`) | el historial suma las dosis de un día |
+| `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`, `calculateLateDose`, `BasalAdviceSection`, `BasalImpactSection`, `BasalTimelineSection` | formulario con fecha y hora de ahora; resto de la pantalla fuera de alcance (clínica sin aprobar) |
+| `backend/tests/test_basal.py`, `test_basal_entry.py` | `log_dose`, alias, validación, latest vacío, historial | contrato de alta y lectura |
+| `backend/app/bot/tools.py`, `bot/proactive.py`, `api/integrations.py::_dexcom_event_from_basal` | registro por el bot, recordatorio, evento `LONG_ACTING` a Dexcom | usos remotos pendientes (LF-026, LF-031) |
+
+## 17. Fuentes de la estrategia Warsaw — lote 2026-12-04
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0048](adr/0048-warsaw-strategy-in-settings.md).

@@ -51,6 +51,8 @@ dependencies {
     implementation(project(":shared:insulin-history"))
     // ADR 0037: local meal log; the engine never depends on it, the app translates it into a CarbHistory.
     implementation(project(":shared:meal-log"))
+    // ADR 0046: local basal dose log; no engine, IOB or calculation reads it.
+    implementation(project(":shared:basal-log"))
     // ADR 0032: interpretation of the MyFitnessPal diary; verify.ps1 limits it to the link files.
     implementation(project(":shared:mfp-import"))
 

@@ -89,11 +89,12 @@ internal object HistoryEditing {
 
     /**
      * The instant typed in [text], or the stored one when the field still shows it (seconds are never lost). A local
-     * time the zone skips or repeats has no single instant: it is rejected, never guessed.
+     * time the zone skips or repeats has no single instant: it is rejected, never guessed. Basal (ADR 0046) reads its
+     * form with the same rule; a new entry has no stored instant.
      */
-    private fun instant(text: String, zone: ZoneId, storedEpochMs: Long): Pair<Long?, String?> {
+    fun instant(text: String, zone: ZoneId, storedEpochMs: Long?): Pair<Long?, String?> {
         val typed = text.trim()
-        if (typed == whenText(storedEpochMs, zone)) return storedEpochMs to null
+        if (storedEpochMs != null && typed == whenText(storedEpochMs, zone)) return storedEpochMs to null
         val local = try {
             LocalDateTime.parse(typed, WHEN)
         } catch (_: DateTimeParseException) {

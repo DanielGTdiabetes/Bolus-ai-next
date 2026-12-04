@@ -132,7 +132,8 @@ internal object DexcomReadingBlock {
  * the activity.
  */
 internal class DexcomReadingModel(
-    private val reader: (Long) -> DexcomScreenRead,
+    /** Reads the latest reading and the chart of the given span (ms) at the given instant. */
+    private val reader: (Long, Long) -> DexcomScreenRead,
     private val clock: () -> Long,
 ) : ViewModel() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -149,6 +150,12 @@ internal class DexcomReadingModel(
         private set
     var changed: (() -> Unit)? = null
 
+    /**
+     * Span of the chart the next read asks for: 3 h for Inicio and Predicción, 24 h for Basal (ADR 0046). Set by the
+     * activity on the main thread before a read; a read keeps the span it started with.
+     */
+    var windowMs: Long = org.bolusai.dexcomg7.PresentGlucoseChart.WINDOW_MS
+
     /** Entry and resume: nothing earlier stays on screen while the read runs. */
     fun load() = read(clearFirst = true)
 
@@ -163,9 +170,10 @@ internal class DexcomReadingModel(
         if (disposed.get()) return
         val current = ++token
         if (clearFirst) { state = null; chart = null }
+        val window = windowMs
         worker.execute {
             val next = try {
-                reader(clock())
+                reader(clock(), window)
             } catch (_: Exception) {
                 DexcomScreenRead(
                     LatestReadingPresentation.NoReading(NoReadingCause.LOG_UNREADABLE, "dexcom_presentation.read_failed"),
