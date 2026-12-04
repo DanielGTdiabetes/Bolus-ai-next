@@ -5,10 +5,12 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -35,6 +37,100 @@ internal class FormKit(private val context: Context) {
     /** A card with its title. */
     fun card(parent: LinearLayout, title: String?, tag: String? = null): LinearLayout =
         views.card(parent, tag).also { box -> title?.let { views.title(box, it) } }
+
+    /**
+     * A card that folds: its header shows [title], what is chosen now ([summary]) and an arrow; tapping it shows or
+     * hides the body, which is returned. The body is always built (only hidden), so every field keeps its tag and
+     * value. [tag] is on the card, `$tag:toggle` on the header and `$tag:body` on the body; [toggled] receives the new
+     * state so the screen keeps it while it repaints.
+     */
+    fun fold(parent: LinearLayout, title: String, summary: String?, tag: String, open: Boolean,
+             toggled: (Boolean) -> Unit): LinearLayout = fold(views.card(parent, tag), title, summary, tag, open, false, toggled)
+
+    /**
+     * One folding row of a [group] card: title, what is chosen now on the right and the arrow on one line, so several
+     * folded inputs take little height. A divider separates it from the row above.
+     */
+    fun foldRow(group: LinearLayout, title: String, summary: String?, tag: String, open: Boolean,
+                toggled: (Boolean) -> Unit): LinearLayout {
+        if (group.isNotEmpty()) views.divider(group)
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            this.tag = tag
+            group.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        return fold(row, title, summary, tag, open, true, toggled)
+    }
+
+    /** A card that groups [foldRow]s. */
+    fun group(parent: LinearLayout, tag: String): LinearLayout = views.card(parent, tag).apply {
+        setPadding(dp(16), dp(4), dp(16), dp(4))
+    }
+
+    private fun fold(card: LinearLayout, title: String, summary: String?, tag: String, open: Boolean, row: Boolean,
+                     toggled: (Boolean) -> Unit): LinearLayout {
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            this.tag = "$tag:toggle"
+            minimumHeight = dp(48)
+            isClickable = true
+            isFocusable = true
+            background = RippleDrawable(ColorStateList.valueOf(color(R.color.accent_surface)), null,
+                shape(R.color.status_background, border = false))
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        // In a row the summary sits on the right of the title; it goes under it with large fonts so nothing is cut.
+        val inline = row && context.resources.configuration.fontScale <= 1.3f
+        val texts = LinearLayout(context).apply {
+            orientation = if (inline) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            header.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        views.title(texts, title, size = if (row) 16f else 17f).apply {
+            if (inline) layoutParams = LinearLayout.LayoutParams(-2, -2)
+        }
+        val summaryView = summary?.let {
+            views.help(texts, it, "$tag:summary").apply {
+                if (inline) {
+                    gravity = Gravity.END
+                    textSize = 14f
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) }
+                }
+            }
+        }
+        val arrow = TextView(context).apply {
+            textSize = 18f
+            setTextColor(color(R.color.accent))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            header.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+        }
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            this.tag = "$tag:body"
+            card.addView(this, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(6)
+                if (row) bottomMargin = dp(6)
+            })
+        }
+        fun show(shown: Boolean) {
+            body.visibility = if (shown) View.VISIBLE else View.GONE
+            // The summary repeats what the open body shows; it is only needed while folded.
+            summaryView?.visibility = if (shown) View.GONE else View.VISIBLE
+            arrow.text = if (shown) "▾" else "▸"
+            header.contentDescription = title + (summary?.let { ", $it" } ?: "")
+            if (Build.VERSION.SDK_INT >= 30) {
+                header.stateDescription = context.getString(if (shown) R.string.fold_open else R.string.fold_closed)
+            }
+        }
+        show(open)
+        header.setOnClickListener {
+            val shown = body.visibility != View.VISIBLE
+            show(shown)
+            toggled(shown)
+        }
+        return body
+    }
 
     /** One alternative of a [choices] group. [tag] and the selected state are on the button. */
     class Option(val label: String, val tag: String, val selected: Boolean, val enabled: Boolean = true, val run: () -> Unit)

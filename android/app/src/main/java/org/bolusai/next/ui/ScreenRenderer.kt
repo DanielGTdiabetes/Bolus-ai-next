@@ -391,14 +391,10 @@ internal class ScreenRenderer(
         // Owner decision 2026-12-03: Bolo shows its calculation without blocked buttons or a blocked banner. The
         // contingency calculators are still not built and say so.
         if (destination != Destination.BOLUS) info(destination.title, R.string.manual_detail)
-        heading(R.string.inputs_title)
+        // Owner request 2026-12-04: glucose, where a meal comes from, the chosen meal and the calculation right under it;
+        // no explanatory text.
         glucose(state, current = reading?.current)
-        link(Destination.SETTINGS)
         heading(R.string.meal_title)
-        if (renderSelection != null) renderSelection.invoke() else {
-            info(R.string.meal_title, R.string.meal_detail)
-            card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
-        }
         // Where a meal comes from, side by side; stacked with large fonts so no label is cut.
         val sources = LinearLayout(context).apply {
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -414,8 +410,13 @@ internal class ScreenRenderer(
                 }
             }
         }
+        // The chosen meal right above the calculation that uses it.
+        if (renderSelection != null) renderSelection.invoke() else {
+            card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
+        }
         // ADR 0024: the calculation of the single engine, only in Bolo.
         if (destination == Destination.BOLUS) renderTestCalculation?.invoke()
+        link(Destination.SETTINGS)
         details(blocking)
     }
 

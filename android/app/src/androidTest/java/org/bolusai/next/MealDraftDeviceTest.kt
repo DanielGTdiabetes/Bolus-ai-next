@@ -166,6 +166,14 @@ class MealDraftDeviceTest {
                     assertEquals(context.getString(R.string.meal_selection_pinned),
                         (view(activity, "selection:status") as TextView).text.toString())
                 }
+                // Owner request 2026-12-04: with a chosen meal the hand-typed carbohydrates and the meal's details are
+                // folded, the meal is what Bolo calculates from and «Calcular bolo» is on screen without scrolling.
+                scenario.onActivity { activity ->
+                    assertEquals(View.GONE, view(activity, "test_calc:card:meal:body").visibility)
+                    assertEquals(View.GONE, view(activity, "selection:details:body").visibility)
+                    assertTrue(view(activity, "test_calc:carbs:meal").isSelected)
+                }
+                awaitOnScreen(scenario, "test_calc:run")
                 scenario.recreate()
                 awaitView(scenario, "selection:carbs", "0")
                 scenario.onActivity { view(it, "selection:edit").performClick() }
@@ -194,6 +202,25 @@ class MealDraftDeviceTest {
                 awaitView(scenario, "selection:block", "meal.draft.not_clinically_validated")
             }
         } finally { context.deleteDatabase(name) }
+    }
+
+    private fun awaitOnScreen(scenario: ActivityScenario<MainActivity>, tag: String) {
+        val until = android.os.SystemClock.uptimeMillis() + 8_000
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            var shown = false
+            scenario.onActivity { activity ->
+                val target = viewOrNull(activity, tag)
+                val scroll = activity.findViewById<View>(R.id.screen_scroll)
+                val bounds = android.graphics.Rect()
+                val viewport = android.graphics.Rect()
+                scroll.getGlobalVisibleRect(viewport)
+                shown = target != null && target.isShown && target.getGlobalVisibleRect(bounds) &&
+                    bounds.height() == target.height && viewport.contains(bounds)
+            }
+            if (shown) return
+            android.os.SystemClock.sleep(25)
+        }
+        fail("$tag is not fully on screen")
     }
 
     @Test fun removingCurrentAndObsoleteSelectionSurvivesRelaunchAndAllowsExplicitReselection() {
@@ -522,7 +549,9 @@ class MealDraftDeviceTest {
                                 shell.layout(0, 0, width, height)
                                 assertTrue(shell.findViewById<View>(R.id.screen_scroll).height > 0)
                                 assertTrue(shell.findViewById<View>(R.id.bottom_navigation).bottom <= height)
-                                descendants(shell).filterIsInstance<TextView>().filter { it.isVisible }.forEach {
+                                descendants(shell).filterIsInstance<TextView>()
+                                    // A text inside a folded section (Bolo, ADR 0041) is not on screen and has no size.
+                                    .filter { view -> generateSequence(view) { it.parent as? View }.all { it.isVisible } }.forEach {
                                     assertTrue("No width: ${it.tag}", it.width > 0)
                                     assertTrue("Clipped text: ${it.tag}", it.layout.height <=
                                         it.height - it.compoundPaddingTop - it.compoundPaddingBottom)

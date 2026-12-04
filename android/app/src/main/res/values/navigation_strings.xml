@@ -50,9 +50,7 @@
     <string name="history_pending">Historial local pendiente</string>
     <string name="history_detail">Todavía no se guardan ni se consultan bolos, comidas o tratamientos en Next. La actividad de Legacy no se ha importado.</string>
     <string name="view_all">Ver todo</string>
-    <string name="inputs_title">Entradas del cálculo</string>
     <string name="meal_title">¿Qué vas a comer?</string>
-    <string name="meal_detail">Sin comida introducida. La entrada manual y la revisión de importaciones aún no están disponibles.</string>
     <string name="macros_absent">Carbohidratos · sin dato\nGrasas · sin dato\nProteínas · sin dato\nFibra · sin dato\nFecha / hora · sin dato</string>
     <string name="manual_detail">El cálculo manual de contingencia aún no está disponible en Next.</string>
     <string name="alerts_title">Avisos y alertas</string>
