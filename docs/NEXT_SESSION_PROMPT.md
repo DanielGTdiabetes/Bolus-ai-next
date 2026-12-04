@@ -292,6 +292,31 @@ decida lo del §14 del informe (modelo aceptado, ajustes uno a uno, curva de
 absorción, regla de COB, registro de comidas con hora, incertidumbre, cuándo no
 se dibuja). No portar literales de esa auditoría por semejanza.
 
+REVISIÓN CRÍTICA DEL PRONÓSTICO (LF-015) — 2026-12-03
+Solo lectura, Legacy `e48c4ab8` (main sin cambios desde la auditoría):
+docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md. Explica con números
+dónde la curva de bolus_ai engaña (bolo exacto que predice hipo según la curva
+de insulina, bolo dividido contado dos o tres veces desde la nota, amortiguación
+«anti-pánico» por comidas ya terminadas, multiplicador de sensibilidad doble,
+hidratos inventados, recorte a 20/600, glucosa antigua) y termina en una hoja de
+11 decisiones con la recomendación del agente (núcleo solo, sin parches; curva
+de hidratos elegida midiendo). Casos sintéticos reproducibles con
+`scripts/legacy-vectors/forecast_review_cases.py`.
+MEDICIÓN REAL (autorizada el 2026-12-03, §7 de la revisión): 19 días, solo
+agregados calculados dentro de la base del NAS (`scripts/shadow/forecast_backtest.sql`).
+Ni el pronóstico de Legacy ni el «núcleo» (glucosa − insulina + hidratos)
+superan a «la glucosa se queda igual» en ningún horizonte (2 h: 43 y 41 frente
+a 23 mg/dL de error medio); con comidas anuncian hipos que no ocurren. Por eso
+la recomendación cambió: NO dibujar una línea de fórmula. Plan desde cero en
+docs/FORECAST_CHART_PLAN.md: fase 1 carril de IOB/COB futuros y marcas de
+eventos (sin decisiones clínicas nuevas), fase 2 banco de medida en Next, fase 3
+banda con percentiles del cambio real del propietario, fase 4 fórmulas solo como
+candidatas. Pendiente del propietario: las 8 decisiones del §5 del plan. NO hay
+motor de pronóstico en Next.
+Lectura del NAS por Portainer: exec en `bolus_db` SIN terminal (`Tty:false`),
+`psql -X -A -t -P pager=off ... </dev/null` y `PGOPTIONS` de solo lectura; con
+terminal se queda colgado en el paginador (pasó dos veces).
+
 ENTREGA 2026-11-28 — TECHO DE IOB Y AVISO DE APILAMIENTO (ADR 0033)
 Legacy `bcac891`, pasos 4b y 4c de `_calculate_core`, en el motor
 `0.7.0-candidate`, conjunto v4, códec v5, con 28 vectores

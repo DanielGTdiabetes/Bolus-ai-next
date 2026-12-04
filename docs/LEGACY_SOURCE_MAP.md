@@ -492,6 +492,24 @@ con datos sintéticos para capturar vectores.
 | `frontend/src/components/bolus/ResultView.jsx` | bloque «Pronóstico Metabólico» | Qué ve el usuario antes de confirmar el bolo. |
 | `frontend/src/pages/NotificationsPage.jsx`; `frontend/src/components/layout/Header.jsx` | lectura de `forecast_warning` | La alerta de pronóstico se lee, pero ningún código la activa en este SHA. |
 
+Filas añadidas por la
+[revisión crítica del 2026-12-03](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md),
+con `main` resuelto de nuevo en el mismo SHA:
+
+| Ruta exacta | Símbolo / contrato | Afirmación sustentada |
+|---|---|---|
+| `backend/app/api/forecast.py` | `split_note_regex` en `get_current_forecast` y en `simulate_forecast`; parámetro `future_insulin_u` | La segunda parte de un bolo dividido se añade desde el texto de la nota, sin caducidad ni comprobación, y otra vez desde `future_insulin_u`; la línea de comparación solo quita la última. |
+| `frontend/src/hooks/useBolusCalculator.js` | `treatment.notes += " (Split: … now + … delayed …m)"` | La app escribe la nota que el pronóstico interpreta como segundo bolo. |
+| `frontend/src/pages/HomePage.jsx` | `DualBolusPanel.handleAdminister`; envío de `future_insulin_u` | La parte 2 se guarda como tratamiento nuevo («Bolo Dividido (Parte 2)») y, mientras el plan está activo, Inicio la envía además como insulina futura. |
+| `backend/app/services/iob.py` | lectura de `notes` solo para «basal» y «lenta» | El IOB mostrado no cuenta la dosis que el pronóstico saca de la nota. |
+| `frontend/src/pages/ForecastPage.jsx` | `loadForecast`, rama `bgData.sgv` | La pantalla Predicción envía como `start_bg` una lectura aunque no sea válida para dosis. |
+| `backend/app/bot/tools.py` | `simulate_whatif`, `ForecastEvents(boluses=[])` | `/whatif` simula sin ningún bolo anterior. |
+| `backend/app/services/math/curves.py` | `CarbCurves.hovorka_shape`, `get_profile_params` | Curva de absorción sin final: fracción absorbida por perfil y ajuste (tabla del §3.2 de la revisión). |
+
+Los casos sintéticos de la revisión salen de
+`scripts/legacy-vectors/forecast_review_cases.py` (solo funciones puras del
+motor; no se ejecutó ninguna ruta).
+
 Tests presentes y no ejecutados: `backend/tests/test_forecast_anti_panic.py`,
 `test_forecast_anti_panic_pr2.py`, `test_forecast_ml.py`,
 `test_forecast_ml_fallback.py`, `test_forecast_onset.py`,
