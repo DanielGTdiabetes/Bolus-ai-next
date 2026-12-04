@@ -216,6 +216,36 @@ class BasalDeviceTest {
         assertTrue(asked.isNotEmpty())
     }
 
+    /** The reading and the 24 h chart are re-read while Basal stays open, never while a field of its form is typed in. */
+    @Test fun basalRefreshesTheReadingUnlessAFieldIsBeingTypedIn() {
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        MainActivity.dexcomChartReader = { now ->
+            asked.incrementAndGet()
+            GlucoseChartPresentation.Series(now - PresentGlucoseChart.BASAL_WINDOW_MS, now,
+                listOf(GlucoseChartPoint(now - 300_000L, 120)), emptyList(), 0)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            await(scenario, "first read") { asked.get() > 0 }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            val before = asked.get()
+            var started = false
+            scenario.onActivity { started = it.refreshDexcomIfShown() }
+            assertTrue(started)
+            await(scenario, "re-read") { asked.get() > before }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(view(activity, "basal:form:units")).requestFocus())
+                // A tick while typing starts nothing, so no repaint takes the keyboard away.
+                assertEquals(false, activity.refreshDexcomIfShown())
+            }
+            type(scenario, "basal:form:units", "12")
+            scenario.onActivity { activity ->
+                assertEquals("12", (view(activity, "basal:form:units") as EditText).text.toString())
+            }
+        }
+    }
+
     @Test fun withoutAnInjectedLogBasalIsUnknownNotEmpty() {
         MainActivity.basalLogFactory = null
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

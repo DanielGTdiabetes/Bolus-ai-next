@@ -176,15 +176,27 @@ class MainActivity : ComponentActivity() {
     private lateinit var dexcomReading: DexcomReadingModel
     private val dexcomRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
     /**
-     * While Inicio stays open the reading is re-read, so a new one appears and an old one stops being shown as
-     * current. Bolo is not re-rendered under the form: its calculation checks the freshness at its own instant.
+     * While Inicio or Basal stays open the reading is re-read, so a new one appears and an old one stops being shown
+     * as current. Bolo is not re-rendered under the form: its calculation checks the freshness at its own instant.
+     * Basal (ADR 0046) skips a tick while a field of its form has the focus, so a repaint never takes the keyboard away;
+     * the next tick catches up.
      */
     private val dexcomRefresh = object : Runnable {
         override fun run() {
-            if (navigation.current == Destination.HOME) dexcomReading.refresh()
+            refreshDexcomIfShown()
             dexcomRefreshHandler.postDelayed(this, DexcomReadingModel.REFRESH_INTERVAL_MS)
         }
     }
+
+    /** One tick of [dexcomRefresh]; returns whether a re-read was started. Internal for the device test of ADR 0046. */
+    internal fun refreshDexcomIfShown(): Boolean {
+        val refreshes = navigation.current == Destination.HOME ||
+            (navigation.current == Destination.BASAL && !typingInForm())
+        if (refreshes) dexcomReading.refresh()
+        return refreshes
+    }
+
+    private fun typingInForm(): Boolean = currentFocus is android.widget.EditText
     private lateinit var testCalculation: TestCalculationModel
     private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
@@ -259,7 +271,12 @@ class MainActivity : ComponentActivity() {
                 return DexcomReadingModel(reader, clock) as T
             }
         })[DexcomReadingModel::class.java]
-        dexcomReading.changed = { if (showsDexcomReading(navigation.current)) { rememberScroll(); render() } }
+        // A reading that lands while a Basal field is being typed in waits for the next tick (ADR 0046).
+        dexcomReading.changed = {
+            if (showsDexcomReading(navigation.current) && !(navigation.current == Destination.BASAL && typingInForm())) {
+                rememberScroll(); render()
+            }
+        }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]

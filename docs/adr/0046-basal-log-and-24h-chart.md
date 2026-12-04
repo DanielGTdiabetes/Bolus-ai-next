@@ -119,7 +119,10 @@ envía a Dexcom como `LONG_ACTING` (LF-031).
    Legacy). Mismas exclusiones, huecos y causas; etiquetas cada 3 h en punto
    (`MAX_TIME_TICKS = 8`, constante técnica). El registro Dexcom es append-only
    y no poda (ADR 0020), así que conserva las 24 h. Sin marcas de dosis o
-   comidas, como la gráfica de Legacy.
+   comidas, como la gráfica de Legacy. Mientras Basal sigue abierta, la lectura
+   y la gráfica se releen con el mismo intervalo que Inicio, salvo cuando un
+   campo del formulario tiene el foco: ese ciclo se salta para no quitar el
+   teclado y el siguiente lo recupera.
 7. **Lo que no se copia**: ni las líneas de 70 y 160 mg/dL ni la «basal
    estimada» en U/h. Son literales de Legacy sin procedencia clínica; el perfil
    de Next solo tiene un objetivo único, no un rango. Se muestra la última
@@ -164,7 +167,7 @@ Hasta su respuesta: sin líneas y sin U/h.
 - Dispositivo: `SqliteBasalLogDeviceTest` (reapertura, reintento, corrección,
   disparadores, hora futura, fichero ajeno, versión posterior, fila corrupta,
   barrera) y `BasalDeviceTest` (anotar, corregir, anular con confirmación,
-  gráfica de 24 h entre formulario e historial, registro desconocido en
+  gráfica de 24 h entre formulario e historial, relectura salvo al escribir, registro desconocido en
   instrumentación). Añadidas a `-e class` de `scripts/verify.ps1`.
 - Migraciones: es la primera versión del fichero; se prueban la creación, el
   rechazo de un fichero ajeno y el de una versión posterior.
