@@ -103,7 +103,8 @@ cambia: los valores usan `profile_limits`, que es genérica.
 - Con la comida seleccionada: los tres salen de la misma revisión que los
   hidratos, con las mismas condiciones; un campo sin dato es desconocido.
 - Estrategia Warsaw: «automática» (valor por defecto de la petición en
-  Legacy, `strategy = "auto"`) o «normal», visible y cambiable.
+  Legacy, `strategy = "auto"`) o «normal», visible y cambiable. Desde el
+  ADR 0048 se elige en Ajustes → Cálculo y Bolo ya no la muestra.
 - El bloque de límites muestra las cinco reglas de la versión usada y marca
   las desactivadas.
 - La huella de entradas (códec v3) cubre nutrientes, reglas y estrategia.
@@ -117,7 +118,9 @@ cambia: los valores usan `profile_limits`, que es genérica.
 - Los sobreescritos por petición de Legacy (`warsaw_safety_factor`, etc.) no
   existen: las reglas se cambian en el perfil.
 - La estrategia tiene un valor inicial tomado de Legacy; es una opción de la
-  petición, no un parámetro clínico del perfil.
+  petición, no un parámetro clínico del perfil. **Sustituido por el ADR 0048**
+  (2026-12-04): la estrategia es un ajuste del perfil (esquema de contenido 7),
+  se elige en Ajustes → Cálculo sin valor inicial y Bolo ya no la muestra.
 - iOS sin verificar.
 
 ## Pruebas

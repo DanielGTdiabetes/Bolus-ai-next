@@ -607,3 +607,14 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`, `calculateLateDose`, `BasalAdviceSection`, `BasalImpactSection`, `BasalTimelineSection` | formulario con fecha y hora de ahora; resto de la pantalla fuera de alcance (clínica sin aprobar) |
 | `backend/tests/test_basal.py`, `test_basal_entry.py` | `log_dose`, alias, validación, latest vacío, historial | contrato de alta y lectura |
 | `backend/app/bot/tools.py`, `bot/proactive.py`, `api/integrations.py::_dexcom_event_from_basal` | registro por el bot, recordatorio, evento `LONG_ACTING` a Dexcom | usos remotos pendientes (LF-026, LF-031) |
+
+## 17. Fuentes de la estrategia Warsaw — lote 2026-12-04
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0048](adr/0048-warsaw-strategy-in-settings.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/models/bolus_v2.py` | `BolusRequestV2.strategy: Literal["auto", "normal"] = "auto"` | la estrategia es un campo de la petición con `auto` por omisión, no un ajuste |
+| `backend/app/services/bolus_engine.py` | `_calculate_core`: `total_kcal >= warsaw_trigger and inp.strategy != "normal"` | `normal` nunca usa el factor dual |
+| `frontend/src/lib/onlineBolusPayload.js`; `backend/app/bot/service.py`, `bot/tools.py`, `bot/bolus_snapshot.py`, `api/vision.py`, `services/bolus_split.py` | construcción de la petición y de `BolusRequestV2(...)` | ningún cliente envía `strategy`: bolus_ai calcula siempre en `auto` |

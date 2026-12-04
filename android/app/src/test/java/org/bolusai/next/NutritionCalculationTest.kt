@@ -29,6 +29,7 @@ import org.bolusai.profile.ProfileValue
 import org.bolusai.profile.ProfileVersion
 import org.bolusai.profile.Setting
 import org.bolusai.profile.TimeZoneRules
+import org.bolusai.profile.WarsawStrategyCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -45,7 +46,8 @@ class NutritionCalculationTest {
 
     private fun profile(rules: Map<ProfileLimit, String>? = mapOf(ProfileLimit.FIBER_FACTOR to "0.5",
         ProfileLimit.FIBER_THRESHOLD to "5", ProfileLimit.WARSAW_FACTOR_SIMPLE to "0.1",
-        ProfileLimit.WARSAW_FACTOR_DUAL to "0.2", ProfileLimit.WARSAW_TRIGGER to "300")): ProfileGateState {
+        ProfileLimit.WARSAW_FACTOR_DUAL to "0.2", ProfileLimit.WARSAW_TRIGGER to "300"),
+                        strategy: Setting<WarsawStrategyCode>? = Setting.Declared(WarsawStrategyCode.AUTO)): ProfileGateState {
         var content = ProfileContent(2, Setting.Declared(GlucoseUnit.MG_DL), Setting.Declared(ProfileTimeZone("Europe/Madrid")),
             listOf(ParameterSchedule.allDay(ProfileParameter.CARB_RATIO, entered("10")),
                 ParameterSchedule.allDay(ProfileParameter.INSULIN_SENSITIVITY, entered("40")),
@@ -55,6 +57,8 @@ class NutritionCalculationTest {
         rules?.forEach { (limit, value) -> content = content.withLimit(limit, entered(value)) }
         // ADR 0033: the IOB ceiling and the bolus interval declared as 0, switched off.
         content = content.withLimit(ProfileLimit.MAX_IOB, entered("0")).withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, entered("0"))
+        // ADR 0048: the Warsaw strategy is declared in the profile (content schema 7); null keeps an earlier schema.
+        strategy?.let { content = content.withWarsawStrategy(Setting.Declared(WarsawStrategyCode.AUTO)).withWarsawStrategy(it) }
         val version = ProfileVersion(1, content, ProfileCodec.sha256(content), ProfileOrigin.MANUAL, null, 1L, "test/synthetic")
         val events = listOf(ConfirmationEvent(1, OperationId("00000000-0000-4000-8000-000000000001"),
             ConfirmationEventKind.CONFIRM, ConfirmationContract.CURRENT, 1, version.contentSha256, null, 0, 2L, "test/synthetic"))
@@ -92,8 +96,32 @@ class NutritionCalculationTest {
         val dual = calculate(form.copy(fat = "20", protein = "30"))
         assertEquals(0.6, (dual.step(CandidateStep.EXTENDED) as StepOutcome.Computed).units, 1e-9)
         assertEquals(8.6, (dual.total as StepOutcome.Computed).units, 1e-9)
-        assertEquals(8.3, total(form.copy(fat = "20", protein = "30", warsawStrategy = WarsawStrategy.NORMAL)), 1e-9)
+        assertEquals(8.3, total(form.copy(fat = "20", protein = "30"),
+            profile(strategy = Setting.Declared(WarsawStrategyCode.NORMAL))), 1e-9)
         assertFalse(dual.usableForTreatment)
+    }
+
+    /**
+     * ADR 0048: the strategy comes only from the profile. A version saved before schema 7, or one where it is not
+     * chosen, blocks only a meal whose fat and protein need it; it is never read as `auto`.
+     */
+    @Test fun theStrategyComesFromTheProfileAndAnUnknownOneBlocksOnlyWhatNeedsIt() {
+        val old = profile(strategy = null)
+        val notChosen = profile(strategy = Setting.NotConfigured)
+        assertEquals(listOf("profile.warsaw_strategy.not_in_schema"), mealCauses(form.copy(fat = "20", protein = "30"), old))
+        assertEquals(listOf("profile.warsaw_strategy.not_configured"),
+            mealCauses(form.copy(fat = "10", protein = "20"), notChosen))
+        assertEquals(Input.Unavailable("profile.warsaw_strategy.not_in_schema"), TestCalculation.warsawStrategy(old))
+        assertEquals(Input.Provided(WarsawStrategy.NORMAL),
+            TestCalculation.warsawStrategy(profile(strategy = Setting.Declared(WarsawStrategyCode.NORMAL))))
+        assertEquals(Input.Unavailable("profile.read.pending"), TestCalculation.warsawStrategy(null))
+        // Without fat and protein, or at 50 kcal or less, the meal does not need it.
+        for (state in listOf(old, notChosen)) {
+            assertEquals(8.0, total(form, state), 1e-9)
+            assertEquals(8.0, total(form.copy(protein = "12.5"), state), 1e-9)
+        }
+        assertEquals("Elige la estrategia Warsaw en Ajustes → Cálculo (profile.warsaw_strategy.not_configured)",
+            TestCalculationText.cause("profile.warsaw_strategy.not_configured"))
     }
 
     /** ADR 0039, as Legacy: an amount left blank in the manual form is none; an invalid one still blocks. */
@@ -156,7 +184,7 @@ class NutritionCalculationTest {
     @Test fun nutrientsRulesAndStrategyEnterTheFingerprint() {
         val base = calculate(form.copy(fiber = "12", fat = "20", protein = "30")).inputFingerprintSha256
         listOf(calculate(form.copy(fiber = "11", fat = "20", protein = "30")),
-            calculate(form.copy(fiber = "12", fat = "20", protein = "30", warsawStrategy = WarsawStrategy.NORMAL)),
+            calculate(form.copy(fiber = "12", fat = "20", protein = "30"), profile(strategy = Setting.Declared(WarsawStrategyCode.NORMAL))),
             calculate(form.copy(fiber = "12", fat = "20", protein = "30"), profile(mapOf(ProfileLimit.FIBER_FACTOR to "0.4",
                 ProfileLimit.FIBER_THRESHOLD to "5", ProfileLimit.WARSAW_FACTOR_SIMPLE to "0.1",
                 ProfileLimit.WARSAW_FACTOR_DUAL to "0.2", ProfileLimit.WARSAW_TRIGGER to "300"))),

@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * ADR 0034, «Copias antiguas de los ajustes», on SQLite schema v5: a save keeps only the new settings and their use,
+ * ADR 0034, «Copias antiguas de los ajustes», on SQLite schema v5 and later: a save keeps only the new settings and their use,
  * the migration from every earlier schema removes the old copies once, the triggers refuse any other deletion, and a
  * failure while removing rolls the whole save or migration back. Synthetic, isolated database files only; the app's
  * clinical-profile.db is never opened.
@@ -122,6 +122,8 @@ class ClinicalProfileRetentionDeviceTest {
         ClinicalProfileSchema.SCHEMA_V2 to ClinicalProfileSchema.V2,
         ClinicalProfileSchema.SCHEMA_V3 to ClinicalProfileSchema.V3,
         ClinicalProfileSchema.SCHEMA_V4 to ClinicalProfileSchema.V4,
+        // ADR 0048: a v5 file starts with its retention mark, as every v5 build created it.
+        ClinicalProfileSchema.SCHEMA_V5 + ClinicalProfileSchema.INITIAL_RETENTION to ClinicalProfileSchema.V5,
     )
 
     @Test fun migrationFromEverySupportedVersionKeepsOnlyTheLatestVersionAndItsEvents() {
@@ -151,8 +153,8 @@ class ClinicalProfileRetentionDeviceTest {
                     // The next event continues after every number the file ever used.
                     if (withEvents) assertEquals(7L, profiles(repository).revoked().seq)
                 }
-                assertEquals(ClinicalProfileSchema.V5, userVersion(name))
-                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V5) }
+                assertEquals(ClinicalProfileSchema.V6, userVersion(name))
+                raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V6) }
                 // The kept rows are byte-for-byte the ones the older release wrote.
                 val keptRows = before.filter { it.startsWith("profile_versions:1:3|") || it.startsWith("profile_segments:1:3|") }
                 assertEquals(keptRows, rows(name).filter { it.startsWith("profile_versions:") || it.startsWith("profile_segments:") })
@@ -174,7 +176,7 @@ class ClinicalProfileRetentionDeviceTest {
                 SqliteClinicalProfileRepository(context, name).use { repository ->
                     assertEquals(listOf(2L), (repository.record().history as ProfileHistory.Loaded).versions.map { it.version })
                 }
-                assertEquals(ClinicalProfileSchema.V5, userVersion(name))
+                assertEquals(ClinicalProfileSchema.V6, userVersion(name))
             }
         }
     }
@@ -286,7 +288,7 @@ class ClinicalProfileRetentionDeviceTest {
                 .forEach { sql -> assertThrows(sql, android.database.SQLException::class.java) { db.execSQL(sql) } }
             db.execSQL("DROP TRIGGER profile_retention_forward_only")
             db.execSQL("UPDATE profile_retention SET oldest_kept_version = 2, events_pruned_through = 1")
-            db.execSQL(ClinicalProfileSchema.SCHEMA_V5.single { it.startsWith("CREATE TRIGGER profile_retention_forward_only ") })
+            db.execSQL(ClinicalProfileSchema.SCHEMA_V6.single { it.startsWith("CREATE TRIGGER profile_retention_forward_only ") })
         }
         assertEquals(before, rows(name))
     }

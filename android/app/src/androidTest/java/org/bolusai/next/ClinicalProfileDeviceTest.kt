@@ -310,6 +310,42 @@ class ClinicalProfileDeviceTest {
         assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.MAX_BOLUS))
     }
 
+    @Test fun warsawStrategyIsChosenInAjustesWithoutDefaultAndOlderVersionsStayUnknown() {
+        // ADR 0048: a version saved before content schema 7 has no strategy; nothing is preselected.
+        val limited = content().withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.5")))
+        seed(ProfileWrite(0, limited, ProfileOrigin.MANUAL, null))
+        launch().use { scenario ->
+            openProfile(scenario)
+            gate(scenario, R.string.profile_form_not_in_use)
+            scenario.onActivity {
+                assertNotNull(viewOrNull(it, "profile:warsaw_strategy:not_in_schema"))
+                assertTrue((view(it, "profile:warsaw_strategy:none") as android.widget.RadioButton).isChecked)
+                assertFalse((view(it, "profile:warsaw_strategy:auto") as android.widget.RadioButton).isChecked)
+                assertFalse((view(it, "profile:warsaw_strategy:normal") as android.widget.RadioButton).isChecked)
+                view(it, "profile:warsaw_strategy:normal").performClick()
+            }
+            scenario.recreate()
+            awaitView(scenario, "profile:warsaw_strategy:normal")
+            scenario.onActivity {
+                assertTrue((view(it, "profile:warsaw_strategy:normal") as android.widget.RadioButton).isChecked)
+                assertTrue(view(it, "profile:save").isEnabled)
+            }
+            click(scenario, "profile:save")
+            gate(scenario, R.string.profile_form_in_use)
+            scenario.onActivity {
+                assertTrue((view(it, "profile:warsaw_strategy:normal") as android.widget.RadioButton).isChecked)
+                assertNull(viewOrNull(it, "profile:warsaw_strategy:not_in_schema"))
+            }
+        }
+        val v2 = stored().single()
+        assertEquals(7, v2.content.schemaVersion)
+        assertEquals(Setting.Declared(WarsawStrategyCode.NORMAL), v2.content.warsawStrategy)
+        // Earlier values are carried, nothing else is filled in.
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
+        assertEquals(Setting.NotConfigured, v2.content.insulinCurve)
+        assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.WARSAW_TRIGGER))
+    }
+
     @Test fun unitChangeIsSavedAloneAndOlderValuesKeepTheirOriginalUnit() {
         val (v1) = seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
@@ -520,7 +556,7 @@ class ClinicalProfileDeviceTest {
             android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { db ->
             db.execSQL("DROP TRIGGER profile_segments_immutable_update")
             db.execSQL("UPDATE profile_segments SET value = '9' WHERE version = 2 AND parameter = 'carb_ratio'")
-            db.execSQL(org.bolusai.next.profile.ClinicalProfileSchema.SCHEMA_V5.single {
+            db.execSQL(org.bolusai.next.profile.ClinicalProfileSchema.SCHEMA_V6.single {
                 it.startsWith("CREATE TRIGGER profile_segments_immutable_update ")
             })
         }

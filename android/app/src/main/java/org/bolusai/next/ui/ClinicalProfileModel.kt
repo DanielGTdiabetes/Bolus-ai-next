@@ -228,6 +228,16 @@ internal class ClinicalProfileModel(
         changed?.invoke()
     }
 
+    /** Declares the Warsaw strategy (ADR 0048). Choosing "not chosen" on a version without one changes nothing. */
+    fun setWarsawStrategy(strategy: Setting<WarsawStrategyCode>) {
+        val current = editor ?: return
+        if (busy || current.content.warsawStrategy == strategy) return
+        editor = current.withWarsawStrategy(strategy)
+        failure = null
+        editFailure = null
+        changed?.invoke()
+    }
+
     /** Structural edits need a settled schedule: not locked, no pending invalid text, nothing saving. */
     fun canEditStructure(parameter: ProfileParameter): Boolean {
         val current = editor ?: return false

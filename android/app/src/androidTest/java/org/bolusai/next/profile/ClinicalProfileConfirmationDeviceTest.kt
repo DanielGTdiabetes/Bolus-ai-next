@@ -128,12 +128,12 @@ class ClinicalProfileConfirmationDeviceTest {
             v1File(migrated)
             SqliteClinicalProfileRepository(context, migrated).use { assertEquals(VersionlessEmpty, it.readRecord().shape()) }
             assertEquals(schema(created), schema(migrated))
-            assertEquals(ClinicalProfileSchema.V5, userVersion(created))
-            assertEquals(ClinicalProfileSchema.V5, userVersion(migrated))
-            listOf(created, migrated).forEach { name -> raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V5) } }
+            assertEquals(ClinicalProfileSchema.V6, userVersion(created))
+            assertEquals(ClinicalProfileSchema.V6, userVersion(migrated))
+            listOf(created, migrated).forEach { name -> raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V6) } }
             // The stored definitions are byte-for-byte the frozen v5 text, and both start with the same mark.
             val sql = schema(created).map { it.substringAfterLast("|") }
-            ClinicalProfileSchema.SCHEMA_V5.forEach { assertTrue(it, it in sql) }
+            ClinicalProfileSchema.SCHEMA_V6.forEach { assertTrue(it, it in sql) }
             assertEquals(rows(created), rows(migrated))
             assertEquals(listOf("profile_retention:1:1|1:1|1:0"), rows(created))
         }
@@ -158,7 +158,7 @@ class ClinicalProfileConfirmationDeviceTest {
         // The rows of the kept version are byte-for-byte the ones written before the migration.
         assertEquals((before.filter { it.startsWith("profile_versions:1:5|") || it.startsWith("profile_segments:1:5|") } +
             "profile_retention:1:1|1:5|1:0").sorted(), rows(name).sorted())
-        assertEquals(ClinicalProfileSchema.V5, userVersion(name))
+        assertEquals(ClinicalProfileSchema.V6, userVersion(name))
         // Fingerprints are unchanged: re-deriving them from the stored content gives the stored values.
         versions.forEach { assertEquals(ProfileCodec.sha256(it.content), it.contentSha256) }
     }
@@ -171,7 +171,7 @@ class ClinicalProfileConfirmationDeviceTest {
             SqliteClinicalProfileRepository(context, name).use {
                 assertEquals(ProfileRead.Loaded(listOf(versions.last())), it.readVersions())
             }
-            assertEquals(ClinicalProfileSchema.V5, userVersion(name))
+            assertEquals(ClinicalProfileSchema.V6, userVersion(name))
             // The copy taken before the migration still holds every version.
             assertEquals(ProfileRead.Loaded(versions), FrozenV1ProfileReader.read(path(copy).path))
             assertEquals(1, userVersion(copy))
@@ -290,7 +290,8 @@ class ClinicalProfileConfirmationDeviceTest {
         }
         altered { it.execSQL("DROP TRIGGER profile_versions_delete_removed_only") }
         altered { it.execSQL(ClinicalProfileSchema.SCHEMA_V4.single { s -> s.startsWith("CREATE TRIGGER profile_versions_immutable_delete ") }) }
-        altered { it.version = ClinicalProfileSchema.V5 + 1 }
+        altered { it.version = ClinicalProfileSchema.V6 + 1 }
+        altered { it.version = 5 }
         altered { it.version = 4 }
         altered { it.version = 3 }
         altered { it.version = 2 }
@@ -510,7 +511,7 @@ class ClinicalProfileConfirmationDeviceTest {
                 profiles.confirmRequest(profiles.evaluated(), AndroidOperationIds.next()).also { profiles.recorded(it) }
             }
             raw(name) { db ->
-                db.withoutTriggers(ClinicalProfileSchema.SCHEMA_V5, "profile_confirmation_immutable_update",
+                db.withoutTriggers(ClinicalProfileSchema.SCHEMA_V6, "profile_confirmation_immutable_update",
                     "profile_confirmation_delete_removed_only", change = change)
             }
             val before = rows(name)

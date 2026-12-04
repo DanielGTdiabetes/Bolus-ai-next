@@ -19,7 +19,6 @@ import org.bolusai.engine.candidate.ProfileSnapshot
 import org.bolusai.engine.candidate.Quantity
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.Warnings
-import org.bolusai.engine.candidate.WarsawStrategy
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
@@ -281,6 +280,8 @@ internal object TestCalculationText {
         code.startsWith("exercise.") -> "Faltan los minutos o la intensidad del ejercicio"
         code == "profile.missing" -> "Faltan los ajustes de cálculo (Ajustes → Cálculo)"
         code == "profile.unconfirmed" -> "Los ajustes de cálculo están sin guardar para su uso"
+        code.startsWith("profile.warsaw_strategy.") ->
+            "Elige la estrategia Warsaw en Ajustes → Cálculo ($code)"
         code.startsWith("profile.") || code.startsWith("segment.") || code.startsWith("round_step.") ->
             "Falta o no vale un valor de Ajustes → Cálculo ($code)"
         else -> code
@@ -371,14 +372,6 @@ internal class TestCalculationScreen(
                 model.form.copy(protein = it)
             }
         }
-        kit.views.help(meal, "Grasa y proteína (Warsaw)")
-        kit.choices(meal, listOf(
-            option("Automática", "test_calc:warsaw:auto", form.warsawStrategy == WarsawStrategy.AUTO) {
-                model.form.copy(warsawStrategy = WarsawStrategy.AUTO)
-            },
-            option("Factor simple", "test_calc:warsaw:normal", form.warsawStrategy == WarsawStrategy.NORMAL) {
-                model.form.copy(warsawStrategy = WarsawStrategy.NORMAL)
-            }))
 
         val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form), BolusLayout.GLUCOSE,
             BolusLayout.glucoseOpen(form))

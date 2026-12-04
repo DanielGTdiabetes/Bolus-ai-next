@@ -57,7 +57,7 @@ class SqliteClinicalProfileRepositoryDeviceTest {
         triggers.forEach { execSQL("DROP TRIGGER $it") }
         change(this)
         triggers.forEach { trigger ->
-            execSQL(ClinicalProfileSchema.SCHEMA_V5.single { it.startsWith("CREATE TRIGGER $trigger ") })
+            execSQL(ClinicalProfileSchema.SCHEMA_V6.single { it.startsWith("CREATE TRIGGER $trigger ") })
         }
     }
 

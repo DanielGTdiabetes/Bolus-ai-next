@@ -237,7 +237,7 @@ public object ShadowReplay {
                 measurementTimeVerified = false, sourceReference = "legacy_trace")),
             iob = Input.Provided(IobValue.replayed(iobUnits, calculation.reference)),
             nutrition = MealNutrition(Input.Provided(fiber!!), Input.Provided(fat!!), Input.Provided(protein!!)),
-            warsawStrategy = strategy,
+            warsawStrategy = Input.Provided(strategy),
             exercise = Input.Provided(exercise),
         ))
 

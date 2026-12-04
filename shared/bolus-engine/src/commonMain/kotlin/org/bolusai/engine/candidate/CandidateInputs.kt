@@ -95,7 +95,10 @@ public data class MealNutrition(
     }
 }
 
-/** Legacy `BolusRequestV2.strategy`: `auto` lets the Warsaw trigger select the dual factor, `normal` never does. */
+/**
+ * Legacy `BolusRequestV2.strategy`: `auto` lets the Warsaw trigger select the dual factor, `normal` never does. In Next
+ * it is declared in the profile version used (content schema 7, ADR 0048); the engine never assumes one.
+ */
 public enum class WarsawStrategy(public val code: String) {
     AUTO("auto"),
     NORMAL("normal"),
@@ -270,7 +273,11 @@ public data class CandidateRequest(
     public val glucose: Input<GlucoseValue>,
     public val iob: Input<IobValue>,
     public val nutrition: MealNutrition = MealNutrition.UNKNOWN,
-    public val warsawStrategy: WarsawStrategy = WarsawStrategy.AUTO,
+    /**
+     * Warsaw strategy of the profile version used (ADR 0048). Unavailable blocks only a meal whose fat and protein reach
+     * the Warsaw rule with a factor that is not 0; nothing else reads it.
+     */
+    public val warsawStrategy: Input<WarsawStrategy>,
     public val exercise: Input<ExercisePlan> = Input.Provided(ExercisePlan.NotPlanned),
     /** Only read by the stacking warning (ADR 0033); it never changes a dose. */
     public val lastBolus: Input<LastBolus> = Input.Unavailable("last_bolus.unknown"),

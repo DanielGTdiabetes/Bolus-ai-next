@@ -253,9 +253,11 @@ public object CandidateEngine {
                     if (kcal > CandidateRuleSet.LEGACY_WARSAW_ABOVE_KCAL) {
                         val fpu = kcal / CandidateRuleSet.LEGACY_KCAL_PER_FPU
                         facts += Fact("warsaw_fpu", fpu)
-                        val dual = when (request.warsawStrategy) {
+                        // The strategy is read only here, where it decides between the two factors (ADR 0048).
+                        val dual = when (read(request.warsawStrategy)) {
                             WarsawStrategy.NORMAL -> false
                             WarsawStrategy.AUTO -> read(warsawTrigger)?.value?.let { kcal >= it }
+                            null -> null
                         }
                         when (dual) {
                             true -> read(warsawDual)?.value?.let {
@@ -603,7 +605,7 @@ public object CandidateCodec {
         fun segments(key: String, list: List<SegmentValue>) = list.forEach { segment ->
             input("$key.${segment.startMinute}-${segment.endMinute}", segment.value) { it.text }
         }
-        line("codec", "bolus-ai-next/candidate-request/v6")
+        line("codec", "bolus-ai-next/candidate-request/v7")
         line("engine", EngineIdentity.VERSION)
         line("rule_set", CandidateRuleSet.ID)
         line("calculation_at_ms", request.calculationAtEpochMs.toString())
@@ -637,7 +639,7 @@ public object CandidateCodec {
         input("meal.fiber", request.nutrition.fiber) { it.text }
         input("meal.fat", request.nutrition.fat) { it.text }
         input("meal.protein", request.nutrition.protein) { it.text }
-        line("warsaw_strategy", request.warsawStrategy.code)
+        input("warsaw_strategy", request.warsawStrategy) { it.code }
         line("dual_delivery", request.dualDelivery.toString())
         input("exercise", request.exercise) {
             when (it) {

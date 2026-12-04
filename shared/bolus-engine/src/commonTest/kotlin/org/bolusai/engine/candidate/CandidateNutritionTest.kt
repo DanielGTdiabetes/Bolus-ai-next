@@ -25,9 +25,14 @@ class CandidateNutritionTest {
 
     /** 60 g at 10 g/U and glucose on target: 6 U without any nutrition rule. */
     private fun calculate(rules: NutritionRules = rules(), meal: MealNutrition = meal(), carbs: String? = "60",
-                          confirmed: Boolean = true, strategy: WarsawStrategy = WarsawStrategy.AUTO) =
+                          confirmed: Boolean = true, strategy: WarsawStrategy? = WarsawStrategy.AUTO) =
         CandidateEngine.calculate(request(profile = Input.Provided(profile(target = "190", nutritionRules = rules,
-            confirmed = confirmed)), carbs = carbs, nutrition = meal, strategy = strategy))
+            confirmed = confirmed)), carbs = carbs, nutrition = meal,
+            strategy = strategy?.let { Input.Provided(it) } ?: Input.Unavailable(UNKNOWN_STRATEGY)))
+
+    private companion object {
+        const val UNKNOWN_STRATEGY = "profile.warsaw_strategy.not_configured"
+    }
 
     private fun units(outcome: StepOutcome) = (outcome as StepOutcome.Computed).units
     private fun causes(outcome: StepOutcome) = (outcome as StepOutcome.Blocked).causes
@@ -50,7 +55,7 @@ class CandidateNutritionTest {
                     0L, false, "manual")),
                 iob = v.iob,
                 nutrition = MealNutrition(Input.Provided(q(v.fiber)), Input.Provided(q(v.fat)), Input.Provided(q(v.protein))),
-                strategy = WarsawStrategy.entries.first { it.code == v.strategy },
+                strategy = Input.Provided(WarsawStrategy.entries.first { it.code == v.strategy }),
             ))
             assertEquals(v.mealU, units(result.step(CandidateStep.MEAL)), v.name)
             assertEquals(v.correctionU, units(result.step(CandidateStep.CORRECTION_LIMIT)), v.name)
@@ -132,6 +137,20 @@ class CandidateNutritionTest {
         assertEquals(0.0, units(result.step(CandidateStep.EXTENDED)))
     }
 
+    /** ADR 0048: an unknown strategy blocks only a meal that reaches the Warsaw rule, never assumes `auto`. */
+    @Test
+    fun anUnknownStrategyBlocksOnlyAMealThatNeedsIt() {
+        assertEquals(listOf(UNKNOWN_STRATEGY),
+            causes(calculate(meal = meal(fat = "20", protein = "30"), strategy = null).step(CandidateStep.MEAL)))
+        assertEquals(listOf(UNKNOWN_STRATEGY),
+            causes(calculate(meal = meal(fat = "10", protein = "20"), strategy = null).step(CandidateStep.MEAL)))
+        // No fat or protein, 50 kcal or less, or both factors at 0: the strategy is not read.
+        assertEquals(6.0, units(calculate(strategy = null).total))
+        assertEquals(6.0, units(calculate(meal = meal(protein = "12.5"), strategy = null).total))
+        assertEquals(6.0, units(calculate(rules(simple = "0", dual = "0"), meal(fat = "20", protein = "30"),
+            strategy = null).total))
+    }
+
     @Test
     fun anUnconfirmedProfileBlocksTheRules() {
         assertEquals(listOf("profile.unconfirmed"),
@@ -168,6 +187,7 @@ class CandidateNutritionTest {
             calculate(rules(dual = "0.3"), meal(fiber = "12", fat = "20", protein = "30")),
             calculate(rules(trigger = "301"), meal(fiber = "12", fat = "20", protein = "30")),
             calculate(meal = meal(fiber = "12", fat = "20", protein = "30"), strategy = WarsawStrategy.NORMAL),
+            calculate(meal = meal(fiber = "12", fat = "20", protein = "30"), strategy = null),
         )
         variants.forEach { assertNotEquals(base, it.inputFingerprintSha256) }
     }
