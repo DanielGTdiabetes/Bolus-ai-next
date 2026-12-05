@@ -98,6 +98,16 @@ class GlucoseAlertDeviceTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click(scenario, "tab:/notifications")
             await(scenario, "not configured") { text(it, "alerts:state:line") == GlucoseAlertText.NOT_CONFIGURED }
+            // Owner decision 2026-12-05: Compañero has no settings and no links; the form is in Ajustes → Avisos.
+            scenario.onActivity { activity ->
+                assertNull(view(activity, "alerts:form"))
+                assertNull(view(activity, "alerts:form:save"))
+                listOf("/forecast", "/basal", "/suggestions", "/profile", "/supplies").forEach {
+                    assertNull(view(activity, "link:$it"))
+                }
+            }
+            click(scenario, "alerts:open_settings")
+            await(scenario, "Ajustes → Avisos") { view(it, "settings:ALERTS")?.isSelected == true }
             scenario.onActivity { activity ->
                 assertEquals("", (view(activity, "alerts:form:quiet_start") as EditText).text.toString())
                 assertEquals(false, view(activity, "alerts:form:enabled:on")?.isSelected)
@@ -116,7 +126,9 @@ class GlucoseAlertDeviceTest {
             click(scenario, "alerts:form:save")
             await(scenario, "saved") { text(it, "alerts:form:saved") == GlucoseAlertText.SAVED }
             assertEquals(AlertPreferences(true, AlertMode.BALANCED, 23 * 60, 7 * 60, 20, 120), stored().preferences)
+            click(scenario, "tab:/notifications")
             await(scenario, "on") { text(it, "alerts:state:line") == "${GlucoseAlertText.ON} · Equilibrado" }
+            scenario.onActivity { assertNull(view(it, "alerts:open_settings")) }
         }
     }
 
@@ -128,6 +140,7 @@ class GlucoseAlertDeviceTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click(scenario, "tab:/notifications")
             await(scenario, "episode") { text(it, "alerts:episode:e1:title") == "🚨 Riesgo de hipoglucemia" }
+            scenario.onActivity { assertNull(view(it, "alerts:form")) }
             click(scenario, "alerts:episode:e1:snooze")
             await(scenario, "snoozed") { text(it, "alerts:episode:e1:since")?.contains("pospuesto") == true }
             assertEquals(AlertStatus.SNOOZED, stored().episodes.single().status)

@@ -50,6 +50,31 @@ sistema». Todos los destinos siguen alcanzables desde Inicio con controles
 visibles (`NavigationDeviceTest` los recorre todos); `PresentationTest` impide
 volver a listar en «Más» una pestaña o algo que ya enlaza una pantalla de pestaña.
 
+### 1 bis. Compañero solo con avisos — decisión del propietario, 2026-12-05
+
+Tras usar la app, el propietario pidió: sin acceso a Predicción en Inicio («se
+está mostrando ya en esa misma pantalla»); en Compañero «solo deberían estar los
+avisos que hay pendientes y no los ajustes»; Asistente basal y Suministros
+«dentro de la configuración en Más». Sustituye a las filas de la tabla anterior
+que dejaban Predicción en Inicio y Basal, Sugerencias, Perfil y Suministros en
+Compañero:
+
+- **Inicio** no enlaza a Predicción: ya dibuja su gráfica, su carril y su banda.
+- **Compañero** muestra el estado de los avisos y los episodios activos con sus
+  botones, y nada más. Mientras los avisos están sin configurar o desactivados
+  ofrece «Ajustes de avisos», que abre Ajustes → Avisos.
+- **Ajustes → Avisos** (sección nueva) es el formulario de preferencias de los
+  avisos de glucosa (ADR 0053), el mismo, con su único «Guardar».
+- **«Más»**: Predicción, «Resumen de la noche» (ADR 0061) y Sugerencias pasan a
+  «Aprendizaje y registro»;
+  Asistente basal, Suministros y Mi perfil, junto a Ajustes, en el grupo
+  «Configuración y sistema» (antes «Cuenta y sistema»). Esas pantallas marcan
+  la pestaña «Más».
+- El botón de un aviso («Ver tendencia», «Revisar») sigue abriendo Predicción.
+
+Solo cambia dónde se abre cada pantalla: ninguna desaparece, y no cambian los
+avisos, su evaluación ni lo que se guarda.
+
 ### 2. «Comprobar ISF»
 
 En `bolus_ai` es `frontend/src/components/settings/IsfAnalyzer.jsx` sobre
@@ -96,7 +121,9 @@ Ajustes → Apariencia. No se usa AppCompat: los temas siguen siendo
 
 - `PresentationTest` (JVM): menú sin duplicados ni «Comprobar ISF», tema
   (`ThemeChoice.uiMode`, valores desconocidos) y contraste de la paleta.
-- `NavigationDeviceTest`: todos los destinos alcanzables; Apariencia como
-  formulario.
+- `NavigationDeviceTest`: todos los destinos alcanzables; Apariencia y Avisos
+  como formularios.
+- `GlucoseAlertDeviceTest`: Compañero sin formulario ni enlaces, y el formulario
+  en Ajustes → Avisos (2026-12-05).
 - `DarkThemeDeviceTest`: contraste de los colores nuevos, «Más» en ambos temas y
   el tema guardado gana al del sistema.

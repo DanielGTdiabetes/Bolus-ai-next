@@ -97,7 +97,7 @@ class BasalDeviceTest {
     }
 
     private fun openBasal(scenario: ActivityScenario<MainActivity>) {
-        click(scenario, "tab:/notifications")
+        click(scenario, "tab:/menu")
         click(scenario, "link:/basal")
         await(scenario, "Basal") { view(it, "basal:form") != null && view(it, "basal:latest") != null }
     }
@@ -324,7 +324,7 @@ class BasalDeviceTest {
     @Test fun withoutAnInjectedLogBasalIsUnknownNotEmpty() {
         MainActivity.basalLogFactory = null
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            click(scenario, "tab:/notifications")
+            click(scenario, "tab:/menu")
             click(scenario, "link:/basal")
             await(scenario, "unavailable log") { view(it, "basal:state") != null }
             scenario.onActivity { activity ->
