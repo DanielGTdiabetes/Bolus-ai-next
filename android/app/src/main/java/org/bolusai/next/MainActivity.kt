@@ -172,6 +172,20 @@ import org.bolusai.next.basal.BasalReminderGuard
 import org.bolusai.next.basal.BasalReminderStore
 import org.bolusai.next.basal.SqliteBasalReminderStore
 import org.bolusai.next.basal.UnavailableBasalReminderStore
+import org.bolusai.next.morning.MorningNightWindow
+import org.bolusai.next.morning.MorningSummaryGuard
+import org.bolusai.next.morning.MorningSummaryNotices
+import org.bolusai.next.morning.MorningSummaryReader
+import org.bolusai.next.morning.MorningSummaryStore
+import org.bolusai.next.morning.SqliteMorningSummaryStore
+import org.bolusai.next.morning.UnavailableMorningSummaryStore
+import org.bolusai.next.morning.MorningSummaryRead
+import org.bolusai.next.ui.MorningSummaryChange
+import org.bolusai.next.ui.MorningSummaryForm
+import org.bolusai.basal.MorningThresholds
+import org.bolusai.next.ui.MorningSummaryModel
+import org.bolusai.next.ui.MorningSummaryScreen
+import org.bolusai.next.ui.MorningSummaryText
 import org.bolusai.next.injection.ClosableSiteLog
 import org.bolusai.next.injection.InjectionSiteStorageGuard
 import org.bolusai.next.injection.SqliteInjectionSiteLog
@@ -275,6 +289,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
+    /** ADR 0061: the summary of the night and the form of its notice. */
+    private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
@@ -415,7 +431,12 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = ReminderModel(reminderStore(applicationContext)) as T
         })[ReminderModel::class.java]
-        alerts = ViewModelProvider(this, object : ViewModelProvider.Factory {
+        morning = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                MorningSummaryModel(morningStore(applicationContext)) as T
+        })[MorningSummaryModel::class.java]
+        alerts =ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext)) as T
@@ -437,7 +458,7 @@ class MainActivity : ComponentActivity() {
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance,
-            ::renderStatistics)
+            ::renderStatistics, renderMorning = ::renderMorning)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -476,6 +497,8 @@ class MainActivity : ComponentActivity() {
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
+            // ADR 0061: the notice of the morning summary opens «Resumen de la noche».
+            MorningSummaryNotices.ACTION_OPEN -> open(Destination.MORNING)
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -488,7 +511,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES)) {
+        if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES,
+                Destination.MORNING)) {
             rememberScroll()
             render()
         }
@@ -532,8 +556,11 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
+        if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
+        // ADR 0061: the same for the morning summary; a notice of today not shown yet is shown now.
+        syncMorning()
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
@@ -1058,6 +1085,46 @@ class MainActivity : ComponentActivity() {
     /** ADR 0051: sets the next alarm of the basal reminder from what is stored, or cancels it. */
     private fun syncReminder() {
         BasalReminder.sync(this, clock(), reminder.store, basal.log.read())
+    }
+
+    /**
+     * ADR 0061: «Resumen de la noche», the last ended night from the local Dexcom readings and the form of its daily
+     * notice, with one «Guardar». The summary is read on entering the screen and again when another night has ended.
+     * Nothing is sent and no action of treatment is offered.
+     */
+    private fun renderMorning() {
+        if (morning.state == null) morning.load()
+        fun repaint() { rememberScroll(); render() }
+        val zone = java.time.ZoneId.systemDefault()
+        val now = clock()
+        val view = morning.view?.takeIf { it.night.date == MorningNightWindow.lastEnded(now, zone).date }
+            ?: MorningSummaryReader.view(now, zone,
+                morningReadingsReader ?: { at, window -> readDexcomScreen(applicationContext, at, windowMs = window).chart },
+                basal.log.read(),
+                (morning.state as? MorningSummaryRead.Available)?.thresholds ?: MorningThresholds.NONE)
+                .also { morning.view = it }
+        MorningSummaryScreen(this, findViewById(R.id.screen_content), morning, view, zone, noticesAllowed(),
+            save = {
+                when (val change = MorningSummaryText.read(morning.typed ?: MorningSummaryForm())) {
+                    is MorningSummaryChange.Invalid -> { morning.saved = false; morning.rejection = change.code }
+                    is MorningSummaryChange.Settings -> {
+                        morning.rejection = morning.store.save(change.time, change.thresholds)
+                        morning.saved = morning.rejection == null
+                        morning.load()
+                        // The summary is built again with the rules just saved.
+                        if (morning.saved) { morning.typed = null; morning.view = null }
+                        syncMorning()
+                    }
+                }
+                repaint()
+            },
+            allowNotices = ::allowNotices,
+        ).render()
+    }
+
+    /** ADR 0061: sets the next alarm of the morning summary from what is stored, or cancels it. */
+    private fun syncMorning() {
+        MorningSummaryNotices.sync(this, clock(), morning.store)
     }
 
     private fun noticesAllowed(): Boolean =
@@ -1601,7 +1668,9 @@ class MainActivity : ComponentActivity() {
             sites.reset()
             supplies.reset()
             reminder.reset()
+            morning.reset()
             if (destination == Destination.BASAL) { basal.load(); reminder.load() }
+            if (destination == Destination.MORNING) morning.load()
             if (destination == Destination.BASAL || destination == Destination.BOLUS || destination == Destination.BODY_MAP) {
                 sites.load()
             }
@@ -1758,6 +1827,16 @@ class MainActivity : ComponentActivity() {
         internal fun reminderStore(context: Context): BasalReminderStore =
             reminderStoreFactory?.invoke(context) ?: if (BasalReminderGuard.active) UnavailableBasalReminderStore
             else SqliteBasalReminderStore(context)
+
+        /** Process-local test seams for the morning summary (ADR 0061); production uses the app database and log. */
+        var morningStoreFactory: ((Context) -> MorningSummaryStore)? = null
+        /** The readings of the night: (now, window), as [basalNightsReader]. */
+        var morningReadingsReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+
+        /** The summary store the activity and the alarm use; during instrumentation a missing synthetic one is unavailable. */
+        internal fun morningStore(context: Context): MorningSummaryStore =
+            morningStoreFactory?.invoke(context) ?: if (MorningSummaryGuard.active) UnavailableMorningSummaryStore
+            else SqliteMorningSummaryStore(context)
 
         /** Process-local test seam for the dual plan record (ADR 0038); production uses the app database. */
         var dualPlanFactory: ((Context) -> ClosableDualPlans)? = null
