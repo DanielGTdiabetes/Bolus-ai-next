@@ -65,6 +65,9 @@ internal class TestCalculationModel : ViewModel() {
     var recalculated = false
         private set
     private var dependencies: TestCalculationDependencies? = null
+    /** ADR 0064: the coverage of the imported meal the stored result dosed, if any. */
+    val coverage: org.bolusai.next.application.MealCoverageState
+        get() = dependencies?.coverage ?: org.bolusai.next.application.MealCoverageState.NotApplicable
     /** Whether the user picked the glucose or the IOB source; from then on Bolo no longer preselects it (ADR 0039). */
     private var glucoseChosen = false
     private var iobChosen = false
@@ -283,6 +286,7 @@ internal object TestCalculationText {
         code == "meal.selection.missing" -> "No hay ninguna comida elegida"
         code == "meal.selection.obsolete" -> "La comida elegida ha cambiado desde que la elegiste: vuelve a elegirla"
         code.startsWith("meal.selection.") || code == "meal.basis.not_total_grams" -> "La comida elegida no se puede usar ($code)"
+        code.startsWith("meal_coverage.") -> MealCoverageText.cause(code)
         code == "glucose.manual.invalid" -> "La glucosa no es un número válido"
         code == "glucose.dexcom_presentation.expired" -> "La lectura de Dexcom tiene más de 10 minutos"
         code.startsWith("glucose.") -> "No hay una lectura de Dexcom utilizable ($code)"
@@ -331,6 +335,8 @@ internal class TestCalculationScreen(
      * the result it was drawn for.
      */
     private val afterResult: ((LinearLayout) -> Unit)? = null,
+    /** ADR 0064: «Total / Ya cubiertos / Nuevos» of the chosen imported meal, shown under the carbohydrate source. */
+    private val coverageLines: List<String> = emptyList(),
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -387,6 +393,9 @@ internal class TestCalculationScreen(
                 form.carbsChoice == CarbsChoice.CORRECTION) { model.form.copy(carbsChoice = CarbsChoice.CORRECTION) }))
         if (form.carbsChoice == CarbsChoice.CORRECTION) {
             kit.views.help(meal, s(R.string.test_calc_correction_help), "test_calc:correction_help")
+        }
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION && coverageLines.isNotEmpty()) {
+            label(meal, coverageLines.joinToString("\n"), "test_calc:meal_coverage", 14f)
         }
         if (form.carbsChoice == CarbsChoice.MANUAL) {
             kit.views.help(meal, s(R.string.test_calc_unknown_help), "test_calc:blank_help")

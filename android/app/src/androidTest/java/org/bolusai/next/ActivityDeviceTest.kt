@@ -300,4 +300,65 @@ class ActivityDeviceTest {
             }
         }
     }
+
+    /**
+     * ADR 0064: the second dose has an amount field prefilled with the planned one; the button follows what is typed.
+     * Historial shows the calculated units next to a dose given with another amount.
+     */
+    @Test fun theSecondDoseTakesTheAmountGivenAndHistorialShowsTheCalculatedOne() {
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 5 * hour, writer),
+            DoseEvent.Dose("d1", at - hour, writer, "5", DoseOrigin.USER_NOTE, null, calculatedUnitsText = "5.6"))
+        plans = listOf(org.bolusai.insulin.DualPlanEvent.Opened("p1", at - hour, writer, "d1", "5.6", "2.4", 120, "8"))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "second dose panel") { view(it, "dual:given_units") != null }
+            scenario.onActivity { activity ->
+                assertEquals("2.4", (view(activity, "dual:given_units") as android.widget.EditText).text.toString())
+            }
+            type(scenario, "dual:given_units", "2")
+            scenario.onActivity { activity ->
+                assertEquals("Poner 2 U ahora", (view(activity, "dual:give") as android.widget.Button).text.toString())
+            }
+            click(scenario, "link:/history")
+            await(scenario, "dose in Historial") { view(it, "history:entry:d1") != null }
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(text(activity, "history:entry:d1")).contains("5 U · anotada a mano · calculadas 5,6 U"))
+            }
+        }
+    }
+
+    /**
+     * ADR 0064: Bolo proposes the calculated units in «Cantidad puesta (U)»; an amount of 0 is not noted and says why,
+     * and the button follows what is typed.
+     */
+    @Test fun boloTakesTheAmountGivenBeforeNotingTheDose() {
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click(scenario, "tab:/bolus")
+            click(scenario, "test_calc:carbs:manual")
+            click(scenario, "test_calc:glucose:manual")
+            type(scenario, "test_calc:carbs", "60")
+            listOf("fiber", "fat", "protein").forEach { type(scenario, "test_calc:$it", "0") }
+            type(scenario, "test_calc:glucose", "190")
+            click(scenario, "test_calc:iob:manual")
+            type(scenario, "test_calc:iob", "0")
+            click(scenario, "test_calc:run")
+            await(scenario, "amount field") { view(it, "doses:given_units") != null }
+            scenario.onActivity { activity ->
+                assertEquals("8", (view(activity, "doses:given_units") as android.widget.EditText).text.toString())
+                assertEquals("Calculadas: 8 U", text(activity, "doses:calculated_units"))
+            }
+            type(scenario, "doses:given_units", "6,5")
+            scenario.onActivity { activity ->
+                assertEquals("Registrar 6,5 U como bolo puesto ahora",
+                    (view(activity, "doses:register_total") as android.widget.Button).text.toString())
+            }
+            type(scenario, "doses:given_units", "0")
+            click(scenario, "doses:register_total")
+            await(scenario, "zero rejected") { view(it, "doses:rejected") != null }
+            scenario.onActivity { activity ->
+                assertEquals(org.bolusai.next.ui.DoseHistoryText.givenCause(org.bolusai.next.ui.GivenDose.ZERO),
+                    text(activity, "doses:rejected"))
+            }
+        }
+    }
 }

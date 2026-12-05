@@ -98,6 +98,11 @@ CAPTURES = [
         REPOSITORY / "shared/dexcom-g7-payload/src/commonMain/kotlin/org/bolusai/dexcomg7/GlucoseStatistics.kt",
     ),
     (
+        "capture_meal_coverage_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/coverage/MealCoverageLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/coverage/CandidateMealCoverage.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,

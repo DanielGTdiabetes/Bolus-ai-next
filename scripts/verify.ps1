@@ -394,7 +394,9 @@ try {
             # ADR 0057: the band and the bench are informative and enter no dose.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\GlucoseOutcomes.kt"; Rules = "GlucoseOutcomeRules" },
             # ADR 0063: the formula candidates are measured, never drawn, and enter no dose.
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\FormulaCandidates.kt"; Rules = "FormulaCandidateRules" })) {
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\FormulaCandidates.kt"; Rules = "FormulaCandidateRules" },
+            # ADR 0064: what a meal already has covered is a candidate rule too.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
         if (-not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public val usableForTreatment: Boolean get() = false') -or
                 -not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public const val VALIDATION: String = "pending"') -or
@@ -740,6 +742,10 @@ try {
         ForEach-Object { Join-Path $appMain "org\bolusai\next\$_" }
     if (@(Select-String -LiteralPath $exitWriters -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation|sendBroadcast|rootInActiveWindow|\.windows\b|performAction|performGlobalAction' -List).Count -gt 0) {
         throw "The reading on leaving MyFitnessPal must only write meal drafts and never read or act on a screen (ADR 0035)"
+    }
+    # ADR 0064: the coverage line of its notice only reads the drafts and the dose ledger.
+    if (Select-String -LiteralPath (Join-Path $appMain "org\bolusai\next\application\MealCoverageNotice.kt") -Pattern '\.append\(|noteDose|\.save\(|\.select\(|CandidateEngine|TestCalculation' -Quiet) {
+        throw "The coverage line of the MyFitnessPal notice must only read drafts and the dose ledger (ADR 0064)"
     }
     # ADR 0030: the shadow replay is offline and read-only. Its engine package, tool and extractor never open a
     # connection, send a broadcast or touch a database, and no export of real Legacy rows is ever committed.
