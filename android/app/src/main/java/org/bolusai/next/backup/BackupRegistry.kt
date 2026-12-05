@@ -119,6 +119,8 @@ internal object BackupRegistry {
         // ADR 0060: the limits of «Estadísticas» declared by the user, as typed in mg/dL.
         PreferencesSpec("glucose-stats", StoredStatsRange.FILE, mapOf(StoredStatsRange.LOW to "int",
             StoredStatsRange.HIGH to "int", StoredStatsRange.VERY_HIGH to "int")),
+        // ADR 0059: «Últimos análisis» of «Comprobar ISF», the last runs kept on this phone as text.
+        PreferencesSpec("isf-check", org.bolusai.next.ui.StoredIsfRuns.FILE, mapOf(org.bolusai.next.ui.StoredIsfRuns.KEY to "string")),
     )
 
     /**

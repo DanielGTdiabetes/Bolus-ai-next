@@ -76,6 +76,7 @@ página y obligaría a confiar en un archivo binario ajeno antes de validarlo.
 | `morning-summary` | `morning-summary.db` | sí: hora y reglas de eventos de «Resumen de la noche» (ADR 0061) y días mostrados |
 | `appearance` | preferencias `appearance` | sí: el tema |
 | `glucose-stats` | preferencias `glucose-stats` | sí: límites de «Estadísticas» declarados por el usuario (ADR 0060) |
+| `isf-check` | preferencias `isf-check` | sí: «Últimos análisis» de «Comprobar ISF» (ADR 0059) |
 
 Fuera de la copia, con su motivo (`BackupRegistry.excluded`):
 
