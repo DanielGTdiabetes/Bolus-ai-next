@@ -32,6 +32,11 @@ import org.bolusai.engine.iob.InsulinDose
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
+import org.bolusai.engine.candidate.DeliveryOutcome
+import org.bolusai.engine.prebolus.CandidatePreBolusWait
+import org.bolusai.engine.prebolus.PreBolusRequest
+import org.bolusai.engine.prebolus.PreBolusResult
+import org.bolusai.engine.prebolus.PreBolusSettings
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealSelection
@@ -281,6 +286,63 @@ internal object TestCalculation {
     }
 
     const val DOSE_LEDGER_SOURCE = "next_local_dose_ledger_v1"
+
+    /**
+     * ADR 0066: the pre-bolus wait notice of the calculation [request] gave [result], by the single engine. It reads the
+     * same glucose the bolus used, the literal trend of that same Dexcom reading (a typed glucose has none) and the dose
+     * given now; the settings come from the latest profile version without defaults. It never changes the dose.
+     */
+    fun preBolus(profile: ProfileGateState?, dexcom: LatestReadingPresentation?, form: TestCalculationForm,
+                 request: CandidateRequest, result: CandidateResult): PreBolusResult =
+        CandidatePreBolusWait.calculate(PreBolusRequest(
+            calculationAtEpochMs = request.calculationAtEpochMs,
+            settings = preBolusSettings(profile),
+            glucose = request.glucose,
+            trend = trend(dexcom, form, request.glucose),
+            immediateDoseUnits = when (val delivery = result.delivery) {
+                is DeliveryOutcome.Split -> Input.Provided(delivery.upfrontUnits)
+                is DeliveryOutcome.Blocked -> Input.Unavailable(delivery.causes.first())
+            },
+        ))
+
+    /**
+     * The literal trend of the Dexcom reading the glucose came from: same value and measurement instant, so never that
+     * of a newer reading. A typed glucose has no trend, and none is ever assumed.
+     */
+    private fun trend(dexcom: LatestReadingPresentation?, form: TestCalculationForm, glucose: Input<GlucoseValue>): Input<String> {
+        if (form.glucoseChoice == GlucoseChoice.MANUAL) return Input.Unavailable("trend.manual_entry")
+        val used = (glucose as? Input.Provided)?.value ?: return Input.Unavailable("trend.reading_unavailable")
+        return if (dexcom is LatestReadingPresentation.Reading && used.recordedAtEpochMs == dexcom.measuredAtEpochMs &&
+            used.value.text == dexcom.valueMgDl.toString()) Input.Provided(dexcom.trendLiteral)
+        else Input.Unavailable("trend.reading_changed")
+    }
+
+    /** The three settings of content schema 8 (ADR 0066) and the unit of the same version, copied without defaults. */
+    fun preBolusSettings(state: ProfileGateState?): PreBolusSettings {
+        val absent: Input.Unavailable? = when (state) {
+            null, ProfileGateState.ReadPending -> Input.Unavailable("profile.read.pending")
+            is ProfileGateState.Unreadable -> Input.Unavailable("profile.unreadable")
+            is ProfileGateState.Missing -> Input.Unavailable("profile.missing")
+            is ProfileGateState.Evaluated -> null
+        }
+        if (absent != null || state !is ProfileGateState.Evaluated) {
+            val cause = absent ?: Input.Unavailable("profile.read.pending")
+            return PreBolusSettings(cause, cause, cause, cause)
+        }
+        val content = state.latest.content
+        return PreBolusSettings(
+            waitMinutes = limit(content, ProfileLimit.PRE_BOLUS_WAIT),
+            lowGlucose = limit(content, ProfileLimit.PRE_BOLUS_LOW_GLUCOSE),
+            glucoseUnit = when (val unit = content.glucoseUnit) {
+                Setting.NotConfigured -> Input.Unavailable("profile.glucose_unit.not_configured")
+                is Setting.Declared -> Input.Provided(when (unit.value) {
+                    GlucoseUnit.MG_DL -> GlucoseUnitCode.MG_DL
+                    GlucoseUnit.MMOL_L -> GlucoseUnitCode.MMOL_L
+                })
+            },
+            maxReadingAgeMinutes = limit(content, ProfileLimit.PRE_BOLUS_MAX_READING_AGE),
+        )
+    }
 
     fun calculate(request: CandidateRequest): CandidateResult = CandidateEngine.calculate(request)
 

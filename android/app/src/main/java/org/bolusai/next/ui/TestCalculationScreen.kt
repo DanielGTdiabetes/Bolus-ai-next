@@ -22,6 +22,9 @@ import org.bolusai.engine.candidate.Warnings
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
+import org.bolusai.engine.prebolus.PreBolusCodes
+import org.bolusai.engine.prebolus.PreBolusOutcome
+import org.bolusai.engine.prebolus.PreBolusResult
 import org.bolusai.next.application.IobChoice
 import org.bolusai.next.R
 import org.bolusai.next.application.CarbsChoice
@@ -55,6 +58,9 @@ internal class TestCalculationModel : ViewModel() {
         private set
     /** The exact request [iob] was computed from; the audit record names its insulin action (ADR 0034). */
     var iobRequest: IobRequest? = null
+        private set
+    /** The pre-bolus wait notice of [result] (ADR 0066); it never changes the dose. */
+    var preBolus: PreBolusResult? = null
         private set
     var invalidated = false
         private set
@@ -117,6 +123,7 @@ internal class TestCalculationModel : ViewModel() {
         request = null
         iob = null
         iobRequest = null
+        preBolus = null
         calculatedAtEpochMs = null
     }
 
@@ -126,13 +133,15 @@ internal class TestCalculationModel : ViewModel() {
         request = null
         iob = null
         iobRequest = null
+        preBolus = null
         calculatedAtEpochMs = null
         dependencies = null
     }
 
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
-              request: CandidateRequest? = null, iobRequest: IobRequest? = null) {
+              request: CandidateRequest? = null, iobRequest: IobRequest? = null, preBolus: PreBolusResult? = null) {
         this.result = result
+        this.preBolus = preBolus
         this.request = request
         this.iob = iob
         this.iobRequest = iobRequest
@@ -148,6 +157,7 @@ internal class TestCalculationModel : ViewModel() {
         request = null
         iob = null
         iobRequest = null
+        preBolus = null
         calculatedAtEpochMs = null
         dependencies = null
         invalidated = true
@@ -191,6 +201,28 @@ internal object TestCalculationText {
     )
 
     fun stepLabel(step: CandidateStep): Int = steps.getValue(step)
+
+    /**
+     * ADR 0066: the line of the pre-bolus wait notice. The real cause is always said; the code stays visible for
+     * traceability, as the warnings do.
+     */
+    fun preBolus(outcome: PreBolusOutcome): String = when (outcome) {
+        is PreBolusOutcome.Advised -> "Espera antes de comer: ${outcome.minutes} min tras ponerte el bolo (tus ajustes)"
+        is PreBolusOutcome.NotAdvised -> "Espera antes de comer: " + when (outcome.code) {
+            PreBolusCodes.NOT_CONFIGURED -> "sin configurar en Ajustes → Cálculo"
+            PreBolusCodes.GLUCOSE_UNAVAILABLE -> "no se aconseja sin una glucosa utilizable"
+            PreBolusCodes.READING_TOO_OLD -> "no se aconseja: la lectura es más antigua que el máximo de tus ajustes"
+            PreBolusCodes.READING_IN_THE_FUTURE -> "no se aconseja: la lectura tiene una hora posterior al cálculo"
+            PreBolusCodes.GLUCOSE_UNIT_MISMATCH -> "no se aconseja: la glucosa no está en la unidad de tus ajustes"
+            PreBolusCodes.GLUCOSE_LOW -> "no se aconseja con la glucosa por debajo del valor de tus ajustes"
+            PreBolusCodes.TREND_UNAVAILABLE -> "no se aconseja sin tendencia del sensor"
+            PreBolusCodes.TREND_UNKNOWN -> "no se aconseja: el sensor no da la dirección de la tendencia"
+            PreBolusCodes.TREND_FALLING -> "no se aconseja con la glucosa bajando"
+            PreBolusCodes.DOSE_UNAVAILABLE -> "sin decidir porque el bolo no está calculado"
+            PreBolusCodes.NO_IMMEDIATE_DOSE -> "no aplica porque no hay bolo ahora"
+            else -> "no se aconseja"
+        } + " (${outcome.code})"
+    }
 
     fun warning(code: String): String = warnings[code]?.let { "$it ($code)" } ?: code
 
@@ -455,6 +487,10 @@ internal class TestCalculationScreen(
             TestCalculationText.blockedCauses(result).forEachIndexed { index, line ->
                 label(card, "• $line", "test_calc:cause:$index", 15f, ink = R.color.error_text)
             }
+        }
+        // ADR 0066: one discreet line, the wait or why none is advised; the dose above never depends on it.
+        model.preBolus?.let {
+            label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
         }
         val shown = TestCalculationText.shownWarnings(result.warnings)
         if (shown.isNotEmpty()) label(card, s(R.string.test_calc_warnings), bold = true)

@@ -1207,9 +1207,11 @@ class MainActivity : ComponentActivity() {
                 val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
                     TestCalculation.iobRequest(now, profile.gate, doses)
                 } else null
-                testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
+                val result = TestCalculation.calculate(request)
+                testCalculation.store(result, now, TestCalculation.dependencies(
                     profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
-                    iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest)
+                    iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest,
+                    TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result))
                 rememberScroll()
                 render()
             },
@@ -1375,7 +1377,7 @@ class MainActivity : ComponentActivity() {
         DoseRegisterScreen(this, findViewById(R.id.screen_content), doseHistory, total, totalNote,
             registerTotal = { units ->
                 val audit = CalculationAudit.record(checkNotNull(request), checkNotNull(result), testCalculation.iob,
-                    testCalculation.iobRequest)
+                    testCalculation.iobRequest, testCalculation.preBolus)
                 confirmed(DoseHistoryText.noteQuestion(units),
                     { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit) }) { doseEventId ->
                     // ADR 0050 and ADR 0052: the site shown and one needle, as bolus_ai when a bolus is saved.
