@@ -93,6 +93,11 @@ CAPTURES = [
         REPOSITORY / "shared/dexcom-g7-payload/src/commonMain/kotlin/org/bolusai/dexcomg7/GlucoseStatistics.kt",
     ),
     (
+        "capture_pre_bolus_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/prebolus/PreBolusLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/prebolus/CandidatePreBolusWait.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,
