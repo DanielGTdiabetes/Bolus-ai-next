@@ -330,8 +330,15 @@ y `forecast_personal_fit.py`). La fórmula corregida con lo observado (idea de
 Loop) se descarta: 37 frente a 21 mg/dL a 2 h. Un modelo ajustado con sus
 lecturas (nivel de ahora y cambio de 15 y 30 min) gana a «se queda igual» en
 los tres plazos y contextos (2 h: 17,2 frente a 20,7). No predice hipos ni
-simula un bolo. NO está en el motor ni se dibuja: hace falta su ADR (origen y
-reajuste de los coeficientes en el teléfono).
+simula un bolo.
+LÍNEA DE TENDENCIA HECHA (2026-12-05, ADR 0076; el propietario: «Apliquemos lo
+en la app»): `engine.forecast.GlucoseTrend` (reglas `glucose-trend-v1`) ajusta
+ese modelo en el teléfono con sus lecturas guardadas (últimos 90 días, mínimo
+una semana; nada se copia de bolus_ai) y la tarjeta «Glucosa futura» de Inicio
+y Predicción dibuja la línea con su margen; sin línea, la banda de antes y la
+causa. Diagnóstico enseña el ajuste y su medida en el último cuarto del
+periodo. Informativa, no entra en ningún cálculo. Pendiente: releer esa medida
+cuando Next tenga varias semanas de lecturas.
 Lectura del NAS por Portainer: exec en `bolus_db` SIN terminal (`Tty:false`),
 `psql -X -A -t -P pager=off ... </dev/null` y `PGOPTIONS` de solo lectura; con
 terminal se queda colgado en el paginador (pasó dos veces).

@@ -1035,6 +1035,18 @@ fijó el criterio el 2026-12-05 (decisión 7 del plan, ADR 0063) y en la primera
 lectura ninguna lo cumple; se vuelve a leer con 60 días de registros.
 Informativa; versión del motor sin cambios.
 
+### Gráfica de pronóstico, línea de tendencia — 2026-12-05
+
+[ADR 0076](adr/0076-glucose-trend-line.md), a petición del propietario
+(«Apliquemos lo en la app»). `engine.forecast.GlucoseTrend` ajusta por mínimos
+cuadrados, en el teléfono y con sus lecturas guardadas, el modelo que ganó en
+la medición (nivel de ahora y cambio de los últimos 15 y 30 min). La tarjeta
+«Glucosa futura» de Inicio y Predicción dibuja la línea con su margen; sin
+línea queda la banda con la causa. Diagnóstico añade el ajuste y su medida en
+el último cuarto del periodo. Informativa (`usableForTreatment = false`), sin
+cambio de versión del motor ni de ningún cálculo. No anuncia hipoglucemias ni
+simula un bolo.
+
 ### Gráfica de pronóstico, medición de dos candidatos más — 2026-12-05
 
 [Medición](audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md) autorizada
@@ -1044,8 +1056,8 @@ en solo lectura y sacando solo agregados, con la decisión 7 revisada (decisión
 ajustado con sus lecturas (nivel y cambio reciente) gana a «se queda igual» a
 30, 60 y 120 min en los tres contextos, con un mes que el ajuste no vio.
 Consultas y ajuste en `scripts/shadow/forecast_personal_model.sql` y
-`forecast_personal_fit.py`. Nada se dibuja ni cambia en el motor: la línea
-exige su ADR.
+`forecast_personal_fit.py`. La medición no cambia el motor; la línea llegó
+después con el ADR 0076.
 
 ### Gráfica de pronóstico, fase 5 (solo el carril) — 2026-12-05
 

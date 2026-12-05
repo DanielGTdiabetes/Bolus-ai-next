@@ -37,7 +37,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * ADR 0057 and 0063 on the device: the band «lo que suele pasar» on Inicio and Predicción and its bench in Diagnóstico. Injected
+ * ADR 0057, 0063 and 0076 on the device: the band «lo que suele pasar» and the trend line on Inicio and Predicción and their
+ * bench in Diagnóstico. Injected
  * synthetic readings, seed and in-memory logs only: the app's own readings, seed and logs are never opened.
  */
 @RunWith(AndroidJUnit4::class)
@@ -117,14 +118,82 @@ class ForecastBandDeviceTest {
         assertTrue(requireNotNull(text(activity, "forecast_band_line_1"))
             .startsWith("Basado en 21 situaciones parecidas, todas de bolus_ai ("))
         assertEquals(ForecastBandBlock.EXPLANATION, text(activity, "forecast_band_line_2"))
-        assertNull(view(activity, "forecast_band_line_3"))
+        // ADR 0076: one reading fits no trend line; the band stays and the card says what the line still needs.
+        assertEquals("Sin línea de tendencia: se ajusta con 7 días de lecturas de este teléfono y hay 0,0.",
+            text(activity, "forecast_band_line_3"))
+        assertNull(view(activity, "forecast_band_line_4"))
+    }
+
+    /** Half a wave of one hour; the other half mirrors it around 120 mg/dL (the wave of the engine tests, ADR 0076). */
+    private val half = intArrayOf(120, 131, 139, 150, 158, 149, 163, 160, 148, 141, 128, 123)
+
+    private fun wave(i: Int): Int = (i % 24).let { if (it < 12) half[it] else 240 - half[it - 12] }
+
+    private fun waves(count: Int) = GlucoseChartPresentation.Series(0, at,
+        List(count) { GlucoseChartPoint(at - (count - 1 - it) * 5 * minute, wave(it)) }, emptyList(), 0)
+
+    private fun assertDrawnTrend(activity: MainActivity) {
+        val plot = requireNotNull(view(activity, "forecast_band_plot"))
+        val bitmap = createBitmap(plot.width, plot.height)
+        plot.draw(Canvas(bitmap))
+        val pixels = IntArray(plot.width * plot.height).also { bitmap.getPixels(it, 0, plot.width, 0, 0, plot.width, plot.height) }
+        assertTrue(pixels.any { it != 0 })
+        // The wave ends at 117 after 92 and 91: two hours later it is 117 again, and the fitted line says exactly that.
+        assertEquals("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL; 8 de cada 10 veces ha quedado entre 117 y 117.",
+            text(activity, "forecast_band_line_0"))
+        assertEquals("El margen es el de las situaciones en un tramo tranquilo, sin dosis ni comidas en 3 h.",
+            text(activity, "forecast_band_line_1"))
+        assertTrue(requireNotNull(text(activity, "forecast_band_line_2")).startsWith("Ajustada con 2370 situaciones de tus lecturas ("))
+        assertEquals(ForecastBandBlock.TREND_LIMITS, text(activity, "forecast_band_line_3"))
+        assertNull(view(activity, "forecast_band_line_4"))
+        val all = (0..3).mapNotNull { text(activity, "forecast_band_line_$it") }.joinToString(" ").lowercase()
+        assertFalse("confianza" in all || "predicción ia" in all || "tratamiento" in all)
+    }
+
+    @Test fun withAWeekOfReadingsInicioAndPrediccionDrawTheTrendLine() {
+        MainActivity.dexcomPresentationReader = {
+            LatestReadingPresentation.Reading(117, at, 0, at, ApprovedPermissionSet("adr0023-i2b-2026-10-12", "c".repeat(64)),
+                "ab12cd34", "SYNTHETIC_TREND")
+        }
+        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(waves(2400), SeedIntake(SeedRead.None)) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "trend line on Inicio") { activity ->
+                text(activity, "forecast_band_line_0")?.startsWith("Hacia dónde va") == true &&
+                    view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
+            }
+            scenario.onActivity { assertDrawnTrend(it) }
+            click(scenario, "tab:/menu")
+            click(scenario, "link:/forecast")
+            await(scenario, "trend line on Predicción") { activity ->
+                view(activity, "link:/forecast") == null && text(activity, "forecast_band_line_0")?.startsWith("Hacia dónde va") == true &&
+                    view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
+            }
+            scenario.onActivity { assertDrawnTrend(it) }
+            // Diagnóstico lists the fit term by term and its measure on the quarter of the readings it did not see.
+            click(scenario, "tab:/menu")
+            click(scenario, "link:native/diagnostics")
+            await(scenario, "trend bench") { activity ->
+                (0..60).any { text(activity, "forecast_bench_line_$it")?.startsWith("Reglas glucose-trend-v1 · huella ") == true }
+            }
+            scenario.onActivity { activity ->
+                val lines = (0..60).mapNotNull { text(activity, "forecast_bench_line_$it") }
+                val first = lines.indexOfFirst { it.startsWith("Línea de tendencia: ") }
+                assertTrue(first > 0)
+                assertEquals("Tendencia · 30 min: 2388 casos · constante +240,0 · a −2,000 · b 0,000 · c +1,000 · margen 0,0…0,0",
+                    lines[first + 2])
+                assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 6])
+                assertTrue(lines[first + 9].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 9])
+                assertEquals(first + 11, lines.size)
+            }
+        }
     }
 
     @Test fun inicioAndPrediccionDrawTheBandWithItsCases() {
         MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(1), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "laid out band on Inicio") { activity ->
-                view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
+                text(activity, "forecast_band_line_3") != null &&
+                    view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
             }
             scenario.onActivity { activity ->
                 assertDrawnBand(activity)
@@ -139,7 +208,7 @@ class ForecastBandDeviceTest {
             click(scenario, "tab:/menu")
             click(scenario, "link:/forecast")
             await(scenario, "laid out band on Predicción") { activity ->
-                view(activity, "link:/forecast") == null &&
+                view(activity, "link:/forecast") == null && text(activity, "forecast_band_line_3") != null &&
                     view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
             }
             scenario.onActivity { activity ->
@@ -197,7 +266,12 @@ class ForecastBandDeviceTest {
                 assertEquals("Fórmulas: sin medir — falta o no vale un dato de los ajustes (profile.missing).",
                     text(activity, "forecast_bench_line_20"))
                 assertNotNull(view(activity, "forecast_bench_line_21"))
-                assertNull(view(activity, "forecast_bench_line_22"))
+                // ADR 0076: the trend line comes last. 44 readings fit none, and Diagnóstico says how many there are.
+                assertTrue(requireNotNull(text(activity, "forecast_bench_line_22")).startsWith("Línea de tendencia: se ajusta con "))
+                assertEquals("Tendencia: sin ajustar — hay 14 situaciones de 2016, faltan 2002.",
+                    text(activity, "forecast_bench_line_23"))
+                assertEquals("Reglas glucose-trend-v1", text(activity, "forecast_bench_line_24"))
+                assertNull(view(activity, "forecast_bench_line_25"))
                 assertTrue(lines.none { ForecastBenchBlock.TITLE in it })
             }
         }

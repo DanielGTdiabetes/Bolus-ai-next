@@ -122,8 +122,9 @@ La [medición](../audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md)
 descarta la fórmula corregida con lo observado y encuentra que un modelo
 ajustado con sus lecturas (nivel de ahora y cambio reciente) gana a «se queda
 igual» en los tres plazos y los tres contextos. Ese modelo no es ninguno de
-los candidatos de este ADR y no está en el motor: dibujarlo exige su propio
-ADR. Las reglas `forecast-formula-candidates-v1` no cambian.
+los candidatos de este ADR; se dibuja desde ese día con el
+[ADR 0076](0076-glucose-trend-line.md). Las reglas
+`forecast-formula-candidates-v1` no cambian.
 
 ## Alternativa iOS
 

@@ -9,10 +9,14 @@ import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.forecast.BandOutcome
 import org.bolusai.engine.forecast.GlucoseOutcomes
 import org.bolusai.engine.forecast.GlucoseSample
+import org.bolusai.engine.forecast.GlucoseTrend
+import org.bolusai.engine.forecast.GlucoseTrendRules
 import org.bolusai.engine.forecast.OutcomeContext
 import org.bolusai.engine.forecast.OutcomeSeed
 import org.bolusai.engine.forecast.OutcomeStatistics
 import org.bolusai.engine.forecast.SeedBucket
+import org.bolusai.engine.forecast.TrendFit
+import org.bolusai.engine.forecast.TrendOutcome
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.LedgerRead
@@ -185,6 +189,130 @@ class ForecastBandBlockTest {
         assertEquals(Input.Unavailable("cob.history.read_pending"), OutcomeInputs.mealEvents(null))
         assertEquals(Input.Provided(GlucoseSample(at - 2 * minute, 120)), OutcomeInputs.current(reading(120), at))
         assertEquals(Input.Unavailable(OutcomeInputs.CURRENT_EXPIRED), OutcomeInputs.current(reading(120), at + 9 * minute))
+    }
+
+    /** Half a wave of one hour; the other half mirrors it around 120 mg/dL, so the wave repeats every two hours. */
+    private val half = intArrayOf(120, 131, 139, 150, 158, 149, 163, 160, 148, 141, 128, 123)
+    private val ripple = intArrayOf(0, 3, -2, 1, -3, 2, -1)
+
+    private fun wave(i: Int): Int = (i % 24).let { if (it < 12) half[it] else 240 - half[it - 12] }
+
+    /** Synthetic readings every five minutes that end at [at]: the wave of the engine tests (ADR 0076), exact at every horizon. */
+    private fun waves(count: Int, value: (Int) -> Int = ::wave) = GlucoseChartPresentation.Series(0, at,
+        List(count) { GlucoseChartPoint(at - (count - 1 - it) * step, value(it)) }, emptyList(), 0)
+
+    /** The card as Inicio and Predicción draw it: the trend line when there is one, the band and the cause otherwise. */
+    private fun trendView(series: GlucoseChartPresentation, latest: LatestReadingPresentation?, doses: LedgerRead? = ledger(),
+                          meals: MealLogRead? = mealLog(), glucoseCause: String? = null, fit: TrendFit? = null): ForecastBandData {
+        val read = OutcomeHistoryRead(series, SeedIntake(SeedRead.None))
+        val records = OutcomeInputs.records(read, at, doses, meals)
+        val band = GlucoseOutcomes.band(GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read)),
+            OutcomeInputs.bandRequest(latest, at, doses, meals))
+        val line = GlucoseTrend.line(fit ?: GlucoseTrend.fit(records), OutcomeInputs.trendRequest(latest, read, at, doses, meals))
+        assertFalse(line.usableForTreatment)
+        return ForecastBandBlock.view(line, band, glucoseCause, doses, meals, zone)
+    }
+
+    @Test fun theTrendLineIsDrawnFromTheReadingWithItsMarginAndItsLimits() {
+        // 2400 readings of the wave end at 117 mg/dL, 92 a quarter of an hour before and 91 half an hour before: the wave
+        // goes on to 149, 123, 91 and 117, and the line fitted to it says exactly that.
+        val data = trendView(waves(2400), reading(117, ageMinutes = 0))
+        assertEquals(listOf(
+            "Hacia dónde va: a las 2 h, alrededor de 117 mg/dL; 8 de cada 10 veces ha quedado entre 117 y 117.",
+            "El margen es el de las situaciones en un tramo tranquilo, sin dosis ni comidas en 3 h.",
+            "Ajustada con 2370 situaciones de tus lecturas (04/10/2026–12/10/2026): sigue el cambio reciente y la vuelta a tu " +
+                "nivel habitual.",
+            ForecastBandBlock.TREND_LIMITS), data.lines)
+        val plot = requireNotNull(data.plot)
+        // Scale 50..150: the line starts at the reading, at its own time, and passes through 149, 123, 91 and 117.
+        assertEquals(listOf("50", "100", "150"), plot.valueTicks.map { it.label })
+        assertEquals(listOf("12:00", "", "13:00", "", "14:00"), plot.timeTicks.map { it.label })
+        assertEquals(ChartDot(0f, 0.67f), plot.start)
+        val median = plot.median.single()
+        assertEquals(listOf(0f, 0.25f, 0.5f, 0.75f, 1f), median.map { it.x })
+        listOf(0.67f, 0.99f, 0.73f, 0.41f, 0.67f).forEachIndexed { i, y -> assertEquals(y, median[i].y, 1e-4f) }
+        assertTrue(data.lines.none { "confianza" in it.lowercase() || "predicción ia" in it.lowercase() })
+    }
+
+    @Test fun theMarginOfTheLineSaysWhichSituationsItComesFrom() {
+        val rough = waves(2400) { wave(it) + ripple[it % 7] }
+        val current = reading(wave(2399) + ripple[2399 % 7], ageMinutes = 0)
+        // A dose ten minutes ago: there are far fewer than twenty cases just after an event, so the margin is everybody's.
+        val after = trendView(rough, current, doses = ledger(dosesAt = longArrayOf(at - 10 * minute)))
+        assertEquals("El margen es el de todas las situaciones: todavía hay pocas justo después de una dosis o una comida.",
+            after.lines[1])
+        // The margin is not zero any more and the stated glucose sits inside it.
+        val drawn = GlucoseTrend.line(GlucoseTrend.fit(OutcomeInputs.records(OutcomeHistoryRead(rough, SeedIntake(SeedRead.None)), at,
+            ledger(), mealLog())), OutcomeInputs.trendRequest(current, OutcomeHistoryRead(rough, SeedIntake(SeedRead.None)), at,
+            ledger(), mealLog())).outcome as TrendOutcome.Drawn
+        assertTrue(drawn.points.all { it.lowMgDl < it.medianMgDl && it.medianMgDl < it.highMgDl })
+        assertEquals(OutcomeContext.QUIET, drawn.marginContext)
+        // A log opened an hour ago cannot tell the situation: the margin of every case, with the real cause.
+        val unknown = trendView(rough, current, doses = ledger(since = at - hour))
+        assertEquals("El margen es el de todas las situaciones: el registro de dosis o el de comidas lleva abierto menos de 3 h y " +
+            "aún no se sabe si es un tramo tranquilo.", unknown.lines[1])
+        assertNotNull(unknown.plot)
+    }
+
+    @Test fun withoutALineTheBandStaysAndTheCardSaysWhy() {
+        // 44 readings: the band of 20 own cases is drawn as before and one line says what the trend still needs.
+        val few = trendView(series(44), reading(143))
+        assertEquals("Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 167 y 167 mg/dL " +
+            "(mediana 167).", few.lines[0])
+        assertEquals("Sin línea de tendencia: se ajusta con 7 días de lecturas de este teléfono y hay 0,0.", few.lines.last())
+        assertEquals(4, few.lines.size)
+        assertNotNull(few.plot)
+        assertEquals("Sin línea de tendencia: se ajusta con 7 días de lecturas de este teléfono y hay 6,9.",
+            trendView(waves(2040), reading(wave(2039), ageMinutes = 0)).lines.last())
+        // A reading without the one of half an hour before: a gap is never filled.
+        val gap = waves(2400).let { it.copy(points = it.points.filterNot { p -> p.measuredAtEpochMs == at - 30 * minute }) }
+        assertEquals("Sin línea de tendencia: falta la lectura de hace 15 o de hace 30 min.",
+            trendView(gap, reading(117, ageMinutes = 0)).lines.last())
+        // Readings that never change cannot be fitted.
+        assertEquals("Sin línea de tendencia: las lecturas guardadas no varían lo bastante para ajustarla.",
+            trendView(waves(2400) { 100 }, reading(100, ageMinutes = 0)).lines.last())
+        // Without current glucose the band already says so: the cause is not repeated, and nothing is drawn.
+        val expired = trendView(waves(2400), reading(117, ageMinutes = 11), glucoseCause = "Lectura caducada, hace 11 min")
+        assertNull(expired.plot)
+        assertEquals(listOf("Sin banda: no hay glucosa actual (Lectura caducada, hace 11 min)."), expired.lines)
+        // While the first fit is computed the card is the band, with nothing added.
+        val pending = trendView(series(44), reading(143), fit = TrendFit.Blocked(listOf(OutcomeInputs.TREND_PENDING)))
+        assertEquals(3, pending.lines.size)
+    }
+
+    @Test fun diagnosticoListsTheFitOfTheLineAndItsMeasureOnReadingsItDidNotSee() {
+        val doses = ledger()
+        val meals = mealLog()
+        val read = OutcomeHistoryRead(waves(3000), SeedIntake(SeedRead.None))
+        val records = OutcomeInputs.records(read, at, doses, meals)
+        val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
+        val set = OutcomeInputs.benches(records, statistics, OutcomeInputs.formula(null, at, doses, meals))
+        val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, doses, meals, zone, set.formulas, set.trend)
+        val first = lines.indexOfFirst { it.startsWith("Línea de tendencia") }
+        assertEquals("Línea de tendencia: se ajusta con las lecturas de los últimos 90 días de este teléfono. No usa dosis, comidas " +
+            "ni ajustes.", lines[first])
+        assertEquals("Tendencia · ajuste del 02/10/2026–12/10/2026. Cambio en mg/dL = constante + a × glucosa + b × cambio de 15 min " +
+            "+ c × cambio de 30 min.", lines[first + 1])
+        assertEquals("Tendencia · 30 min: 2988 casos · constante +240,0 · a −2,000 · b 0,000 · c +1,000 · margen 0,0…0,0", lines[first + 2])
+        assertEquals("Tendencia · 120 min: 2970 casos · constante 0,0 · a 0,000 · b 0,000 · c 0,000 · margen 0,0…0,0", lines[first + 5])
+        assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 6])
+        // The wave is exact: on the quarter it did not see the line misses by nothing where «stays as it is» misses.
+        assertTrue(lines[first + 7].startsWith("Tendencia · 30 min: ") && "error 0,0 (" in lines[first + 7])
+        assertTrue(lines[first + 9].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 9])
+        assertTrue(lines.last().startsWith("Reglas ${GlucoseTrendRules.ID} · huella "))
+        assertEquals(first + 11, lines.size)
+        assertFalse((set.trend.fit as TrendFit.Fitted).usableForTreatment)
+        assertFalse(set.trend.holdout.usableForTreatment)
+        // With few readings Diagnóstico says how many there are and measures nothing with the line.
+        val short = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.None))
+        val shortRecords = OutcomeInputs.records(short, at, doses, meals)
+        val shortStatistics = GlucoseOutcomes.collect(shortRecords, OutcomeInputs.seed(short.seed.read))
+        val shortSet = OutcomeInputs.benches(shortRecords, shortStatistics, OutcomeInputs.formula(null, at, doses, meals))
+        val shortLines = ForecastBenchBlock.lines(short, shortStatistics, shortSet.persistence, shortSet.median, doses, meals, zone,
+            shortSet.formulas, shortSet.trend)
+        assertEquals(listOf("Línea de tendencia: se ajusta con las lecturas de los últimos 90 días de este teléfono. No usa dosis, " +
+            "comidas ni ajustes.", "Tendencia: sin ajustar — hay 14 situaciones de 2016, faltan 2002.", "Reglas glucose-trend-v1"),
+            shortLines.takeLast(3))
     }
 
     @Test fun theBenchOfDiagnosticoListsCasesErrorsAndTheSeed() {
