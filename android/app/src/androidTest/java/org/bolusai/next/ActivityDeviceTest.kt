@@ -281,6 +281,12 @@ class ActivityDeviceTest {
             }
             click(scenario, "dual:recalculate")
             await(scenario, "Bolo") { view(it, "test_calc:dual:on") != null && view(it, "test_calc:dual:off") != null }
+            scenario.onActivity { activity ->
+                // ADR 0056: Bolo starts with «Todo ahora» and offers a correction bolus in one touch.
+                assertTrue(requireNotNull(view(activity, "test_calc:dual:off")).isSelected)
+                assertFalse(requireNotNull(view(activity, "test_calc:dual:on")).isSelected)
+                assertNotNull(view(activity, "test_calc:run_correction"))
+            }
         }
     }
 

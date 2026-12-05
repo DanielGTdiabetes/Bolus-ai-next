@@ -5,6 +5,9 @@
     <string name="test_calc_carbs_source">Hidratos</string>
     <string name="test_calc_carbs_manual">A mano</string>
     <string name="test_calc_carbs_meal">Comida elegida</string>
+    <string name="test_calc_carbs_correction">Solo corrección</string>
+    <string name="test_calc_correction_help">Bolo de corrección: sin hidratos ni comida. Solo se calcula la corrección de la glucosa.</string>
+    <string name="test_calc_run_correction">Calcular solo corrección (sin hidratos)</string>
     <string name="test_calc_carbs">Hidratos (g)</string>
     <string name="test_calc_fiber">Fibra (g)</string>
     <string name="test_calc_fat">Grasa (g)</string>

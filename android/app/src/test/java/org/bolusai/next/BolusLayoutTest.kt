@@ -20,6 +20,10 @@ class BolusLayoutTest {
         assertFalse(BolusLayout.carbsOpen(TestCalculationForm(carbsChoice = CarbsChoice.MEAL_SELECTION)))
         assertEquals("De la comida elegida", BolusLayout.carbsSummary(TestCalculationForm(carbsChoice = CarbsChoice.MEAL_SELECTION)))
         assertEquals("A mano · 60 g", BolusLayout.carbsSummary(TestCalculationForm(carbs = "60")))
+        // ADR 0056: a correction bolus folds the meal and says so in its header.
+        assertFalse(BolusLayout.carbsOpen(TestCalculationForm(carbsChoice = CarbsChoice.CORRECTION)))
+        assertEquals("Solo corrección · sin hidratos",
+            BolusLayout.carbsSummary(TestCalculationForm(carbs = "60", carbsChoice = CarbsChoice.CORRECTION)))
     }
 
     @Test fun sectionsThatNeedTypingStartOpenAndTheOthersFolded() {

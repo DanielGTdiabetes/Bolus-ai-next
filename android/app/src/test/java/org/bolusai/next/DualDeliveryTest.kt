@@ -100,16 +100,15 @@ class DualDeliveryTest {
         assertEquals(Input.Unavailable("profile.dual.profile_unavailable"), DualDelivery.settings(null))
     }
 
-    @Test fun boloPreselectsDualFromTheProfileDefaultOrFromFatAndProteinAndTheUserDecides() {
+    @Test fun boloPreselectsDualOnlyFromTheProfileDefaultAndTheUserDecides() {
         fun runsDual(profile: ProfileGateState, form: TestCalculationForm) =
             TestCalculation.request(at, profile, null, null, form, null).dualDelivery
         assertFalse(runsDual(profile(), form()))
         assertTrue(runsDual(profile(Triple("1", "70", "120")), form()))
-        // The amounts from which the web of Legacy switches it on, with the default off.
-        assertTrue(runsDual(profile(), form(fat = "15")))
-        assertTrue(runsDual(profile(), form(protein = "20")))
-        assertFalse(runsDual(profile(), form(fat = "14.9", protein = "19.9")))
-        assertTrue(runsDual(profile(null), form(protein = "20")))
+        // ADR 0056: Bolo starts with «Todo ahora»; fat and protein no longer switch it on (owner decision 2026-12-05).
+        assertFalse(runsDual(profile(), form(fat = "15")))
+        assertFalse(runsDual(profile(), form(fat = "40", protein = "60")))
+        assertFalse(runsDual(profile(null), form(protein = "20")))
         // The choice of the user overrides both.
         assertFalse(runsDual(profile(Triple("1", "70", "120")), form(fat = "30", dual = false)))
         assertTrue(runsDual(profile(), form(dual = true)))

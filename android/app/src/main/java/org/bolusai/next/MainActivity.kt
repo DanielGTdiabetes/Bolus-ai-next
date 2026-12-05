@@ -1077,9 +1077,7 @@ class MainActivity : ComponentActivity() {
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT, TestCalculation.profile(profile.gate),
             meals.selection is org.bolusai.meals.MealSelection.Reviewed,
-            dual = TestCalculation.dual(profile.gate, testCalculation.form, testCalculation.request?.nutrition
-                ?: TestCalculation.request(clock(), profile.gate, meals.selection, dexcomReading.state, testCalculation.form,
-                    doseHistory.state).nutrition),
+            dual = TestCalculation.dual(profile.gate, testCalculation.form),
             delivery = delivery(),
             now = clock,
             calculate = {

@@ -30,6 +30,7 @@ internal object BolusLayout {
     fun carbsSummary(form: TestCalculationForm): String = when (form.carbsChoice) {
         CarbsChoice.MEAL_SELECTION -> "De la comida elegida"
         CarbsChoice.MANUAL -> "A mano · ${typed(form.carbs, "g")}"
+        CarbsChoice.CORRECTION -> "Solo corrección · sin hidratos"
     }
 
     fun glucoseSummary(form: TestCalculationForm): String = when (form.glucoseChoice) {

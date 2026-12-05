@@ -168,7 +168,7 @@ internal class ScreenRenderer(
         when (destination) {
             Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane)
             Destination.MORE -> menu()
-            Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, blocking, dexcomReading)
+            Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, dexcomReading)
             Destination.COMPANION -> {
                 renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
                 link(Destination.FORECAST)
@@ -457,7 +457,7 @@ internal class ScreenRenderer(
         }
     }
 
-    private fun bolus(state: UnavailableOverview, destination: Destination, blocking: BlockingView?, reading: DexcomReadingView?) {
+    private fun bolus(state: UnavailableOverview, destination: Destination, reading: DexcomReadingView?) {
         // Owner decision 2026-12-03: Bolo shows its calculation without blocked buttons or a blocked banner. The
         // contingency calculators are still not built and say so.
         if (destination != Destination.BOLUS) info(destination.title, R.string.manual_detail)
@@ -486,9 +486,9 @@ internal class ScreenRenderer(
         }
         // ADR 0024: the calculation of the single engine, only in Bolo.
         if (destination == Destination.BOLUS) renderTestCalculation?.invoke()
-        // ADR 0047: the registers, the limits and the engine identity live in Historial and Diagnóstico; the blocking
-        // codes stay here folded behind one button (ADR 0017).
-        details(blocking)
+        // ADR 0047: the registers, the limits and the engine identity live in Historial and Diagnóstico. Owner decision
+        // of 2026-12-05 (ADR 0056): the blocking codes too; Bolo still starts the profile read, but shows no
+        // «Detalles del bloqueo».
     }
 
     private fun settings(state: UnavailableOverview, selected: SettingsSection) {

@@ -934,9 +934,9 @@ class ClinicalProfileDeviceTest {
                     if (root is android.view.ViewGroup) (0 until root.childCount).forEach { walk(root.getChildAt(it)) }
                 }
                 walk(activity.findViewById(R.id.screen_content))
-                // Bolo renders nothing from the saved version; the block codes still report the profile.
+                // Bolo renders nothing from the saved version; its block codes are in Diagnóstico only (ADR 0056).
                 assertFalse(views.any { (it.tag as? String)?.startsWith("profile:") == true })
-                assertTrue(text(activity, "blocking_codes").contains("profile"))
+                assertFalse(views.any { it.tag == "blocking_codes" })
             }
         }
     }
