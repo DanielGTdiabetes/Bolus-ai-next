@@ -821,3 +821,18 @@ reproduce `scripts/legacy-vectors/capture_meal_coverage_vectors.py`.
 | `backend/app/services/meal_coverage_service.py` | `reserve_confirmation`, `finalize_confirmation`, `release_confirmation` | reserva de 10 minutos entre clientes; en Next, comprobación al confirmar |
 | `backend/app/models/meal_coverage.py` | una fila por comida con lo cubierto | una identidad y una cobertura por comida; Next la deriva del registro de dosis |
 | `backend/app/bot/service.py` | callbacks `edit_dose\|<u>\|<id>` y `accept_manual\|<u>\|<id>` | «✏️ Cantidad»: la cantidad tecleada solo se rechaza si es negativa; sin máximo |
+
+## 30. Fuentes de la espera previa al comer — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0069](adr/0069-pre-bolus-wait-notice.md); los vectores los reproduce
+`scripts/legacy-vectors/capture_pre_bolus_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/service.py` | `on_new_meal_received`, bloque de `wait_message`: `bg_age > 20`, `bg_val < 90`, tendencias `DoubleDown`/`SingleDown`/`FortyFiveDown`/`down`/`falling`, `rec_u <= 0` | orden y casos del aviso del bot; literales sin procedencia (no portados) |
+| `backend/app/bot/service.py` | `_resolve_bolus_delivery` | dosis inmediata: total, o la parte de ahora de un bolo dividido |
+| `backend/app/models/settings.py` | `InsulinSettings.pre_bolus_min = 15` | minutos de espera del usuario; el default no se porta |
+| `backend/app/api/integrations.py` | `_nightscout_direction`, `DEXCOM_TO_NIGHTSCOUT_TREND` | normalización de la tendencia del G7 que recibe el bot |
+| `frontend/src/components/bolus/PreBolusTimer.jsx`, `ResultView.jsx` | `pre_bolus_min > 0` → «Espera {min} min» | variante web incondicional (no portada) |
+| `frontend/src/pages/SettingsPage.jsx` | 5 min para Fiasp, 15 para el resto al elegir insulina | sugerencias de la web; no portadas |

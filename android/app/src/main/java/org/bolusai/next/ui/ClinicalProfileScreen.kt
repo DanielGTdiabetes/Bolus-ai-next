@@ -200,6 +200,7 @@ internal class ClinicalProfileScreen(
         nutritionRules(editor, ::refresh)
         stackingSafety(editor, ::refresh)
         dualDelivery(editor, ::refresh)
+        preBolusWait(editor, ::refresh)
         actions(ui.card(content, "profile:actions", R.color.page_background), ":bottom")
         refresh()
     }
@@ -231,6 +232,9 @@ internal class ClinicalProfileScreen(
         ProfileLimit.DUAL_DEFAULT -> R.string.profile_dual_default
         ProfileLimit.DUAL_PERCENT_NOW -> R.string.profile_dual_percent_now
         ProfileLimit.DUAL_SECOND_DOSE_AFTER -> R.string.profile_dual_after
+        ProfileLimit.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_wait
+        ProfileLimit.PRE_BOLUS_LOW_GLUCOSE -> R.string.profile_pre_bolus_low_glucose
+        ProfileLimit.PRE_BOLUS_MAX_READING_AGE -> R.string.profile_pre_bolus_max_age
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -625,6 +629,20 @@ internal class ClinicalProfileScreen(
         limitFields(card, ProfileFieldGroup.DUAL_DELIVERY, refresh)
     }
 
+    /**
+     * Pre-bolus wait notice of content schema 8 (ADR 0069): the minutes to wait, the glucose below which no wait is
+     * advised (in the profile's own unit) and the maximum age of the reading. No default; while any is empty Bolo says
+     * that the wait is not configured and the dose does not change.
+     */
+    private fun preBolusWait(editor: ProfileEditor, refresh: () -> Unit) {
+        val card = groupCard(R.string.profile_pre_bolus_title, "profile:pre_bolus", R.string.profile_pre_bolus_explanation,
+            "profile:pre_bolus:explanation")
+        if (editor.start.limit(ProfileLimit.PRE_BOLUS_WAIT) == null) {
+            ui.notice(card, s(R.string.profile_pre_bolus_not_in_schema_notice), "profile:pre_bolus:not_in_schema")
+        }
+        limitFields(card, ProfileFieldGroup.PRE_BOLUS_WAIT, refresh)
+    }
+
     private fun groupCard(title: Int, tag: String, help: Int, helpTag: String): LinearLayout {
         val card = ui.card(content, "$tag:card")
         ui.title(card, s(title), tag)
@@ -643,8 +661,10 @@ internal class ClinicalProfileScreen(
             setTextColor(context.getColor(R.color.primary_text))
             line.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         }
-        field(line, ProfileEditorField.Limit(limit), s(R.string.profile_param_with_unit, limitName(limit), limit.unitLabel),
-            true, refresh, null, FieldLayout.INLINE, previewParent = card, suffix = limit.unitLabel)
+        // A glucose-dependent limit (ADR 0069) shows the version's own unit, or "?" until one is declared.
+        val unit = limit.unitLabel(model.editor?.content?.glucoseUnit ?: Setting.NotConfigured) ?: "?"
+        field(line, ProfileEditorField.Limit(limit), s(R.string.profile_param_with_unit, limitName(limit), unit),
+            true, refresh, null, FieldLayout.INLINE, previewParent = card, suffix = unit)
         hint?.let { ui.help(card, it, "profile:hint:${limit.code}") }
     }
 
@@ -746,7 +766,8 @@ internal class ClinicalProfileScreen(
                 else -> s(R.string.profile_preview_missing)
             }
             is ProfileEditorField.Limit -> when (val value = editor.content.limit(field.limit)) {
-                is ProfileValue.Entered -> s(R.string.profile_preview_value, valueText(value, field.limit.unitLabel))
+                is ProfileValue.Entered -> s(R.string.profile_preview_value,
+                    valueText(value, field.limit.unitLabel(editor.content.glucoseUnit)))
                 ProfileValue.NotConfigured -> s(R.string.profile_preview_missing)
                 null -> s(when (field.limit.group) {
                     ProfileFieldGroup.CALCULATION_LIMITS -> R.string.profile_preview_unknown
@@ -754,6 +775,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.NUTRITION_RULES -> R.string.profile_nutrition_preview_unknown
                     ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_preview_unknown
                     ProfileFieldGroup.DUAL_DELIVERY -> R.string.profile_dual_preview_unknown
+                    ProfileFieldGroup.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_preview_unknown
                 })
             }
         }

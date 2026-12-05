@@ -1436,9 +1436,12 @@ class MainActivity : ComponentActivity() {
         val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
             TestCalculation.iobRequest(now, profile.gate, doses)
         } else null
-        testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
+        val result = TestCalculation.calculate(request)
+        testCalculation.store(result, now, TestCalculation.dependencies(
             profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
-            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated)
+            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
+            // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
+            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result))
     }
 
     /**
@@ -1631,7 +1634,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val calculation = checkNotNull(request)
                 val outcome = checkNotNull(result)
-                val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest)
+                val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
+                    testCalculation.preBolus)
                 val coverage = testCalculation.coverage
                 val link = when (coverage) {
                     MealCoverageState.NotApplicable -> null

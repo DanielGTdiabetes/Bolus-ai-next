@@ -17,7 +17,7 @@ class ProfileStackingSafetyTest {
 
     @Test fun theFieldsAreExactlyTheTwoLegacySettings() {
         assertEquals(listOf("max_iob", "min_bolus_interval"), fields.map { it.code })
-        assertEquals(listOf("U", "min"), fields.map { it.unitLabel })
+        assertEquals(listOf("U", "min"), fields.map { it.unitLabel(Setting.NotConfigured) })
         assertEquals(listOf(ProfileLimit.MIN_BOLUS_INTERVAL), fields.filter { it.wholeNumber })
     }
 

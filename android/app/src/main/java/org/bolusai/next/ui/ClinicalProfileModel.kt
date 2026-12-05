@@ -211,6 +211,11 @@ internal class ClinicalProfileModel(
             dropKeys(schedule.parameter)
             schedule.segments.forEach { inputs[valueKey(schedule.parameter, SegmentRef.of(it))] = "" }
         }
+        // A glucose-dependent limit (ADR 0069) is cleared with the unit too, pending text included.
+        ProfileLimit.entries.filter { it.glucoseDependent }.forEach {
+            inputs[limitKey(it)] = ""
+            errors.remove(limitKey(it))
+        }
         if (panel?.parameter?.glucoseDependent == true) closePanel()
         editor = next
         failure = null
@@ -399,9 +404,11 @@ internal class ClinicalProfileModel(
                 DecimalInput.Blank -> editor = current.withLimit(limit, ProfileValue.NotConfigured)
                 is DecimalInput.Valid -> {
                     val value = ProfileValue.Entered(parsed.value)
-                    // The peak is whole minutes (ADR 0027): a fraction is rejected, never rounded.
-                    if (limit.accepts(value)) editor = current.withLimit(limit, value)
-                    else errors[key] = ProfileFailure.NOT_WHOLE_NUMBER
+                    // Whole minutes are never rounded (ADR 0027); a glucose field needs a settled unit (ADR 0069).
+                    when (val rejection = current.limitRejection(limit, value)) {
+                        null -> editor = current.withLimit(limit, value)
+                        else -> errors[key] = rejection
+                    }
                 }
                 is DecimalInput.Invalid -> errors[key] = parsed.reason
             }

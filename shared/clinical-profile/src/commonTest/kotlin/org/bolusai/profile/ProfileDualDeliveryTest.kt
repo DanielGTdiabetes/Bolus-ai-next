@@ -16,14 +16,14 @@ class ProfileDualDeliveryTest {
 
     @Test fun theFieldsAreTheSwitchThePercentageAndOneTime() {
         assertEquals(listOf("dual_default", "dual_percent_now", "dual_second_dose_after"), fields.map { it.code })
-        assertEquals(listOf("0/1", "%", "min"), fields.map { it.unitLabel })
+        assertEquals(listOf("0/1", "%", "min"), fields.map { it.unitLabel(Setting.NotConfigured) })
         assertTrue(fields.all { it.wholeNumber })
         assertFalse(ProfileLimit.DUAL_PERCENT_NOW.accepts(entered("70.5")))
     }
 
     @Test fun newProfilesStartWithNothingDeclaredAndEarlierSchemasKeepThemUnknown() {
         val empty = ProfileContent.empty()
-        assertEquals(7, empty.schemaVersion)
+        assertEquals(8, empty.schemaVersion)
         assertEquals(ProfileCatalog.CURRENT_SCHEMA, empty.schemaVersion)
         // Legacy would read these as off, 70 % and 120 minutes; here they are not configured.
         fields.forEach { assertEquals(ProfileValue.NotConfigured, empty.limit(it), it.code) }
