@@ -41,6 +41,9 @@ internal interface ScaleRadio {
         fun ready()
         fun payload(payload: ByteArray)
         fun stopped(code: String)
+
+        /** The scale acknowledged [command]. */
+        fun commandAccepted(command: String)
         fun commandRejected()
     }
 }
@@ -65,6 +68,7 @@ internal class AndroidProzisRadio(context: Context) : ScaleRadio {
     private var gatt: BluetoothGatt? = null
     private var writer: BluetoothGattCharacteristic? = null
     private var writing = false
+    private var inFlight: String? = null
     private var open = false
 
     override fun start(events: ScaleRadio.Events): String? {
@@ -112,6 +116,7 @@ internal class AndroidProzisRadio(context: Context) : ScaleRadio {
         open = false
         writer = null
         writing = false
+        inFlight = null
         writes.clear()
         try {
             scan?.let { appContext.getSystemService(BluetoothManager::class.java)?.adapter?.bluetoothLeScanner?.stopScan(it) }
@@ -209,7 +214,10 @@ internal class AndroidProzisRadio(context: Context) : ScaleRadio {
             main.post {
                 if (current != use) return@post
                 writing = false
+                val command = inFlight
+                inFlight = null
                 if (status != BluetoothGatt.GATT_SUCCESS) events?.commandRejected()
+                else if (command != null) events?.commandAccepted(command)
                 drain()
             }
         }
@@ -256,6 +264,7 @@ internal class AndroidProzisRadio(context: Context) : ScaleRadio {
         }
         if (started) {
             writing = true
+            inFlight = command
         } else {
             events?.commandRejected()
             main.post { if (current == use) drain() }

@@ -42,6 +42,13 @@ object ProzisScale {
         val grams = if (raw and 0x8000 != 0) raw - 0x10000 else raw
         return if (grams in MIN_GRAMS..MAX_GRAMS) ScaleFrame.Weight(grams) else ScaleFrame.OutOfRange
     }
+
+    /**
+     * The battery of a weight frame: its second byte as a percentage, as `bleScale.js::handleNotifications` reads it.
+     * Seen on the real scale on 2026-12-05 (`06 5C …`, `06 5B …`: 92 and 91). A value over 100 is not a percentage.
+     */
+    fun battery(payload: ByteArray): Int? =
+        if (payload.size < 4) null else (payload[1].toInt() and 0xFF).takeIf { it <= 100 }
 }
 
 sealed interface ScaleFrame {
@@ -88,6 +95,8 @@ data class ScaleState(
     val deviceName: String? = null,
     val reading: ScaleReading = ScaleReading.None,
     val notice: String? = null,
+    /** The battery of the scale as its last weight frame gave it, or null when it gave none. */
+    val batteryPercent: Int? = null,
 )
 
 /** Whether there is a weight to use right now and, if not, why. */
@@ -112,13 +121,16 @@ object ScaleCodes {
     const val NOT_CONNECTED = "scale.not_connected"
     const val NO_READING = "scale.reading.none"
     const val OUT_OF_RANGE = "scale.reading.out_of_range"
-    const val STALE = "scale.reading.stale"
     const val ZERO = "scale.weight.zero"
 }
 
 /**
  * State of one use of the scale, fed by the platform adapter. It keeps no weight beyond the connection: a scale that
  * stops, fails or goes out of range has no weight, never the last one it gave.
+ *
+ * The real scale (Pixel, 2026-12-05) notifies only when the weight changes and is silent while it rests, so the last
+ * weight of a live connection is the current one, as on the scale's own display; the end of the connection is what
+ * invalidates it.
  */
 class ScaleSession {
     var state: ScaleState = ScaleState()
@@ -145,15 +157,27 @@ class ScaleSession {
     fun payload(atMs: Long, payload: ByteArray) {
         if (state.phase != ScalePhase.CONNECTED) return
         when (val frame = ProzisScale.read(payload)) {
-            is ScaleFrame.Weight ->
-                state = state.copy(reading = ScaleReading.Weight(frame.grams, stability.add(atMs, frame.grams), atMs))
+            is ScaleFrame.Weight -> state = state.copy(
+                reading = ScaleReading.Weight(frame.grams, stability.add(atMs, frame.grams), atMs),
+                batteryPercent = ProzisScale.battery(payload))
             ScaleFrame.OutOfRange -> {
                 stability.clear()
-                state = state.copy(reading = ScaleReading.OutOfRange(atMs))
+                state = state.copy(reading = ScaleReading.OutOfRange(atMs), batteryPercent = ProzisScale.battery(payload))
             }
-            // Not a weight frame: it says nothing, so it does not renew the reading either.
+            // Not a weight frame: it says nothing.
             ScaleFrame.TooShort -> Unit
         }
+    }
+
+    /**
+     * The scale accepted a tare order. A tared scale reads zero, and a scale already at zero sends nothing (it only
+     * notifies a change), so the zero is taken from the accepted order. Zero is never a usable weight, and the next
+     * frame replaces it.
+     */
+    fun tared(atMs: Long) {
+        if (state.phase != ScalePhase.CONNECTED) return
+        stability.clear()
+        state = state.copy(reading = ScaleReading.Weight(0, false, atMs))
     }
 
     /** The connection ended; [code] is the cause, or null when the user asked for it. */
@@ -166,36 +190,14 @@ class ScaleSession {
         if (state.phase == ScalePhase.CONNECTED) state = state.copy(notice = ScaleCodes.COMMAND_REJECTED)
     }
 
-    /** Whether the reading arrived within [STALE_AFTER_MS] of [nowMs]. */
-    fun fresh(nowMs: Long): Boolean = when (val reading = state.reading) {
-        ScaleReading.None -> false
-        is ScaleReading.Weight -> nowMs - reading.atMs in 0..STALE_AFTER_MS
-        is ScaleReading.OutOfRange -> nowMs - reading.atMs in 0..STALE_AFTER_MS
-    }
-
-    /**
-     * The weight to use at [nowMs]. Legacy offers «Usar peso» whenever it is connected with a weight other than zero;
-     * Next adds that the weight must have just arrived, so a silent scale never lends an old weight.
-     */
-    fun use(nowMs: Long): ScaleUse {
+    /** The weight to use now. As Legacy: connected, with a weight other than zero. */
+    fun use(): ScaleUse {
         if (state.phase != ScalePhase.CONNECTED) return ScaleUse.Unavailable(ScaleCodes.NOT_CONNECTED)
         return when (val reading = state.reading) {
             ScaleReading.None -> ScaleUse.Unavailable(ScaleCodes.NO_READING)
-            is ScaleReading.OutOfRange ->
-                ScaleUse.Unavailable(if (fresh(nowMs)) ScaleCodes.OUT_OF_RANGE else ScaleCodes.STALE)
-            is ScaleReading.Weight -> when {
-                !fresh(nowMs) -> ScaleUse.Unavailable(ScaleCodes.STALE)
-                reading.grams == 0 -> ScaleUse.Unavailable(ScaleCodes.ZERO)
-                else -> ScaleUse.Grams(reading.grams)
-            }
+            is ScaleReading.OutOfRange -> ScaleUse.Unavailable(ScaleCodes.OUT_OF_RANGE)
+            is ScaleReading.Weight ->
+                if (reading.grams == 0) ScaleUse.Unavailable(ScaleCodes.ZERO) else ScaleUse.Grams(reading.grams)
         }
-    }
-
-    companion object {
-        /**
-         * Next's own technical limit, not Legacy's: the scale streams several weights a second (Legacy needs more
-         * than five in one second to call a weight stable), so three seconds of silence mean the stream has stopped.
-         */
-        const val STALE_AFTER_MS = 3_000L
     }
 }

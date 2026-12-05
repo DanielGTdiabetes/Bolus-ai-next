@@ -62,19 +62,26 @@ class ScaleScreenTest {
     @Test fun theWeightIsShownAndUsedOnlyWhileItKeepsArriving() {
         val radio = Radio()
         val model = connected(radio)
-        assertEquals("-- g", ScaleText.weight(model.state, model.fresh()))
-        assertEquals("Esperando el primer peso", ScaleText.detail(model.state, model.fresh(), now))
+        assertEquals("-- g", ScaleText.weight(model.state))
+        assertEquals("Esperando el primer peso", ScaleText.detail(model.state))
+        // The scale accepts the tare of connecting: zero, without waiting for a frame it will not send.
+        radio.events!!.commandAccepted("gwc")
+        assertEquals("-- g", ScaleText.weight(model.state))
+        radio.events!!.commandAccepted("st")
+        assertEquals("0 g", ScaleText.weight(model.state))
+        assertNull(ScaleText.detail(model.state))
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.ZERO), model.use())
         radio.events!!.payload(weight(162))
-        assertEquals("162 g", ScaleText.weight(model.state, model.fresh()))
-        assertEquals("Pesando…", ScaleText.detail(model.state, model.fresh(), now))
+        assertEquals("162 g", ScaleText.weight(model.state))
+        assertNull(ScaleText.detail(model.state))
+        assertEquals("Batería de la báscula: 0 %", ScaleText.battery(model.state))
         assertEquals(ScaleUse.Grams(162), model.use())
         repeat(5) { now += 100; radio.events!!.payload(weight(162)) }
-        assertEquals("Peso estable", ScaleText.detail(model.state, model.fresh(), now))
-        now += 5_200
-        assertEquals("-- g", ScaleText.weight(model.state, model.fresh()))
-        assertEquals("Sin peso de la báscula desde hace 5 s (scale.reading.stale).",
-            ScaleText.detail(model.state, model.fresh(), now))
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.STALE), model.use())
+        assertEquals("Peso estable", ScaleText.detail(model.state))
+        // The scale is silent while the weight rests: the weight stays, as on its own display.
+        now += 60_000
+        assertEquals("162 g", ScaleText.weight(model.state))
+        assertEquals(ScaleUse.Grams(162), model.use())
     }
 
     @Test fun outOfRangeShowsNoWeight() {
@@ -82,9 +89,10 @@ class ScaleScreenTest {
         val model = connected(radio)
         radio.events!!.payload(weight(300))
         radio.events!!.payload(weight(2_001))
-        assertEquals("-- g", ScaleText.weight(model.state, model.fresh()))
-        assertEquals("Peso fuera del rango de la báscula (0 a 2000 g) (scale.reading.out_of_range).",
-            ScaleText.detail(model.state, model.fresh(), now))
+        assertEquals("-- g", ScaleText.weight(model.state))
+        assertEquals("Peso fuera del rango de la báscula (0 a 2000 g). Si has quitado el recipiente, pulsa «Tarar» " +
+            "(scale.reading.out_of_range).",
+            ScaleText.detail(model.state))
     }
 
     @Test fun tareGoesOutOnlyWhenConnected() {
@@ -105,8 +113,8 @@ class ScaleScreenTest {
         radio.events!!.payload(weight(162))
         radio.events!!.stopped(ScaleCodes.DISCONNECTED)
         assertEquals(ScaleState(notice = ScaleCodes.DISCONNECTED), model.state)
-        assertEquals("-- g", ScaleText.weight(model.state, model.fresh()))
-        assertNull(ScaleText.detail(model.state, model.fresh(), now))
+        assertEquals("-- g", ScaleText.weight(model.state))
+        assertNull(ScaleText.detail(model.state))
         val again = connected(radio)
         radio.events!!.payload(weight(162))
         val stops = radio.stops
@@ -130,10 +138,10 @@ class ScaleScreenTest {
             ScaleCodes.BLUETOOTH_OFF, ScaleCodes.NOT_FOUND, ScaleCodes.SCAN_FAILED, ScaleCodes.CONNECT_FAILED,
             ScaleCodes.SERVICE_MISSING, ScaleCodes.CHANNEL_MISSING, ScaleCodes.NOTIFICATIONS_FAILED,
             ScaleCodes.DISCONNECTED, ScaleCodes.COMMAND_REJECTED, ScaleCodes.NOT_CONNECTED, ScaleCodes.NO_READING,
-            ScaleCodes.OUT_OF_RANGE, ScaleCodes.STALE, ScaleCodes.ZERO).forEach { code ->
+            ScaleCodes.OUT_OF_RANGE, ScaleCodes.ZERO).forEach { code ->
             val text = ScaleText.cause(code)
             assertTrue(code, text.endsWith(" ($code).") && !text.startsWith("La báscula no está disponible"))
         }
-        assertEquals("162 g", ScaleText.weight(ScaleState(ScalePhase.CONNECTED, reading = ScaleReading.Weight(162, true, 0)), true))
+        assertEquals("162 g", ScaleText.weight(ScaleState(ScalePhase.CONNECTED, reading = ScaleReading.Weight(162, true, 0))))
     }
 }

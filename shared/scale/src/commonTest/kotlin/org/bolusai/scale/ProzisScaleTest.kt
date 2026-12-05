@@ -66,45 +66,75 @@ class ProzisScaleTest {
         assertEquals(ScaleState(ScalePhase.CONNECTING, "PROZIS Bit Scale"), session.state)
         session.ready()
         assertEquals(ScaleState(ScalePhase.CONNECTED, "PROZIS Bit Scale"), session.state)
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.NO_READING), session.use(0))
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.NO_READING), session.use())
     }
 
     @Test fun aPayloadBeforeTheChannelIsOpenIsIgnored() {
         val session = ScaleSession().apply { scanning(); found("PROZIS") }
         session.payload(0, weight(100))
         assertEquals(ScaleReading.None, session.state.reading)
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.NOT_CONNECTED), session.use(0))
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.NOT_CONNECTED), session.use())
     }
 
     @Test fun aFreshWeightCanBeUsedStableOrNot() {
         val session = connected()
         session.payload(1_000, weight(162))
         assertEquals(ScaleReading.Weight(162, false, 1_000), session.state.reading)
-        assertEquals(ScaleUse.Grams(162), session.use(1_000))
+        assertEquals(ScaleUse.Grams(162), session.use())
         (1..5).forEach { session.payload(1_000 + it * 100L, weight(162)) }
         assertEquals(ScaleReading.Weight(162, true, 1_500), session.state.reading)
-        assertEquals(ScaleUse.Grams(162), session.use(4_500))
+        assertEquals(ScaleUse.Grams(162), session.use())
     }
 
-    @Test fun aSilentScaleLendsNoOldWeight() {
+    // The real scale notifies only when the weight changes: its last weight stays the current one while connected.
+    @Test fun aRestingScaleKeepsItsWeight() {
         val session = connected()
         session.payload(1_000, weight(162))
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.STALE), session.use(4_001))
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.STALE), session.use(999))
-        // A frame that is not a weight does not renew it.
-        session.payload(4_000, bytes(1, 2, 3))
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.STALE), session.use(4_001))
+        assertEquals(ScaleUse.Grams(162), session.use())
+        // A frame that is not a weight changes nothing.
+        session.payload(60_000, bytes(1, 2, 3))
+        assertEquals(ScaleReading.Weight(162, false, 1_000), session.state.reading)
+    }
+
+    // Seen on the real scale: tared while already at zero it sends no frame, so the accepted order gives the zero.
+    @Test fun anAcceptedTareReadsZeroUntilTheNextFrame() {
+        val session = connected()
+        session.tared(100)
+        assertEquals(ScaleReading.Weight(0, false, 100), session.state.reading)
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.ZERO), session.use())
+        session.payload(200, weight(242))
+        assertEquals(ScaleUse.Grams(242), session.use())
+        session.tared(300)
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.ZERO), session.use())
+        val idle = ScaleSession()
+        idle.tared(0)
+        assertEquals(ScaleState(), idle.state)
+    }
+
+    // Frames seen on the real scale on 2026-12-05.
+    @Test fun theSecondByteOfAWeightFrameIsTheBattery() {
+        assertEquals(92, ProzisScale.battery(bytes(0x06, 0x5C, 0x10, 0x0A, 0x00, 0x00)))
+        assertEquals(91, ProzisScale.battery(bytes(0x06, 0x5B, 0x10, 0x05, 0x00, 0x16)))
+        assertEquals(null, ProzisScale.battery(bytes(0x06, 0x65, 0x10, 0x05, 0x00, 0x16)))
+        assertEquals(null, ProzisScale.battery(bytes(0x06, 0x5B, 0x10)))
+        assertEquals(ScaleFrame.Weight(242), ProzisScale.read(bytes(0x06, 0x5C, 0x10, 0x07, 0x00, 0xF2)))
+        assertEquals(ScaleFrame.OutOfRange, ProzisScale.read(bytes(0x06, 0x5B, 0x10, 0x05, 0xFF, 0xEA)))
+        val session = connected()
+        session.payload(0, bytes(0x06, 0x5C, 0x10, 0x07, 0x00, 0xF2))
+        assertEquals(92, session.state.batteryPercent)
+        session.stopped(null)
+        assertEquals(null, session.state.batteryPercent)
     }
 
     @Test fun zeroAndOutOfRangeAreNotUsable() {
         val session = connected()
         session.payload(0, weight(0))
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.ZERO), session.use(0))
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.ZERO), session.use())
         (1..6).forEach { session.payload(it * 100L, weight(300)) }
         session.payload(700, weight(2_001))
         // Legacy keeps showing the last valid weight here; Next shows none.
         assertEquals(ScaleReading.OutOfRange(700), session.state.reading)
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.OUT_OF_RANGE), session.use(700))
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.OUT_OF_RANGE), session.use())
         // And the stability window starts again after it.
         session.payload(800, weight(300))
         assertEquals(ScaleReading.Weight(300, false, 800), session.state.reading)
@@ -115,7 +145,7 @@ class ProzisScaleTest {
         session.payload(0, weight(162))
         session.stopped(ScaleCodes.DISCONNECTED)
         assertEquals(ScaleState(notice = ScaleCodes.DISCONNECTED), session.state)
-        assertEquals(ScaleUse.Unavailable(ScaleCodes.NOT_CONNECTED), session.use(0))
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.NOT_CONNECTED), session.use())
         session.stopped(null)
         assertEquals(ScaleState(), session.state)
         session.refused(ScaleCodes.BLUETOOTH_OFF)
@@ -128,7 +158,7 @@ class ProzisScaleTest {
         session.commandRejected()
         assertEquals(ScalePhase.CONNECTED, session.state.phase)
         assertEquals(ScaleCodes.COMMAND_REJECTED, session.state.notice)
-        assertEquals(ScaleUse.Grams(162), session.use(0))
+        assertEquals(ScaleUse.Grams(162), session.use())
     }
 
     @Test fun theProtocolLiteralsAreLegacys() {

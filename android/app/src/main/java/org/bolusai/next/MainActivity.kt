@@ -806,8 +806,7 @@ class MainActivity : ComponentActivity() {
                 foods.openFood = null
                 foods.grams = ""
                 open(Destination.FOODS)
-            },
-            useAsCarbs = { grams -> manualCarbsToBolus(grams.toString()) }).also { it.render() }
+            }).also { it.render() }
     }
 
     private fun renderProfile() {

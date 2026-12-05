@@ -318,6 +318,7 @@ internal class ScreenRenderer(
             !(destination == Destination.COMPANION && renderAlerts != null) &&
             !(destination == Destination.MORNING && renderMorning != null) &&
             !(destination == Destination.SCAN && renderPhoto != null) &&
+            !(destination == Destination.SCALE && renderScale != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&

@@ -26,9 +26,7 @@ internal class ScaleModel(private val radio: ScaleRadio, private val clock: () -
     /** Called on every change of state or weight; the screen repaints its own lines, never the whole page. */
     var changed: (() -> Unit)? = null
 
-    fun now(): Long = clock()
-    fun fresh(): Boolean = session.fresh(clock())
-    fun use(): ScaleUse = session.use(clock())
+    fun use(): ScaleUse = session.use()
 
     fun connect() {
         if (state.phase != ScalePhase.IDLE) return
@@ -67,6 +65,12 @@ internal class ScaleModel(private val radio: ScaleRadio, private val clock: () -
 
     override fun payload(payload: ByteArray) { session.payload(clock(), payload); changed?.invoke() }
     override fun stopped(code: String) { session.stopped(code); changed?.invoke() }
+    override fun commandAccepted(command: String) {
+        if (command != ProzisScale.COMMAND_TARE) return
+        session.tared(clock())
+        changed?.invoke()
+    }
+
     override fun commandRejected() { session.commandRejected(); changed?.invoke() }
 
     override fun onCleared() {
@@ -107,44 +111,38 @@ internal object ScaleText {
         ScaleCodes.COMMAND_REJECTED -> "La báscula no aceptó una orden"
         ScaleCodes.NOT_CONNECTED -> "La báscula no está conectada"
         ScaleCodes.NO_READING -> "La báscula aún no ha dado ningún peso"
-        ScaleCodes.OUT_OF_RANGE -> "Peso fuera del rango de la báscula (${ProzisScale.MIN_GRAMS} a ${ProzisScale.MAX_GRAMS} g)"
-        ScaleCodes.STALE -> "La báscula ha dejado de dar el peso"
+        ScaleCodes.OUT_OF_RANGE -> "Peso fuera del rango de la báscula (${ProzisScale.MIN_GRAMS} a ${ProzisScale.MAX_GRAMS} g). " +
+            "Si has quitado el recipiente, pulsa «Tarar»"
         ScaleCodes.ZERO -> "La báscula marca 0 g"
         else -> "La báscula no está disponible"
     } + " ($code)."
 
-    /** The weight shown: only one that has just arrived. */
-    fun weight(state: ScaleState, fresh: Boolean): String {
+    /** The weight shown: the last one of the live connection, as on the scale's own display. */
+    fun weight(state: ScaleState): String {
         val reading = state.reading
-        return if (state.phase == ScalePhase.CONNECTED && fresh && reading is ScaleReading.Weight) "${reading.grams} g" else "-- g"
+        return if (state.phase == ScalePhase.CONNECTED && reading is ScaleReading.Weight) "${reading.grams} g" else "-- g"
     }
 
-    /** The line under the weight: stable or not, or why there is no weight. Null when not connected. */
-    fun detail(state: ScaleState, fresh: Boolean, nowMs: Long): String? {
+    /** The line under the weight: why there is no weight, or that it is stable. Null when there is nothing to add. */
+    fun detail(state: ScaleState): String? {
         if (state.phase != ScalePhase.CONNECTED) return null
         return when (val reading = state.reading) {
             ScaleReading.None -> "Esperando el primer peso"
-            is ScaleReading.Weight -> when {
-                !fresh -> silent(nowMs - reading.atMs)
-                reading.stable -> "Peso estable"
-                else -> "Pesando…"
-            }
-            is ScaleReading.OutOfRange -> if (fresh) cause(ScaleCodes.OUT_OF_RANGE) else silent(nowMs - reading.atMs)
+            is ScaleReading.Weight -> if (reading.stable) "Peso estable" else null
+            is ScaleReading.OutOfRange -> cause(ScaleCodes.OUT_OF_RANGE)
         }
     }
 
-    private fun silent(ageMs: Long): String {
-        val seconds = ageMs / 1_000
-        return if (seconds > 0) "Sin peso de la báscula desde hace $seconds s (${ScaleCodes.STALE})."
-        else cause(ScaleCodes.STALE)
-    }
+    fun battery(state: ScaleState): String? =
+        state.batteryPercent?.takeIf { state.phase == ScalePhase.CONNECTED }?.let { "Batería de la báscula: $it %" }
+
 }
 
 /**
  * bolus_ai's «Báscula» (ScalePage, ScaleSection) as a local screen: state, weight, «Conectar», «Tarar» and «Usar peso».
- * Its lines are repainted in place by [refresh] as weights arrive, several a second, so the buttons stay under the
- * finger. «Usar peso en Alimentos» takes the weight as the grams of the food weighed; «Usar peso como hidratos en
- * Bolo» is bolus_ai's button as it is (ADR 0075).
+ * Its lines are repainted in place by [refresh] as weights arrive, so the buttons stay under the finger. «Usar peso en
+ * Alimentos» takes the weight as the grams of the food weighed. bolus_ai's «Usar peso», the grams as Bolo's
+ * carbohydrates, is not here by the owner's decision of 2026-12-05 (ADR 0075): what is weighed is a plate of food.
  */
 internal class ScaleScreen(
     private val context: Context,
@@ -153,7 +151,6 @@ internal class ScaleScreen(
     private val connect: () -> Unit,
     private val openPermissions: () -> Unit,
     private val useWeight: (grams: Int) -> Unit,
-    private val useAsCarbs: (grams: Int) -> Unit,
 ) {
     private val kit = FormKit(context)
     private val ui = kit.views
@@ -161,12 +158,11 @@ internal class ScaleScreen(
     private lateinit var weight: TextView
     private lateinit var detail: TextView
     private lateinit var notice: TextView
+    private lateinit var battery: TextView
     private lateinit var connectButton: Button
     private lateinit var permissionsButton: Button
     private lateinit var tareButton: Button
     private lateinit var useButton: Button
-    private lateinit var carbsButton: Button
-    private val tick = Runnable { refresh() }
 
     fun render() {
         ui.help(content, context.getString(R.string.scale_help), "scale:help")
@@ -185,34 +181,27 @@ internal class ScaleScreen(
         useButton = ui.primary(card, context.getString(R.string.scale_use), "scale:use", true) {
             (model.use() as? ScaleUse.Grams)?.let { useWeight(it.grams) } ?: refresh()
         }
-        // bolus_ai's own «Usar Peso»: the grams on the scale become Bolo's carbohydrates, for a food that is all sugar.
-        carbsButton = ui.secondary(card, context.getString(R.string.scale_use_as_carbs), "scale:use_as_carbs", true) {
-            (model.use() as? ScaleUse.Grams)?.let { useAsCarbs(it.grams) } ?: refresh()
-        }
+        battery = ui.help(card, "", "scale:battery")
         refresh()
     }
 
-    /** Repaints the lines from the model. While connected it runs again each second, so a silent scale is seen. */
+    /** Repaints the lines from the model. */
     fun refresh() {
         if (!::status.isInitialized) return
-        content.removeCallbacks(tick)
         val state = model.state
-        val fresh = model.fresh()
         val connected = state.phase == ScalePhase.CONNECTED
         status.text = ScaleText.status(state)
-        weight.text = ScaleText.weight(state, fresh)
+        weight.text = ScaleText.weight(state)
         weight.contentDescription = weight.text
-        show(detail, ScaleText.detail(state, fresh, model.now()))
+        show(detail, ScaleText.detail(state))
         show(notice, state.notice?.let(ScaleText::cause))
+        show(battery, ScaleText.battery(state))
         connectButton.text = ScaleText.connect(state)
         permissionsButton.visibility = visible(state.notice == ScaleCodes.PERMISSION_MISSING)
         tareButton.visibility = visible(connected)
         useButton.visibility = visible(connected)
         val usable = model.use() is ScaleUse.Grams
         ui.enable(useButton, usable)
-        carbsButton.visibility = visible(connected)
-        ui.enable(carbsButton, usable)
-        if (connected && status.isAttachedToWindow) content.postDelayed(tick, 1_000)
     }
 
     private fun show(view: TextView, text: String?) {

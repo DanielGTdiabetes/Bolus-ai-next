@@ -108,7 +108,7 @@ class ScaleDeviceTest {
         click(scenario, "link:/scale")
         await(scenario, "scale:status", "Desconectada")
         scenario.onActivity {
-            listOf("scale:tare", "scale:use", "scale:use_as_carbs", "scale:permissions", "scale:detail", "scale:notice")
+            listOf("scale:tare", "scale:use", "scale:permissions", "scale:detail", "scale:notice")
                 .forEach { tag -> assertEquals(tag, View.GONE, requireNotNull(find(it, tag)).visibility) }
         }
         click(scenario, "scale:connect")
@@ -120,6 +120,8 @@ class ScaleDeviceTest {
         // bolus_ai tares on connecting and then starts the stream.
         assertEquals(listOf("st", "gwc"), radio.sent)
         await(scenario, "scale:weight", "-- g")
+        scale(scenario) { commandAccepted("st") }
+        await(scenario, "scale:weight", "0 g")
         scenario.onActivity { assertTrue(!requireNotNull(find(it, "scale:use")).isEnabled) }
     }
 
@@ -128,7 +130,7 @@ class ScaleDeviceTest {
             connect(scenario)
             scale(scenario) { payload(weight(162)) }
             await(scenario, "scale:weight", "162 g")
-            await(scenario, "scale:detail", "Pesando…")
+            await(scenario, "scale:battery", "Batería de la báscula: 0 %")
             click(scenario, "scale:tare")
             assertEquals(listOf("st", "gwc", "st"), radio.sent)
             click(scenario, "scale:use")
@@ -149,14 +151,13 @@ class ScaleDeviceTest {
         }
     }
 
-    @Test fun legacysUsarPesoFillsBoloCarbohydrates() {
+    // Owner's decision of 2026-12-05: a weight is never offered as Bolo's carbohydrates.
+    @Test fun aWeightIsNotOfferedAsCarbohydrates() {
         launch().use { scenario ->
             connect(scenario)
             scale(scenario) { payload(weight(35)) }
             await(scenario, "scale:weight", "35 g")
-            click(scenario, "scale:use_as_carbs")
-            scenario.onActivity { assertEquals("/bolus", it.findViewById<TextView>(R.id.screen_title).tag) }
-            await(scenario, "test_calc:carbs", "35")
+            scenario.onActivity { assertNull(find(it, "scale:use_as_carbs")) }
         }
     }
 

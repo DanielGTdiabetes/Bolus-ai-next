@@ -62,11 +62,10 @@
     <string name="plate_title">Mi plato</string>
     <string name="plate_detail">Sin alimentos incorporados. No hay un total nutricional calculado.</string>
     <string name="scale_detail">Báscula Bluetooth Prozis.</string>
-    <string name="scale_help">Pesa un alimento y usa su peso: en Alimentos para obtener sus hidratos, con la foto del plato o tal cual como hidratos en Bolo. La báscula se tara al conectar.</string>
+    <string name="scale_help">Pesa un alimento y usa su peso: en Alimentos para obtener sus hidratos o con la foto del plato. La báscula se tara al conectar.</string>
     <string name="scale_card">Báscula Bluetooth</string>
     <string name="scale_tare">Tarar</string>
     <string name="scale_use">Usar peso en Alimentos</string>
-    <string name="scale_use_as_carbs">Usar peso como hidratos en Bolo</string>
     <string name="scale_open_permissions">Abrir los permisos de la app</string>
     <string name="menu_intro">Todo en un solo sitio</string>
     <string name="menu_detail">Lo que no está en las pestañas ni en sus pantallas.</string>
