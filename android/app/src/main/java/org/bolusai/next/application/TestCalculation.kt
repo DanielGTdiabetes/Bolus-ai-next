@@ -32,6 +32,11 @@ import org.bolusai.engine.iob.InsulinDose
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
+import org.bolusai.engine.candidate.DeliveryOutcome
+import org.bolusai.engine.prebolus.CandidatePreBolusWait
+import org.bolusai.engine.prebolus.PreBolusRequest
+import org.bolusai.engine.prebolus.PreBolusResult
+import org.bolusai.engine.prebolus.PreBolusSettings
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealSelection
@@ -69,6 +74,11 @@ internal data class TestCalculationDependencies(
      * new dose discards the result whatever the IOB choice is.
      */
     val doses: LedgerRead? = null,
+    /**
+     * ADR 0064: what the doses noted for an imported meal already cover. A dose is noted only while it is still this
+     * one, so a meal or a dose that changed after the calculation is never noted against it.
+     */
+    val coverage: MealCoverageState = MealCoverageState.NotApplicable,
 )
 
 /** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
@@ -136,7 +146,7 @@ internal object TestCalculation {
             // person typing. An invalid amount still blocks, and a chosen meal keeps its unknown amounts unknown.
             CarbsChoice.MANUAL -> MealNutrition(quantity(form.fiber, "meal.fiber", blankIsZero = true),
                 quantity(form.fat, "meal.fat", blankIsZero = true), quantity(form.protein, "meal.protein", blankIsZero = true))
-            CarbsChoice.MEAL_SELECTION -> mealNutrition(meal)
+            CarbsChoice.MEAL_SELECTION -> mealNutrition(meal, doses)
             CarbsChoice.CORRECTION -> MealNutrition(NONE, NONE, NONE)
         }
         return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition)
@@ -153,7 +163,7 @@ internal object TestCalculation {
         profile = profile(profile),
         carbs = when (form.carbsChoice) {
             CarbsChoice.MANUAL -> quantity(form.carbs, "meal.carbs", blankIsZero = true).map { CarbsValue(it, CarbsOrigin.MANUAL_ENTRY) }
-            CarbsChoice.MEAL_SELECTION -> mealCarbs(meal)
+            CarbsChoice.MEAL_SELECTION -> mealCarbs(meal, doses)
             CarbsChoice.CORRECTION -> Input.Provided(CarbsValue(Quantity("0"), CarbsOrigin.MANUAL_ENTRY))
         },
         glucose = when (form.glucoseChoice) {
@@ -289,6 +299,63 @@ internal object TestCalculation {
 
     const val DOSE_LEDGER_SOURCE = "next_local_dose_ledger_v1"
 
+    /**
+     * ADR 0069: the pre-bolus wait notice of the calculation [request] gave [result], by the single engine. It reads the
+     * same glucose the bolus used, the literal trend of that same Dexcom reading (a typed glucose has none) and the dose
+     * given now; the settings come from the latest profile version without defaults. It never changes the dose.
+     */
+    fun preBolus(profile: ProfileGateState?, dexcom: LatestReadingPresentation?, form: TestCalculationForm,
+                 request: CandidateRequest, result: CandidateResult): PreBolusResult =
+        CandidatePreBolusWait.calculate(PreBolusRequest(
+            calculationAtEpochMs = request.calculationAtEpochMs,
+            settings = preBolusSettings(profile),
+            glucose = request.glucose,
+            trend = trend(dexcom, form, request.glucose),
+            immediateDoseUnits = when (val delivery = result.delivery) {
+                is DeliveryOutcome.Split -> Input.Provided(delivery.upfrontUnits)
+                is DeliveryOutcome.Blocked -> Input.Unavailable(delivery.causes.first())
+            },
+        ))
+
+    /**
+     * The literal trend of the Dexcom reading the glucose came from: same value and measurement instant, so never that
+     * of a newer reading. A typed glucose has no trend, and none is ever assumed.
+     */
+    private fun trend(dexcom: LatestReadingPresentation?, form: TestCalculationForm, glucose: Input<GlucoseValue>): Input<String> {
+        if (form.glucoseChoice == GlucoseChoice.MANUAL) return Input.Unavailable("trend.manual_entry")
+        val used = (glucose as? Input.Provided)?.value ?: return Input.Unavailable("trend.reading_unavailable")
+        return if (dexcom is LatestReadingPresentation.Reading && used.recordedAtEpochMs == dexcom.measuredAtEpochMs &&
+            used.value.text == dexcom.valueMgDl.toString()) Input.Provided(dexcom.trendLiteral)
+        else Input.Unavailable("trend.reading_changed")
+    }
+
+    /** The three settings of content schema 8 (ADR 0069) and the unit of the same version, copied without defaults. */
+    fun preBolusSettings(state: ProfileGateState?): PreBolusSettings {
+        val absent: Input.Unavailable? = when (state) {
+            null, ProfileGateState.ReadPending -> Input.Unavailable("profile.read.pending")
+            is ProfileGateState.Unreadable -> Input.Unavailable("profile.unreadable")
+            is ProfileGateState.Missing -> Input.Unavailable("profile.missing")
+            is ProfileGateState.Evaluated -> null
+        }
+        if (absent != null || state !is ProfileGateState.Evaluated) {
+            val cause = absent ?: Input.Unavailable("profile.read.pending")
+            return PreBolusSettings(cause, cause, cause, cause)
+        }
+        val content = state.latest.content
+        return PreBolusSettings(
+            waitMinutes = limit(content, ProfileLimit.PRE_BOLUS_WAIT),
+            lowGlucose = limit(content, ProfileLimit.PRE_BOLUS_LOW_GLUCOSE),
+            glucoseUnit = when (val unit = content.glucoseUnit) {
+                Setting.NotConfigured -> Input.Unavailable("profile.glucose_unit.not_configured")
+                is Setting.Declared -> Input.Provided(when (unit.value) {
+                    GlucoseUnit.MG_DL -> GlucoseUnitCode.MG_DL
+                    GlucoseUnit.MMOL_L -> GlucoseUnitCode.MMOL_L
+                })
+            },
+            maxReadingAgeMinutes = limit(content, ProfileLimit.PRE_BOLUS_MAX_READING_AGE),
+        )
+    }
+
     fun calculate(request: CandidateRequest): CandidateResult = CandidateEngine.calculate(request)
 
     /**
@@ -303,10 +370,11 @@ internal object TestCalculation {
         doses: LedgerRead? = null,
     ) = TestCalculationDependencies(
         profile(profile),
-        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal) else null,
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
         if (form.glucoseChoice == GlucoseChoice.DEXCOM) dexcomGlucose(dexcom) else null,
-        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal) else null,
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal, doses) else null,
         doses ?: LedgerRead.Failed("iob.history.read_pending"),
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) MealCoverage.state(meal, doses) else MealCoverageState.NotApplicable,
     )
 
     private fun manualGlucose(form: TestCalculationForm): Input<GlucoseValue> =
@@ -426,12 +494,16 @@ internal object TestCalculation {
         is LatestReadingPresentation.NoReading -> Input.Unavailable("glucose.${presentation.cause.code}")
     }
 
-    /** Carbohydrates of the pinned meal revision, only when it is current and its basis is total grams. */
-    fun mealCarbs(selection: MealSelection?): Input<CarbsValue> = when (selection) {
+    /**
+     * Carbohydrates of the pinned meal revision, only when it is current and its basis is total grams. For an imported
+     * meal (ADR 0064) they are the new grams only, what the doses noted for it do not cover yet, read from [doses].
+     */
+    fun mealCarbs(selection: MealSelection?, doses: LedgerRead? = null): Input<CarbsValue> = when (selection) {
         is MealSelection.Reviewed -> when {
             selection.obsolete -> Input.Unavailable("meal.selection.obsolete")
             selection.snapshot.content.basis != NutritionBasis.TOTAL_GRAMS -> Input.Unavailable("meal.basis.not_total_grams")
-            else -> when (val carbs = selection.snapshot.content.carbs) {
+            else -> MealCoverage.input(MealCoverage.state(selection, doses)) { it.carbs }
+                ?.map { CarbsValue(it, CarbsOrigin.MEAL_REVISION) } ?: when (val carbs = selection.snapshot.content.carbs) {
                 DraftField.Missing -> Input.Unavailable("meal.carbs.missing")
                 is DraftField.Entered -> quantity(carbs.text, "meal.carbs").map { CarbsValue(it, CarbsOrigin.MEAL_REVISION) }
             }
@@ -443,14 +515,18 @@ internal object TestCalculation {
 
     /**
      * Fibre, fat and protein of the pinned meal revision, under the same conditions as its carbohydrates. A field the
-     * revision does not have stays unknown: it is never read as zero.
+     * revision does not have stays unknown: it is never read as zero. For an imported meal they are the new grams only
+     * (ADR 0064), as its carbohydrates.
      */
-    fun mealNutrition(selection: MealSelection?): MealNutrition {
-        fun field(name: String, read: (org.bolusai.meals.MealContent) -> DraftField): Input<Quantity> = when (selection) {
+    fun mealNutrition(selection: MealSelection?, doses: LedgerRead? = null): MealNutrition {
+        val coverage = MealCoverage.state(selection, doses)
+        fun field(name: String, read: (org.bolusai.meals.MealContent) -> DraftField,
+                  pick: (org.bolusai.engine.coverage.MealNutrients) -> org.bolusai.engine.coverage.NutrientGrams):
+            Input<Quantity> = when (selection) {
             is MealSelection.Reviewed -> when {
                 selection.obsolete -> Input.Unavailable("meal.selection.obsolete")
                 selection.snapshot.content.basis != NutritionBasis.TOTAL_GRAMS -> Input.Unavailable("meal.basis.not_total_grams")
-                else -> when (val value = read(selection.snapshot.content)) {
+                else -> MealCoverage.input(coverage, pick) ?: when (val value = read(selection.snapshot.content)) {
                     DraftField.Missing -> Input.Unavailable("meal.$name.missing")
                     is DraftField.Entered -> quantity(value.text, "meal.$name")
                 }
@@ -459,7 +535,8 @@ internal object TestCalculation {
             MealSelection.Missing -> Input.Unavailable("meal.selection.missing")
             is MealSelection.Failed -> Input.Unavailable("meal.selection.unreadable")
         }
-        return MealNutrition(field("fiber") { it.fiber }, field("fat") { it.fat }, field("protein") { it.protein })
+        return MealNutrition(field("fiber", { it.fiber }) { it.fiber }, field("fat", { it.fat }) { it.fat },
+            field("protein", { it.protein }) { it.protein })
     }
 
     /** A schema 1 version has no limits: unknown, never filled in from another version or a default. */

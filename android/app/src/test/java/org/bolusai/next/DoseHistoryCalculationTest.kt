@@ -301,7 +301,7 @@ class DoseHistoryCalculationTest {
         for (line in listOf("usable_for_treatment=false", "validation=pending", "input_sha256=${audit.inputSha256}",
             "total=7.0", "step.meal=6.0", "step.iob.fact.iob_u=1.0", "warning=iob.calculated_candidate_unverified",
             "iob.input_sha256=${iob.inputFingerprintSha256}", "iob.units=1.0", "iob.dose.d1=units:2.0;elapsed_min:120.0;remaining:1.0",
-            "codec=bolus-ai-next/calculation-audit-result/v2")) {
+            "codec=bolus-ai-next/calculation-audit-result/v3")) {
             assertTrue(line, line in audit.resultText.lines())
         }
         // ADR 0034: the insulin action used is written in the record, so it explains itself without the stored settings.

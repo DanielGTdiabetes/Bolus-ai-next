@@ -44,11 +44,12 @@ enum class ProfileParameter(val code: String, val glucoseDependent: Boolean) {
 }
 
 /** What a profile-wide field is for. The UI groups them; storage, codec and confirmation treat them alike. */
-enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY }
+enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY, PRE_BOLUS_WAIT }
 
 /**
- * Profile-wide numeric fields, one value per version, never per time segment and never dependent on the glucose unit.
- * No range is checked here.
+ * Profile-wide numeric fields, one value per version, never per time segment. Only a [glucoseDependent] field depends
+ * on the glucose unit of its own version (content schema 8): it is never converted, is cleared when the unit changes and
+ * cannot be entered without a declared unit. No range is checked here.
  *
  * - Content schema 2 (ADR 0025): the insulin limits of Legacy `UserSettings` (`round_step_u`, `max_bolus_u`,
  *   `max_correction_u`), in U.
@@ -68,8 +69,19 @@ enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RUL
  *   `percent_now`) and one time until the second dose, which replaces its `duration_minutes` and
  *   `later_after_minutes` (owner decision of 2026-12-03). Legacy defaults (off, 70 %, 120 min) are never used. The
  *   switch is `0` or `1`, a declaration like the factors of schema 4; all three are whole numbers.
+ * - Content schema 8 (ADR 0069): the pre-bolus wait notice of Legacy's bot meal card. The wait itself is Legacy
+ *   `InsulinSettings.pre_bolus_min`; the glucose below which no wait is advised and the maximum age of the reading are
+ *   literals of the bot (`bg_val < 90`, `bg_age > 20`). Owner decision of 2026-12-05: all three are declared by the
+ *   user; Legacy's 15, 90 and 20 are never used. Both times are whole minutes, as the Legacy `int`; the glucose is in the
+ *   version's own unit.
  */
-enum class ProfileLimit(val code: String, val unitLabel: String, val group: ProfileFieldGroup, val wholeNumber: Boolean) {
+enum class ProfileLimit(
+    val code: String,
+    private val fixedUnitLabel: String?,
+    val group: ProfileFieldGroup,
+    val wholeNumber: Boolean,
+    val glucoseDependent: Boolean = false,
+) {
     ROUND_STEP("round_step", "U", ProfileFieldGroup.CALCULATION_LIMITS, false),
     MAX_BOLUS("max_bolus", "U", ProfileFieldGroup.CALCULATION_LIMITS, false),
     MAX_CORRECTION("max_correction", "U", ProfileFieldGroup.CALCULATION_LIMITS, false),
@@ -85,7 +97,14 @@ enum class ProfileLimit(val code: String, val unitLabel: String, val group: Prof
     DUAL_DEFAULT("dual_default", "0/1", ProfileFieldGroup.DUAL_DELIVERY, true),
     DUAL_PERCENT_NOW("dual_percent_now", "%", ProfileFieldGroup.DUAL_DELIVERY, true),
     DUAL_SECOND_DOSE_AFTER("dual_second_dose_after", "min", ProfileFieldGroup.DUAL_DELIVERY, true),
+    PRE_BOLUS_WAIT("pre_bolus_wait", "min", ProfileFieldGroup.PRE_BOLUS_WAIT, true),
+    PRE_BOLUS_LOW_GLUCOSE("pre_bolus_low_glucose", null, ProfileFieldGroup.PRE_BOLUS_WAIT, false, glucoseDependent = true),
+    PRE_BOLUS_MAX_READING_AGE("pre_bolus_max_reading_age", "min", ProfileFieldGroup.PRE_BOLUS_WAIT, true),
     ;
+
+    /** Unit label; a [glucoseDependent] field takes the version's own unit and has none while it is not declared. */
+    fun unitLabel(unit: Setting<GlucoseUnit>): String? =
+        if (glucoseDependent) (unit as? Setting.Declared)?.value?.code else fixedUnitLabel
 
     /** Representation check only: a [wholeNumber] field rejects a fractional value. */
     fun accepts(value: ProfileValue): Boolean =
@@ -136,10 +155,11 @@ enum class WarsawStrategyCode(val code: String) {
  * schema 1 has no limits, schemas 1 and 2 have no insulin action, schemas 1 to 3 have no nutrition rules and schemas
  * 1 to 4 have no IOB ceiling or bolus interval, schemas 1 to 5 have no dual delivery settings and schemas 1 to 6
  * have no Warsaw strategy, so those versions keep them unknown forever and are never filled in. Schema 7 (ADR 0048)
- * adds no limit: only the Warsaw strategy.
+ * adds no limit: only the Warsaw strategy. Schema 8 (ADR 0069) adds the three pre-bolus wait settings; schemas 1 to 7
+ * keep them unknown.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 7
+    const val CURRENT_SCHEMA = 8
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
@@ -148,6 +168,7 @@ object ProfileCatalog {
     private val limits4 = limits3 + ProfileLimit.of(ProfileFieldGroup.NUTRITION_RULES)
     private val limits5 = limits4 + ProfileLimit.of(ProfileFieldGroup.STACKING_SAFETY)
     private val limits6 = limits5 + ProfileLimit.of(ProfileFieldGroup.DUAL_DELIVERY)
+    private val limits8 = limits6 + ProfileLimit.of(ProfileFieldGroup.PRE_BOLUS_WAIT)
 
     fun parameters(schemaVersion: Int): List<ProfileParameter>? = if (schemaVersion in 1..CURRENT_SCHEMA) schema1 else null
 
@@ -158,6 +179,7 @@ object ProfileCatalog {
         4 -> limits4
         5 -> limits5
         6, 7 -> limits6
+        8 -> limits8
         else -> null
     }
 
@@ -232,6 +254,10 @@ data class ProfileContent(
             ProfileFailure.INVALID_PARAMETERS.code
         }
         require(limits.all { (limit, value) -> limit.accepts(value) }) { ProfileFailure.NOT_WHOLE_NUMBER.code }
+        require(glucoseUnit is Setting.Declared ||
+            limits.none { (limit, value) -> limit.glucoseDependent && value is ProfileValue.Entered }) {
+            ProfileFailure.UNIT_REQUIRED.code
+        }
     }
 
     fun schedule(parameter: ProfileParameter): ParameterSchedule = schedules.first { it.parameter == parameter }
@@ -295,19 +321,21 @@ data class ProfileContent(
     }
 
     val hasGlucoseDependentValues: Boolean
-        get() = schedules.any { it.parameter.glucoseDependent && it.hasEnteredValue }
+        get() = schedules.any { it.parameter.glucoseDependent && it.hasEnteredValue } ||
+            limits.any { (limit, value) -> limit.glucoseDependent && value is ProfileValue.Entered }
 
     /**
      * Declares a unit. When it differs from the current one, every segment of every glucose-dependent schedule becomes
-     * not configured while its boundaries stay exactly as they are (ADR 0013, section 6). Values typed under one unit
-     * are never kept under another, nothing is converted and no segment is merged, even when all end up equal.
+     * not configured while its boundaries stay exactly as they are (ADR 0013, section 6), and so does every
+     * glucose-dependent limit (ADR 0069). Values typed under one unit are never kept under another, nothing is converted
+     * and no segment is merged, even when all end up equal.
      */
     fun withGlucoseUnit(unit: Setting<GlucoseUnit>): ProfileContent =
         if (unit == glucoseUnit) this
         else copy(glucoseUnit = unit, schedules = schedules.map { schedule ->
             if (!schedule.parameter.glucoseDependent) schedule
             else schedule.copy(segments = schedule.segments.map { it.copy(value = ProfileValue.NotConfigured) })
-        })
+        }, limits = limits.mapValues { (limit, value) -> if (limit.glucoseDependent) ProfileValue.NotConfigured else value })
 
     fun withTimeZone(zone: Setting<ProfileTimeZone>): ProfileContent = copy(timeZone = zone)
 

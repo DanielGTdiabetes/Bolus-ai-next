@@ -48,6 +48,13 @@
     <string name="profile_dual_percent_now">Porcentaje ahora</string>
     <string name="profile_dual_after">Minutos hasta la segunda dosis</string>
     <string name="profile_dual_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual)</string>
+    <string name="profile_pre_bolus_title">Espera antes de comer</string>
+    <string name="profile_pre_bolus_explanation">Bolo dice cuántos minutos esperar entre ponerte la insulina y empezar a comer, como la tarjeta de bolus_ai. No se aconseja esperar con la glucosa por debajo del valor que pongas, con tendencia a la baja, sin tendencia o con una lectura más antigua que el máximo. La glucosa va en la unidad de tus ajustes. Vacío: Bolo dice que la espera no está configurada; la dosis no cambia nunca.</string>
+    <string name="profile_pre_bolus_not_in_schema_notice">Los ajustes guardados no tienen espera antes de comer: sigue desconocida hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
+    <string name="profile_pre_bolus_wait">Minutos de espera</string>
+    <string name="profile_pre_bolus_low_glucose">Sin espera por debajo de</string>
+    <string name="profile_pre_bolus_max_age">Antigüedad máxima de la lectura</string>
+    <string name="profile_pre_bolus_preview_unknown">Se guardará: desconocido (ajustes sin espera antes de comer)</string>
     <string name="profile_stacking_preview_unknown">Se guardará: desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
     <string name="profile_nutrition_title">Fibra y grasa/proteína (Warsaw)</string>
     <string name="profile_nutrition_explanation">Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína pasan a hidratos equivalentes con el factor simple, o con el dual a partir del umbral de kcal. Factor 0 = regla desactivada; vacío bloquea la comida que la necesite.</string>

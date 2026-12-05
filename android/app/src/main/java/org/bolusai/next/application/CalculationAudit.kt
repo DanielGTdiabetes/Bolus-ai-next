@@ -9,6 +9,8 @@ import org.bolusai.engine.iob.IobCodec
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
+import org.bolusai.engine.prebolus.PreBolusOutcome
+import org.bolusai.engine.prebolus.PreBolusResult
 import org.bolusai.insulin.CalculationRecord
 import java.security.MessageDigest
 
@@ -20,27 +22,32 @@ import java.security.MessageDigest
  * The record explains itself without the stored settings (ADR 0034, «Copias antiguas de los ajustes»): the candidate
  * request carries every profile value used, and since result codec v2 the IOB lines also name the insulin action of
  * the IOB request (profile version and fingerprint, curve, DIA and peak, or why it was unavailable) and the dose
- * history it covered. v1 records already stored stay as they were written: nothing in the app or in tools parses
- * either version, the text is only kept and shown.
+ * history it covered. Since v3 (ADR 0069) the record ends with the pre-bolus wait notice shown with the result: its rule
+ * set, input fingerprint and stable code. Records already stored stay as they were written: nothing in the app or in
+ * tools parses any version, the text is only kept and shown.
  */
 internal object CalculationAudit {
     const val MISMATCH = "calculation_audit.request_does_not_match_result"
     /** The IOB result was not computed from the IOB request given, or only one of the two was given. */
     const val IOB_MISMATCH = "calculation_audit.iob_request_does_not_match_iob_result"
-    const val RESULT_CODEC = "bolus-ai-next/calculation-audit-result/v2"
+    /** The pre-bolus notice was not computed at the instant of the calculation it is recorded with. */
+    const val PRE_BOLUS_MISMATCH = "calculation_audit.pre_bolus_does_not_match_result"
+    const val RESULT_CODEC = "bolus-ai-next/calculation-audit-result/v3"
 
-    fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?):
-        CalculationRecord {
+    fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?,
+               preBolus: PreBolusResult? = null): CalculationRecord {
         val requestText = CandidateCodec.encode(request)
         // The record must describe one calculation: the request text hashes to the fingerprint the result carries.
         check(sha256(requestText) == result.inputFingerprintSha256) { MISMATCH }
         // The same for the IOB: the insulin action written below is the one the IOB result was computed from.
         check((iob == null) == (iobRequest == null)) { IOB_MISMATCH }
         if (iob != null) check(sha256(IobCodec.encode(checkNotNull(iobRequest))) == iob.inputFingerprintSha256) { IOB_MISMATCH }
-        return CalculationRecord(result.inputFingerprintSha256, requestText, resultText(result, iob, iobRequest))
+        check(preBolus == null || preBolus.calculationAtEpochMs == request.calculationAtEpochMs) { PRE_BOLUS_MISMATCH }
+        return CalculationRecord(result.inputFingerprintSha256, requestText, resultText(result, iob, iobRequest, preBolus))
     }
 
-    private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?): String = buildString {
+    private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?, preBolus: PreBolusResult?):
+        String = buildString {
         fun line(key: String, value: Any) { append(key).append('=').append(value).append('\n') }
         fun outcome(key: String, outcome: StepOutcome) = when (outcome) {
             is StepOutcome.Blocked -> line(key, "blocked:" + outcome.causes.joinToString(","))
@@ -100,6 +107,17 @@ internal object CalculationAudit {
                 }
             }
             iob.warnings.forEach { line("iob.warning", it) }
+        }
+        if (preBolus != null) {
+            line("pre_bolus.rule_set", preBolus.ruleSetId)
+            line("pre_bolus.legacy_sha", preBolus.legacySha)
+            line("pre_bolus.validation", preBolus.ruleValidation)
+            line("pre_bolus.input_sha256", preBolus.inputFingerprintSha256)
+            when (val o = preBolus.outcome) {
+                is PreBolusOutcome.Advised -> line("pre_bolus.outcome", "${o.code}:${o.minutes}")
+                is PreBolusOutcome.NotAdvised -> line("pre_bolus.outcome", o.code + o.causes.joinToString("") { ":$it" })
+            }
+            preBolus.warnings.forEach { line("pre_bolus.warning", it) }
         }
     }
 

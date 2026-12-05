@@ -94,6 +94,10 @@ import org.bolusai.insulin.DoseClock
 import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.next.application.CalculationAudit
+import org.bolusai.next.application.MealCoverage
+import org.bolusai.next.application.MealCoverageState
+import org.bolusai.next.ui.GivenDose
+import org.bolusai.next.ui.MealCoverageText
 import org.bolusai.next.application.IobChoice
 import org.bolusai.basal.BasalClock
 import org.bolusai.basal.BasalDoseLog
@@ -723,12 +727,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderMeals(kind: MealKind) {
+        if (doseHistory.state == null) doseHistory.load()
         MealDraftScreen(this, findViewById(R.id.screen_content), meals, {
             // «Usar en el bolo»: the meal is what Bolo calculates from, and Bolo opens at its button.
             testCalculation.mealPicked()
             focusCalculationUntil = android.os.SystemClock.uptimeMillis() + FOCUS_CALCULATION_MS
             open(Destination.BOLUS)
-        }) {
+        }, coverage = { MealCoverageText.lines(MealCoverage.of(it, doseHistory.state)) }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
         }.render(kind)
     }
@@ -1468,6 +1473,7 @@ class MainActivity : ComponentActivity() {
             changed = { rememberScroll(); render() },
             segmentMinute = TestCalculation.segmentMinute(profile.gate, clock(), testCalculation.form),
             afterResult = ::renderWithBolus,
+            coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)),
         ).render()
         renderDoseRegister()
     }
@@ -1486,9 +1492,12 @@ class MainActivity : ComponentActivity() {
         val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
             TestCalculation.iobRequest(now, profile.gate, doses)
         } else null
-        testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
+        val result = TestCalculation.calculate(request)
+        testCalculation.store(result, now, TestCalculation.dependencies(
             profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
-            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated)
+            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
+            // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
+            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result))
     }
 
     /**
@@ -1598,17 +1607,24 @@ class MainActivity : ComponentActivity() {
         }
         SecondDoseScreen(this, findViewById(R.id.screen_content), plan, clock(), java.time.ZoneId.systemDefault(),
             dualPlans.rejection,
-            give = {
-                confirmed(DualText.giveQuestion(plan)) {
-                    val doseId = doseEventIds()
-                    val noted = doseHistory.log.noteDose(doseId, plan.opened.laterUnitsText, DoseOrigin.USER_NOTE, null)
-                    // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
-                    if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
-                    else close(DualPlanOutcome.GIVEN, doseId)
+            give = { typed ->
+                // ADR 0064: the amount given is noted and the planned one is kept apart; a dual plan is never edited.
+                when (val parsed = GivenDose.parse(typed)) {
+                    is GivenDose.Parsed.Invalid -> { dualPlans.rejection = parsed.code; rememberScroll(); render() }
+                    is GivenDose.Parsed.Valid -> confirmed(DualText.giveQuestion(parsed.unitsText)) {
+                        val doseId = doseEventIds()
+                        val noted = doseHistory.log.noteDose(doseId, parsed.unitsText, DoseOrigin.USER_NOTE, null,
+                            calculatedUnitsText = plan.opened.laterUnitsText)
+                        // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
+                        if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
+                        else close(DualPlanOutcome.GIVEN, doseId)
+                    }
                 }
             },
             cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
             recalculate = { open(Destination.BOLUS) },
+            typed = doseHistory.given?.takeIf { it.first == "second:${plan.opened.eventId}" }?.second,
+            typedChanged = { doseHistory.given = "second:${plan.opened.eventId}" to it },
         ).render()
     }
 
@@ -1625,14 +1641,32 @@ class MainActivity : ComponentActivity() {
         // A total can be noted only with the request it came from, so its audit record is complete.
         val total = dual?.first?.first ?: (result?.total as? StepOutcome.Computed)?.units?.takeIf { request != null }
             ?.let(DoseHistoryText::totalUnits)
-        fun confirmed(question: String, append: (String) -> AppendOutcome, after: (String) -> Unit = {}) {
+        fun repaint() { rememberScroll(); render() }
+        /**
+         * ADR 0064: a dose for an imported meal is noted only if the meal and its doses are still those of the
+         * calculation, read again now; otherwise nothing is noted, the result is dropped and the cause is shown.
+         */
+        fun stillCurrent(coverage: MealCoverageState, proceed: () -> Unit) {
+            if (coverage == MealCoverageState.NotApplicable) return proceed()
+            doseHistory.load()
+            meals.checkSelection { selection ->
+                if (MealCoverage.state(selection, doseHistory.state) == coverage) proceed() else {
+                    doseHistory.reject(MealCoverage.CHANGED)
+                    testCalculation.discard()
+                    repaint()
+                }
+            }
+        }
+        fun confirmed(question: String, coverage: MealCoverageState, append: (String) -> AppendOutcome,
+                      after: (String) -> Unit = {}) {
             val eventId = doseEventIds()
             android.app.AlertDialog.Builder(this).setMessage(question)
                 .setNegativeButton(DoseHistoryText.CANCEL, null)
                 .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ ->
-                    if (doseHistory.applied(append(eventId))) after(eventId)
-                    rememberScroll()
-                    render()
+                    stillCurrent(coverage) {
+                        if (doseHistory.applied(append(eventId))) after(eventId)
+                        repaint()
+                    }
                 }.show()
         }
         // ADR 0037: the meal of the calculation is noted with its dose, when there is one and its log is started.
@@ -1646,11 +1680,27 @@ class MainActivity : ComponentActivity() {
         val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
             .joinToString("\n").ifEmpty { null }
         DoseRegisterScreen(this, findViewById(R.id.screen_content), doseHistory, total, totalNote,
-            registerTotal = { units ->
-                val audit = CalculationAudit.record(checkNotNull(request), checkNotNull(result), testCalculation.iob,
-                    testCalculation.iobRequest)
-                confirmed(DoseHistoryText.noteQuestion(units),
-                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit) }) { doseEventId ->
+            amountKey = "${testCalculation.calculatedAtEpochMs}:$total",
+            registerTotal = register@{ typed ->
+                val calculated = checkNotNull(total)
+                // ADR 0064: the amount given is noted; the calculated one is kept apart in the same record.
+                val units = when (val parsed = GivenDose.parse(typed)) {
+                    is GivenDose.Parsed.Invalid -> { doseHistory.reject(parsed.code); repaint(); return@register }
+                    is GivenDose.Parsed.Valid -> parsed.unitsText
+                }
+                val calculation = checkNotNull(request)
+                val outcome = checkNotNull(result)
+                val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
+                    testCalculation.preBolus)
+                val coverage = testCalculation.coverage
+                val link = when (coverage) {
+                    MealCoverageState.NotApplicable -> null
+                    is MealCoverageState.Unknown -> { doseHistory.reject(coverage.cause); repaint(); return@register }
+                    is MealCoverageState.Known -> MealCoverage.link(coverage, calculation, outcome, calculated.toDouble())
+                        ?: run { doseHistory.reject(MealCoverage.LINK_UNAVAILABLE); repaint(); return@register }
+                }
+                confirmed(DoseHistoryText.noteQuestion(units), coverage,
+                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link) }) { doseEventId ->
                     // ADR 0050 and ADR 0052: the site shown and one needle, as bolus_ai when a bolus is saved.
                     noteSite(InsulinKind.RAPID, SiteText.formChoice(InsulinKind.RAPID, sites.formChoice, sites.state),
                         doseEventId, clock())

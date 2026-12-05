@@ -22,6 +22,9 @@ import org.bolusai.engine.candidate.Warnings
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 import org.bolusai.engine.iob.IobResult
+import org.bolusai.engine.prebolus.PreBolusCodes
+import org.bolusai.engine.prebolus.PreBolusOutcome
+import org.bolusai.engine.prebolus.PreBolusResult
 import org.bolusai.next.application.IobChoice
 import org.bolusai.next.R
 import org.bolusai.next.application.CarbsChoice
@@ -56,6 +59,9 @@ internal class TestCalculationModel : ViewModel() {
     /** The exact request [iob] was computed from; the audit record names its insulin action (ADR 0034). */
     var iobRequest: IobRequest? = null
         private set
+    /** The pre-bolus wait notice of [result] (ADR 0069); it never changes the dose. */
+    var preBolus: PreBolusResult? = null
+        private set
     var invalidated = false
         private set
     /**
@@ -65,6 +71,9 @@ internal class TestCalculationModel : ViewModel() {
     var recalculated = false
         private set
     private var dependencies: TestCalculationDependencies? = null
+    /** ADR 0064: the coverage of the imported meal the stored result dosed, if any. */
+    val coverage: org.bolusai.next.application.MealCoverageState
+        get() = dependencies?.coverage ?: org.bolusai.next.application.MealCoverageState.NotApplicable
     /** Whether the user picked the glucose or the IOB source; from then on Bolo no longer preselects it (ADR 0039). */
     private var glucoseChosen = false
     private var iobChosen = false
@@ -124,6 +133,7 @@ internal class TestCalculationModel : ViewModel() {
         request = null
         iob = null
         iobRequest = null
+        preBolus = null
         calculatedAtEpochMs = null
     }
 
@@ -133,15 +143,18 @@ internal class TestCalculationModel : ViewModel() {
         request = null
         iob = null
         iobRequest = null
+        preBolus = null
         calculatedAtEpochMs = null
         dependencies = null
         recalculated = false
     }
 
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
-              request: CandidateRequest? = null, iobRequest: IobRequest? = null, recalculated: Boolean = false) {
+              request: CandidateRequest? = null, iobRequest: IobRequest? = null, recalculated: Boolean = false,
+              preBolus: PreBolusResult? = null) {
         this.recalculated = recalculated
         this.result = result
+        this.preBolus = preBolus
         this.request = request
         this.iob = iob
         this.iobRequest = iobRequest
@@ -160,6 +173,7 @@ internal class TestCalculationModel : ViewModel() {
         request = null
         iob = null
         iobRequest = null
+        preBolus = null
         calculatedAtEpochMs = null
         dependencies = null
         invalidated = true
@@ -205,6 +219,28 @@ internal object TestCalculationText {
     )
 
     fun stepLabel(step: CandidateStep): Int = steps.getValue(step)
+
+    /**
+     * ADR 0069: the line of the pre-bolus wait notice. The real cause is always said; the code stays visible for
+     * traceability, as the warnings do.
+     */
+    fun preBolus(outcome: PreBolusOutcome): String = when (outcome) {
+        is PreBolusOutcome.Advised -> "Espera antes de comer: ${outcome.minutes} min tras ponerte el bolo (tus ajustes)"
+        is PreBolusOutcome.NotAdvised -> "Espera antes de comer: " + when (outcome.code) {
+            PreBolusCodes.NOT_CONFIGURED -> "sin configurar en Ajustes → Cálculo"
+            PreBolusCodes.GLUCOSE_UNAVAILABLE -> "no se aconseja sin una glucosa utilizable"
+            PreBolusCodes.READING_TOO_OLD -> "no se aconseja: la lectura es más antigua que el máximo de tus ajustes"
+            PreBolusCodes.READING_IN_THE_FUTURE -> "no se aconseja: la lectura tiene una hora posterior al cálculo"
+            PreBolusCodes.GLUCOSE_UNIT_MISMATCH -> "no se aconseja: la glucosa no está en la unidad de tus ajustes"
+            PreBolusCodes.GLUCOSE_LOW -> "no se aconseja con la glucosa por debajo del valor de tus ajustes"
+            PreBolusCodes.TREND_UNAVAILABLE -> "no se aconseja sin tendencia del sensor"
+            PreBolusCodes.TREND_UNKNOWN -> "no se aconseja: el sensor no da la dirección de la tendencia"
+            PreBolusCodes.TREND_FALLING -> "no se aconseja con la glucosa bajando"
+            PreBolusCodes.DOSE_UNAVAILABLE -> "sin decidir porque el bolo no está calculado"
+            PreBolusCodes.NO_IMMEDIATE_DOSE -> "no aplica porque no hay bolo ahora"
+            else -> "no se aconseja"
+        } + " (${outcome.code})"
+    }
 
     fun warning(code: String): String = warnings[code]?.let { "$it ($code)" } ?: code
 
@@ -283,6 +319,7 @@ internal object TestCalculationText {
         code == "meal.selection.missing" -> "No hay ninguna comida elegida"
         code == "meal.selection.obsolete" -> "La comida elegida ha cambiado desde que la elegiste: vuelve a elegirla"
         code.startsWith("meal.selection.") || code == "meal.basis.not_total_grams" -> "La comida elegida no se puede usar ($code)"
+        code.startsWith("meal_coverage.") -> MealCoverageText.cause(code)
         code == "glucose.manual.invalid" -> "La glucosa no es un número válido"
         code == "glucose.dexcom_presentation.expired" -> "La lectura de Dexcom tiene más de 10 minutos"
         code.startsWith("glucose.") -> "No hay una lectura de Dexcom utilizable ($code)"
@@ -331,6 +368,8 @@ internal class TestCalculationScreen(
      * the result it was drawn for.
      */
     private val afterResult: ((LinearLayout) -> Unit)? = null,
+    /** ADR 0064: «Total / Ya cubiertos / Nuevos» of the chosen imported meal, shown under the carbohydrate source. */
+    private val coverageLines: List<String> = emptyList(),
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -387,6 +426,9 @@ internal class TestCalculationScreen(
                 form.carbsChoice == CarbsChoice.CORRECTION) { model.form.copy(carbsChoice = CarbsChoice.CORRECTION) }))
         if (form.carbsChoice == CarbsChoice.CORRECTION) {
             kit.views.help(meal, s(R.string.test_calc_correction_help), "test_calc:correction_help")
+        }
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION && coverageLines.isNotEmpty()) {
+            label(meal, coverageLines.joinToString("\n"), "test_calc:meal_coverage", 14f)
         }
         if (form.carbsChoice == CarbsChoice.MANUAL) {
             kit.views.help(meal, s(R.string.test_calc_unknown_help), "test_calc:blank_help")
@@ -509,6 +551,10 @@ internal class TestCalculationScreen(
             TestCalculationText.blockedCauses(result).forEachIndexed { index, line ->
                 label(card, "• $line", "test_calc:cause:$index", 15f, ink = R.color.error_text)
             }
+        }
+        // ADR 0069: one discreet line, the wait or why none is advised; the dose above never depends on it.
+        model.preBolus?.let {
+            label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
         }
         val shown = TestCalculationText.shownWarnings(result.warnings)
         if (shown.isNotEmpty()) label(card, s(R.string.test_calc_warnings), bold = true)

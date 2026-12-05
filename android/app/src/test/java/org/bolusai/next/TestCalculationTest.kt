@@ -598,4 +598,67 @@ class TestCalculationTest {
         assertEquals(org.bolusai.engine.alerts.AlertIob.Unknown("iob.history.insufficient_window"),
             TestCalculation.alertIob(result(IobOutcome.Blocked(listOf("iob.history.insufficient_window", "other")))))
     }
+
+    private fun mfp(revision: Long, carbs: String, fat: String = "0", protein: String = "0", fiber: String = "0") =
+        MealRecord("mfp:2026-12-05:almuerzo", revision, MealKind.DRAFT, MealContent(carbs = DraftField.Entered(carbs),
+            fat = DraftField.Entered(fat), protein = DraftField.Entered(protein), fiber = DraftField.Entered(fiber),
+            basis = NutritionBasis.TOTAL_GRAMS), null)
+
+    private fun selected(record: MealRecord) = MealSelection.Reviewed(record, record)
+
+    private fun ledger(vararg doses: org.bolusai.insulin.DoseEvent.Dose) = org.bolusai.insulin.LedgerRead.Available(
+        org.bolusai.insulin.LedgerState(at - 86_400_000, doses.toList(), emptyList()))
+
+    /**
+     * ADR 0064, end to end through the single engine: 60 g at ratio 10 and a correction of 2 U give 8 U. The dose noted
+     * for the meal covers it; when the meal grows to 90 g, Bolo doses the 30 g that are new.
+     */
+    @Test fun anImportedMealThatGrowsAfterItsBolusIsDosedOnlyForWhatIsNew() {
+        val mealForm = form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)
+        val first = selected(mfp(1, "60"))
+        val empty = ledger()
+        val request = TestCalculation.request(at, state(), first, null, mealForm, empty)
+        val result = TestCalculation.calculate(request)
+        assertEquals(8.0, (result.total as StepOutcome.Computed).units, 1e-9)
+        val coverage = TestCalculation.dependencies(state(), first, null, mealForm, empty).coverage
+            as org.bolusai.next.application.MealCoverageState.Known
+        assertEquals(0, coverage.doses)
+        val link = org.bolusai.next.application.MealCoverage.link(coverage, request, result, 8.0)!!
+        fun dose(id: String, units: String) = org.bolusai.insulin.DoseEvent.Dose(id, at, "test/synthetic", units,
+            org.bolusai.insulin.DoseOrigin.USER_NOTE, null, calculatedUnitsText = "8", meal = link)
+
+        val grown = selected(mfp(2, "90"))
+        val full = TestCalculation.request(at, state(), grown, null, mealForm, ledger(dose("d1", "8")))
+        assertEquals("30", (full.carbs as Input.Provided).value.grams.text)
+        // (30 / 10) + 2 = 5 U: only the new grams and the correction of now.
+        assertEquals(5.0, (TestCalculation.calculate(full).total as StepOutcome.Computed).units, 1e-9)
+
+        // 5 U given of 8: the food part was 6 U, so 5/6 of the 60 g are covered (50 g) and 40 g are new.
+        val partial = TestCalculation.request(at, state(), grown, null, mealForm, ledger(dose("d1", "5")))
+        assertEquals("40", (partial.carbs as Input.Provided).value.grams.text)
+
+        // The same meal again: nothing new, and the stored result is no longer current once a dose is noted.
+        val same = TestCalculation.request(at, state(), selected(mfp(1, "60")), null, mealForm, ledger(dose("d1", "8")))
+        assertEquals("0", (same.carbs as Input.Provided).value.grams.text)
+        assertFalse(TestCalculation.dependencies(state(), first, null, mealForm, empty) ==
+            TestCalculation.dependencies(state(), first, null, mealForm, ledger(dose("d1", "8"))))
+    }
+
+    /** ADR 0064: a coverage that cannot be known blocks the meal with its cause; it is never zero covered. */
+    @Test fun anUnknownCoverageBlocksTheImportedMealWithItsCause() {
+        val mealForm = form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)
+        val meal = selected(mfp(1, "60"))
+        assertEquals(Input.Unavailable("meal_coverage.history.read_pending"),
+            TestCalculation.request(at, state(), meal, null, mealForm, null).carbs)
+        val failed = org.bolusai.insulin.LedgerRead.Failed("dose_ledger.corrupt")
+        val request = TestCalculation.request(at, state(), meal, null, mealForm, failed)
+        assertEquals(Input.Unavailable("meal_coverage.history.unreadable"), request.carbs)
+        assertEquals(Input.Unavailable("meal_coverage.history.unreadable"), request.nutrition.fat)
+        assertTrue(TestCalculation.calculate(request).total is StepOutcome.Blocked)
+        // A meal that is not imported keeps its amounts as they are, whatever the ledger says.
+        val local = selected(record(2, DraftField.Entered("45")))
+        assertEquals("45", (TestCalculation.request(at, state(), local, null, mealForm, failed).carbs as Input.Provided)
+            .value.grams.text)
+        assertTrue(TestCalculationText.cause("meal_coverage.history.unreadable").startsWith("No se pueden leer"))
+    }
 }
