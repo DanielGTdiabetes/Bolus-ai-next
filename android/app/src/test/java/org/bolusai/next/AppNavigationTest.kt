@@ -65,6 +65,7 @@ class AppNavigationTest {
     @Test fun secondaryScreensSelectTheirCorrespondingLegacyTab() {
         assertEquals(Destination.COMPANION, Destination.FORECAST.tab)
         assertEquals(Destination.COMPANION, Destination.BASAL.tab)
+        assertEquals(Destination.COMPANION, Destination.MORNING.tab)
         assertEquals(Destination.SCAN, Destination.SCALE.tab)
         assertEquals(Destination.MORE, Destination.PROFILE.tab)
         assertEquals(Destination.MORE, Destination.MANUAL.tab)

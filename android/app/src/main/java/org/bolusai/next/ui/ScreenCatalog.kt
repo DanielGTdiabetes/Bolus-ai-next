@@ -31,6 +31,7 @@ internal val Destination.title: Int
         Destination.MOBILE_SETTINGS -> R.string.mobile_settings
         Destination.OFFLINE_BOLUS -> R.string.offline_bolus
         Destination.STATISTICS -> R.string.statistics
+        Destination.MORNING -> R.string.morning_summary
     }
 
 internal data class MenuLink(val destination: Destination, val label: Int = destination.title)
