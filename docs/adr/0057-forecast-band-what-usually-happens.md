@@ -111,7 +111,7 @@ Lectura única del 2026-12-05, avisada al propietario antes de hacerla.
   Solo `SELECT`. Ninguna escritura, migración ni llamada con efectos.
 - **Qué salió de la base:** doce líneas, una por contexto y horizonte, con
   cuántos casos hubo de cada cambio de glucosa. Ni lecturas ni tratamientos.
-  Periodo 2026-06-18 a 2026-12-05 (UTC); a +2 h, 1.100 casos justo después de
+  Periodo 2026-08-09 a 2026-12-05 (UTC); a +2 h, 1.100 casos justo después de
   un evento, 11.829 con evento en 3 h y 20.845 en tramo tranquilo.
 - **Cómo se calculó:** lecturas con `validation_status = 'accepted'`, una por
   tramo de cinco minutos (media de las repetidas); eventos, los tratamientos
