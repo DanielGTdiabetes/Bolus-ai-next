@@ -10,9 +10,9 @@
   de la fase 1 con la dosis propuesta añadida: es un hecho, no una
   predicción»); cobertura parcial de LF-015 y de `/whatif`
 - Responsables de decisión: el propietario fijó el plan (decisiones 1 y 2,
-  2026-12-04); Claude lo técnico (delegación de 2026-11-28). **Pendiente del
-  propietario:** la decisión 8 del plan (no reproducir la simulación de glucosa
-  de `bolus_ai`), que esta entrega no da por tomada
+  2026-12-04); Claude lo técnico (delegación de 2026-11-28). El propietario
+  aceptó el 2026-12-05, después de esta entrega, la decisión 8 del plan (no
+  reproducir la simulación de glucosa de `bolus_ai`): «Si la diferencia soporta más que una curva errónea y no fiable, adelante»
 - Evidencia clínica requerida: ninguna regla nueva. Se reutilizan el IOB
   candidato (ADR 0026/0028) y el COB candidato (ADR 0037), con su validación
   pendiente. Informativo: no entra en ninguna dosis
@@ -84,14 +84,17 @@ cuánta insulina y cuántos hidratos quedarían por actuar, y hasta cuándo.
 6. **No se dibuja glucosa futura** por fórmula, ni cambia la banda del
    ADR 0057, ni el banco de medida.
 
-## Diferencia con Legacy, pendiente del propietario
+## Diferencia con Legacy, aceptada por el propietario (2026-12-05)
 
 `/whatif` y la gráfica del bolo de `bolus_ai` responden «a cuánto llegará la
 glucosa». Next no lo responde: enseña la insulina y los hidratos que quedarían
 y, aparte, la banda «lo que suele pasar». Es una **diferencia funcional** con
-Legacy. La decisión 8 del plan («no se reproduce») requiere el visto bueno
-expreso del propietario y no lo tiene todavía: LF-015 y `/whatif` quedan
-cubiertos **en parte**, no cerrados. Si una fórmula pasa el criterio de la
+Legacy. La decisión 8 del plan («no se reproduce») requería el visto bueno
+expreso del propietario. Lo dio el 2026-12-05, preguntado por esta diferencia:
+«Si la diferencia soporta más que una curva errónea y no fiable, adelante». `/whatif`
+queda cubierto por «¿Y si…?» con la diferencia aceptada; LF-015 sigue cubierta
+**en parte** solo por la decisión 7 (cuándo se dibuja una fórmula). La
+aceptación no aprueba reglas clínicas ni da autoridad de tratamiento. Si una fórmula pasa el criterio de la
 decisión 7 (fase 4), la línea de glucosa «con este bolo» se añadiría con su
 propio ADR.
 
@@ -145,7 +148,8 @@ hidratos. No usa ratio ni sensibilidad, porque no convierte nada en glucosa.
 
 ## Consecuencias
 
-- LF-015 y `/whatif`: cubiertos en parte. Falta la decisión 8 del propietario
-  y, si procede, la línea de glucosa tras la fase 4.
+- `/whatif`: cubierto con la diferencia aceptada por el propietario (decisión
+  8, 2026-12-05). LF-015: cubierta en parte; falta la decisión 7 y, si procede,
+  la línea de glucosa tras la fase 4.
 - Reversión: revertir los commits. No hay datos guardados, esquema ni
   migración.
