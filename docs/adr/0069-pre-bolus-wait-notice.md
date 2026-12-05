@@ -1,4 +1,4 @@
-# ADR 0066 — Aviso de espera previa en el resultado de Bolo
+# ADR 0069 — Aviso de espera previa en el resultado de Bolo
 
 - Estado: aceptado como candidato de prueba (validación clínica pendiente)
 - Fecha: 2026-12-05

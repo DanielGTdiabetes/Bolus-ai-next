@@ -59,7 +59,7 @@ internal class TestCalculationModel : ViewModel() {
     /** The exact request [iob] was computed from; the audit record names its insulin action (ADR 0034). */
     var iobRequest: IobRequest? = null
         private set
-    /** The pre-bolus wait notice of [result] (ADR 0066); it never changes the dose. */
+    /** The pre-bolus wait notice of [result] (ADR 0069); it never changes the dose. */
     var preBolus: PreBolusResult? = null
         private set
     var invalidated = false
@@ -206,7 +206,7 @@ internal object TestCalculationText {
     fun stepLabel(step: CandidateStep): Int = steps.getValue(step)
 
     /**
-     * ADR 0066: the line of the pre-bolus wait notice. The real cause is always said; the code stays visible for
+     * ADR 0069: the line of the pre-bolus wait notice. The real cause is always said; the code stays visible for
      * traceability, as the warnings do.
      */
     fun preBolus(outcome: PreBolusOutcome): String = when (outcome) {
@@ -497,7 +497,7 @@ internal class TestCalculationScreen(
                 label(card, "• $line", "test_calc:cause:$index", 15f, ink = R.color.error_text)
             }
         }
-        // ADR 0066: one discreet line, the wait or why none is advised; the dose above never depends on it.
+        // ADR 0069: one discreet line, the wait or why none is advised; the dose above never depends on it.
         model.preBolus?.let {
             label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
         }

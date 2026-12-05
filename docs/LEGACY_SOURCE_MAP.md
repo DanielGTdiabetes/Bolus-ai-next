@@ -770,7 +770,7 @@ reproduce `scripts/legacy-vectors/capture_meal_coverage_vectors.py`.
 ## 28. Fuentes de la espera previa al comer — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
-[ADR 0066](adr/0066-pre-bolus-wait-notice.md); los vectores los reproduce
+[ADR 0069](adr/0069-pre-bolus-wait-notice.md); los vectores los reproduce
 `scripts/legacy-vectors/capture_pre_bolus_vectors.py`.
 
 | Fuente | Símbolo o contrato | Afirmación que sustenta |

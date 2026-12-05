@@ -7,7 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** ADR 0066: pre-bolus wait settings in content schema 8. No defaults, no ranges; the glucose is in the version's unit. */
+/** ADR 0069: pre-bolus wait settings in content schema 8. No defaults, no ranges; the glucose is in the version's unit. */
 class ProfilePreBolusWaitTest {
     private val fields = ProfileLimit.of(ProfileFieldGroup.PRE_BOLUS_WAIT)
     private fun entered(text: String) = ProfileValue.Entered(CanonicalDecimal(text))

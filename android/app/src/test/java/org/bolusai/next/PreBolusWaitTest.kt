@@ -40,7 +40,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ADR 0066: the pre-bolus wait notice in Bolo, from declared settings only. Synthetic profile and readings. */
+/** ADR 0069: the pre-bolus wait notice in Bolo, from declared settings only. Synthetic profile and readings. */
 class PreBolusWaitTest {
     /** 2026-10-12T08:30:00Z is 10:30 in Europe/Madrid (CEST). */
     private val at = 1_791_793_800_000L

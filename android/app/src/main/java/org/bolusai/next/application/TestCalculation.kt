@@ -293,7 +293,7 @@ internal object TestCalculation {
     const val DOSE_LEDGER_SOURCE = "next_local_dose_ledger_v1"
 
     /**
-     * ADR 0066: the pre-bolus wait notice of the calculation [request] gave [result], by the single engine. It reads the
+     * ADR 0069: the pre-bolus wait notice of the calculation [request] gave [result], by the single engine. It reads the
      * same glucose the bolus used, the literal trend of that same Dexcom reading (a typed glucose has none) and the dose
      * given now; the settings come from the latest profile version without defaults. It never changes the dose.
      */
@@ -322,7 +322,7 @@ internal object TestCalculation {
         else Input.Unavailable("trend.reading_changed")
     }
 
-    /** The three settings of content schema 8 (ADR 0066) and the unit of the same version, copied without defaults. */
+    /** The three settings of content schema 8 (ADR 0069) and the unit of the same version, copied without defaults. */
     fun preBolusSettings(state: ProfileGateState?): PreBolusSettings {
         val absent: Input.Unavailable? = when (state) {
             null, ProfileGateState.ReadPending -> Input.Unavailable("profile.read.pending")

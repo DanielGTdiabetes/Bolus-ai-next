@@ -136,7 +136,7 @@ data class ProfileEditor(
 
     /**
      * Why [value] cannot be entered in [limit] now, or null. Clearing is always allowed. A fraction in a whole-number
-     * field is rejected, never rounded; a glucose-dependent field (ADR 0066) needs a declared unit and, like the
+     * field is rejected, never rounded; a glucose-dependent field (ADR 0069) needs a declared unit and, like the
      * glucose-dependent schedules, stays locked while a unit change is pending.
      */
     fun limitRejection(limit: ProfileLimit, value: ProfileValue): ProfileFailure? = when {

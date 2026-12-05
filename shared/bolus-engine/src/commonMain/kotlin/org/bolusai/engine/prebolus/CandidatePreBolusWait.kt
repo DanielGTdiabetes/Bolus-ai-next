@@ -8,7 +8,7 @@ import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.Quantity
 
 /**
- * Provenance of the candidate pre-bolus wait notice (ADR 0066). Observed in Legacy, not approved: [VALIDATION] stays
+ * Provenance of the candidate pre-bolus wait notice (ADR 0069). Observed in Legacy, not approved: [VALIDATION] stays
  * pending and every result is a test result. Owner decision of 2026-12-05: the rule is ported, but the three numbers
  * Legacy hard-codes or defaults (wait 15 min, glucose 90 mg/dL, reading age 20 min) are declared by the user in Ajustes.
  */
@@ -42,7 +42,7 @@ public object PreBolusCodes {
 }
 
 /**
- * The three settings of content schema 8 (ADR 0066), copied from the profile version without defaults. [lowGlucose] is
+ * The three settings of content schema 8 (ADR 0069), copied from the profile version without defaults. [lowGlucose] is
  * in [glucoseUnit], the unit of that same version; both minutes are whole numbers.
  */
 public data class PreBolusSettings(
@@ -95,7 +95,7 @@ public data class PreBolusResult(
  * Direction of the sensor trend as Legacy reads it. Legacy turns the literal of the G7 broadcast into a Nightscout
  * direction with `_nightscout_direction` (strip, upper case, `-` and space to `_`, then its table) and the bot treats
  * `DoubleDown`, `SingleDown` and `FortyFiveDown` as falling. `NOT COMPUTABLE`, `RATE OUT OF RANGE`, `NONE` and any name
- * outside the table carry no direction: Legacy then advises the wait, Next does not (fail closed, ADR 0066).
+ * outside the table carry no direction: Legacy then advises the wait, Next does not (fail closed, ADR 0069).
  */
 public enum class TrendDirection { FALLING, NOT_FALLING, UNKNOWN }
 
@@ -116,7 +116,7 @@ public object PreBolusTrend {
 }
 
 /**
- * Single implementation of the candidate pre-bolus wait notice (ADR 0066). Deterministic and pure. Order of Legacy's
+ * Single implementation of the candidate pre-bolus wait notice (ADR 0069). Deterministic and pure. Order of Legacy's
  * bot: an unreliable glucose (absent or older than the maximum) first, then a low or falling glucose, then no dose now,
  * and only then the declared wait. Before all of them, settings that are not declared say so: the notice is not
  * configured. Deliberate differences, all fail-closed: no trend or a trend without direction, a reading in the future

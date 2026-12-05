@@ -1,4 +1,4 @@
-"""Capture candidate pre-bolus wait vectors from Legacy's bot meal card (ADR 0066).
+"""Capture candidate pre-bolus wait vectors from Legacy's bot meal card (ADR 0069).
 
 Read-only audit tool. The rule is not a function in Legacy: it is a run of statements inside the async
 `on_new_meal_received` of `backend/app/bot/service.py`. This script parses that file from a local, detached checkout of
@@ -53,7 +53,7 @@ CASES = [
     ("no_dose", 140, "FLAT", 300, rec(0.0), 15),
     ("dual_gives_part_now", 160, "FLAT", 300, rec(4.0, later=1.5, kind="dual", upfront=2.5, duration=240), 15),
     ("dual_with_nothing_now", 160, "FLAT", 300, rec(2.0, later=2.0, kind="dual", upfront=0.0, duration=240), 15),
-    # Legacy reads these as "not falling" and advises the wait; Next does not (ADR 0066, fail closed).
+    # Legacy reads these as "not falling" and advises the wait; Next does not (ADR 0069, fail closed).
     ("divergence_not_computable", 120, "NOT_COMPUTABLE", 300, rec(3.0), 15),
     ("divergence_none", 120, "NONE", 300, rec(3.0), 15),
     ("divergence_unrecognized_literal", 120, "SIDEWAYS", 300, rec(3.0), 15),

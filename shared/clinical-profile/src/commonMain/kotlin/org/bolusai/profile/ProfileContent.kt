@@ -69,7 +69,7 @@ enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RUL
  *   `percent_now`) and one time until the second dose, which replaces its `duration_minutes` and
  *   `later_after_minutes` (owner decision of 2026-12-03). Legacy defaults (off, 70 %, 120 min) are never used. The
  *   switch is `0` or `1`, a declaration like the factors of schema 4; all three are whole numbers.
- * - Content schema 8 (ADR 0066): the pre-bolus wait notice of Legacy's bot meal card. The wait itself is Legacy
+ * - Content schema 8 (ADR 0069): the pre-bolus wait notice of Legacy's bot meal card. The wait itself is Legacy
  *   `InsulinSettings.pre_bolus_min`; the glucose below which no wait is advised and the maximum age of the reading are
  *   literals of the bot (`bg_val < 90`, `bg_age > 20`). Owner decision of 2026-12-05: all three are declared by the
  *   user; Legacy's 15, 90 and 20 are never used. Both times are whole minutes, as the Legacy `int`; the glucose is in the
@@ -155,7 +155,7 @@ enum class WarsawStrategyCode(val code: String) {
  * schema 1 has no limits, schemas 1 and 2 have no insulin action, schemas 1 to 3 have no nutrition rules and schemas
  * 1 to 4 have no IOB ceiling or bolus interval, schemas 1 to 5 have no dual delivery settings and schemas 1 to 6
  * have no Warsaw strategy, so those versions keep them unknown forever and are never filled in. Schema 7 (ADR 0048)
- * adds no limit: only the Warsaw strategy. Schema 8 (ADR 0066) adds the three pre-bolus wait settings; schemas 1 to 7
+ * adds no limit: only the Warsaw strategy. Schema 8 (ADR 0069) adds the three pre-bolus wait settings; schemas 1 to 7
  * keep them unknown.
  */
 object ProfileCatalog {
@@ -327,7 +327,7 @@ data class ProfileContent(
     /**
      * Declares a unit. When it differs from the current one, every segment of every glucose-dependent schedule becomes
      * not configured while its boundaries stay exactly as they are (ADR 0013, section 6), and so does every
-     * glucose-dependent limit (ADR 0066). Values typed under one unit are never kept under another, nothing is converted
+     * glucose-dependent limit (ADR 0069). Values typed under one unit are never kept under another, nothing is converted
      * and no segment is merged, even when all end up equal.
      */
     fun withGlucoseUnit(unit: Setting<GlucoseUnit>): ProfileContent =

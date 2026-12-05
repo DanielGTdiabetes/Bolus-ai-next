@@ -22,7 +22,7 @@ import java.security.MessageDigest
  * The record explains itself without the stored settings (ADR 0034, «Copias antiguas de los ajustes»): the candidate
  * request carries every profile value used, and since result codec v2 the IOB lines also name the insulin action of
  * the IOB request (profile version and fingerprint, curve, DIA and peak, or why it was unavailable) and the dose
- * history it covered. Since v3 (ADR 0066) the record ends with the pre-bolus wait notice shown with the result: its rule
+ * history it covered. Since v3 (ADR 0069) the record ends with the pre-bolus wait notice shown with the result: its rule
  * set, input fingerprint and stable code. Records already stored stay as they were written: nothing in the app or in
  * tools parses any version, the text is only kept and shown.
  */

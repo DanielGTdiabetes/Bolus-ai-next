@@ -630,7 +630,7 @@ internal class ClinicalProfileScreen(
     }
 
     /**
-     * Pre-bolus wait notice of content schema 8 (ADR 0066): the minutes to wait, the glucose below which no wait is
+     * Pre-bolus wait notice of content schema 8 (ADR 0069): the minutes to wait, the glucose below which no wait is
      * advised (in the profile's own unit) and the maximum age of the reading. No default; while any is empty Bolo says
      * that the wait is not configured and the dose does not change.
      */
@@ -661,7 +661,7 @@ internal class ClinicalProfileScreen(
             setTextColor(context.getColor(R.color.primary_text))
             line.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
         }
-        // A glucose-dependent limit (ADR 0066) shows the version's own unit, or "?" until one is declared.
+        // A glucose-dependent limit (ADR 0069) shows the version's own unit, or "?" until one is declared.
         val unit = limit.unitLabel(model.editor?.content?.glucoseUnit ?: Setting.NotConfigured) ?: "?"
         field(line, ProfileEditorField.Limit(limit), s(R.string.profile_param_with_unit, limitName(limit), unit),
             true, refresh, null, FieldLayout.INLINE, previewParent = card, suffix = unit)

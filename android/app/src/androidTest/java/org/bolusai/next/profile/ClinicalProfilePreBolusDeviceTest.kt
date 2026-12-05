@@ -10,7 +10,7 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * ADR 0066 on SQLite: the pre-bolus wait settings of content schema 8 are three more rows of `profile_limits`, so
+ * ADR 0069 on SQLite: the pre-bolus wait settings of content schema 8 are three more rows of `profile_limits`, so
  * `clinical-profile.db` stays at v6. A version saved before schema 8 keeps them absent forever; a forged row on such a
  * version is corruption and the read fails closed. Synthetic isolated files only.
  */

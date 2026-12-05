@@ -291,7 +291,7 @@ try {
         "android\app\src\test\java\org\bolusai\next\glucose\dexcom\DexcomPermissionGateTest.kt",
         "android\app\src\test\java\org\bolusai\next\DexcomReadingBlockTest.kt",
         "android\app\src\test\java\org\bolusai\next\TestCalculationTest.kt",
-        # ADR 0066: the pre-bolus wait is checked with synthetic presented readings, as the calculation tests are.
+        # ADR 0069: the pre-bolus wait is checked with synthetic presented readings, as the calculation tests are.
         "android\app\src\test\java\org\bolusai\next\PreBolusWaitTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\TestCalculationDeviceTest.kt",
         # ADR 0053: the glucose alerts read the readings Inicio's chart reads; their tests use synthetic charts only.
