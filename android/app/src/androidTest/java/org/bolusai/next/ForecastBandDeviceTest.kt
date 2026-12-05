@@ -134,9 +134,8 @@ class ForecastBandDeviceTest {
                 assertEquals(content.indexOfChild(requireNotNull(view(activity, "glucose_chart"))) + 1, band)
                 assertEquals(band + 1, content.indexOfChild(requireNotNull(view(activity, "activity_lane"))))
             }
-            click(scenario, "tab:/menu")
+            // Inicio links to Predicción from the card of the current glucose; Predicción has no link to itself.
             click(scenario, "link:/forecast")
-            // The menu has left the screen and Predicción has no link to itself.
             await(scenario, "laid out band on Predicción") { activity ->
                 view(activity, "link:/forecast") == null &&
                     view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
@@ -165,10 +164,12 @@ class ForecastBandDeviceTest {
 
     @Test fun withoutInjectedHistoryTheRealLogAndSeedAreNeverReadAndTheCardSaysWhy() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            await(scenario, "blocked band") { text(it, "forecast_band_line_0")?.startsWith("Sin banda: no se pudieron") == true }
+            await(scenario, "blocked band") { text(it, "forecast_band_line_0")?.startsWith("Sin banda: no se pudo leer") == true }
             scenario.onActivity { activity ->
                 assertNull(view(activity, "forecast_band_plot"))
-                assertEquals("Sin banda: no se pudieron leer las lecturas guardadas.", text(activity, "forecast_band_line_0"))
+                // Neither the real readings nor the real seed are read; the seed is the first unknown the engine meets.
+                assertEquals("Sin banda: no se pudo leer la siembra (forecast_seed.unavailable_in_instrumentation).",
+                    text(activity, "forecast_band_line_0"))
             }
         }
     }
