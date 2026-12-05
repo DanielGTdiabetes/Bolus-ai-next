@@ -52,6 +52,9 @@ object DiagnosticSources {
     const val MORNING_SUMMARY = "morning_summary"
     const val MFP_LINK = "mfp_link"
     const val MFP_EXIT = "mfp_exit"
+
+    /** The Autosens advisor after a noted dose (ADR 0074): whether it stored a suggestion, and why not. */
+    const val AUTOSENS_ADVISOR = "autosens_advisor"
     const val TECHNICAL_LOG = "technical_log"
 }
 

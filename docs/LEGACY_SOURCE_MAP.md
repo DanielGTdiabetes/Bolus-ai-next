@@ -850,3 +850,77 @@ SHA de `bolus_ai/main` resuelto antes de leer: `e48c4ab896751091f323379b17c6211a
 | `frontend/src/components/scale/ScaleSection.jsx` | `handleUseWeight`, botones | «Conectar», «Tarar», «Usar Peso» (gramos a hidratos de Bolo; apagado sin conexión o con 0). |
 | `frontend/src/pages/ScalePage.jsx`, `ScanPage.jsx` | `ScalePage`, `CameraSection` | Pantalla propia y báscula dentro de Escanear; el peso neto va con la foto (`plate_weight_grams`). |
 | `backend/app/services/vision.py` | `_build_user_prompt` (269-285), `estimate_meal_from_image` (146-147) | Frases del peso en la petición y referencia «báscula» con confianza alta. |
+
+## 32. Fuentes de Autosens y del ISF dinámico — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`; el núcleo del
+bolo en `bcac891d85e6fb3e84398c118061e6aeae3f73f1` (`bolus_engine.py` idéntico).
+Sustentan el [ADR 0071](adr/0071-autosens-and-dynamic-isf-rules.md); los
+vectores los reproducen `capture_activity_curve_vectors.py`,
+`capture_autosens_vectors.py`, `capture_dynamic_isf_vectors.py`,
+`capture_hybrid_autosens_vectors.py`, `capture_autosens_advisor_vectors.py` y
+`capture_autosens_bolus_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/math/curves.py` | `InsulinCurves.get_activity` (walsh exponencial, `else` bilineal, tablas `fiasp`/`novorapid`), `CarbCurves.variable_absorption` (pico 60) | curvas de actividad y de absorción; `linear` es bilineal en la actividad |
+| `backend/app/services/autosens_service.py` | `AutosensService.calculate_autosens`: ventanas 24 h + 15 min y 8 h, pares 200–400 s, `recent_hypos`, exclusión 600 min (alcohol, sick, enfermedad), medianas 8/24 h, `1 + 0.05 · mediana`, motivos | regla del Autosens local y sus literales |
+| `backend/app/services/dynamic_isf_service.py` | `calculate_dynamic_ratio`, `_get_real_basal_doses`: 7 días, basal real/horario/45 % del TDD, 0,6/0,4, base < 5 U, ±30 % | regla del ISF dinámico; días por 24 h frente a basal por fecha |
+| `backend/app/services/autosens_hybrid.py` | `combine_hybrid_autosens`, `BLOCKING_AUTOSENS_FLAGS = {"recent_hypos"}`, `ValueError` con límites inválidos | combinación, bloqueo por hipo y `local_error` |
+| `backend/app/services/bolus_calc_service.py` | bloque Autosens de `calculate_bolus_stateless_service` (~307-377): sufijo `[TDD: Recent=…U, Base=…U, Basal src=…]`, `except` → `Error (usando 1.0)` | motivo y error del híbrido en el bolo |
+| `backend/app/services/bolus_engine.py` | `_calculate_core` 148-167: `cr / ratio`, `isf / ratio`, línea y «(Base …)» si `abs(ratio − 1) > 0.01`, rellenos 10,0 g/U y 30,0 mg/dL/U | aplicación en el bolo; los rellenos no se portan |
+| `backend/app/api/bolus.py` | `check_autosens_advisor` (anidada, `asyncio.create_task`): Autosens local, ruido 0,95–1,05, `getattr(us.cf, slot, 30.0)`, `round(isf / ratio, 1)`, cambio < 0,5, `ParameterSuggestion` | asesor; el relleno 30,0 no se porta |
+| `backend/app/models/settings.py` | `AutosensConfig` (`enabled = False`, 0,7, 1,2, 12, 12, 10), `absorption` (`MealDuration`) | ajustes y valores que propone el ADR 0072 |
+| `backend/app/bot/proactive.py` | `check_isf_suggestions` (línea 1314) sin llamador | hecho de auditoría: código muerto |
+| `backend/app/api/autosens.py`, `frontend/src/lib/api.ts` | `GET /autosens/runs` sin llamador; solo `/autosens/calculate` | hecho de auditoría |
+| `frontend/src/components/bolus/ResultView.jsx` | línea 57 busca «Autosens (Consejo)», que el backend no escribe | hecho de auditoría |
+| `backend/app/api/forecast.py` | ~583-609: Autosens local propio que divide ICR e ISF | el pronóstico no usa el híbrido (ADR 0074) |
+
+## 33. Fuentes del disparo del asesor y de la integración en el bolo — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0074](adr/0074-autosens-in-the-app.md), «Auditoría de Legacy» 1, 4 y 5.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/api/bolus.py` | `save_treatment` (`POST /api/bolus/treatments`), `check_autosens_advisor` anidada (líneas 181, 291), `match_key = autosens_{slot}_{utcnow().date()}` sin uso (341), `asyncio.create_task` (393) | el asesor corre al guardar un tratamiento, no al calcular; sale con Autosens desactivado |
+| `frontend/src/hooks/useBolusCalculator.js` | línea 339: guardar el bolo calculado llama a `save_treatment` | primer disparo del asesor |
+| `frontend/src/pages/HomePage.jsx` | línea 496: segunda parte de un bolo dividido | segundo disparo del asesor |
+| `backend/app/services/bolus_calc_service.py` | `should_run_autosens` (línea 310), `enable_autosens` de la petición (~200) | Autosens solo con `autosens.enabled`; el forzado por petición sin uso real |
+| `frontend/src/pages/BolusPage.jsx` | `onApplyAutosens` (1019-1022) | único emisor de `enable_autosens`, alcanzable solo desde la sugerencia muerta de `ResultView.jsx` |
+| `backend/app/services/dynamic_isf_service.py` | `_get_real_basal_doses`: última fila por `effective_from`, días por `date.today()` | basal real del TDD; Next la lee del registro de basal (excepción al ADR 0046) |
+
+## 34. Fuentes de la presentación y la consulta de Autosens — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0074](adr/0074-autosens-in-the-app.md), «Auditoría de Legacy» 2 y 3.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/bolus_engine.py` | línea 154: «Autosens: Ajustando ratios por X.XXx (motivo)» y «(Base …)» si `abs(ratio − 1) > 0.01` | línea del bolo; Next la muestra siempre, con la causa si es ×1 |
+| `frontend/src/components/bolus/ResultView.jsx` | línea 350: muestra las líneas de `explain` que contienen «Autosens» | presentación del ajuste bajo el resultado |
+| `frontend/src/pages/SettingsPage.jsx` | ~1165-1182: «Consultar Estado Actual (Live)», «Ratio Actual: X.XXx», solo con Autosens activado | consulta manual; Next la sustituye por la tarjeta de Análisis |
+| `frontend/src/pages/StatusPage.jsx` | ~73-90: tarjeta «Autosens (Sensibilidad)» | consulta en el estado; Next no añade línea a «Estado» |
+| `backend/app/api/autosens.py` | `GET /autosens/calculate` (línea 32): Autosens **local**, no el híbrido | Next muestra híbrido, local y TDD |
+
+## 35. Fuentes de los ajustes de Autosens y de las sugerencias de ISF — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0072](adr/0072-profile-schema-9-autosens-settings.md) y el
+[ADR 0073](adr/0073-isf-suggestions.md); los vectores de las sugerencias los
+reproduce `scripts/legacy-vectors/capture_isf_suggestion_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/models/settings.py` | `UserSettings.tdd_u` (`Optional[float]`, `ge=1.0`, sin valor) | `tdd_typical` del esquema 9; nunca se propone un valor |
+| `backend/app/models/settings.py` | `MealDuration.lunch = 180`, leído como `settings.absorption.lunch` en `autosens_service.py` | `carb_absorption`; 180 min es valor de partida del formulario, en uso y confirmado por el propietario |
+| `backend/app/services/autosens_hybrid.py` | `min_ratio <= 0 or max_ratio <= 0 or min_ratio > max_ratio` es inválido | regla de coherencia al guardar en Ajustes → Cálculo |
+| `backend/app/services/dynamic_isf_service.py` | `baseline_tdd = settings.tdd_u`; ausente o `<= 0`, `week_tdd_avg` | significado de la dosis diaria en blanco |
+| `frontend/src/pages/SettingsPage.jsx` | ~680-735 (`defaults.autosens`: 0,7 y 1,2) y ~1125-1185 (casilla, ratios y texto de los límites) | tarjeta «Autosens» de Ajustes y sus valores de partida |
+| `backend/app/services/suggestion_engine.py` | `generate_isf_suggestions`: `strong_drop`/`weak_drop` con confianza `high`, cambio trivial `< 1.0` antes de mirar la pendiente, textos y evidencia | `IsfSuggestions.propose` y sus 21 vectores |
+| `backend/app/services/suggestion_engine.py` | `generate_isf_suggestions` lee `item.bucket_name`; el campo de `IsfBucketStat` es `bucket` y el `AttributeError` se captura dentro | en este SHA `bolus_ai` no guarda ninguna sugerencia de ISF del análisis; Next implementa la regla prevista (discrepancia conocida) |
+| `backend/app/services/suggestion_engine.py` | `generate_suggestions_service`, llamado por `api/suggestions.py` (`/suggestions/generate`), `bot/tools.py` y `bot/proactive.py` | la generación es a demanda |
+| `backend/app/models/suggestion.py` | índice `uq_pending_suggestion`: una pendiente por usuario, franja y parámetro | una sola sugerencia pendiente por tramo |
+| `backend/app/bot/service.py` | `send_autosens_alert`: texto, «✅ Aceptar (valor)» y «❌ Descartar» | aviso local con las dos acciones |
+| `backend/app/bot/service.py` | `autosens_confirm\|…` escribe `cf[slot]` y marca aceptada; `autosens_cancel\|…` marca rechazada sin `resolved_at` | aceptar escribe el ISF del tramo en los ajustes locales; descartar no escribe |
+| `backend/app/bot/proactive.py` | `check_isf_suggestions` (línea 1314) no tiene ningún llamador | Next no añade tarea diaria |

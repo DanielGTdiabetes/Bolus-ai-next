@@ -171,9 +171,9 @@ try {
         # ADR 0038: the reminder of the second dose of a dual plan is the only other receiver. It takes Next's own
         # alarm and nothing else: not exported, no intent filter, no permission, never disabled by a test.
         # ADR 0051: the basal reminder is the same kind of receiver, for its own alarm and notice buttons.
-        # ADR 0061: and the alarm of the morning summary.
+        # ADR 0061: and the alarm of the morning summary. ADR 0073: and the buttons of an ISF suggestion notice.
         $reminderNames = @("org.bolusai.next.doses.DualReminderReceiver", "org.bolusai.next.basal.BasalReminderReceiver",
-            "org.bolusai.next.morning.MorningSummaryReceiver")
+            "org.bolusai.next.morning.MorningSummaryReceiver", "org.bolusai.next.suggestions.IsfSuggestionReceiver")
         foreach ($reminderName in $reminderNames) {
             $reminders = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $reminderName })
             if ($reminders.Count -ne 1 -or $reminders[0].GetAttribute("exported", $androidNs) -cne "false" -or
@@ -323,6 +323,10 @@ try {
         "android\app\src\main\java\org\bolusai\next\application\IsfCheckInputs.kt",
         "android\app\src\test\java\org\bolusai\next\IsfCheckScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\IsfCheckDeviceTest.kt",
+        # ADR 0074: Autosens reads the chart's readings as «Comprobar ISF» does; its tests use synthetic charts only.
+        "android\app\src\main\java\org\bolusai\next\application\AutosensInputs.kt",
+        "android\app\src\test\java\org\bolusai\next\AutosensIntegrationTest.kt",
+        "android\app\src\androidTest\java\org\bolusai\next\AutosensDeviceTest.kt",
         # ADR 0061: the morning summary reads the nights from the presented chart; its tests use synthetic charts only.
         "android\app\src\main\java\org\bolusai\next\morning\MorningSummary.kt",
         "android\app\src\test\java\org\bolusai\next\morning\MorningSummaryTest.kt",
@@ -411,7 +415,11 @@ try {
             # ADR 0063: the formula candidates are measured, never drawn, and enter no dose.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\FormulaCandidates.kt"; Rules = "FormulaCandidateRules" },
             # ADR 0064: what a meal already has covered is a candidate rule too.
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" })) {
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" },
+            # ADR 0071: local Autosens, dynamic ISF by TDD and their hybrid combination are candidate rules.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\LocalAutosens.kt"; Rules = "LocalAutosensRules" },
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\DynamicIsf.kt"; Rules = "DynamicIsfRules" },
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\HybridAutosens.kt"; Rules = "HybridAutosensRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
         if (-not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public val usableForTreatment: Boolean get() = false') -or
                 -not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public const val VALIDATION: String = "pending"') -or
@@ -515,10 +523,13 @@ try {
     if ($basalReferences.Count -gt 0) {
         throw "The basal log module must stay self-contained (ADR 0046): $($basalReferences.Path -join ', ')"
     }
+    # ADR 0074: the dynamic ISF counts the basal doses in the TDD, as Legacy does; only AutosensInputs reads the log,
+    # and only with Autosens on. The bolus formula itself never sees a basal entry.
     $basalConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and $_.FullName -notmatch '\\shared\\basal-log\\' } |
         Select-String -Pattern 'basal-log|org\.bolusai\.basal' -List) +
         @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\application") -Recurse -File |
+        Where-Object { $_.Name -ne 'AutosensInputs.kt' } |
         Select-String -Pattern 'org\.bolusai\.basal' -List)
     if ($basalConsumers.Count -gt 0) {
         throw "No shared module or calculation use case may read the basal log (ADR 0046): $($basalConsumers.Path -join ', ')"
@@ -1084,7 +1095,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Could not wake the display for UI instrumentation" }
             # Direct instrumentation avoids collecting unrelated device logcat or clinical data.
             $instrumentation = @(adb shell am instrument -w -r `
-                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.ScaleDeviceTest `
+                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.suggestions.SqliteIsfSuggestionStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileAutosensDeviceTest,org.bolusai.next.AutosensDeviceTest,org.bolusai.next.ScaleDeviceTest `
                 "$testPackage/$isolationRunner")
             $instrumentationExit = $LASTEXITCODE
             $instrumentation | Write-Output

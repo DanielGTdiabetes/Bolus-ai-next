@@ -66,6 +66,8 @@ class LocalBackupStoresTest {
         "dexcom-observations" to ("dexcom-observations.db" to JvmStore(mapOf(1 to emptyList<String>(),
             2 to DexcomObservationSchema.SCHEMA_V2))),
         "morning-summary" to ("morning-summary.db" to JvmStore(mapOf(1 to MorningSummarySchema.V1))),
+        "isf-suggestions" to ("isf-suggestions.db" to
+            JvmStore(mapOf(1 to org.bolusai.next.suggestions.IsfSuggestionSchema.V1))),
     )
 
     /** Synthetic rows that satisfy every check and trigger of their store; ids out of order where order matters. */

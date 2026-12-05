@@ -90,9 +90,10 @@ class DexcomG7ReceiverDeviceTest {
         val reminderNames = setOf(org.bolusai.next.doses.DualReminderReceiver::class.java.name,
             org.bolusai.next.basal.BasalReminderReceiver::class.java.name,
             org.bolusai.next.alerts.GlucoseAlertReceiver::class.java.name,
-            org.bolusai.next.morning.MorningSummaryReceiver::class.java.name)
+            org.bolusai.next.morning.MorningSummaryReceiver::class.java.name,
+            org.bolusai.next.suggestions.IsfSuggestionReceiver::class.java.name)
         val reminders = info.receivers.orEmpty().filter { it.name in reminderNames }
-        assertEquals(4, reminders.size)
+        assertEquals(5, reminders.size)
         reminders.forEach { reminder ->
             assertFalse(reminder.exported)
             assertEquals(null, reminder.permission)

@@ -27,6 +27,7 @@ import org.bolusai.engine.prebolus.PreBolusOutcome
 import org.bolusai.engine.prebolus.PreBolusResult
 import org.bolusai.next.application.IobChoice
 import org.bolusai.next.R
+import org.bolusai.next.application.AutosensRun
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
 import org.bolusai.next.application.TestCalculationDependencies
@@ -61,6 +62,9 @@ internal class TestCalculationModel : ViewModel() {
         private set
     /** The pre-bolus wait notice of [result] (ADR 0069); it never changes the dose. */
     var preBolus: PreBolusResult? = null
+        private set
+    /** ADR 0074: the Autosens [result] used, with Autosens on; null with it off or unknown. */
+    var autosens: AutosensRun? = null
         private set
     var invalidated = false
         private set
@@ -134,6 +138,7 @@ internal class TestCalculationModel : ViewModel() {
         iob = null
         iobRequest = null
         preBolus = null
+        autosens = null
         calculatedAtEpochMs = null
     }
 
@@ -144,6 +149,7 @@ internal class TestCalculationModel : ViewModel() {
         iob = null
         iobRequest = null
         preBolus = null
+        autosens = null
         calculatedAtEpochMs = null
         dependencies = null
         recalculated = false
@@ -151,8 +157,9 @@ internal class TestCalculationModel : ViewModel() {
 
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
               request: CandidateRequest? = null, iobRequest: IobRequest? = null, recalculated: Boolean = false,
-              preBolus: PreBolusResult? = null) {
+              preBolus: PreBolusResult? = null, autosens: AutosensRun? = null) {
         this.recalculated = recalculated
+        this.autosens = autosens
         this.result = result
         this.preBolus = preBolus
         this.request = request
@@ -174,6 +181,7 @@ internal class TestCalculationModel : ViewModel() {
         iob = null
         iobRequest = null
         preBolus = null
+        autosens = null
         calculatedAtEpochMs = null
         dependencies = null
         invalidated = true
@@ -245,7 +253,9 @@ internal object TestCalculationText {
     fun warning(code: String): String = warnings[code]?.let { "$it ($code)" } ?: code
 
     /** The warnings the screen lists: every code of the result except the pending-policy ones. Unknown codes stay. */
-    fun shownWarnings(codes: Collection<String>): List<String> = codes.filterNot { it in policyWarnings }
+    fun shownWarnings(codes: Collection<String>): List<String> =
+        // ADR 0074: Autosens has its own lines under the result, with the ratio and why; its code stays in the audit.
+        codes.filterNot { it in policyWarnings || it == Warnings.AUTOSENS_APPLIED }
 
     /** Display only: the engine value with at most three decimals, half-even, Spanish comma. Not a clinical rounding. */
     fun units(value: Double): String =
@@ -328,6 +338,9 @@ internal object TestCalculationText {
         code == "iob.history.tracking_not_started" -> "El registro de dosis está sin empezar"
         code.startsWith("iob.") -> "No se puede calcular el IOB del registro ($code)"
         code.startsWith("exercise.") -> "Faltan los minutos o la intensidad del ejercicio"
+        // ADR 0074: the ratio or ISF divided by the Autosens ratio is not a usable number.
+        code == "autosens.carb_ratio_adjusted.invalid_for_candidate" -> "El ratio ajustado por Autosens no es válido"
+        code == "autosens.sensitivity_adjusted.invalid_for_candidate" -> "El ISF ajustado por Autosens no es válido"
         code == "meal_time.missing" -> "Falta la hora de la comida (o elige «Ahora»)"
         code == "meal_time.invalid" -> "La hora de la comida no es una hora válida (hh:mm)"
         code == "profile.missing" -> "Faltan los ajustes de cálculo (Ajustes → Cálculo)"
@@ -555,6 +568,12 @@ internal class TestCalculationScreen(
         // ADR 0069: one discreet line, the wait or why none is advised; the dose above never depends on it.
         model.preBolus?.let {
             label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
+        }
+        // ADR 0074: with Autosens on, the ratio it applied and why, or the real cause that left it at 1.
+        model.autosens?.let { run ->
+            AutosensText.bolusLines(run, result).forEachIndexed { index, line ->
+                label(card, line, "test_calc:autosens:$index", 14f, ink = R.color.secondary_text)
+            }
         }
         val shown = TestCalculationText.shownWarnings(result.warnings)
         if (shown.isNotEmpty()) label(card, s(R.string.test_calc_warnings), bold = true)

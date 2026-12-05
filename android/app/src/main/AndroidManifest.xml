@@ -92,6 +92,13 @@
             android:name=".morning.MorningSummaryReceiver"
             android:exported="false" />
         <!--
+            ADR 0073: the «Aceptar» and «Descartar» buttons of an ISF suggestion notice. Only Next's own explicit
+            intents reach it: not exported, no intent filter, no permission. It changes only Next's local settings.
+        -->
+        <receiver
+            android:name=".suggestions.IsfSuggestionReceiver"
+            android:exported="false" />
+        <!--
             ADR 0035: tells Next that the user left the MyFitnessPal app, so today's diary is read then. Android runs
             it only after the user enables it in the accessibility settings, and only the system can bind to it. It
             receives window state changes and cannot retrieve window content. It does nothing unless the link and its

@@ -132,7 +132,11 @@ envía a Dexcom como `LONG_ACTING` (LF-031).
    (`application/`) lee el registro; `verify.ps1` lo comprueba junto con el
    append-only, la ausencia de red y la barrera del runner. Nada se sincroniza
    ni se envía a Dexcom (LF-031 sigue sin emitir) ni a `bolus_ai`, que conserva
-   la autoridad.
+   la autoridad. *Actualización 2026-12-05 (ADR 0074 §1):* la única
+   excepción es `application/AutosensInputs.kt`, que con Autosens activado
+   suma la basal anotada al TDD del ISF dinámico, como `bolus_ai`; la fórmula
+   del bolo solo recibe el ratio resultante y `verify.ps1` exime ese archivo y
+   ningún otro.
 
 ## Fuera de alcance (LF-016 pendiente)
 

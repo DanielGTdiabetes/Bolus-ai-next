@@ -44,7 +44,9 @@ enum class ProfileParameter(val code: String, val glucoseDependent: Boolean) {
 }
 
 /** What a profile-wide field is for. The UI groups them; storage, codec and confirmation treat them alike. */
-enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY, PRE_BOLUS_WAIT }
+enum class ProfileFieldGroup {
+    CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY, PRE_BOLUS_WAIT, AUTOSENS,
+}
 
 /**
  * Profile-wide numeric fields, one value per version, never per time segment. Only a [glucoseDependent] field depends
@@ -74,6 +76,10 @@ enum class ProfileFieldGroup { CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RUL
  *   literals of the bot (`bg_val < 90`, `bg_age > 20`). Owner decision of 2026-12-05: all three are declared by the
  *   user; Legacy's 15, 90 and 20 are never used. Both times are whole minutes, as the Legacy `int`; the glucose is in the
  *   version's own unit.
+ * - Content schema 9 (ADR 0072): the Autosens settings of Legacy `AutosensConfig` (`enabled`, `min_ratio`,
+ *   `max_ratio`), `UserSettings.tdd_u` and the absorption time Autosens models meals with (`MealDuration.lunch`). The
+ *   switch is `0` or `1`, a declaration like [DUAL_DEFAULT]; the absorption is whole minutes, as the Legacy `int`.
+ *   Nothing is defaulted here (Legacy: off, 0.7, 1.2, none, 180); the coherence of the group is [AutosensSettings].
  */
 enum class ProfileLimit(
     val code: String,
@@ -100,6 +106,11 @@ enum class ProfileLimit(
     PRE_BOLUS_WAIT("pre_bolus_wait", "min", ProfileFieldGroup.PRE_BOLUS_WAIT, true),
     PRE_BOLUS_LOW_GLUCOSE("pre_bolus_low_glucose", null, ProfileFieldGroup.PRE_BOLUS_WAIT, false, glucoseDependent = true),
     PRE_BOLUS_MAX_READING_AGE("pre_bolus_max_reading_age", "min", ProfileFieldGroup.PRE_BOLUS_WAIT, true),
+    AUTOSENS_ENABLED("autosens_enabled", "0/1", ProfileFieldGroup.AUTOSENS, true),
+    AUTOSENS_MIN_RATIO("autosens_min_ratio", "×", ProfileFieldGroup.AUTOSENS, false),
+    AUTOSENS_MAX_RATIO("autosens_max_ratio", "×", ProfileFieldGroup.AUTOSENS, false),
+    TDD_TYPICAL("tdd_typical", "U", ProfileFieldGroup.AUTOSENS, false),
+    CARB_ABSORPTION("carb_absorption", "min", ProfileFieldGroup.AUTOSENS, true),
     ;
 
     /** Unit label; a [glucoseDependent] field takes the version's own unit and has none while it is not declared. */
@@ -156,10 +167,10 @@ enum class WarsawStrategyCode(val code: String) {
  * 1 to 4 have no IOB ceiling or bolus interval, schemas 1 to 5 have no dual delivery settings and schemas 1 to 6
  * have no Warsaw strategy, so those versions keep them unknown forever and are never filled in. Schema 7 (ADR 0048)
  * adds no limit: only the Warsaw strategy. Schema 8 (ADR 0069) adds the three pre-bolus wait settings; schemas 1 to 7
- * keep them unknown.
+ * keep them unknown. Schema 9 (ADR 0072) adds the five Autosens settings; schemas 1 to 8 keep them unknown.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 8
+    const val CURRENT_SCHEMA = 9
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
@@ -169,6 +180,7 @@ object ProfileCatalog {
     private val limits5 = limits4 + ProfileLimit.of(ProfileFieldGroup.STACKING_SAFETY)
     private val limits6 = limits5 + ProfileLimit.of(ProfileFieldGroup.DUAL_DELIVERY)
     private val limits8 = limits6 + ProfileLimit.of(ProfileFieldGroup.PRE_BOLUS_WAIT)
+    private val limits9 = limits8 + ProfileLimit.of(ProfileFieldGroup.AUTOSENS)
 
     fun parameters(schemaVersion: Int): List<ProfileParameter>? = if (schemaVersion in 1..CURRENT_SCHEMA) schema1 else null
 
@@ -180,6 +192,7 @@ object ProfileCatalog {
         5 -> limits5
         6, 7 -> limits6
         8 -> limits8
+        9 -> limits9
         else -> null
     }
 

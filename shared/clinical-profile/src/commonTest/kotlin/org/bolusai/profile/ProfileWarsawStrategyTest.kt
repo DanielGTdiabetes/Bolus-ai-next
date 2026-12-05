@@ -1,4 +1,4 @@
-package org.bolusai.profile
+﻿package org.bolusai.profile
 
 import kotlin.test.*
 
@@ -15,7 +15,7 @@ class ProfileWarsawStrategyTest {
 
     @Test fun newProfilesStartNotChosenAndEarlierSchemasKeepItUnknown() {
         val empty = ProfileContent.empty()
-        assertEquals(8, empty.schemaVersion)
+        assertEquals(9, empty.schemaVersion)
         // Legacy would send `auto` with each request; here nothing is chosen.
         assertEquals(Setting.NotConfigured, empty.warsawStrategy)
         (1..6).forEach { assertFalse(ProfileCatalog.hasWarsawStrategy(it), "$it") }

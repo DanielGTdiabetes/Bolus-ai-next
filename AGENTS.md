@@ -214,6 +214,27 @@ y «Guardar» guarda; sin historial, restauración ni números de revisión, y s
 se conserva la revisión actual de cada comida y la elegida para Bolo mientras
 lo esté (`meal-drafts.db` v4, ADR 0034, «Comidas»).
 
+### Autosens — 2026-12-05
+
+Decisión del propietario (ADR 0071 a 0074): «lo que quiero es que quede
+completo todo, nada de parcial». Con el interruptor de Ajustes → Cálculo
+activado, Bolo aplica el ratio híbrido de Autosens (ISF dinámico por TDD y
+Autosens local) a ratio e ISF, como `bolus_ai`. Sobre los límites: «utiliza
+como punto de partida los que ya tiene bolus_ai que son los ya probados»; el
+formulario propone al activar Autosens los que él usa allí (0,7, 1,2 y
+180 min, ADR 0072) y solo se guardan con «Guardar». Es la única excepción a
+«no inventar» de esta decisión; la dosis diaria habitual no se propone.
+
+- Desactivado o sin elegir, el bolo, su huella y su auditoría (v3) son los de
+  antes, byte a byte; nunca se activa por defecto.
+- Las reglas son candidatas (`usableForTreatment = false`); Next sigue sin
+  autoridad de tratamiento.
+- Lo que falta (lecturas, registros, ISF, pico de la insulina) deja el
+  componente afectado sin ajuste con su causa; nunca un ratio inventado.
+- Solo «Aceptar» de una sugerencia de ISF escribe en Ajustes (ADR 0073).
+- `AutosensInputs.kt` es el único caso de uso que lee el registro de basal
+  (excepción al ADR 0046, ADR 0074 §1).
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

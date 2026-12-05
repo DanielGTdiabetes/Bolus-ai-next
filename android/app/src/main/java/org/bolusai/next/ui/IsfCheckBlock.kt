@@ -127,8 +127,8 @@ internal sealed interface IsfCheckView {
 }
 
 /**
- * Pure text of «Comprobar ISF» (ADR 0059), with the wording of bolus_ai's `IsfAnalyzer`. The suggested value is only
- * shown: nothing here changes the settings, and the screen offers no button that would.
+ * Pure text of «Comprobar ISF» (ADR 0059), with the wording of bolus_ai's `IsfAnalyzer`. Nothing here changes the
+ * settings: a stretch with a pending suggestion points to «Sugerencias de ISF» (ADR 0073), where it can be accepted.
  */
 internal object IsfCheckText {
     const val TITLE = "Comprobar ISF"
@@ -218,7 +218,8 @@ internal object IsfCheckText {
         else -> flag(code)
     }
 
-    fun bucket(stat: IsfBucketStat): IsfBucketCard {
+    /** [suggested]: a pending suggestion covers exactly this stretch, so «Sugerencias de ISF» offers its button. */
+    fun bucket(stat: IsfBucketStat, suggested: Boolean = false): IsfBucketCard {
         val lines = mutableListOf(count(stat.eventsCount, "corrección limpia", "correcciones limpias"))
         val median = stat.medianIsf
         val current = stat.currentIsf
@@ -234,7 +235,10 @@ internal object IsfCheckText {
                 lines += if (stat.suggestion == IsfSuggestion.INCREASE) {
                     "El ISF observado es mucho mayor: el actual corrige demasiado fuerte."
                 } else "El ISF observado es mucho menor: el actual se queda corto."
-                stat.suggestedIsf?.let { lines += "Valor orientativo: ${number(it)}. Solo cambia si lo escribes en Ajustes → Cálculo." }
+                stat.suggestedIsf?.let {
+                    lines += if (suggested) "Valor sugerido: ${number(it)}. Puedes aceptarlo en «${IsfSuggestionText.TITLE}»."
+                    else "Valor orientativo: ${number(it)}. Solo cambia si lo escribes en Ajustes → Cálculo."
+                }
             }
             IsfBucketStatus.OK -> lines += "Configuración correcta."
             IsfBucketStatus.BLOCKED_RECENT_HYPO -> lines += "El ISF observado es menor, pero con una hipo reciente no se sugiere bajarlo."
@@ -252,7 +256,9 @@ internal object IsfCheckText {
         else "$line · no cuenta por la calidad del sensor: ${event.flags.joinToString(", ", transform = ::flag)}"
     }
 
-    fun view(result: IsfCheckResult?, zone: ZoneId): IsfCheckView = when (val outcome = result?.outcome) {
+    /** [suggestedKeys]: the stretches that have a pending suggestion (see [bucket]). */
+    fun view(result: IsfCheckResult?, zone: ZoneId, suggestedKeys: Set<String> = emptySet()): IsfCheckView =
+        when (val outcome = result?.outcome) {
         null -> IsfCheckView.Idle
         is IsfCheckOutcome.Blocked -> IsfCheckView.Unavailable(outcome.causes.map(::cause).distinct())
         is IsfCheckOutcome.Computed -> IsfCheckView.Done(
@@ -262,7 +268,7 @@ internal object IsfCheckText {
             } else null,
             summary = "Se han usado ${count(outcome.cleanEvents, "corrección limpia", "correcciones limpias")} y " +
                 "descartado ${outcome.discardedCount} anotaciones. Es una comprobación: no cambia tus ajustes.",
-            buckets = outcome.buckets.map(::bucket),
+            buckets = outcome.buckets.map { bucket(it, it.key in suggestedKeys) },
             eventsTitle = "Correcciones (${outcome.events.size})",
             events = outcome.events.map { event(it, zone) },
             discarded = outcome.discardedReasons.map { (code, n) -> "$n ${reason(code)}" },

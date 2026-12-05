@@ -163,6 +163,8 @@ internal object LocalBackupText {
         "forecast-seed" to "Histórico importado para la predicción",
         "dexcom-observations" to "Lecturas de Dexcom",
         "morning-summary" to "Resumen de la noche",
+        "isf-suggestions" to "Sugerencias de ISF",
+        "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",
     )

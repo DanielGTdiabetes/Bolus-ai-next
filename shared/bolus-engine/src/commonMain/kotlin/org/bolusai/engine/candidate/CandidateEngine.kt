@@ -57,6 +57,13 @@ public object CandidateRuleSet {
     )
 
     /**
+     * Legacy `_calculate_core` lines 148-160 (ADR 0071): `cr = inp.cr / effective_ratio`, `isf = inp.isf /
+     * effective_ratio`, applied whenever a ratio is passed; the explain line and the «(Base …)» notes only when
+     * `abs(effective_ratio - 1.0) > 0.01`. The invalid-value checks above read the adjusted values, as in Legacy.
+     */
+    public const val LEGACY_AUTOSENS_SHOWN_ABOVE: Double = 0.01
+
+    /**
      * Legacy `duration_min = 240` for the extended part of a dual delivery that comes from the Warsaw component
      * (ADR 0038). The fibre extension of Legacy (120 min) never happens: its `is_high_fiber` is always false.
      */
@@ -107,6 +114,8 @@ public data class CandidateResult(
     public val notApplied: List<String>,
     /** How [total] is delivered (ADR 0038). It never changes the total; blocked exactly when the total is. */
     public val delivery: DeliveryOutcome,
+    /** The Autosens input echoed for the screen and the audit (ADR 0071); facts carry the base and adjusted ratios. */
+    public val sensitivityAdjustment: SensitivityAdjustment = SensitivityAdjustment.Off,
 ) {
     public val usableForTreatment: Boolean get() = false
     public val ruleValidation: String get() = CandidateRuleSet.VALIDATION
@@ -135,6 +144,9 @@ public sealed interface DeliveryOutcome {
 public object CandidateEngine {
     public fun calculate(request: CandidateRequest): CandidateResult {
         val warnings = linkedSetOf(Warnings.TEST_ONLY, Warnings.RULES_NOT_APPROVED)
+        // ADR 0071: Autosens divides both ratios; Off changes nothing at all, not even the facts.
+        val autosens = request.sensitivityAdjustment as? SensitivityAdjustment.Applied
+        if (autosens != null) warnings += Warnings.AUTOSENS_APPLIED
         val profile = request.profile
         val minute = request.localMinuteOfDay
 
@@ -277,14 +289,20 @@ public object CandidateEngine {
 
             val needsRatio = effectiveCarbs > 0.0 || warsawSimpleCarbs != null || warsawExtendedCarbs != null
             if (!needsRatio) return@run StepOutcome.Computed(0.0, facts)
-            val cr = when (carbRatio) {
+            val baseCr = when (carbRatio) {
                 is Input.Unavailable -> return@run blocked(carbRatio.cause)
                 is Input.Provided -> carbRatio.value.value
             }
+            val cr = if (autosens == null) baseCr else baseCr / autosens.ratio
             if (cr <= CandidateRuleSet.LEGACY_INVALID_CARB_RATIO_AT_OR_BELOW) {
-                return@run blocked("profile.carb_ratio.invalid_for_candidate")
+                return@run blocked(if (autosens == null) "profile.carb_ratio.invalid_for_candidate"
+                    else "autosens.carb_ratio_adjusted.invalid_for_candidate")
             }
             facts += Fact("carb_ratio_g_per_u", cr)
+            if (autosens != null) {
+                facts += Fact("carb_ratio_base_g_per_u", baseCr)
+                facts += Fact("autosens_ratio", autosens.ratio)
+            }
             var mealU = if (effectiveCarbs > 0.0) effectiveCarbs / cr else 0.0
             warsawSimpleCarbs?.let {
                 val units = it / cr
@@ -325,12 +343,18 @@ public object CandidateEngine {
             if (causes.isNotEmpty()) return@run StepOutcome.Blocked(causes.distinct())
             val bg = (glucoseMgDl as Input.Provided).value
             val tgt = (target as Input.Provided).value.value
-            val isf = (sensitivity as Input.Provided).value.value
+            val baseIsf = (sensitivity as Input.Provided).value.value
+            val isf = if (autosens == null) baseIsf else baseIsf / autosens.ratio
             if (isf <= CandidateRuleSet.LEGACY_INVALID_SENSITIVITY_AT_OR_BELOW_MG_DL) {
-                return@run blocked("profile.sensitivity.invalid_for_candidate")
+                return@run blocked(if (autosens == null) "profile.sensitivity.invalid_for_candidate"
+                    else "autosens.sensitivity_adjusted.invalid_for_candidate")
             }
-            StepOutcome.Computed((bg - tgt) / isf,
-                listOf(Fact("glucose_mg_dl", bg), Fact("target_mg_dl", tgt), Fact("sensitivity_mg_dl_per_u", isf)))
+            val facts = mutableListOf(Fact("glucose_mg_dl", bg), Fact("target_mg_dl", tgt), Fact("sensitivity_mg_dl_per_u", isf))
+            if (autosens != null) {
+                facts += Fact("sensitivity_base_mg_dl_per_u", baseIsf)
+                facts += Fact("autosens_ratio", autosens.ratio)
+            }
+            StepOutcome.Computed((bg - tgt) / isf, facts)
         }
         steps += StepResult(CandidateStep.CORRECTION, correction)
 
@@ -529,8 +553,10 @@ public object CandidateEngine {
             steps = steps,
             total = total,
             warnings = warnings.toList(),
-            notApplied = CandidateRuleSet.NOT_APPLIED,
+            notApplied = if (autosens == null) CandidateRuleSet.NOT_APPLIED
+                else CandidateRuleSet.NOT_APPLIED.filterNot { it == "autosens" },
             delivery = delivery,
+            sensitivityAdjustment = request.sensitivityAdjustment,
         )
     }
 
@@ -590,6 +616,9 @@ public object Warnings {
     /** No usable glucose: no correction was calculated and the low-glucose stop could not be checked (ADR 0039). */
     public const val NO_GLUCOSE_NO_CORRECTION: String = "glucose.unavailable_no_correction"
     public const val BELOW_HYPO_STOP: String = "glucose.below_legacy_hypo_stop"
+
+    /** Autosens divided the carb ratio and the sensitivity by its ratio (ADR 0071); facts `autosens_ratio`, `*_base_*`. */
+    public const val AUTOSENS_APPLIED: String = "autosens.ratio_applied"
 }
 
 /** Canonical text of a request: the input fingerprint covers every value, unit, origin, instant and version. */
@@ -652,6 +681,12 @@ public object CandidateCodec {
                 is LastBolus.MinutesAgo -> "minutes_ago:${it.minutes}"
                 is LastBolus.NoneInLast -> "none_in_last:${it.minutes}"
             }
+        }
+        // ADR 0071: only an applied Autosens adds a line, so every fingerprint with Autosens off stays as it was.
+        when (val adjustment = request.sensitivityAdjustment) {
+            SensitivityAdjustment.Off -> Unit
+            is SensitivityAdjustment.Applied -> line("autosens",
+                "${adjustment.ratio.toRawBits().toULong().toString(16).padStart(16, '0')}:${adjustment.reference}")
         }
     }
 }
