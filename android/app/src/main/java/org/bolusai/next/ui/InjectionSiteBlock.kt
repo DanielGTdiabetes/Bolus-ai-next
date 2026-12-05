@@ -54,6 +54,9 @@ internal object SiteText {
 
     fun next(kind: InsulinKind, site: InjectionSite) = "Siguiente sugerido: ${InjectionSites.label(kind, site)}"
 
+    /** The point of the rotation that is due now, above the map of a dose form (ADR 0056). */
+    fun due(kind: InsulinKind, site: InjectionSite) = "Toca: ${InjectionSites.label(kind, site)}"
+
     fun entry(kind: InsulinKind, event: SiteEvent, zone: ZoneId): String =
         "${WHEN.format(Instant.ofEpochMilli(event.usedAtEpochMs).atZone(zone))} · " +
             (event.site?.let { InjectionSites.label(kind, it) } ?: event.siteId) +
@@ -151,8 +154,9 @@ internal object SitePicker {
     }
 
     /**
-     * The folded row of a dose form: where this dose goes, bolus_ai's suggestion until the user picks another point
-     * or none. [folds] keeps it open or folded while the screen repaints.
+     * The row of a dose form: where this dose goes, bolus_ai's suggestion until the user picks another point or none.
+     * Owner decision of 2026-12-05 (ADR 0056): it starts open, so the body map with the point that is due is in view
+     * after a calculation and in Basal. [folds] keeps it open or folded while the screen repaints.
      */
     fun formRow(context: Context, parent: LinearLayout, kind: InsulinKind, model: InjectionSiteModel, tag: String,
                 folds: MutableMap<String, Boolean>, repaint: () -> Unit) {
@@ -160,13 +164,16 @@ internal object SitePicker {
         val choice = SiteText.formChoice(kind, model.formChoice, model.state)
         val group = kit.group(parent, tag)
         val body = kit.foldRow(group, SiteText.PICKER_TITLE, SiteText.chosen(kind, choice), "$tag:fold",
-            folds[tag] ?: false) { folds[tag] = it }
+            folds[tag] ?: true) { folds[tag] = it }
         when (val read = model.state) {
             is SiteLogRead.Failed -> kit.views.text(body, SiteText.unavailable(read.code), "$tag:state", 14f, false,
                 R.color.error_text)
             null -> kit.views.text(body, SiteText.unavailable("injection_sites.read_pending"), "$tag:state", 14f, false,
                 R.color.error_text)
-            is SiteLogRead.Available -> kit.views.help(body, SiteText.WITH_DOSE, "$tag:help")
+            is SiteLogRead.Available -> {
+                kit.views.text(body, SiteText.due(kind, read.state.next(kind)), "$tag:due", 17f, true)
+                kit.views.help(body, SiteText.WITH_DOSE, "$tag:help")
+            }
         }
         render(kit, body, kind, (model.state as? SiteLogRead.Available)?.state, choice, tag, allowNone = true) {
             model.formChoice[kind] = it

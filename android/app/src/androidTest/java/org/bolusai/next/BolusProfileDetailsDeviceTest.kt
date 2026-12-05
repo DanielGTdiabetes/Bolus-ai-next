@@ -30,7 +30,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * ADR 0017: «Detalles del bloqueo» of Bolo and Diagnóstico show one v2 report with the real profile causes. Synthetic,
+ * ADR 0017: «Detalles del bloqueo» of Diagnóstico (only there since ADR 0056) show one v2 report with the real profile causes. Synthetic,
  * isolated database files only; the app's own clinical-profile.db is never opened and nothing touches the network.
  * Opening these screens writes nothing, only they and Inicio (ADR 0036) start the profile read, and calculation and
  * treatment stay blocked.
@@ -144,9 +144,14 @@ class BolusProfileDetailsDeviceTest {
         scenario.onActivity { activity -> requireNotNull(viewOrNull(activity, tag)).performClick() }
     }
 
+    /** Bolo starts the profile read but, by owner decision of 2026-12-05 (ADR 0056), shows no blocking codes. */
     private fun openBolus(scenario: ActivityScenario<MainActivity>) {
         click(scenario, "tab:/bolus")
         await(scenario, "Bolo") { viewOrNull(it, "test_calc:run") != null }
+        scenario.onActivity { activity ->
+            assertNull(viewOrNull(activity, "blocking_codes"))
+            assertNull(viewOrNull(activity, "details"))
+        }
     }
 
     private fun openDiagnostics(scenario: ActivityScenario<MainActivity>) {
@@ -198,13 +203,14 @@ class BolusProfileDetailsDeviceTest {
             SystemClock.sleep(300)
             assertEquals(1, reads())
             openBolus(scenario)
+            openDiagnostics(scenario)
             shows(scenario, policy, missing)
             assertEquals(1, reads())
         }
         assertEquals(0, writes())
     }
 
-    @Test fun boloShowsThePendingReadAndThenExactlyTheReadStateWithoutWrites() {
+    @Test fun boloStartsTheReadAndDiagnosticsShowsThePendingThenTheReadStateWithoutWrites() {
         save(0, content())
         val before = rows()
         val hold = CountDownLatch(1)
@@ -212,6 +218,7 @@ class BolusProfileDetailsDeviceTest {
         launch().use { scenario ->
             openBolus(scenario)
             assertTrue(repositories.last().readStarted.await(8, TimeUnit.SECONDS))
+            openDiagnostics(scenario)
             shows(scenario, policy, pending)
             scenario.onActivity { assertFalse("Folded by default", codes(it).isVisible) }
             click(scenario, "details")
@@ -226,11 +233,12 @@ class BolusProfileDetailsDeviceTest {
             // Leaving and coming back folds it and reads nothing again (B6).
             click(scenario, "tab:/")
             openBolus(scenario)
+            openDiagnostics(scenario)
             scenario.onActivity { assertFalse(codes(it).isVisible) }
             shows(scenario, policy, missing)
             // Recreation keeps the model state: folded, same codes, no new read (B8).
             scenario.recreate()
-            await(scenario, "Bolo after recreation") { viewOrNull(it, "blocking_codes") != null }
+            await(scenario, "Diagnóstico after recreation") { viewOrNull(it, "blocking_codes") != null }
             scenario.onActivity { assertFalse(codes(it).isVisible) }
             shows(scenario, policy, missing)
             assertEquals(1, reads())
@@ -240,7 +248,7 @@ class BolusProfileDetailsDeviceTest {
     }
 
     @Test fun everyProvokedStateShowsExactCodesInBoloAndDiagnostics() {
-        launch().use { scenario -> openBolus(scenario); shows(scenario, "input.profile.missing [profile.history.missing]", policy) }
+        launch().use { scenario -> openBolus(scenario); openDiagnostics(scenario); shows(scenario, "input.profile.missing [profile.history.missing]", policy) }
         save(0, content(sensitivity = ProfileValue.NotConfigured))
         launch().use { scenario ->
             openDiagnostics(scenario)
@@ -250,9 +258,8 @@ class BolusProfileDetailsDeviceTest {
         confirm()
         launch().use { scenario ->
             openBolus(scenario)
-            // Confirmed data still carry the policy cause and keep calculation and treatment blocked.
-            shows(scenario, policy)
             openDiagnostics(scenario)
+            // Confirmed data still carry the policy cause and keep calculation and treatment blocked.
             shows(scenario, policy)
             // ADR 0047: the version and limits Bolo calculates with are in Diagnóstico, read from the same state.
             scenario.onActivity { activity ->
@@ -264,6 +271,7 @@ class BolusProfileDetailsDeviceTest {
         revoke()
         launch().use { scenario ->
             openBolus(scenario)
+            openDiagnostics(scenario)
             shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.revoked]")
         }
         confirm()
@@ -276,6 +284,7 @@ class BolusProfileDetailsDeviceTest {
         save(2, content(sensitivity = entered("45")))
         launch().use { scenario ->
             openBolus(scenario)
+            openDiagnostics(scenario)
             // ADR 0034: saving removes the earlier version with its confirmation, so nothing is left to be superseded.
             shows(scenario, policy, "input.profile.unconfirmed [profile.confirmation.missing]")
         }
@@ -288,10 +297,12 @@ class BolusProfileDetailsDeviceTest {
         launch().use { scenario ->
             val failed = "input.profile.persistence_failed [profile.storage.read_failed]"
             openBolus(scenario)
+            openDiagnostics(scenario)
             shows(scenario, failed, policy)
             openDiagnostics(scenario)
             shows(scenario, failed, policy)
             openBolus(scenario)
+            openDiagnostics(scenario)
             shows(scenario, failed, policy)
             assertEquals("Bolo and Diagnóstico never retry (B6)", 1, reads())
             repositories.last().readFailure = null
@@ -300,6 +311,7 @@ class BolusProfileDetailsDeviceTest {
             // The form opens on the stored settings once the read is proven.
             await(scenario, "profile read again") { viewOrNull(it, "profile:retry") == null && viewOrNull(it, "profile:save") != null }
             openBolus(scenario)
+            openDiagnostics(scenario)
             shows(scenario, policy, missing)
             scenario.onActivity { assertFalse(lines(it).contains(failed)) }
         }
@@ -311,6 +323,7 @@ class BolusProfileDetailsDeviceTest {
         configure = { it.readFailure = ProfileFailure.SAVE_FAILED }
         launch().use { scenario ->
             openBolus(scenario)
+            openDiagnostics(scenario)
             val expected = lifted + rejected
             await(scenario, "rejection") { (viewOrNull(it, "blocking_codes") as? TextView)?.text?.toString()?.split('\n') == expected }
             scenario.onActivity { activity ->
@@ -336,6 +349,7 @@ class BolusProfileDetailsDeviceTest {
             val attempts = writes()
             assertEquals(1, attempts)
             openBolus(scenario)
+            openDiagnostics(scenario)
             shows(scenario, policy, missing)
             openDiagnostics(scenario)
             shows(scenario, policy, missing)
@@ -343,6 +357,7 @@ class BolusProfileDetailsDeviceTest {
             await(scenario, "Diagnóstico after recreation") { viewOrNull(it, "blocking_codes") != null }
             shows(scenario, policy, missing)
             openBolus(scenario)
+            openDiagnostics(scenario)
             shows(scenario, policy, missing)
             assertEquals("Opening Bolo or Diagnóstico adds no write", attempts, writes())
         }

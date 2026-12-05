@@ -1020,6 +1020,14 @@ límites del perfil, la identidad del motor y la huella pasan a Diagnóstico.
 Solo presentación: motor, bloqueos y persistencia sin cambios. La estrategia
 Warsaw sigue en Bolo hasta decidir su campo en el perfil.
 
+### Bolo de corrección, «Todo ahora» y punto de inyección a la vista — 2026-12-05
+
+[ADR 0056](adr/0056-bolus-correction-delivery-sites-details.md): «Solo
+corrección» en Hidratos y botón «Calcular solo corrección (sin hidratos)»; Bolo
+empieza siempre en «Todo ahora» salvo que el perfil pida el dual por defecto; la
+fila «Punto de inyección» de Bolo y Basal sale desplegada con «Toca: …» y el
+mapa; «Detalles del bloqueo» solo en Diagnóstico. Sin cambios en el motor.
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como

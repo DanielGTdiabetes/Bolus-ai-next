@@ -112,6 +112,29 @@ class TestCalculationTest {
         assertTrue(Warnings.TEST_ONLY in result.warnings)
     }
 
+    /**
+     * ADR 0056: «Solo corrección» declares no meal. The carbohydrates typed in the form are left aside, carbohydrates,
+     * fibre, fat and protein are none, and only the correction of the glucose remains: (190 - 110) / 40 = 2 U.
+     */
+    @Test fun aCorrectionBolusDeclaresNoMealAndKeepsOnlyTheCorrection() {
+        val request = TestCalculation.request(at, state(), null, null, form.copy(carbsChoice = CarbsChoice.CORRECTION))
+        assertEquals("0", (request.carbs as Input.Provided).value.grams.text)
+        listOf(request.nutrition.fiber, request.nutrition.fat, request.nutrition.protein).forEach {
+            assertEquals("0", (it as Input.Provided).value.text)
+        }
+        assertFalse(request.dualDelivery)
+        val result = TestCalculation.calculate(request)
+        assertEquals(2.0, (result.total as StepOutcome.Computed).units, 0.0)
+        assertFalse(result.usableForTreatment)
+        // Without glucose nothing is invented (ADR 0039): no correction, a total of the meal alone, which is none here.
+        val blank = TestCalculation.calculate(TestCalculation.request(at, state(), null, null,
+            form.copy(carbsChoice = CarbsChoice.CORRECTION, glucoseMgDl = "")))
+        assertTrue(Warnings.NO_GLUCOSE_NO_CORRECTION in blank.warnings)
+        assertEquals(0.0, (blank.total as StepOutcome.Computed).units, 0.0)
+        // The meal note of a correction bolus is none: no meal is logged with its dose.
+        assertNull(org.bolusai.next.application.MealActivity.note(request, null))
+    }
+
     @Test fun syntheticDoseHistoryFeedsOnlyTheCandidateCalculation() {
         val profile = insulinActionProfile()
         val history = syntheticDoseHistory()

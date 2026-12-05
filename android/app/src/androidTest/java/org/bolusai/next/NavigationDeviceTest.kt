@@ -195,16 +195,11 @@ class NavigationDeviceTest {
                     // Owner decision 2026-12-03: Bolo has no blocked buttons.
                     listOf("blocked:calculate", "blocked:confirm").forEach { assertNull(root.findViewWithTag<View>(it)) }
                 }
-                click(scenario, "details")
+                // Owner decision 2026-12-05 (ADR 0056): the blocking codes live in Diagnóstico, not in Bolo.
                 scenario.onActivity { activity ->
-                    val codes = activity.findViewById<View>(R.id.app_shell).findViewWithTag<TextView>("blocking_codes")
-                    assertEquals(View.VISIBLE, codes.visibility)
-                    assertTrue(codes.text.contains("input.glucose.policy_not_approved"))
-                    assertTrue(codes.text.contains("input.iob.unknown"))
-                    // ADR 0017: the synthetic in-memory profile has no version, so Bolo shows its real causes.
-                    assertTrue(codes.text.contains(
-                        "input.profile.policy_not_approved [profile.not_approved_for_calculation]"))
-                    assertTrue(codes.text.contains("input.profile.missing [profile.history.missing]"))
+                    val root = activity.findViewById<View>(R.id.app_shell)
+                    assertNull(root.findViewWithTag<View>("details"))
+                    assertNull(root.findViewWithTag<View>("blocking_codes"))
                 }
             }
         }

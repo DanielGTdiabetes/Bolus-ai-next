@@ -67,14 +67,12 @@ internal object DualDelivery {
     }
 
     /**
-     * Whether Bolo starts with dual delivery on: the default of the profile, or the amounts of fat and protein from
-     * which the web of Legacy switches it on. It only preselects a switch the user can change.
+     * Whether Bolo starts with dual delivery on: only the default of the profile. Owner decision of 2026-12-05
+     * (ADR 0056): Bolo always starts with «Todo ahora»; the amounts of fat and protein from which the web of Legacy
+     * switches it on no longer preselect it. It only preselects a switch the user can change.
      */
-    fun preselected(settings: Input<DualSettings>, nutrition: MealNutrition): Boolean {
-        fun grams(input: Input<org.bolusai.engine.candidate.Quantity>) = (input as? Input.Provided)?.value?.value
-        return (settings as? Input.Provided)?.value?.enabledByDefault == true ||
-            DualSplit.autoEnabled(grams(nutrition.fat), grams(nutrition.protein))
-    }
+    fun preselected(settings: Input<DualSettings>): Boolean =
+        (settings as? Input.Provided)?.value?.enabledByDefault == true
 
     /** The delivery of [result], or null while its total is blocked. */
     fun resolve(request: CandidateRequest, result: CandidateResult, settings: Input<DualSettings>): BolusDelivery? {

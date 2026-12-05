@@ -48,6 +48,17 @@ class RotationSuppliesReminderTest {
         assertNull(SiteText.formChoice(InsulinKind.BASAL, emptyMap(), null))
     }
 
+    /** ADR 0056: the dose form names the point that is due above its map, with bolus_ai's label. */
+    @Test
+    fun theDuePointIsNamedAboveTheMap() {
+        val state = (InjectionSiteLog(InMemorySiteLog(), SiteClock { now }, "test").read() as SiteLogRead.Available).state
+        val rapid = state.next(InsulinKind.RAPID)
+        assertEquals("Toca: ${org.bolusai.injection.InjectionSites.label(InsulinKind.RAPID, rapid)}",
+            SiteText.due(InsulinKind.RAPID, rapid))
+        assertEquals(SiteText.next(InsulinKind.BASAL, state.next(InsulinKind.BASAL)).replace("Siguiente sugerido", "Toca"),
+            SiteText.due(InsulinKind.BASAL, state.next(InsulinKind.BASAL)))
+    }
+
     @Test
     fun mapShowsLegacyLabelsAndTheNextPoint() {
         val log = InjectionSiteLog(InMemorySiteLog(), SiteClock { now }, "test")

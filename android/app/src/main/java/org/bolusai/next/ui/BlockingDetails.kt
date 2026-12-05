@@ -12,8 +12,9 @@ import org.bolusai.next.navigation.Destination
  */
 internal object BlockingDetails {
     /**
-     * Destinations that show this block (B10). Only they, besides Ajustes → Cálculo, may start a profile read
-     * (ADR 0017, section 14). `verify.ps1` fixes this exact list.
+     * Destinations of this block (B10). Only they, besides Ajustes → Cálculo, may start a profile read
+     * (ADR 0017, section 14). `verify.ps1` fixes this exact list. Since ADR 0056 only Diagnóstico shows the lines;
+     * Bolo still reads the profile for its calculation.
      */
     val destinations: Set<Destination> =
         setOf(Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS, Destination.DIAGNOSTICS)
