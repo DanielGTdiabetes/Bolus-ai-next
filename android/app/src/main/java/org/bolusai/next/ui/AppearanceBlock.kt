@@ -3,6 +3,7 @@ package org.bolusai.next.ui
 import android.content.Context
 import android.content.res.Configuration
 import android.widget.LinearLayout
+import androidx.core.content.edit
 import org.bolusai.next.R
 
 /** The theme the owner chose in Ajustes → Apariencia (ADR 0058). Presentation only: no clinical meaning. */
@@ -34,8 +35,10 @@ internal object ThemePreference {
         ThemeChoice.parse(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null))
 
     /** Synchronous, so the activity recreated right after «Guardar» already reads the new value. */
-    fun save(context: Context, choice: ThemeChoice): Boolean =
-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(KEY, choice.name).commit()
+    fun save(context: Context, choice: ThemeChoice): Boolean {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit(commit = true) { putString(KEY, choice.name) }
+        return read(context) == choice
+    }
 
     /** The configuration override for an activity, or null when it should follow the system unchanged. */
     fun override(base: Configuration, choice: ThemeChoice): Configuration? =
