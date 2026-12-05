@@ -219,8 +219,11 @@ lo esté (`meal-drafts.db` v4, ADR 0034, «Comidas»).
 Decisión del propietario (ADR 0071 a 0074): «lo que quiero es que quede
 completo todo, nada de parcial». Con el interruptor de Ajustes → Cálculo
 activado, Bolo aplica el ratio híbrido de Autosens (ISF dinámico por TDD y
-Autosens local) a ratio e ISF, como `bolus_ai`, con los valores iniciales que
-él usa allí (0,7, 1,2 y 180 min, ADR 0072).
+Autosens local) a ratio e ISF, como `bolus_ai`. Sobre los límites: «utiliza
+como punto de partida los que ya tiene bolus_ai que son los ya probados»; el
+formulario propone al activar Autosens los que él usa allí (0,7, 1,2 y
+180 min, ADR 0072) y solo se guardan con «Guardar». Es la única excepción a
+«no inventar» de esta decisión; la dosis diaria habitual no se propone.
 
 - Desactivado o sin elegir, el bolo, su huella y su auditoría (v3) son los de
   antes, byte a byte; nunca se activa por defecto.
