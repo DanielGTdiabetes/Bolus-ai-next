@@ -861,3 +861,30 @@ vectores los reproducen `capture_activity_curve_vectors.py`,
 | `backend/app/api/autosens.py`, `frontend/src/lib/api.ts` | `GET /autosens/runs` sin llamador; solo `/autosens/calculate` | hecho de auditoría |
 | `frontend/src/components/bolus/ResultView.jsx` | línea 57 busca «Autosens (Consejo)», que el backend no escribe | hecho de auditoría |
 | `backend/app/api/forecast.py` | ~583-609: Autosens local propio que divide ICR e ISF | el pronóstico no usa el híbrido (ADR 0074) |
+
+## 32. Fuentes del disparo del asesor y de la integración en el bolo — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0074](adr/0074-autosens-in-the-app.md), «Auditoría de Legacy» 1, 4 y 5.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/api/bolus.py` | `save_treatment` (`POST /api/bolus/treatments`), `check_autosens_advisor` anidada (líneas 181, 291), `match_key = autosens_{slot}_{utcnow().date()}` sin uso (341), `asyncio.create_task` (393) | el asesor corre al guardar un tratamiento, no al calcular; sale con Autosens desactivado |
+| `frontend/src/hooks/useBolusCalculator.js` | línea 339: guardar el bolo calculado llama a `save_treatment` | primer disparo del asesor |
+| `frontend/src/pages/HomePage.jsx` | línea 496: segunda parte de un bolo dividido | segundo disparo del asesor |
+| `backend/app/services/bolus_calc_service.py` | `should_run_autosens` (línea 310), `enable_autosens` de la petición (~200) | Autosens solo con `autosens.enabled`; el forzado por petición sin uso real |
+| `frontend/src/pages/BolusPage.jsx` | `onApplyAutosens` (1019-1022) | único emisor de `enable_autosens`, alcanzable solo desde la sugerencia muerta de `ResultView.jsx` |
+| `backend/app/services/dynamic_isf_service.py` | `_get_real_basal_doses`: última fila por `effective_from`, días por `date.today()` | basal real del TDD; Next la lee del registro de basal (excepción al ADR 0046) |
+
+## 33. Fuentes de la presentación y la consulta de Autosens — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0074](adr/0074-autosens-in-the-app.md), «Auditoría de Legacy» 2 y 3.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/bolus_engine.py` | línea 154: «Autosens: Ajustando ratios por X.XXx (motivo)» y «(Base …)» si `abs(ratio − 1) > 0.01` | línea del bolo; Next la muestra siempre, con la causa si es ×1 |
+| `frontend/src/components/bolus/ResultView.jsx` | línea 350: muestra las líneas de `explain` que contienen «Autosens» | presentación del ajuste bajo el resultado |
+| `frontend/src/pages/SettingsPage.jsx` | ~1165-1182: «Consultar Estado Actual (Live)», «Ratio Actual: X.XXx», solo con Autosens activado | consulta manual; Next la sustituye por la tarjeta de Análisis |
+| `frontend/src/pages/StatusPage.jsx` | ~73-90: tarjeta «Autosens (Sensibilidad)» | consulta en el estado; Next no añade línea a «Estado» |
+| `backend/app/api/autosens.py` | `GET /autosens/calculate` (línea 32): Autosens **local**, no el híbrido | Next muestra híbrido, local y TDD |

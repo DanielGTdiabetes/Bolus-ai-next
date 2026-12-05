@@ -77,6 +77,7 @@ página y obligaría a confiar en un archivo binario ajeno antes de validarlo.
 | `appearance` | preferencias `appearance` | sí: el tema |
 | `glucose-stats` | preferencias `glucose-stats` | sí: límites de «Estadísticas» declarados por el usuario (ADR 0060) |
 | `isf-check` | preferencias `isf-check` | sí: «Últimos análisis» de «Comprobar ISF» (ADR 0059) |
+| `isf-suggestions` | `isf-suggestions.db` | sí: sugerencias de ISF y su respuesta (ADR 0073; añadida el 2026-12-05, ADR 0074 §7) |
 
 Fuera de la copia, con su motivo (`BackupRegistry.excluded`):
 

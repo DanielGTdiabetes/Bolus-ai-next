@@ -1070,8 +1070,23 @@ mapa; «Detalles del bloqueo» solo en Diagnóstico. Sin cambios en el motor.
 con lo que bajó la glucosa tras las correcciones limpias de 7, 14 o 30 días,
 con la regla candidata de `bolus_ai` en el motor único (63 vectores) y los
 registros del teléfono. Es una comprobación: no escribe en el perfil ni entra
-en ningún cálculo. Autosens y las sugerencias del bot siguen pendientes
-(LF-017).
+en ningún cálculo. Autosens y las sugerencias de ISF quedan cubiertos por los
+ADR 0071 a 0074 (sección siguiente).
+
+### Autosens en la app — 2026-12-05
+
+[ADR 0074](adr/0074-autosens-in-the-app.md), con las reglas del
+[ADR 0071](adr/0071-autosens-and-dynamic-isf-rules.md), los ajustes del
+[ADR 0072](adr/0072-profile-schema-9-autosens-settings.md) y las sugerencias
+del [ADR 0073](adr/0073-isf-suggestions.md): con el interruptor de Ajustes →
+Cálculo activado, Bolo calcula el ISF dinámico por TDD, el Autosens local y su
+híbrido con los registros y la gráfica del teléfono, divide ratio e ISF por el
+resultado y lo explica («Autosens ×0,70 · …» o la causa de ×1); la auditoría
+pasa a v4 solo entonces. Desactivado o sin elegir, el bolo es el de antes byte
+a byte. Ajustes → Análisis gana la tarjeta «Autosens» con «Calcular ahora», y
+tras anotar una dosis el asesor guarda una sugerencia de ISF por tramo y día
+que solo «Aceptar» aplica. Reglas candidatas, `usableForTreatment = false`.
+Con esto LF-017 queda cubierta.
 
 ### Secuencia de capacidades
 

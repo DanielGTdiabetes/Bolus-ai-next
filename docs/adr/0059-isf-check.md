@@ -150,6 +150,9 @@ fuera de «Más», como decidió el ADR 0058; se entra por Ajustes.
 
 - El `isf_check` diario del bot y las sugerencias de ISF con botones de
   aceptar (Autosens), el ISF dinámico y `autosens_*`: LF-017 sigue parcial.
+  *Actualización 2026-12-05:* el ISF dinámico, Autosens y las sugerencias con
+  «Aceptar» los cubren los ADR 0071 a 0074; LF-017 queda cubierta. Esta
+  comprobación sigue sin entrar en ningún cálculo.
 - El filtro de compresión.
 - Cualquier uso del ISF observado en el cálculo de Bolo, el IOB o el
   pronóstico.
