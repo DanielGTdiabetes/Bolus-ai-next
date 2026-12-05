@@ -811,6 +811,11 @@ try {
     if ((($shadowActual -join "`n") + "`n") -cne $shadowExpected) {
         throw "The shadow extractor output differs from scripts/shadow/fixtures/synthetic-expected.txt (ADR 0030)"
     }
+    # The fit of the personal forecast models works from aggregates only; its self-test recovers a known relation.
+    $fitSelfTest = & python -I (Join-Path $repositoryRoot "scripts\shadow\forecast_personal_fit.py") --self-test
+    if ($LASTEXITCODE -ne 0 -or ($fitSelfTest -join "`n") -cne "self-test ok") {
+        throw "scripts/shadow/forecast_personal_fit.py failed its self-test"
+    }
     foreach ($private in @("notes", "synthetic free text", "synthetic-user", "2000-01-01", "created_at", "entered_by")) {
         if ($shadowExpected.Contains($private)) {
             throw "The minimised shadow export must not carry '$private' (ADR 0030)"

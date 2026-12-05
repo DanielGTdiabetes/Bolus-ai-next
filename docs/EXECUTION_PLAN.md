@@ -1035,6 +1035,18 @@ fijó el criterio el 2026-12-05 (decisión 7 del plan, ADR 0063) y en la primera
 lectura ninguna lo cumple; se vuelve a leer con 60 días de registros.
 Informativa; versión del motor sin cambios.
 
+### Gráfica de pronóstico, medición de dos candidatos más — 2026-12-05
+
+[Medición](audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md) autorizada
+por el propietario («Sí, lánzala») contra cuatro meses de bolus_ai (`e48c4ab`),
+en solo lectura y sacando solo agregados, con la decisión 7 revisada (decisión
+9 del plan). La fórmula corregida con lo observado se descarta. Un modelo
+ajustado con sus lecturas (nivel y cambio reciente) gana a «se queda igual» a
+30, 60 y 120 min en los tres contextos, con un mes que el ajuste no vio.
+Consultas y ajuste en `scripts/shadow/forecast_personal_model.sql` y
+`forecast_personal_fit.py`. Nada se dibuja ni cambia en el motor: la línea
+exige su ADR.
+
 ### Gráfica de pronóstico, fase 5 (solo el carril) — 2026-12-05
 
 [ADR 0068](adr/0068-forecast-what-if-lane.md). `CandidateActivityLane` admite
