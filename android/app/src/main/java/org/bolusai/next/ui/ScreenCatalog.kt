@@ -45,8 +45,8 @@ internal data class MenuSection(val title: Int, val tone: Int, val links: List<M
  * Escanear and Bolo are tabs; Báscula, Alimentos, Favoritos and Historial are on Inicio. Owner decision 2026-12-05
  * (ADR 0058, «Compañero solo con avisos»): Compañero holds the pending alerts only, so Predicción (Inicio already
  * draws it), Sugerencias, Basal, Suministros and Perfil are opened from here, the last three next to Ajustes.
- * «Comprobar ISF» only opened Ajustes and has no counterpart
- * in Next yet (LF-017). Every destination stays reachable: NavigationDeviceTest walks them all from Inicio.
+ * «Comprobar ISF» only opened Ajustes: it lives in Ajustes →
+ * Análisis (ADR 0059) and is not listed twice. Every destination stays reachable: NavigationDeviceTest walks them all from Inicio.
  */
 internal val menuSections = listOf(
     MenuSection(R.string.group_android, R.color.tone_teal, listOf(

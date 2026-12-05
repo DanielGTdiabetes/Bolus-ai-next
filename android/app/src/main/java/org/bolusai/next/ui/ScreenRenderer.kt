@@ -61,6 +61,8 @@ internal class ScreenRenderer(
 
     /** ADR 0060: «Estadísticas», composed elsewhere. */
     private val renderStatistics: (() -> Unit)? = null,
+    /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis, composed elsewhere. */
+    private val renderIsfCheck: (() -> Unit)? = null,
     /** ADR 0061: «Resumen de la noche», composed elsewhere. */
     private val renderMorning: (() -> Unit)? = null,
     /** Owner decision 2026-12-05: the preferences of the glucose alerts in Ajustes → Avisos, composed elsewhere. */
@@ -319,6 +321,7 @@ internal class ScreenRenderer(
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.ANALYSIS && renderIsfCheck != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.VISION && renderPhotoSettings != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.DATA && renderData != null)) {
@@ -602,6 +605,7 @@ internal class ScreenRenderer(
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&
+            (selected != SettingsSection.ANALYSIS || renderIsfCheck == null) &&
             (selected != SettingsSection.ALERTS || renderAlertSettings == null) &&
             (selected != SettingsSection.VISION || renderPhotoSettings == null) &&
             (selected != SettingsSection.DATA || renderData == null)) {
@@ -620,8 +624,8 @@ internal class ScreenRenderer(
                 info(R.string.nightscout, R.string.external_detail)
                 link(Destination.NIGHTSCOUT)
             }
-            // bolus_ai's ISF analyser (LF-017) has no counterpart yet; this says so instead of a generic line.
-            SettingsSection.ANALYSIS -> info(R.string.check_isf, R.string.isf_check_detail)
+            // ADR 0059: bolus_ai's «Comprobar ISF», computed by the single engine from the local registers.
+            SettingsSection.ANALYSIS -> renderIsfCheck?.invoke() ?: info(R.string.check_isf, R.string.isf_check_detail)
             SettingsSection.LEARNING -> info(R.string.learning, R.string.learning_detail)
             // ADR 0036: the doses stored in this phone are listed in Historial.
             // ADR 0070: the local backup; the link to Historial stays below it.

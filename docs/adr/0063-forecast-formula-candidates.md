@@ -7,7 +7,7 @@
   LF-015
 - Responsables de decisión: el propietario pidió la fase el 2026-12-05 («sigue
   con la fase 4»); el criterio para dibujar una fórmula (decisión 7 del plan)
-  sigue siendo suyo y está pendiente. Claude lo técnico (delegación de
+  es suyo y lo fijó el 2026-12-05, después de esta entrega. Claude lo técnico (delegación de
   2026-11-28)
 - Evidencia clínica requerida: ninguna regla de dosis. Los candidatos son
   reglas observadas con validación pendiente
@@ -92,13 +92,23 @@ partir de ella.
 Motor de dosis, bloqueos, persistencia y versión del motor
 (`0.11.0-candidate`). Nada se guarda ni se envía. `bolus_ai` no se toca.
 
-## Decisión pendiente del propietario
+## Decisión 7 del propietario (2026-12-05)
 
-Decisión 7 del plan: con qué cifras una fórmula pasa a dibujarse. La propuesta
-sigue siendo error medio menor que «se queda igual» a 30, 60 y 120 min en los
-tres contextos y menos de un 5 % de hipos anunciadas que no ocurren, sobre al
-menos 60 días de registros de Next. El banco ya da esas cifras; los registros
-de Next aún cubren pocos días.
+Con qué cifras una fórmula pasa a dibujarse: error medio menor que «se queda
+igual» a 30, 60 y 120 min en los tres contextos y menos de un 5 % de hipos
+anunciadas que no ocurren, sobre al menos 60 días de registros de Next. El
+propietario lo fijó el 2026-12-05 al ver la primera lectura del banco:
+«Sí, probaremos de momento así y en un futuro veremos si encontramos una mejor forma».
+
+- Es un criterio de presentación y es revisable por él. No aprueba ninguna
+  fórmula ni regla clínica y no cambia el motor ni las reglas
+  `forecast-formula-candidates-v1`, que siguen como candidatas.
+- Primera lectura (2026-12-05, Diagnóstico del teléfono, dos días de registros
+  de Next): ninguna candidata mejora a «se queda igual» en el conjunto a
+  ningún plazo y ninguna de las hipos que anunciaron ocurrió. No se dibuja
+  ninguna. Las cifras no se guardan en el repositorio.
+- El banco se vuelve a leer cuando los registros de Next cubran 60 días (hacia
+  febrero de 2027). Dibujar una fórmula que pase exigiría su propio ADR.
 
 ## Alternativa iOS
 

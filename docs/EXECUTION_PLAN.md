@@ -1030,8 +1030,10 @@ Informativa: no entra en ninguna dosis; versión del motor sin cambios.
 mide en el banco de Diagnóstico el núcleo de la fórmula observada en bolus_ai
 (`e48c4ab`), el término de insulina solo y el núcleo con cada curva, a partir
 del IOB y del COB candidatos y de los ajustes de ahora; el banco cuenta además
-las hipos anunciadas que no ocurren. Ninguna fórmula se dibuja: eso espera a
-la decisión 7 del plan. Informativa; versión del motor sin cambios.
+las hipos anunciadas que no ocurren. Ninguna fórmula se dibuja: el propietario
+fijó el criterio el 2026-12-05 (decisión 7 del plan, ADR 0063) y en la primera
+lectura ninguna lo cumple; se vuelve a leer con 60 días de registros.
+Informativa; versión del motor sin cambios.
 
 ### Gráfica de pronóstico, fase 5 (solo el carril) — 2026-12-05
 
@@ -1061,6 +1063,15 @@ corrección» en Hidratos y botón «Calcular solo corrección (sin hidratos)»;
 empieza siempre en «Todo ahora» salvo que el perfil pida el dual por defecto; la
 fila «Punto de inyección» de Bolo y Basal sale desplegada con «Toca: …» y el
 mapa; «Detalles del bloqueo» solo en Diagnóstico. Sin cambios en el motor.
+
+### «Comprobar ISF» — 2026-12-05
+
+[ADR 0059](adr/0059-isf-check.md): Ajustes → Análisis compara el ISF del perfil
+con lo que bajó la glucosa tras las correcciones limpias de 7, 14 o 30 días,
+con la regla candidata de `bolus_ai` en el motor único (63 vectores) y los
+registros del teléfono. Es una comprobación: no escribe en el perfil ni entra
+en ningún cálculo. Autosens y las sugerencias del bot siguen pendientes
+(LF-017).
 
 ### Secuencia de capacidades
 
