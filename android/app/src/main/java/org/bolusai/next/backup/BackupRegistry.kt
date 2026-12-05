@@ -112,6 +112,14 @@ internal object BackupRegistry {
         DatabaseSpec("morning-summary", SqliteMorningSummaryStore.DATABASE_NAME, MorningSummarySchema.VERSION) { context, name ->
             SqliteMorningSummaryStore(context, name).use { if (it.read() is MorningSummaryRead.Failed) refuse("morning-summary") }
         },
+        // ADR 0073 and ADR 0074: the ISF suggestions of «Comprobar ISF» and of the Autosens advisor, with what the user
+        // accepted or discarded; a restored phone does not offer again a suggestion already decided.
+        DatabaseSpec("isf-suggestions", org.bolusai.next.suggestions.SqliteIsfSuggestionStore.DATABASE_NAME,
+            org.bolusai.next.suggestions.IsfSuggestionSchema.VERSION) { context, name ->
+            org.bolusai.next.suggestions.SqliteIsfSuggestionStore(context, name).use {
+                if (it.read() is org.bolusai.next.suggestions.IsfSuggestionRead.Failed) refuse("isf-suggestions")
+            }
+        },
     )
 
     val preferences: List<PreferencesSpec> = listOf(
