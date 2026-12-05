@@ -35,6 +35,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.forecast.OutcomeSeedGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
+        // ADR 0060: no test reads or changes the limits of «Estadísticas» stored by the installed app.
+        org.bolusai.next.stats.StatsRangeGuard.activateForInstrumentation()
         // ADR 0059: the last runs of «Comprobar ISF» of the installed app are never read or written by a test.
         org.bolusai.next.ui.IsfRunGuard.activateForInstrumentation()
         super.onCreate(arguments)

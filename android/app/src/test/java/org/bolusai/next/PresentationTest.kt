@@ -23,7 +23,9 @@ class PresentationTest {
             Destination.SUPPLIES, Destination.MEALS)
         assertTrue("duplicated in «Más»: ${listed.filter { it in elsewhere }}", listed.none { it in elsewhere })
         assertEquals(setOf(Destination.MOBILE, Destination.MOBILE_SETTINGS, Destination.DIAGNOSTICS, Destination.LEARNING,
-            Destination.BODY_MAP, Destination.SETTINGS, Destination.STATUS, Destination.MANUAL), listed.toSet())
+            Destination.BODY_MAP, Destination.SETTINGS, Destination.STATUS, Destination.MANUAL,
+            // ADR 0060: «Estadísticas» has no other entry.
+            Destination.STATISTICS), listed.toSet())
         // «Comprobar ISF» only opened Ajustes; Next has it in Ajustes → Análisis (ADR 0059), not as a second entry.
         assertTrue(menuSections.flatMap { it.links }.none { it.label == R.string.check_isf })
     }
