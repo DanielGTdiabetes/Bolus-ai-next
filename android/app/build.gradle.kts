@@ -59,6 +59,8 @@ dependencies {
     implementation(project(":shared:supplies"))
     // ADR 0032: interpretation of the MyFitnessPal diary; verify.ps1 limits it to the link files.
     implementation(project(":shared:mfp-import"))
+    // ADR 0062: plate photo estimate; port, prompt, adapters and settings. No engine or calculation reads it.
+    implementation(project(":shared:meal-photo-estimate"))
     // ADR 0070: local backup format and all-or-nothing restore; the app provides files and SQLite.
     implementation(project(":shared:local-backup"))
 

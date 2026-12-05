@@ -49,6 +49,10 @@ import org.bolusai.next.ui.GlucoseChartBlock
 import org.bolusai.next.ui.ActivityLaneBlock
 import org.bolusai.next.ui.ActivityLaneData
 import org.bolusai.engine.forecast.CandidateActivityLane
+import org.bolusai.engine.forecast.HypotheticalActivity
+import org.bolusai.next.ui.WhatIfModel
+import org.bolusai.next.ui.WhatIfScreen
+import org.bolusai.next.ui.WhatIfText
 import org.bolusai.engine.forecast.GlucoseOutcomes
 import org.bolusai.next.forecast.OutcomeSeeds
 import org.bolusai.next.forecast.SeedIntake
@@ -272,6 +276,8 @@ class MainActivity : ComponentActivity() {
 
     private fun typingInForm(): Boolean = currentFocus is android.widget.EditText
     private lateinit var testCalculation: TestCalculationModel
+    /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
+    private lateinit var whatIf: WhatIfModel
     private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
@@ -293,6 +299,12 @@ class MainActivity : ComponentActivity() {
     /** ADR 0061: the summary of the night and the form of its notice. */
     private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
+    private lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+
+    /** ADR 0062: the system photo picker; it needs no permission and no content provider of the app (ADR 0017). */
+    private val pickPhoto = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) photo.prepare { org.bolusai.next.mealphoto.PlatePhotos.prepare(contentResolver, uri) } }
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
     /**
@@ -403,6 +415,7 @@ class MainActivity : ComponentActivity() {
         })[GlucoseOutcomeModel::class.java]
         outcomes.changed = { if (showsOutcomes(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
+        whatIf = ViewModelProvider(this)[WhatIfModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -480,12 +493,20 @@ class MainActivity : ComponentActivity() {
         }
         backup.restored = { runOnUiThread(::restartAfterRestore) }
         glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
+        photo = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.PhotoEstimateModel(photoSettingsStore(applicationContext), photoTransport(), clock,
+                    { UUID.randomUUID().toString() }) as T
+        })[org.bolusai.next.ui.PhotoEstimateModel::class.java]
+        photo.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
-            { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
+            { settingsSection = it; profileDetailsOpen = false; themeDraft = null; photo.closeForm(); render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
             ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
-            renderData = ::renderData)
+            renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
+            renderWhatIf = ::renderWhatIf, renderData = ::renderData)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -563,6 +584,9 @@ class MainActivity : ComponentActivity() {
 
     private fun open(destination: Destination) {
         rememberScroll()
+        // ADR 0062: a photo or an answer never outlives the Escanear screen.
+        if (navigation.current == Destination.SCAN && destination != Destination.SCAN) photo.discard()
+        if (navigation.current == Destination.SETTINGS && destination != Destination.SETTINGS) photo.closeForm()
         navigation.open(destination)
         refreshReview(destination)
         render()
@@ -655,6 +679,7 @@ class MainActivity : ComponentActivity() {
         dexcomReading.changed = null
         outcomes.changed = null
         mfp.changed = null
+        photo.changed = null
         closeMfpSession()
         super.onDestroy()
     }
@@ -756,6 +781,38 @@ class MainActivity : ComponentActivity() {
             MealActivity.cobRequest(now, meals)), doses, meals, java.time.ZoneId.systemDefault())
     }
 
+    /**
+     * ADR 0068: the lane of ADR 0040 as it would be with [added] given and eaten at this instant, by the single engine
+     * from the same ledger and meal log. A question only: nothing is stored, noted or sent, and it enters no dose.
+     */
+    private fun hypotheticalLane(added: HypotheticalActivity, gate: org.bolusai.profile.ProfileGateState?) = clock().let { now ->
+        CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doseHistory.state),
+            MealActivity.cobRequest(now, mealLog.state), added)
+    }
+
+    /**
+     * ADR 0068: «Con este bolo» under a calculation of Bolo with a total: what would be left to act if its dose were
+     * given and its meal eaten now. Of a dual delivery only the part given now counts (ADR 0038).
+     */
+    private fun renderWithBolus(parent: LinearLayout) {
+        val request = testCalculation.request ?: return
+        val delivery = delivery() ?: return
+        renderer.activityLane(WhatIfText.withBolus(hypotheticalLane(WhatIfText.fromBolus(request, delivery), profile.gate),
+            delivery, doseHistory.state, mealLog.state, java.time.ZoneId.systemDefault()), "with_bolus", parent)
+    }
+
+    /** ADR 0068: «¿Y si…?» of Predicción, the local substitute of the lane part of bolus_ai's `/whatif`. */
+    private fun renderWhatIf() {
+        WhatIfScreen(this, findViewById(R.id.screen_content), whatIf,
+            lane = { added ->
+                WhatIfText.whatIf(hypotheticalLane(added, insulinProfile()), doseHistory.state, mealLog.state,
+                    java.time.ZoneId.systemDefault())
+            },
+            draw = { lane, parent -> renderer.activityLane(lane, "what_if_lane", parent) },
+            changed = { rememberScroll(); render() },
+        ).render()
+    }
+
     /** ADR 0057: Inicio and Predicción draw the band and Diagnóstico shows its bench; all read-only. */
     private fun showsOutcomes(destination: Destination): Boolean =
         destination == Destination.HOME || destination == Destination.FORECAST || destination == Destination.DIAGNOSTICS
@@ -777,13 +834,15 @@ class MainActivity : ComponentActivity() {
         return ForecastBandBlock.view(band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
     }
 
-    /** ADR 0057, phase 2: the bench and the state of the seed, for Diagnóstico only. */
+    /** ADR 0057, phase 2, and ADR 0063: the bench with its formula candidates and the state of the seed, for Diagnóstico only. */
     private fun forecastBench(): List<String> {
         val doses = doseHistory.state
         val meals = mealLog.state
-        val (persistence, median) = outcomes.bench(doses, meals)
-        return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), persistence, median, doses, meals,
-            java.time.ZoneId.systemDefault())
+        val zone = java.time.ZoneId.systemDefault()
+        // ADR 0063: the formula candidates are measured off the main thread; until they land the card says so.
+        val set = outcomes.benches(doses, meals, insulinProfile()) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
+        return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), set.persistence, set.median, doses, meals,
+            zone, set.formulas)
     }
 
     /**
@@ -1334,6 +1393,8 @@ class MainActivity : ComponentActivity() {
                 render()
             },
             changed = { rememberScroll(); render() },
+            segmentMinute = TestCalculation.segmentMinute(profile.gate, clock(), testCalculation.form),
+            afterResult = ::renderWithBolus,
         ).render()
         renderDoseRegister()
     }
@@ -1535,6 +1596,8 @@ class MainActivity : ComponentActivity() {
                         loadDualPlans()
                     }
                     testCalculation.discard()
+                    // ADR 0066: a declared hour belongs to the meal just noted; the next calculation starts from now.
+                    testCalculation.update(testCalculation.form.copy(mealTimeDeclared = false, mealTime = ""))
                 }
             },
             openHistory = { open(Destination.HISTORY) },
@@ -1641,6 +1704,46 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
+    /**
+     * ADR 0062: the plate photo estimate. The photo leaves the phone only on «Enviar», to the provider of the
+     * settings; an accepted answer reaches a meal draft only on «Pasar a borrador», and Comidas opens it for review.
+     */
+    private fun renderPhoto() {
+        org.bolusai.next.ui.PhotoEstimateScreen(this, findViewById(R.id.screen_content), photo,
+            pick = {
+                pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            import = { answer, estimate ->
+                if (!photo.importing) {
+                    photo.importing = true
+                    meals.importDraft({ history, save ->
+                        org.bolusai.next.application.ImportPhotoEstimate(history, save)
+                            .import(answer.estimateId, estimate, answer.atEpochMs, java.time.ZoneId.systemDefault())
+                    }) { outcome ->
+                        photo.importing = false
+                        photo.imported = outcome
+                        if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+                    }
+                    rememberScroll()
+                    render()
+                }
+            },
+            openSettings = {
+                settingsSection = SettingsSection.VISION
+                open(Destination.SETTINGS)
+            },
+            repaint = { rememberScroll(); render() },
+        ).render()
+    }
+
+    private fun renderPhotoSettings() {
+        org.bolusai.next.ui.PhotoSettingsScreen(this, findViewById(R.id.screen_content), photo) {
+            rememberScroll()
+            render()
+        }.render()
+    }
+
     private fun renderSelection() {
         MealSelectionScreen(this, findViewById(R.id.screen_content), meals, testCalculation.folds) { record ->
             val edit = {
@@ -1690,6 +1793,7 @@ class MainActivity : ComponentActivity() {
                 loadDualPlans()
             }
             history.reset()
+            whatIf.reset()
             basal.reset()
             sites.reset()
             supplies.reset()
@@ -1898,6 +2002,22 @@ class MainActivity : ComponentActivity() {
         internal fun mfpSwitch(context: Context): MfpLinkSwitch =
             mfpSwitchFactory?.invoke(context) ?: if (MfpLinkGuard.active) VolatileMfpLinkSwitch()
             else StoredMfpLinkSwitch(context)
+
+        /** ADR 0062: synthetic photo settings and transport for device tests. */
+        var photoSettingsStoreFactory: ((Context) -> org.bolusai.mealphoto.PhotoSettingsStore)? = null
+        var photoTransportFactory: (() -> org.bolusai.mealphoto.PhotoTransport)? = null
+
+        /**
+         * During instrumentation a missing synthetic store gives an empty one that forgets, so no test reads or
+         * changes the installed app's settings or keys; the transport refuses by its own guard.
+         */
+        internal fun photoSettingsStore(context: Context): org.bolusai.mealphoto.PhotoSettingsStore =
+            photoSettingsStoreFactory?.invoke(context)
+                ?: if (org.bolusai.next.mealphoto.MealPhotoGuard.active) org.bolusai.mealphoto.VolatilePhotoSettingsStore()
+                else org.bolusai.next.mealphoto.KeystorePhotoSettingsStore(context)
+
+        internal fun photoTransport(): org.bolusai.mealphoto.PhotoTransport =
+            photoTransportFactory?.invoke() ?: org.bolusai.next.mealphoto.AndroidPhotoTransport()
 
         /** Longest draft identity a notice may ask to open; a technical bound, far above any real one. */
         private const val MAX_DRAFT_ID = 200

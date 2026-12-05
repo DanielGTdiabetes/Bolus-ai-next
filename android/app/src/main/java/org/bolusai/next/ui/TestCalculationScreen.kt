@@ -291,6 +291,8 @@ internal object TestCalculationText {
         code == "iob.history.tracking_not_started" -> "El registro de dosis está sin empezar"
         code.startsWith("iob.") -> "No se puede calcular el IOB del registro ($code)"
         code.startsWith("exercise.") -> "Faltan los minutos o la intensidad del ejercicio"
+        code == "meal_time.missing" -> "Falta la hora de la comida (o elige «Ahora»)"
+        code == "meal_time.invalid" -> "La hora de la comida no es una hora válida (hh:mm)"
         code == "profile.missing" -> "Faltan los ajustes de cálculo (Ajustes → Cálculo)"
         code == "profile.unconfirmed" -> "Los ajustes de cálculo están sin guardar para su uso"
         code.startsWith("profile.warsaw_strategy.") ->
@@ -322,6 +324,13 @@ internal class TestCalculationScreen(
     private val now: () -> Long,
     private val calculate: () -> Unit,
     private val changed: () -> Unit,
+    /** ADR 0066: the minute that chooses the segments now, as the request would carry it; for display only. */
+    private val segmentMinute: Input<Int>? = null,
+    /**
+     * ADR 0068: draws «Con este bolo» under the result, inside the same container, so editing a field removes it with
+     * the result it was drawn for.
+     */
+    private val afterResult: ((LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -434,6 +443,32 @@ internal class TestCalculationScreen(
             })
         }
 
+        // ADR 0066: the hour the meal is for chooses the segments, as the meal slot of bolus_ai's form. The header and
+        // the line under it name the ratio segment in use, so a calculation made before its hour is seen at once.
+        val mealTime = fold(BolusLayout.MEAL_TIME_TITLE, BolusLayout.mealTimeSummary(form), BolusLayout.MEAL_TIME,
+            BolusLayout.mealTimeOpen(form))
+        kit.choices(mealTime, listOf(
+            option(BolusLayout.MEAL_TIME_NOW, "test_calc:meal_time:now", !form.mealTimeDeclared) {
+                model.form.copy(mealTimeDeclared = false)
+            },
+            option(BolusLayout.MEAL_TIME_OTHER, "test_calc:meal_time:other", form.mealTimeDeclared) {
+                model.form.copy(mealTimeDeclared = true)
+            }))
+        if (form.mealTimeDeclared) {
+            kit.field(mealTime, BolusLayout.MEAL_TIME_HINT, "test_calc:meal_time", form.mealTime) { text ->
+                val hadResult = model.result != null
+                model.update(model.form.copy(mealTime = text))
+                if (hadResult) {
+                    result.removeAllViews()
+                    label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
+                }
+            }.inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+            kit.views.help(mealTime, BolusLayout.MEAL_TIME_HELP, "test_calc:meal_time:help")
+        } else if (segmentMinute != null) {
+            kit.views.help(mealTime, BolusLayout.ratioSegmentLine(
+                org.bolusai.next.application.TestCalculation.ratioSegment(profile, segmentMinute)), "test_calc:meal_time:segment")
+        }
+
         // ADR 0038: delivery is a declaration of the user; what Bolo preselects is shown as the selected choice.
         val deliveryCard = fold(DualText.CHOICE_TITLE, if (dual) DualText.CHOICE_DUAL else DualText.CHOICE_SINGLE,
             BolusLayout.DELIVERY, false)
@@ -462,6 +497,10 @@ internal class TestCalculationScreen(
             is StepOutcome.Computed -> context.getString(R.string.test_calc_total, TestCalculationText.units(total.units))
             is StepOutcome.Blocked -> s(R.string.test_calc_total_blocked)
         }, "test_calc:total", 24f, true)
+        // ADR 0066: a dose computed for a declared hour says so, under the total.
+        if (model.form.mealTimeDeclared) (model.request?.localMinuteOfDay as? Input.Provided)?.value?.let {
+            label(card, BolusLayout.declaredTimeLine(it), "test_calc:meal_time:used", 14f)
+        }
         DualText.delivery(delivery).forEachIndexed { index, line ->
             label(card, line, "test_calc:delivery:$index", 17f, true)
         }
@@ -505,5 +544,6 @@ internal class TestCalculationScreen(
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
+        afterResult?.invoke(parent)
     }
 }

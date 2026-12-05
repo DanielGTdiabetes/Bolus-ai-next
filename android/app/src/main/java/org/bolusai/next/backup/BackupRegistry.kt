@@ -132,6 +132,9 @@ internal object BackupRegistry {
             "the link starts off on the restored phone and the user links again.",
         OutcomeSeedFile.NAME to "Input file of the forecast seed, deleted once imported into forecast-seed.db (which is " +
             "in the copy); a file not imported is an input waiting on the old phone, not stored data.",
+        org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE to "Plate photo settings (ADR 0062): the API keys are " +
+            "encrypted under a key of this phone's Android Keystore that never leaves it, so they could not be read " +
+            "elsewhere and are never exported; the user types provider, model and key again.",
         LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",
     )
 }

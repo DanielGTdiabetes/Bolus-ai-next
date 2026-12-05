@@ -25,13 +25,17 @@ class BackupRegistryCoverageTest {
     private val namedByConstant: Map<String, Map<String, String?>> = mapOf(
         "org/bolusai/next/ui/AppearanceBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.ThemePreference.FILE),
         "org/bolusai/next/stats/GlucoseStatsRange.kt" to mapOf("FILE" to org.bolusai.next.stats.StoredStatsRange.FILE),
+        "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to
+            mapOf("FILE" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )
 
     /** Uses of storage other than databases and preferences, each with the excluded name it writes. */
     private val otherStorage: Map<String, String> =
-        mapOf("org/bolusai/next/forecast/SqliteOutcomeSeedStore.kt" to org.bolusai.next.forecast.OutcomeSeedFile.NAME)
+        mapOf("org/bolusai/next/forecast/SqliteOutcomeSeedStore.kt" to org.bolusai.next.forecast.OutcomeSeedFile.NAME,
+            // ADR 0062: the Keystore key that encrypts the photo API keys; it belongs to the excluded photo settings.
+            "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE)
 
     private val otherStoragePattern = Regex("\\bfilesDir\\b|openFileOutput|noBackupFilesDir|getDir\\(|cacheDir|dataStore|" +
         "DataStore|Room\\.databaseBuilder|openOrCreateDatabase|getDefaultSharedPreferences|EncryptedSharedPreferences|" +

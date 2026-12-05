@@ -133,9 +133,8 @@ datos o los ajustes cambiaron: se ha vuelto a calcular con los actuales»).
 Escribir en el formulario sigue descartando el resultado hasta pulsar
 «Calcular», y una dosis ya anotada no se recalcula. No cambia ninguna regla,
 bloqueo ni lo que se registra: una entrada ausente o caducada bloquea o avisa en
-el resultado nuevo igual que en un cálculo pedido a mano. La franja se sigue
-eligiendo por la hora del cálculo (zona de los ajustes), no por la hora
-prevista de la comida. Pruebas: `TestCalculationTest`
+el resultado nuevo igual que en un cálculo pedido a mano. La franja se elige por la hora del cálculo (zona de los ajustes) salvo que la
+persona declare la hora de la comida ([ADR 0066](0066-bolus-meal-time.md)). Pruebas: `TestCalculationTest`
 (`aChangedRatioScheduleDiscardsTheResultAndTheRecalculationIsMarked`) y
 `TestCalculationDeviceTest`
 (`aChangedSyntheticDexcomReadingRecalculatesTheDisplayedDose`).
