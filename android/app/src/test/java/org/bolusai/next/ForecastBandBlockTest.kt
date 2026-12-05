@@ -1,0 +1,231 @@
+package org.bolusai.next
+
+import org.bolusai.dexcomg7.ApprovedPermissionSet
+import org.bolusai.dexcomg7.GlucoseChartPoint
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.dexcomg7.NoReadingCause
+import org.bolusai.engine.candidate.Input
+import org.bolusai.engine.forecast.BandOutcome
+import org.bolusai.engine.forecast.GlucoseOutcomes
+import org.bolusai.engine.forecast.GlucoseSample
+import org.bolusai.engine.forecast.OutcomeContext
+import org.bolusai.engine.forecast.OutcomeSeed
+import org.bolusai.engine.forecast.OutcomeStatistics
+import org.bolusai.engine.forecast.SeedBucket
+import org.bolusai.insulin.DoseEvent
+import org.bolusai.insulin.DoseOrigin
+import org.bolusai.insulin.LedgerRead
+import org.bolusai.insulin.LedgerState
+import org.bolusai.meallog.MealLogRead
+import org.bolusai.meallog.MealLogState
+import org.bolusai.next.forecast.OutcomeSeedCodes
+import org.bolusai.next.forecast.SeedIntake
+import org.bolusai.next.forecast.SeedRead
+import org.bolusai.next.ui.ChartDot
+import org.bolusai.next.ui.ForecastBandBlock
+import org.bolusai.next.ui.ForecastBandData
+import org.bolusai.next.ui.ForecastBenchBlock
+import org.bolusai.next.ui.OutcomeHistoryRead
+import org.bolusai.next.ui.OutcomeInputs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+
+/** ADR 0057: text and geometry of the band and of the bench, with synthetic records only. */
+class ForecastBandBlockTest {
+    private val zone = ZoneId.of("Europe/Madrid")
+    private val at = 1_791_799_200_000L // 2026-10-12 12:00 in Madrid
+    private val minute = 60_000L
+    private val hour = 60 * minute
+    private val step = 5 * minute
+
+    private fun ledger(since: Long = at - 30 * 24 * hour, vararg dosesAt: Long): LedgerRead = LedgerRead.Available(LedgerState(since,
+        dosesAt.mapIndexed { i, t -> DoseEvent.Dose("d$i", t, "test", "2", DoseOrigin.USER_NOTE, null) }, emptyList()))
+
+    private fun mealLog(since: Long = at - 30 * 24 * hour): MealLogRead = MealLogRead.Available(MealLogState(since, emptyList(), emptyList()))
+
+    private fun reading(mgDl: Int, ageMinutes: Long = 2) = LatestReadingPresentation.Reading(mgDl, at - ageMinutes * minute,
+        ageMinutes * minute, at - ageMinutes * minute, ApprovedPermissionSet("adr0023-i2b-2026-10-12", "c".repeat(64)), "abcdef01", "Flat")
+
+    private fun seed(context: OutcomeContext, deltas: List<Int>, to: Long = at - 24 * hour) = OutcomeSeed("bolus_ai", "e48c4ab89675",
+        at - 20 * 24 * hour, to, listOf(30, 60, 90, 120).flatMap { h ->
+            deltas.groupingBy { it }.eachCount().map { (delta, n) -> SeedBucket(context, h, delta, n) }
+        })
+
+    /** Readings every five minutes that end at [at], rising 1 mg/dL each. */
+    private fun series(count: Int) = GlucoseChartPresentation.Series(0, at,
+        List(count) { GlucoseChartPoint(at - (count - 1 - it) * step, 100 + it) }, emptyList(), 0)
+
+    private fun view(series: GlucoseChartPresentation?, seed: SeedRead?, latest: LatestReadingPresentation?,
+                     doses: LedgerRead? = ledger(), meals: MealLogRead? = mealLog(), glucoseCause: String? = null): ForecastBandData {
+        val read = if (series == null || seed == null) null else OutcomeHistoryRead(series, SeedIntake(seed))
+        val statistics = GlucoseOutcomes.collect(OutcomeInputs.records(read, at, doses, meals), OutcomeInputs.seed(read?.seed?.read))
+        val band = GlucoseOutcomes.band(statistics, OutcomeInputs.bandRequest(latest, at, doses, meals))
+        assertFalse(band.usableForTreatment)
+        return ForecastBandBlock.view(band, glucoseCause, doses, meals, zone)
+    }
+
+    @Test fun theBandSaysItsMarginItsCasesAndWhereTheyComeFrom() {
+        // Seeded changes 1..21 in a quiet stretch: percentiles 10, 50 and 90 are 3, 11 and 19.
+        val data = view(series(1), SeedRead.Loaded(seed(OutcomeContext.QUIET, (1..21).toList()), at), reading(120))
+        assertEquals(listOf(
+            "Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 123 y 139 mg/dL (mediana 131).",
+            "Basado en 21 situaciones parecidas, todas de bolus_ai (22/09/2026–11/10/2026).",
+            ForecastBandBlock.EXPLANATION), data.lines)
+        val plot = requireNotNull(data.plot)
+        // Scale 100..200: the band starts at the current glucose and opens to 123 and 139 at every horizon.
+        assertEquals(listOf("100", "150", "200"), plot.valueTicks.map { it.label })
+        assertEquals(ChartDot(0f, 0.2f), plot.start)
+        assertEquals(listOf(0f, 0.25f, 0.5f, 0.75f, 1f), plot.area.take(5).map { it.x })
+        assertEquals(listOf(0.2f, 0.39f, 0.39f, 0.39f, 0.39f), plot.area.take(5).map { it.y })
+        assertEquals(listOf(0.23f, 0.23f, 0.23f, 0.23f, 0.2f), plot.area.drop(5).map { it.y })
+        assertEquals(listOf(listOf(0.2f, 0.31f, 0.31f, 0.31f, 0.31f)), plot.median.map { piece -> piece.map { it.y } })
+        assertEquals(listOf("Ahora", "", "13:00", "", "14:00"), plot.timeTicks.map { it.label })
+        assertNull(plot.cutHigh)
+        assertNull(plot.cutLow)
+        assertTrue(data.lines.none { "confianza" in it.lowercase() || "predicción ia" in it.lowercase() })
+    }
+
+    @Test fun seededAndOwnCasesAreToldApart() {
+        // The seed ends a day ago; the 44 readings of the last hours give 20 own cases at the 2 h horizon.
+        val data = view(series(44), SeedRead.Loaded(seed(OutcomeContext.QUIET, List(30) { 0 }), at), reading(143))
+        assertEquals("Basado en 50 situaciones parecidas: 30 de bolus_ai (22/09/2026–11/10/2026) y 20 de Next (12/10/2026).",
+            data.lines[1])
+        val own = view(series(44), SeedRead.None, reading(143))
+        assertEquals("Basado en 20 situaciones parecidas, todas de Next (12/10/2026).", own.lines[1])
+        assertEquals("Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 167 y 167 mg/dL " +
+            "(mediana 167).", own.lines[0])
+    }
+
+    @Test fun withFewerThanTwentyCasesThereIsNoBandAndItSaysHowManyAreMissing() {
+        val short = view(series(43), SeedRead.None, reading(142))
+        assertNull(short.plot)
+        assertEquals(listOf("Sin banda: faltan 1 situaciones parecidas en un tramo tranquilo, sin dosis ni comidas en 3 h.",
+            "Hay 19 de 20, todas de Next."), short.lines)
+        val mixed = view(series(43), SeedRead.Loaded(seed(OutcomeContext.JUST_AFTER_EVENT, List(12) { 5 }), at), reading(142),
+            doses = ledger(dosesAt = longArrayOf(at - 5 * minute)))
+        // Just after a dose: 12 seeded cases and the 2 anchors of the last ten minutes have no reading 2 h later.
+        assertEquals(listOf("Sin banda: faltan 8 situaciones parecidas justo después de una dosis o una comida.",
+            "Hay 12 de 20, todas de bolus_ai."), mixed.lines)
+        val none = view(series(1), SeedRead.None, reading(142))
+        assertEquals("Todavía no hay ninguna de las 20 necesarias.", none.lines[1])
+        // A missing case is never drawn as a band of zero width.
+        assertTrue(listOf(short, mixed, none).all { it.plot == null })
+    }
+
+    @Test fun aBandThatLeavesTheScaleIsCutThereAndMarked() {
+        // Changes -60..+40 from 380 mg/dL: the top leaves 400 and is cut where it crosses, not flattened from the start.
+        val data = view(series(1), SeedRead.Loaded(seed(OutcomeContext.QUIET, (1..21).map { it * 5 - 65 }), at), reading(380))
+        val plot = requireNotNull(data.plot)
+        assertEquals(ForecastBandBlock.CUT, data.lines.last())
+        assertEquals("Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 330 y más de 400 mg/dL " +
+            "(mediana 370).", data.lines[0])
+        assertEquals(listOf("300", "350", "400"), plot.valueTicks.map { it.label })
+        assertEquals(1f, plot.cutHigh)
+        assertNull(plot.cutLow)
+        // Upper edge: 380 -> 410 over the first half hour crosses 400 at two thirds of it, then stays on the edge.
+        val upper = plot.area.take(6)
+        assertEquals(0.25f * 2 / 3, upper[1].x, 1e-6f)
+        assertEquals(listOf(0.8f, 1f, 1f, 1f, 1f, 1f), upper.map { it.y })
+        assertTrue(plot.area.all { it.y in 0f..1f })
+        // Low side: from 45 mg/dL the bottom leaves 40 and the start stays drawn.
+        val low = requireNotNull(view(series(1), SeedRead.Loaded(seed(OutcomeContext.QUIET, (1..21).map { it * 5 - 65 }), at),
+            reading(45)).plot)
+        assertNotNull(low.start)
+        assertNotNull(low.cutLow)
+        assertNull(low.cutHigh)
+    }
+
+    @Test fun theMedianIsNotDrawnOutsideTheScale() {
+        // Every change is +30 from 390: low, median and high all leave the scale in the first half hour.
+        val plot = requireNotNull(view(series(1), SeedRead.Loaded(seed(OutcomeContext.QUIET, List(20) { 30 }), at), reading(390)).plot)
+        val piece = plot.median.single()
+        assertEquals(2, piece.size)
+        assertEquals(0.25f / 3, piece.last().x, 1e-6f)
+        assertEquals(1f, piece.last().y)
+    }
+
+    @Test fun anExpiredReadingIsNotCurrentGlucoseAndTheCardSaysTheRealCause() {
+        val loaded = SeedRead.Loaded(seed(OutcomeContext.QUIET, List(20) { 0 }), at)
+        val expired = view(series(1), loaded, reading(120, ageMinutes = 11), glucoseCause = "Lectura caducada, hace 11 min")
+        assertNull(expired.plot)
+        assertEquals(listOf("Sin banda: no hay glucosa actual (Lectura caducada, hace 11 min)."), expired.lines)
+        // Ten minutes is still current (owner decision of 2026-11-28).
+        assertNotNull(view(series(1), loaded, reading(120, ageMinutes = 10)).plot)
+        val none = view(series(1), loaded, LatestReadingPresentation.NoReading(NoReadingCause.NO_READING_RECORDED, null))
+        assertEquals(listOf("Sin banda: no hay glucosa actual (glucose.no_reading)."), none.lines)
+        assertEquals(listOf("Sin banda: leyendo los datos."), view(series(1), loaded, null).lines)
+    }
+
+    @Test fun anUnknownSourceBlocksWithItsOwnCauseAndNeverCountsAsEmpty() {
+        val loaded = SeedRead.Loaded(seed(OutcomeContext.QUIET, List(20) { 0 }), at)
+        assertEquals(listOf("Sin banda: leyendo los datos."), view(null, null, reading(120)).lines)
+        assertEquals(listOf("Sin banda: no se pudieron leer las lecturas guardadas."),
+            view(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x"), loaded, reading(120)).lines)
+        assertEquals(listOf("Sin banda: no se pudo leer la siembra (forecast_seed.read_failed)."),
+            view(series(1), SeedRead.Failed(OutcomeSeedCodes.READ_FAILED), reading(120)).lines)
+        assertEquals(listOf("Sin banda: no se sabe si hay dosis recientes, registro de dosis no disponible (dose_ledger.read_failed)."),
+            view(series(1), loaded, reading(120), doses = LedgerRead.Failed("dose_ledger.read_failed")).lines)
+        assertEquals(listOf("Sin banda: no se sabe si hay comidas recientes, registro de comidas sin empezar; se empieza en Historial."),
+            view(series(1), loaded, reading(120), meals = MealLogRead.Available(MealLogState(null, emptyList(), emptyList()))).lines)
+        assertEquals(listOf("Sin banda: el registro de dosis o el de comidas lleva abierto menos de 3 h y aún no se sabe si es un " +
+            "tramo tranquilo."), view(series(1), loaded, reading(120), doses = ledger(since = at - hour)).lines)
+    }
+
+    @Test fun theInputsTranslateWithoutInventingAnything() {
+        assertEquals(Input.Unavailable(OutcomeInputs.READINGS_PENDING), OutcomeInputs.samples(null))
+        assertEquals(Input.Provided(listOf(GlucoseSample(at, 100))), OutcomeInputs.samples(series(1)))
+        assertEquals(Input.Unavailable("iob.history.tracking_not_started"),
+            OutcomeInputs.doseEvents(LedgerRead.Available(LedgerState(null, emptyList(), emptyList()))))
+        assertEquals(Input.Unavailable("cob.history.read_pending"), OutcomeInputs.mealEvents(null))
+        assertEquals(Input.Provided(GlucoseSample(at - 2 * minute, 120)), OutcomeInputs.current(reading(120), at))
+        assertEquals(Input.Unavailable(OutcomeInputs.CURRENT_EXPIRED), OutcomeInputs.current(reading(120), at + 9 * minute))
+    }
+
+    @Test fun theBenchOfDiagnosticoListsCasesErrorsAndTheSeed() {
+        val doses = ledger()
+        val meals = mealLog()
+        val read = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.Loaded(seed(OutcomeContext.QUIET, List(30) { 0 }), at), importedNow = true))
+        val records = OutcomeInputs.records(read, at, doses, meals)
+        val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read)) as OutcomeStatistics.Computed
+        val lines = ForecastBenchBlock.lines(read, statistics, GlucoseOutcomes.bench(records, GlucoseOutcomes.PERSISTENCE),
+            GlucoseOutcomes.bench(records, GlucoseOutcomes.bandMedian(statistics)), doses, meals, zone)
+        assertEquals("Siembra: bolus_ai (e48c4ab89675), 22/09/2026–11/10/2026, importada el 12/10/2026 12:00.", lines[0])
+        assertEquals("Siembra importada ahora desde el archivo.", lines[1])
+        assertEquals("Banda · tras dosis o comida: 0 casos (0 de la siembra, 0 de Next), faltan 20", lines[2])
+        assertEquals("Banda · tranquilo: 50 casos (30 de la siembra, 20 de Next)", lines[4])
+        assertEquals("Banco de medida con los registros de Next (12/10/2026). Error medio en mg/dL frente a lo que pasó.", lines[5])
+        // Rising 1 mg/dL every five minutes: «stays as it is» misses by 6, 12 and 24. The median of the band (30 seeded
+        // cases of 0 and the own ones) is 0 at 30 min, so it misses the same there.
+        assertEquals("30 min · todo: 38 casos · se queda igual 6,0 · mediana de la banda 0,0 (sesgo 0,0)", lines[6])
+        assertEquals("30 min · tras dosis o comida: sin casos", lines[7])
+        assertEquals("120 min · tranquilo: 20 casos · se queda igual 24,0 · mediana de la banda 24,0 (sesgo −24,0)", lines[17])
+        assertEquals("Sin contar: 0 lecturas con hora repetida, 0 con hora futura, 0 sin situación conocida y 42 horizontes sin lectura.",
+            lines[18])
+        assertTrue(lines[19].startsWith("Motor ") && "glucose-outcomes-v1" in lines[19] && "huella" in lines[19])
+        assertEquals(20, lines.size)
+    }
+
+    @Test fun theBenchSaysWhyWhenItCannotMeasure() {
+        val read = OutcomeHistoryRead(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x"), SeedIntake(SeedRead.None,
+            OutcomeSeedCodes.FILE_CHECK_FAILED, 5))
+        val records = OutcomeInputs.records(read, at, ledger(), mealLog())
+        val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
+        val lines = ForecastBenchBlock.lines(read, statistics, GlucoseOutcomes.bench(records, GlucoseOutcomes.PERSISTENCE), null,
+            ledger(), mealLog(), zone)
+        assertEquals(listOf("Siembra: no hay. La banda usa solo los registros de Next.",
+            "Archivo de siembra rechazado (forecast_seed.file_check_failed, línea 5).",
+            "Banda: sin casos — no se pudieron leer las lecturas guardadas.",
+            "Banco de medida: sin medir — no se pudieron leer las lecturas guardadas."), lines.take(4))
+        val pending = ForecastBenchBlock.lines(null, statistics, GlucoseOutcomes.bench(records, GlucoseOutcomes.PERSISTENCE), null,
+            ledger(), mealLog(), zone)
+        assertEquals("Siembra: leyendo.", pending.first())
+        val drawn = GlucoseOutcomes.band(statistics, OutcomeInputs.bandRequest(reading(120), at, ledger(), mealLog())).outcome
+        assertTrue(drawn is BandOutcome.Blocked)
+    }
+}
