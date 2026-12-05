@@ -15,6 +15,9 @@ import org.bolusai.next.doses.SqliteDoseLedger
 import org.bolusai.next.meallog.SqliteMealLog
 import org.bolusai.next.meals.SqliteMealRepository
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.suggestions.InMemoryIsfSuggestionStore
+import org.bolusai.next.suggestions.IsfSuggestionRead
+import org.bolusai.next.suggestions.IsfSuggestionStatus
 import org.bolusai.next.ui.VolatileIsfRuns
 import org.bolusai.profile.*
 import org.junit.After
@@ -33,6 +36,7 @@ import java.util.UUID
 /**
  * ADR 0059 on the device: «Comprobar ISF» in Ajustes → Análisis, with a synthetic in-memory profile, dose ledger and
  * meal log and injected readings. The app's own files and its Dexcom log are never opened.
+ * ADR 0073: «Sugerencias de ISF» below it, on an in-memory suggestion store.
  */
 @RunWith(AndroidJUnit4::class)
 class IsfCheckDeviceTest {
@@ -45,6 +49,7 @@ class IsfCheckDeviceTest {
     @Volatile private var events: List<DoseEvent> = emptyList()
     @Volatile private var meals: List<MealEvent> = emptyList()
     private val asked = mutableListOf<Pair<Long, Long>>()
+    private val suggestions = InMemoryIsfSuggestionStore()
 
     @Before fun isolate() {
         MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
@@ -79,6 +84,7 @@ class IsfCheckDeviceTest {
         }
         val runs = VolatileIsfRuns()
         MainActivity.isfRunStoreFactory = { runs }
+        MainActivity.isfSuggestionStoreFactory = { suggestions }
         MainActivity.clock = { at }
     }
 
@@ -89,6 +95,7 @@ class IsfCheckDeviceTest {
         MainActivity.mealLogFactory = null
         MainActivity.isfCheckReader = null
         MainActivity.isfRunStoreFactory = null
+        MainActivity.isfSuggestionStoreFactory = null
         MainActivity.clock = { System.currentTimeMillis() }
     }
 
@@ -197,6 +204,74 @@ class IsfCheckDeviceTest {
                 assertNull(view(activity, "isf_check:result"))
                 assertNull(view(activity, "isf_check:runs"))
             }
+        }
+    }
+
+    /** Ten clean corrections of the morning, each falling 60 mg/dL per unit against a configured 50: «high» confidence. */
+    private fun tenMorningCorrections() {
+        val starts = (10L downTo 1L).map { at(it, 8) }
+        events = listOf<DoseEvent>(DoseEvent.TrackingStarted("t1", at - 20 * 24 * hour, writer)) +
+            starts.mapIndexed { index, start -> DoseEvent.Dose("c$index", start, writer, "2", DoseOrigin.USER_NOTE, null) }
+        meals = listOf(MealEvent.TrackingStarted("t1", at - 20 * 24 * hour, writer))
+        MainActivity.isfCheckReader = { now, window ->
+            GlucoseChartPresentation.Series(now - window, now, starts.flatMap { start ->
+                (0..48).map { GlucoseChartPoint(start + it * 300_000L, 220 - 120 * it / 48) }
+            }, emptyList(), 0)
+        }
+    }
+
+    private fun pending() = (suggestions.read() as IsfSuggestionRead.Available).pending
+
+    @Test fun aRunStoresItsSuggestionAndAcceptingItWritesTheSettings() {
+        tenMorningCorrections()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openAnalysis(scenario)
+            scenario.onActivity { activity ->
+                assertEquals("No hay sugerencias pendientes.", text(activity, "isf_suggestions:none"))
+            }
+            run(scenario)
+            await(scenario, "suggestion card") { activity -> pending().any { view(activity, "isf_suggestions:pending:${it.id}") != null } }
+            val suggestion = pending().single()
+            assertEquals(360 to 720, suggestion.fromMinute to suggestion.toMinute)
+            scenario.onActivity { activity ->
+                val accept = requireNotNull(view(activity, "isf_suggestions:pending:${suggestion.id}:accept") as? TextView)
+                assertTrue(accept.text.toString().startsWith("Aceptar ("))
+                assertTrue(requireNotNull(text(activity, "isf_check:bucket:morn_360_720:status")).isNotEmpty())
+            }
+            // The same run again stores nothing new.
+            run(scenario)
+            await(scenario, "second run") { text(it, "isf_check:run:1") != null }
+            assertEquals(listOf(suggestion.id), pending().map { it.id })
+
+            click(scenario, "isf_suggestions:pending:${suggestion.id}:accept")
+            await(scenario, "outcome") { text(it, "isf_suggestions:outcome") != null }
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(text(activity, "isf_suggestions:outcome")).startsWith("Ajustes actualizados: el ISF de "))
+                assertNull(view(activity, "isf_suggestions:pending:${suggestion.id}"))
+            }
+            val decided = (suggestions.read() as IsfSuggestionRead.Available).suggestions.single()
+            assertEquals(IsfSuggestionStatus.ACCEPTED, decided.status)
+            assertEquals(decided.evidence.newIsf, decided.appliedIsf)
+            assertTrue(requireNotNull(decided.appliedProfileVersion) > 1)
+        }
+    }
+
+    @Test fun discardingASuggestionWritesNoSettings() {
+        tenMorningCorrections()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openAnalysis(scenario)
+            run(scenario)
+            await(scenario, "suggestion card") { activity -> pending().any { view(activity, "isf_suggestions:pending:${it.id}") != null } }
+            val id = pending().single().id
+            click(scenario, "isf_suggestions:pending:$id:discard")
+            await(scenario, "discarded") { view(it, "isf_suggestions:pending:$id") == null }
+            scenario.onActivity { activity ->
+                assertEquals("Sugerencia descartada.", text(activity, "isf_suggestions:outcome"))
+                assertEquals("No hay sugerencias pendientes.", text(activity, "isf_suggestions:none"))
+            }
+            val decided = (suggestions.read() as IsfSuggestionRead.Available).suggestions.single()
+            assertEquals(IsfSuggestionStatus.REJECTED, decided.status)
+            assertNull(decided.appliedProfileVersion)
         }
     }
 }
