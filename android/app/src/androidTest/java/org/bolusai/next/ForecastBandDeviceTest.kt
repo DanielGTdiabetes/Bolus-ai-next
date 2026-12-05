@@ -141,12 +141,9 @@ class ForecastBandDeviceTest {
         // The wave ends at 117 after 92 and 91: two hours later it is 117 again, and the fitted line says exactly that.
         assertEquals("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL; 8 de cada 10 veces ha quedado entre 117 y 117.",
             text(activity, "forecast_band_line_0"))
-        assertEquals("El margen es el de las situaciones en un tramo tranquilo, sin dosis ni comidas en 3 h.",
-            text(activity, "forecast_band_line_1"))
-        assertTrue(requireNotNull(text(activity, "forecast_band_line_2")).startsWith("Ajustada con 2970 situaciones de tus lecturas ("))
-        assertEquals(ForecastBandBlock.TREND_LIMITS, text(activity, "forecast_band_line_3"))
-        assertNull(view(activity, "forecast_band_line_4"))
-        val all = (0..3).mapNotNull { text(activity, "forecast_band_line_$it") }.joinToString(" ").lowercase()
+        // Owner decision of 2026-12-05: under the plot, the estimate and nothing else.
+        assertNull(view(activity, "forecast_band_line_1"))
+        val all = requireNotNull(text(activity, "forecast_band_line_0")).lowercase()
         assertFalse("confianza" in all || "predicción ia" in all || "tratamiento" in all)
     }
 
@@ -182,9 +179,11 @@ class ForecastBandDeviceTest {
                 assertTrue(first > 0)
                 assertEquals("Tendencia · 30 min: 2988 casos · constante +240,0 · a −2,000 · b 0,000 · c +1,000 · margen 0,0…0,0",
                     lines[first + 2])
-                assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 6])
-                assertTrue(lines[first + 9].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 9])
-                assertEquals(first + 11, lines.size)
+                assertTrue(lines[first + 6].startsWith("Tendencia · margen a 120 min por situación: ") &&
+                    lines[first + 6].endsWith("tranquilo 0,0…0,0 (2970 casos)"))
+                assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 7])
+                assertTrue(lines[first + 10].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 10])
+                assertEquals(first + 12, lines.size)
             }
         }
     }

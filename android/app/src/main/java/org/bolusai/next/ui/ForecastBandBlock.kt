@@ -304,7 +304,6 @@ internal data class ForecastBandData(val plot: ForecastBandPlot?, val lines: Lis
 internal object ForecastBandBlock {
     const val EXPLANATION = "Es el margen en el que ha caído 8 de cada 10 veces, no una predicción de una cifra."
     const val CUT = "Fuera de escala: la banda se corta en 40–400 mg/dL."
-    const val TREND_LIMITS = "No cuenta dosis ni comidas y no anuncia hipoglucemias."
     /** The mark drawn on the edge where the zone was cut. */
     const val CUT_LABEL = "fuera de escala"
     const val NEXT = "Next"
@@ -356,7 +355,7 @@ internal object ForecastBandBlock {
              zone: ZoneId): ForecastBandData {
         val fallback = view(band, glucoseCause, doses, meals, zone)
         return when (val outcome = trend.outcome) {
-            is TrendOutcome.Drawn -> trendView(outcome, doses, meals, zone)
+            is TrendOutcome.Drawn -> trendView(outcome, zone)
             is TrendOutcome.TooFewCases -> fallback.copy(lines = fallback.lines +
                 ("Sin línea de tendencia: se ajusta con ${GlucoseTrendRules.MIN_CASES / 288} días de lecturas de este teléfono " +
                     "y hay ${days(outcome.cases)}."))
@@ -369,25 +368,15 @@ internal object ForecastBandBlock {
         }
     }
 
-    private fun trendView(line: TrendOutcome.Drawn, doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId): ForecastBandData {
+    /**
+     * Owner decision of 2026-12-05: under the plot the card says the estimate and nothing else. Which margin it is, the
+     * readings it was fitted with and what the line does not do are in Diagnóstico; a cut is marked on the plot itself.
+     */
+    private fun trendView(line: TrendOutcome.Drawn, zone: ZoneId): ForecastBandData {
         val last = line.points.last()
-        val marginContext = line.marginContext
-        val context = line.context
         return ForecastBandData(plot(line.start, line.points, zone, clock.format(Instant.ofEpochMilli(line.start.atEpochMs).atZone(zone))),
-            buildList {
-                add("Hacia dónde va: a las 2 h, alrededor de ${mgDl(last.medianMgDl)} mg/dL; 8 de cada 10 veces ha quedado entre " +
-                    "${mgDl(last.lowMgDl)} y ${mgDl(last.highMgDl)}.")
-                add(when {
-                    marginContext != null -> "El margen es el de las situaciones ${label(marginContext)}."
-                    context != null -> "El margen es el de todas las situaciones: todavía hay pocas ${label(context)}."
-                    else -> "El margen es el de todas las situaciones: " +
-                        "${cause(line.contextCause ?: GlucoseOutcomeCauses.CONTEXT_HISTORY_SHORT, null, doses, meals)}."
-                })
-                add("Ajustada con ${line.cases} situaciones de tus lecturas (${period(line.period.fromEpochMs, line.period.toEpochMs, zone)}): " +
-                    "sigue el cambio reciente y la vuelta a tu nivel habitual.")
-                add(TREND_LIMITS)
-                if (line.outOfScale) add(CUT)
-            })
+            listOf("Hacia dónde va: a las 2 h, alrededor de ${mgDl(last.medianMgDl)} mg/dL; 8 de cada 10 veces ha quedado entre " +
+                "${mgDl(last.lowMgDl)} y ${mgDl(last.highMgDl)}."))
     }
 
     /** Cases as days of readings every five minutes, one decimal with a comma, cut so it never reads as reached. Display only. */
@@ -563,7 +552,8 @@ internal object ForecastBenchBlock {
      * of the window and measured on that quarter, next to «stays as it is».
      */
     private fun trend(trend: TrendBench, doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId): List<String> = buildList {
-        add("Línea de tendencia: se ajusta con las lecturas de los últimos 90 días de este teléfono. No usa dosis, comidas ni ajustes.")
+        add("Línea de tendencia: se ajusta con las lecturas de los últimos 90 días de este teléfono. No usa dosis, comidas ni " +
+            "ajustes y no anuncia hipoglucemias.")
         when (val fit = trend.fit) {
             is TrendFit.Blocked -> add("Tendencia: sin ajustar — ${ForecastBandBlock.cause(fit.causes.first(), null, doses, meals)}.")
             is TrendFit.TooFewCases ->
@@ -572,6 +562,13 @@ internal object ForecastBenchBlock {
                 add("Tendencia · ajuste del ${ForecastBandBlock.period(fit.period.fromEpochMs, fit.period.toEpochMs, zone)}. " +
                     "Cambio en mg/dL = constante + a × glucosa + b × cambio de 15 min + c × cambio de 30 min.")
                 fit.horizons.forEach { add("Tendencia · ${term(it)}") }
+                // The margin the card draws is the one of the situation of now when it has cases enough at every horizon.
+                val last = fit.horizons.last()
+                add("Tendencia · margen a ${last.horizonMinutes} min por situación: " + OutcomeContext.entries.joinToString(" · ") { context ->
+                    val own = last.marginByContext[context]?.takeIf { fit.horizons.all { h -> context in h.marginByContext } }
+                    "${short(context)} " + (own?.let { "${signed(it.lowMgDl)}…${signed(it.highMgDl)} (${it.cases} casos)" }
+                        ?: "pocos casos, se usa el de todas")
+                })
                 // Without a fit there is nothing to measure: the line of above already says why.
                 when (val outcome = trend.holdout.outcome) {
                     is BenchOutcome.Blocked ->

@@ -213,16 +213,13 @@ class ForecastBandBlockTest {
         return ForecastBandBlock.view(line, band, glucoseCause, doses, meals, zone)
     }
 
-    @Test fun theTrendLineIsDrawnFromTheReadingWithItsMarginAndItsLimits() {
+    @Test fun theTrendLineIsDrawnFromTheReadingAndTheCardSaysOnlyTheEstimate() {
         // 2400 readings of the wave end at 117 mg/dL, 92 a quarter of an hour before and 91 half an hour before: the wave
         // goes on to 149, 123, 91 and 117, and the line fitted to it says exactly that.
         val data = trendView(waves(2400), reading(117, ageMinutes = 0))
-        assertEquals(listOf(
-            "Hacia dónde va: a las 2 h, alrededor de 117 mg/dL; 8 de cada 10 veces ha quedado entre 117 y 117.",
-            "El margen es el de las situaciones en un tramo tranquilo, sin dosis ni comidas en 3 h.",
-            "Ajustada con 2370 situaciones de tus lecturas (04/10/2026–12/10/2026): sigue el cambio reciente y la vuelta a tu " +
-                "nivel habitual.",
-            ForecastBandBlock.TREND_LIMITS), data.lines)
+        // Owner decision of 2026-12-05: under the plot, the estimate and nothing else.
+        assertEquals(listOf("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL; 8 de cada 10 veces ha quedado entre 117 y 117."),
+            data.lines)
         val plot = requireNotNull(data.plot)
         // Scale 50..150: the line starts at the reading, at its own time, and passes through 149, 123, 91 and 117.
         assertEquals(listOf("50", "100", "150"), plot.valueTicks.map { it.label })
@@ -234,24 +231,25 @@ class ForecastBandBlockTest {
         assertTrue(data.lines.none { "confianza" in it.lowercase() || "predicción ia" in it.lowercase() })
     }
 
-    @Test fun theMarginOfTheLineSaysWhichSituationsItComesFrom() {
+    @Test fun theMarginOfTheLineIsDrawnAndItsSourceIsNotTextOfTheCard() {
         val rough = waves(2400) { wave(it) + ripple[it % 7] }
         val current = reading(wave(2399) + ripple[2399 % 7], ageMinutes = 0)
         // A dose ten minutes ago: there are far fewer than twenty cases just after an event, so the margin is everybody's.
+        // The card draws it and says the estimate; which margin it is belongs to Diagnóstico.
         val after = trendView(rough, current, doses = ledger(dosesAt = longArrayOf(at - 10 * minute)))
-        assertEquals("El margen es el de todas las situaciones: todavía hay pocas justo después de una dosis o una comida.",
-            after.lines[1])
+        assertEquals(1, after.lines.size)
+        assertTrue(after.lines.single().startsWith("Hacia dónde va: a las 2 h, alrededor de "))
         // The margin is not zero any more and the stated glucose sits inside it.
         val drawn = GlucoseTrend.line(GlucoseTrend.fit(OutcomeInputs.records(OutcomeHistoryRead(rough, SeedIntake(SeedRead.None)), at,
             ledger(), mealLog())), OutcomeInputs.trendRequest(current, OutcomeHistoryRead(rough, SeedIntake(SeedRead.None)), at,
             ledger(), mealLog())).outcome as TrendOutcome.Drawn
         assertTrue(drawn.points.all { it.lowMgDl < it.medianMgDl && it.medianMgDl < it.highMgDl })
         assertEquals(OutcomeContext.QUIET, drawn.marginContext)
-        // A log opened an hour ago cannot tell the situation: the margin of every case, with the real cause.
+        // A log opened an hour ago cannot tell the situation: the line is still drawn, with the margin of every case.
         val unknown = trendView(rough, current, doses = ledger(since = at - hour))
-        assertEquals("El margen es el de todas las situaciones: el registro de dosis o el de comidas lleva abierto menos de 3 h y " +
-            "aún no se sabe si es un tramo tranquilo.", unknown.lines[1])
-        assertNotNull(unknown.plot)
+        assertEquals(1, unknown.lines.size)
+        val plot = requireNotNull(unknown.plot)
+        assertTrue(plot.area.maxOf { it.y } > plot.area.minOf { it.y })
     }
 
     @Test fun withoutALineTheBandStaysAndTheCardSaysWhy() {
@@ -290,17 +288,20 @@ class ForecastBandBlockTest {
         val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, doses, meals, zone, set.formulas, set.trend)
         val first = lines.indexOfFirst { it.startsWith("Línea de tendencia") }
         assertEquals("Línea de tendencia: se ajusta con las lecturas de los últimos 90 días de este teléfono. No usa dosis, comidas " +
-            "ni ajustes.", lines[first])
+            "ni ajustes y no anuncia hipoglucemias.", lines[first])
         assertEquals("Tendencia · ajuste del 02/10/2026–12/10/2026. Cambio en mg/dL = constante + a × glucosa + b × cambio de 15 min " +
             "+ c × cambio de 30 min.", lines[first + 1])
         assertEquals("Tendencia · 30 min: 2988 casos · constante +240,0 · a −2,000 · b 0,000 · c +1,000 · margen 0,0…0,0", lines[first + 2])
         assertEquals("Tendencia · 120 min: 2970 casos · constante 0,0 · a 0,000 · b 0,000 · c 0,000 · margen 0,0…0,0", lines[first + 5])
-        assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 6])
+        // Both logs are open and empty: every case is a quiet stretch, and the other two situations have none of their own.
+        assertEquals("Tendencia · margen a 120 min por situación: tras dosis o comida pocos casos, se usa el de todas · con evento " +
+            "en 3 h pocos casos, se usa el de todas · tranquilo 0,0…0,0 (2970 casos)", lines[first + 6])
+        assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 7])
         // The wave is exact: on the quarter it did not see the line misses by nothing where «stays as it is» misses.
-        assertTrue(lines[first + 7].startsWith("Tendencia · 30 min: ") && "error 0,0 (" in lines[first + 7])
-        assertTrue(lines[first + 9].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 9])
+        assertTrue(lines[first + 8].startsWith("Tendencia · 30 min: ") && "error 0,0 (" in lines[first + 8])
+        assertTrue(lines[first + 10].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 10])
         assertTrue(lines.last().startsWith("Reglas ${GlucoseTrendRules.ID} · huella "))
-        assertEquals(first + 11, lines.size)
+        assertEquals(first + 12, lines.size)
         assertFalse((set.trend.fit as TrendFit.Fitted).usableForTreatment)
         assertFalse(set.trend.holdout.usableForTreatment)
         // With few readings Diagnóstico says how many there are and measures nothing with the line.
@@ -311,7 +312,7 @@ class ForecastBandBlockTest {
         val shortLines = ForecastBenchBlock.lines(short, shortStatistics, shortSet.persistence, shortSet.median, doses, meals, zone,
             shortSet.formulas, shortSet.trend)
         assertEquals(listOf("Línea de tendencia: se ajusta con las lecturas de los últimos 90 días de este teléfono. No usa dosis, " +
-            "comidas ni ajustes.", "Tendencia: sin ajustar — hay 14 situaciones de 2016, faltan 2002.", "Reglas glucose-trend-v1"),
+            "comidas ni ajustes y no anuncia hipoglucemias.", "Tendencia: sin ajustar — hay 14 situaciones de 2016, faltan 2002.", "Reglas glucose-trend-v1"),
             shortLines.takeLast(3))
     }
 

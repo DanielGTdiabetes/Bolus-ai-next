@@ -66,8 +66,8 @@ lecturas.
   que la línea decía. El del contexto de ahora (justo después de una dosis o
   comida, con una en 3 h, tramo tranquilo) cuando ese contexto tiene al menos
   20 casos (decisión 4) en los cuatro plazos; si no, o si los registros no
-  permiten saber el contexto, el de todos los casos, y la tarjeta lo dice con
-  su causa.
+  permiten saber el contexto, el de todos los casos. Diagnóstico enseña el
+  margen de cada situación.
 - Las lecturas con hora repetida o futura, las anteriores a la ventana, las
   anclas sin lectura 15 o 30 min antes y los plazos sin lectura se cuentan y
   no se usan. Un hueco no se rellena.
@@ -89,7 +89,8 @@ fija Claude, no reglas clínicas, y el propietario puede revisarlos.
 ### 4. Lo que la línea no hace
 
 - **No anuncia hipoglucemias.** En la medición anunció muy pocas y dejó sin
-  anunciar casi todas las que ocurrieron. La tarjeta lo dice en una línea.
+  anunciar casi todas las que ocurrieron. Lo dice Diagnóstico; la tarjeta no
+  (§5).
 - **No sirve para simular un bolo.** No cuenta dosis ni comidas; los
   coeficientes que la medición probó para ellas no son causales. La decisión 8
   del plan no cambia: «¿Y si…?» y «Con este bolo» siguen enseñando lo que
@@ -100,13 +101,16 @@ fija Claude, no reglas clínicas, y el propietario puede revisarlos.
 ### 5. Pantalla
 
 La tarjeta «Glucosa futura» de Inicio y de Predicción dibuja la línea con su
-margen cuando la hay:
+margen cuando la hay y debajo dice solo la estimación: «Hacia dónde va: a las
+2 h, alrededor de N mg/dL; 8 de cada 10 veces ha quedado entre A y B.»
 
-- «Hacia dónde va: a las 2 h, alrededor de N mg/dL; 8 de cada 10 veces ha
-  quedado entre A y B.»
-- de qué situaciones es el margen;
-- con cuántas situaciones y de qué fechas se ajustó;
-- «No cuenta dosis ni comidas y no anuncia hipoglucemias.»
+Decisión del propietario del 2026-12-05, al verla en el Pixel: «Sobra la
+mayoria de texto que hay debajo de la grafica, conq ue diga la estimacion el
+resto sobra». La primera versión añadía de qué situaciones es el margen, con
+cuántas lecturas se ajustó y que no cuenta dosis ni comidas ni anuncia
+hipoglucemias; todo eso pasa a Diagnóstico. Un corte por salirse de la escala
+se marca en la propia gráfica. Es una decisión de presentación: no cambia el
+motor ni lo que la línea es.
 
 Cuando no la hay, la tarjeta es la banda del ADR 0057, sin cambios, más una
 línea con la causa («Sin línea de tendencia: …»). La causa no se repite si la
@@ -118,8 +122,10 @@ tarjeta es la banda.
 
 ### 6. Diagnóstico
 
-El banco de medida añade al final el ajuste de cada plazo (casos, constante,
-a, b, c y margen) y la misma línea **medida donde su ajuste no ve**: se ajusta
+El banco de medida añade al final qué usa y qué no hace la línea (no usa
+dosis, comidas ni ajustes y no anuncia hipoglucemias), el ajuste de cada plazo
+(casos, constante, a, b, c y margen), el margen a 2 h de cada situación y la
+misma línea **medida donde su ajuste no ve**: se ajusta
 sin el último cuarto del periodo (`HOLDOUT_PERCENT`) y se mide en ese cuarto
 junto a «se queda igual», con el mismo formato que las fórmulas candidatas. Es
 la comprobación permanente del criterio de la decisión 7 con los datos de Next:
@@ -142,8 +148,8 @@ si la línea deja de ganar, se ve ahí.
   respuesta exacta, un caso por debajo del mínimo, lecturas que no varían o
   ilegibles, ventana y exclusiones, la línea y su margen por contexto, cada
   bloqueo de la línea, el candidato del banco y la huella.
-- `ForecastBandBlockTest` (JVM): la tarjeta con la línea, de dónde sale el
-  margen, la banda con la causa cuando no hay línea y las líneas de
+- `ForecastBandBlockTest` (JVM): la tarjeta con la línea y solo la
+  estimación, la banda con la causa cuando no hay línea y las líneas de
   Diagnóstico.
 - `ForecastBandDeviceTest` (teléfono): la línea en Inicio y en Predicción y su
   ajuste en Diagnóstico con una semana de lecturas sintéticas; con pocas
