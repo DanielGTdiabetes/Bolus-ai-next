@@ -45,6 +45,10 @@ internal class PhotoEstimateModel(
     var answer: PhotoAnswer? = null
         private set
 
+    /** The weight of the scale sent with the last photo (ADR 0075), or null when it went without one. */
+    var sentWeight: Int? = null
+        private set
+
     /** Stable code of the last local failure (a photo that could not be read, settings not saved…). */
     var notice: String? = null
         private set
@@ -67,6 +71,7 @@ internal class PhotoEstimateModel(
         val current = ++request
         photo = null
         answer = null
+        sentWeight = null
         imported = null
         notice = null
         preparing = true
@@ -87,15 +92,16 @@ internal class PhotoEstimateModel(
     }
 
     /** Sends the photo once to the provider chosen in the settings. The photo is dropped when the call ends. */
-    fun send() {
+    fun send(weightGrams: Int? = null) {
         val ready = photo ?: return
         if (sending || disposed.get()) return
         val current = ++request
         sending = true
+        sentWeight = weightGrams
         notice = null
         changed?.invoke()
         worker.execute {
-            val result = EstimateMealPhoto(store, transport).estimate(ready.photo)
+            val result = EstimateMealPhoto(store, transport).estimate(ready.photo.weighing(weightGrams))
             val at = clock()
             val id = ids()
             main.post {
@@ -114,6 +120,7 @@ internal class PhotoEstimateModel(
         ++request
         photo = null
         answer = null
+        sentWeight = null
         imported = null
         importing = false
         preparing = false

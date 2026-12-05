@@ -57,6 +57,8 @@ dependencies {
     implementation(project(":shared:injection-sites"))
     // ADR 0052: local stock of supplies; no engine, IOB or calculation reads it.
     implementation(project(":shared:supplies"))
+    // ADR 0075: the Prozis scale protocol; a weight is never a dose or a carbohydrate amount.
+    implementation(project(":shared:scale"))
     // ADR 0032: interpretation of the MyFitnessPal diary; verify.ps1 limits it to the link files.
     implementation(project(":shared:mfp-import"))
     // ADR 0062: plate photo estimate; port, prompt, adapters and settings. No engine or calculation reads it.

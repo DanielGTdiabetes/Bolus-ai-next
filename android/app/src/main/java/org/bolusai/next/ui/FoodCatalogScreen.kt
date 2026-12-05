@@ -20,6 +20,7 @@ import org.bolusai.foods.FoodPlate
 import org.bolusai.foods.FoodPortions
 import org.bolusai.foods.GramsInput
 import org.bolusai.next.R
+import org.bolusai.scale.ScaleUse
 
 /**
  * State of «Base de alimentos» (ADR 0044): search, category, the food open for grams and the plate. Memory only, as
@@ -32,6 +33,8 @@ internal class FoodCatalogModel : ViewModel() {
     var openFood: String? = null
     var grams: String = ""
     var plate = FoodPlate()
+    /** A weight brought from the scale with «Usar peso» (ADR 0075): the grams of the next food chosen. */
+    var scaleGrams: String? = null
 }
 
 /**
@@ -43,6 +46,8 @@ internal class FoodCatalogScreen(
     private val context: Context,
     private val content: LinearLayout,
     private val model: FoodCatalogModel,
+    /** The weight of the connected scale right now, or why there is none; null when no scale is connected. */
+    private val weigh: (() -> ScaleUse)? = null,
     private val sendToBolus: (carbs: String) -> Unit,
 ) {
     private val kit = FormKit(context)
@@ -50,6 +55,7 @@ internal class FoodCatalogScreen(
     private fun dp(value: Int) = ui.dp(value)
     private fun s(resource: Int, vararg args: Any): String = context.getString(resource, *args)
     private lateinit var plateBox: LinearLayout
+    private lateinit var scaleBox: LinearLayout
     private lateinit var results: LinearLayout
     private lateinit var count: TextView
 
@@ -61,6 +67,11 @@ internal class FoodCatalogScreen(
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         plate()
+        scaleBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        scaleWeight()
         searchField()
         categories()
         count = ui.help(content, "", "foods:count")
@@ -147,7 +158,7 @@ internal class FoodCatalogScreen(
         card.contentDescription = food.name
         card.setOnClickListener {
             model.openFood = if (open) null else food.name
-            model.grams = ""
+            model.grams = if (open) "" else model.scaleGrams.orEmpty()
             results()
         }
         if (!open) return
@@ -160,7 +171,9 @@ internal class FoodCatalogScreen(
                 model.plate = it
                 model.openFood = null
                 model.grams = ""
+                model.scaleGrams = null
                 plate()
+                scaleWeight()
                 results()
             }
         }
@@ -178,6 +191,34 @@ internal class FoodCatalogScreen(
         kit.field(gramsCell, s(R.string.foods_grams), "foods:grams", model.grams) { model.grams = it; update() }
             .requestFocus()
         update()
+        // ADR 0075: with the scale connected, the food on it is weighed from here, one ingredient after another.
+        if (weigh != null) {
+            val cause = ui.help(card, "", "foods:scale_cause").apply { visibility = View.GONE }
+            ui.secondary(card, s(R.string.foods_use_scale), "foods:use_scale", true) {
+                when (val use = weigh.invoke()) {
+                    is ScaleUse.Grams -> { model.grams = use.grams.toString(); results() }
+                    is ScaleUse.Unavailable -> { cause.text = ScaleText.cause(use.code); cause.visibility = View.VISIBLE }
+                }
+            }
+        }
+    }
+
+    /** The weight brought from Báscula, until a food takes it or the user drops it. */
+    private fun scaleWeight() {
+        scaleBox.removeAllViews()
+        val grams = model.scaleGrams ?: return
+        val line = ui.horizontal(scaleBox)
+        TextView(context).apply {
+            text = s(R.string.foods_scale_weight, grams)
+            tag = "foods:scale_weight"
+            textSize = 15f
+            setTextColor(context.getColor(R.color.primary_text))
+            line.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        ui.inline(line, s(R.string.foods_remove), "foods:scale_weight:remove", true) {
+            model.scaleGrams = null
+            scaleWeight()
+        }
     }
 
     private fun glycemic(index: Int?): String = when {

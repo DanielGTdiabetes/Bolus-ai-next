@@ -317,6 +317,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
     private lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+    private lateinit var scale: org.bolusai.next.ui.ScaleModel
+    /** The scale screen on display, repainted in place as weights arrive (ADR 0075); null on any other screen. */
+    private var scaleScreen: org.bolusai.next.ui.ScaleScreen? = null
 
     /** ADR 0062: the system photo picker; it needs no permission and no content provider of the app (ADR 0017). */
     private val pickPhoto = registerForActivityResult(
@@ -539,13 +542,30 @@ class MainActivity : ComponentActivity() {
                     { UUID.randomUUID().toString() }) as T
         })[org.bolusai.next.ui.PhotoEstimateModel::class.java]
         photo.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
+        scale = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.ScaleModel(scaleRadioFactory?.invoke(applicationContext)
+                    ?: org.bolusai.next.scale.AndroidProzisRadio(applicationContext),
+                    android.os.SystemClock::elapsedRealtime) as T
+        })[org.bolusai.next.ui.ScaleModel::class.java]
+        var scalePhase = scale.state.phase
+        scale.changed = {
+            val phase = scale.state.phase
+            // Escanear shows whether the weight will go with the photo, so it is rebuilt when the scale comes or goes;
+            // a weight alone only repaints the scale's own lines.
+            if (phase != scalePhase && navigation.current == Destination.SCAN) { rememberScroll(); render() }
+            else scaleScreen?.refresh()
+            scalePhase = phase
+        }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; photo.closeForm(); render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
             renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
-            renderWhatIf = ::renderWhatIf, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData)
+            renderWhatIf = ::renderWhatIf, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
+            renderScale = ::renderScale)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -601,6 +621,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_SCALE_PERMISSIONS) {
+            // ADR 0075: the answer to «Conectar». A denial is shown as the cause; nothing is retried by itself.
+            if (scalePermitted()) scale.connect() else scale.refuse(org.bolusai.scale.ScaleCodes.PERMISSION_MISSING)
+            return
+        }
         if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES,
                 Destination.MORNING)) {
             rememberScroll()
@@ -693,6 +718,12 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    /** ADR 0075: the scale is used with Next in front only; leaving the app ends its connection. */
+    override fun onStop() {
+        if (!isChangingConfigurations) scale.disconnect()
+        super.onStop()
+    }
+
     private fun isReviewDestination(destination: Destination): Boolean =
         destination in listOf(Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS)
 
@@ -721,6 +752,8 @@ class MainActivity : ComponentActivity() {
         outcomes.changed = null
         mfp.changed = null
         photo.changed = null
+        scale.changed = null
+        scaleScreen = null
         status.changed = null
         closeMfpSession()
         super.onDestroy()
@@ -740,11 +773,40 @@ class MainActivity : ComponentActivity() {
 
     /** ADR 0044: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
     private fun renderFoods() {
-        FoodCatalogScreen(this, findViewById(R.id.screen_content), foods) { carbs ->
-            testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,
-                carbs = carbs, fat = "", protein = "", fiber = ""))
-            open(Destination.BOLUS)
-        }.render()
+        val weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null
+        FoodCatalogScreen(this, findViewById(R.id.screen_content), foods, weigh, ::manualCarbsToBolus).render()
+    }
+
+    private fun manualCarbsToBolus(carbs: String) {
+        testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,
+            carbs = carbs, fat = "", protein = "", fiber = ""))
+        open(Destination.BOLUS)
+    }
+
+    private fun scalePermitted(): Boolean =
+        scaleRadioFactory != null || org.bolusai.next.scale.AndroidProzisRadio.permitted(this)
+
+    /**
+     * ADR 0075: bolus_ai's «Báscula». «Conectar» asks for the nearby devices permission the first time; «Usar peso»
+     * takes the weight to Alimentos as the grams of the food weighed.
+     */
+    private fun renderScale() {
+        scaleScreen = org.bolusai.next.ui.ScaleScreen(this, findViewById(R.id.screen_content), scale,
+            connect = {
+                val permissions = org.bolusai.next.scale.AndroidProzisRadio.PERMISSIONS
+                if (!scalePermitted() && permissions.isNotEmpty()) requestPermissions(permissions, REQUEST_SCALE_PERMISSIONS)
+                else scale.connect()
+            },
+            openPermissions = {
+                openSystemSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.fromParts("package", packageName, null)))
+            },
+            useWeight = { grams ->
+                foods.scaleGrams = grams.toString()
+                foods.openFood = null
+                foods.grams = ""
+                open(Destination.FOODS)
+            }).also { it.render() }
     }
 
     private fun renderProfile() {
@@ -1872,6 +1934,7 @@ class MainActivity : ComponentActivity() {
                 open(Destination.SETTINGS)
             },
             repaint = { rememberScroll(); render() },
+            weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null,
         ).render()
     }
 
@@ -1897,6 +1960,7 @@ class MainActivity : ComponentActivity() {
 
     private fun render() {
         val destination = navigation.current
+        scaleScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
         val canGoBack = navigation.canGoBack
         backCallback.isEnabled = canGoBack
@@ -2162,6 +2226,9 @@ class MainActivity : ComponentActivity() {
         /** ADR 0062: synthetic photo settings and transport for device tests. */
         var photoSettingsStoreFactory: ((Context) -> org.bolusai.mealphoto.PhotoSettingsStore)? = null
         var photoTransportFactory: (() -> org.bolusai.mealphoto.PhotoTransport)? = null
+        /** ADR 0075: a test gives a scale without Bluetooth; with it no permission is asked. */
+        var scaleRadioFactory: ((Context) -> org.bolusai.next.scale.ScaleRadio)? = null
+        private const val REQUEST_SCALE_PERMISSIONS = 71
 
         /**
          * During instrumentation a missing synthetic store gives an empty one that forgets, so no test reads or

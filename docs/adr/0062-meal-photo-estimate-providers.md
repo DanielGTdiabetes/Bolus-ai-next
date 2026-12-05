@@ -96,7 +96,7 @@ Módulo KMP autocontenido, sin dependencias nuevas ni de plataforma:
 
 ### 2. Prompt común con la pluma de Legacy
 
-`EstimatePrompt` (`meal-photo-prompt-v1`) es el mismo para los tres
+`EstimatePrompt` (`meal-photo-prompt-v1`; `v2` desde el ADR 0075, que añade el peso de la báscula a la petición) es el mismo para los tres
 adaptadores. Conserva **literalmente** el bloque de la pluma de
 `PROMPT_SYSTEM` (líneas 28-33, «16.5 cm (165 mm)» es un literal de Legacy, no
 una medida nueva) y la frase de `_build_user_prompt` (línea 259). No incluye
