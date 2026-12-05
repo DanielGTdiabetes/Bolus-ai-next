@@ -156,6 +156,8 @@ class NavigationDeviceTest {
                     (destination == Destination.SUPPLIES && tag.startsWith("supplies:")) ||
                     // ADR 0053: the preferences of the glucose alerts in Compañero.
                     (destination == Destination.COMPANION && tag.startsWith("alerts:form:")) ||
+                    // ADR 0060: the limits of «Estadísticas».
+                    (destination == Destination.STATISTICS && tag.startsWith("stats:form:")) ||
                     // ADR 0061: the time of the notice and the declared rules of the events of the morning summary.
                     (destination == Destination.MORNING && tag in setOf("morning:time", "morning:hypo_mg_dl",
                         "morning:hypo_readings", "morning:hyper_mg_dl", "morning:hyper_readings"))
