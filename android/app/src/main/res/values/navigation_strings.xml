@@ -55,9 +55,7 @@
     <string name="manual_detail">El cálculo manual de contingencia aún no está disponible en Next.</string>
     <string name="alerts_title">Avisos y alertas</string>
     <string name="alerts_detail">El compañero aún no evalúa alertas ni genera avisos en Next. Este estado no significa que no existan alertas clínicas.</string>
-    <string name="scan_detail">Foto, báscula y composición de Mi plato. Estas herramientas aún no obtienen ni analizan alimentos en Next.</string>
-    <string name="camera_disabled">Cámara · pendiente</string>
-    <string name="gallery_disabled">Galería · pendiente</string>
+    <string name="scan_detail">Foto del plato, báscula y composición de Mi plato. La báscula y Mi plato aún no obtienen alimentos en Next.</string>
     <string name="plate_title">Mi plato</string>
     <string name="plate_detail">Sin alimentos incorporados. No hay un total nutricional calculado.</string>
     <string name="scale_detail">Peso no disponible. La conexión Bluetooth y la tara todavía no están implementadas.</string>

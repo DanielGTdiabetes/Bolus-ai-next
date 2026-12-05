@@ -26,7 +26,10 @@ class MfpNetworkSecurityConfigTest {
         (0 until attributes.length).associate { attributes.item(it).nodeName to attributes.item(it).nodeValue }
 
     private val base get() = root.elements().single { it.tagName == "base-config" }
-    private val link get() = root.elements().single { it.tagName == "domain-config" }
+    /** ADR 0062 adds the photo providers' own `domain-config`; the link keeps the one that names its domain. */
+    private val link get() = root.elements().single { config ->
+        config.tagName == "domain-config" && config.elements().any { it.tagName == "domain" && it.textContent == MfpHosts.DOMAIN }
+    }
 
     /** Android's rule for which hosts a `domain-config` covers. */
     private fun trusted(host: String): Boolean = link.elements().filter { it.tagName == "domain" }.any { domain ->
@@ -36,7 +39,7 @@ class MfpNetworkSecurityConfigTest {
 
     @Test fun byDefaultNoCertificateIsTrustedAndCleartextIsNeverPermitted() {
         assertEquals("network-security-config", root.tagName)
-        assertEquals(listOf("base-config", "domain-config"), root.elements().map { it.tagName })
+        assertEquals(listOf("base-config", "domain-config", "domain-config"), root.elements().map { it.tagName })
         assertEquals(mapOf("cleartextTrafficPermitted" to "false"), base.attributeMap())
         val anchors = base.elements().single()
         assertEquals("trust-anchors", anchors.tagName)

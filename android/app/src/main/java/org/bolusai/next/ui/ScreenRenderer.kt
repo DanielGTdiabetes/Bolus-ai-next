@@ -56,6 +56,9 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
+    /** ADR 0062: the plate photo estimate of Escanear and its form in Ajustes → IA / Visión, composed elsewhere. */
+    private val renderPhoto: (() -> Unit)? = null,
+    private val renderPhotoSettings: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -203,8 +206,7 @@ internal class ScreenRenderer(
             }
             Destination.SCAN -> {
                 info(R.string.scan_title, R.string.scan_detail)
-                disabled(R.string.camera_disabled, "camera")
-                disabled(R.string.gallery_disabled, "gallery")
+                renderPhoto?.invoke()
                 link(Destination.SCALE)
                 info(R.string.plate_title, R.string.plate_detail)
                 link(Destination.BOLUS)
@@ -601,7 +603,8 @@ internal class ScreenRenderer(
                 info(R.string.diagnostics, R.string.sync_detail)
                 link(Destination.DIAGNOSTICS)
             }
-            SettingsSection.VISION, SettingsSection.BOT -> info(selected.title, R.string.external_detail)
+            SettingsSection.VISION -> renderPhotoSettings?.invoke() ?: info(selected.title, R.string.external_detail)
+            SettingsSection.BOT -> info(selected.title, R.string.external_detail)
             SettingsSection.APPEARANCE -> renderAppearance?.invoke() ?: info(R.string.appearance, R.string.appearance_detail)
         }
     }

@@ -35,6 +35,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.forecast.OutcomeSeedGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
+        // ADR 0062: no test reaches a photo provider or reads the app's own photo settings and keys.
+        org.bolusai.next.mealphoto.MealPhotoGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }
