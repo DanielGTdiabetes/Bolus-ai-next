@@ -1373,6 +1373,7 @@ class MainActivity : ComponentActivity() {
                 render()
             },
             changed = { rememberScroll(); render() },
+            segmentMinute = TestCalculation.segmentMinute(profile.gate, clock(), testCalculation.form),
             afterResult = ::renderWithBolus,
         ).render()
         renderDoseRegister()
@@ -1575,6 +1576,8 @@ class MainActivity : ComponentActivity() {
                         loadDualPlans()
                     }
                     testCalculation.discard()
+                    // ADR 0066: a declared hour belongs to the meal just noted; the next calculation starts from now.
+                    testCalculation.update(testCalculation.form.copy(mealTimeDeclared = false, mealTime = ""))
                 }
             },
             openHistory = { open(Destination.HISTORY) },
