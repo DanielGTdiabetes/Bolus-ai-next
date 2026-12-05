@@ -23,10 +23,27 @@ enum class EstimateProvider(val code: String) {
 /** Image formats every adapter sends. The phone always prepares a JPEG; the others are for completeness of the port. */
 enum class ImageMediaType(val mime: String) { JPEG("image/jpeg"), PNG("image/png"), WEBP("image/webp") }
 
-/** The photo to send. It lives in memory only for the time of one request. */
-class PlatePhoto(val bytes: ByteArray, val mediaType: ImageMediaType) {
+/**
+ * The photo to send. It lives in memory only for the time of one request. [weightGrams] is the weight of the food in
+ * the photo when a scale has just given it (ADR 0075); null when there is none, which is never taken as zero.
+ */
+class PlatePhoto(val bytes: ByteArray, val mediaType: ImageMediaType, val weightGrams: Int? = null) {
+    init { require(weightGrams == null || weightGrams > 0) { "photo.weight.invalid" } }
+
+    fun weighing(grams: Int?): PlatePhoto = PlatePhoto(bytes, mediaType, grams)
+
     override fun toString(): String = "PlatePhoto(${bytes.size} bytes, ${mediaType.mime})"
 }
+
+/**
+ * bolus_ai (`vision.py::estimate_meal_from_image`, lines 146-147 at the audited SHA): an estimate made with a weight
+ * given in the request has the scale as its size reference, with high confidence, whatever the model answered.
+ */
+internal fun EstimateResult.weighed(photo: PlatePhoto): EstimateResult =
+    if (this is EstimateResult.Accepted && photo.weightGrams != null) {
+        EstimateResult.Accepted(estimate.copy(reference = SizeReference(ReferenceKind.SCALE, ReferenceConfidence.HIGH,
+            estimate.reference.penFullyVisible)))
+    } else this
 
 /**
  * An API key, as the user typed it in the settings form. [toString] never shows it, so a key cannot reach a log, a

@@ -71,6 +71,8 @@ internal class ScreenRenderer(
     private val renderPhotoSettings: (() -> Unit)? = null,
     /** ADR 0068: «¿Y si…?» of Predicción, composed elsewhere. */
     private val renderWhatIf: (() -> Unit)? = null,
+    /** ADR 0075: bolus_ai's scale screen, composed elsewhere. */
+    private val renderScale: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -214,15 +216,13 @@ internal class ScreenRenderer(
             Destination.SCAN -> {
                 info(R.string.scan_title, R.string.scan_detail)
                 renderPhoto?.invoke()
-                link(Destination.SCALE)
+                // bolus_ai's ScanPage carries the scale itself, between the photo and the plate.
+                renderScale?.invoke() ?: link(Destination.SCALE)
                 info(R.string.plate_title, R.string.plate_detail)
                 link(Destination.BOLUS)
             }
-            Destination.SCALE -> {
-                info(R.string.scale, R.string.scale_detail)
-                disabled(R.string.connect_disabled, "scale_connect")
-                disabled(R.string.tare_disabled, "tare")
-            }
+            // ADR 0075: bolus_ai's Prozis scale over Bluetooth, composed elsewhere.
+            Destination.SCALE -> renderScale?.invoke() ?: info(R.string.scale, R.string.scale_detail)
             // ADR 0036: the local dose ledger by day, composed elsewhere; the renderer never reads the ledger.
             Destination.HISTORY -> renderHistory?.invoke() ?: info(R.string.history_pending, R.string.history_detail)
             Destination.FAVORITES -> renderMeals?.invoke(MealKind.DISH)

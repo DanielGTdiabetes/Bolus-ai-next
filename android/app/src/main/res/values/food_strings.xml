@@ -25,6 +25,8 @@
     <string name="foods_plate">Tu plato</string>
     <string name="foods_plate_item">%1$s · %2$s g · %3$s g HC</string>
     <string name="foods_remove">Quitar</string>
+    <string name="foods_use_scale">Usar el peso de la báscula</string>
+    <string name="foods_scale_weight">Peso de la báscula: %1$s g. Elige el alimento pesado.</string>
     <string name="foods_plate_total">Total: %1$s g HC</string>
     <string name="foods_to_bolus">Calcular bolo</string>
     <string name="foods_clear">Vaciar el plato</string>

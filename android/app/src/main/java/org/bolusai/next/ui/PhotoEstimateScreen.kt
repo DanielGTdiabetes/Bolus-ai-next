@@ -46,6 +46,8 @@ internal object PhotoEstimateText {
     const val IMPORTING = "Pasando a borrador…"
     const val CAMERA = "Hacer la foto con la cámara aún no está en Next: haz la foto con la app de cámara y elígela aquí."
     const val OPEN_SETTINGS = "Ajustes de IA / Visión"
+    const val WITH_SCALE = "Con la báscula conectada, el peso que marque al pulsar «Enviar» acompaña a la foto."
+    fun sentWeight(grams: Int): String = "Peso enviado con la foto: $grams g."
 
     fun ready(setup: PhotoSetup.Ready): String =
         "Proveedor: ${PhotoNames.provider(setup.provider)} · modelo ${setup.model}."
@@ -182,6 +184,8 @@ internal class PhotoEstimateScreen(
     private val import: (PhotoAnswer, MealPhotoEstimate) -> Unit,
     private val openSettings: () -> Unit,
     private val repaint: () -> Unit,
+    /** The weight of the connected scale right now, or why there is none; null when no scale is connected (ADR 0075). */
+    private val weigh: (() -> org.bolusai.scale.ScaleUse)? = null,
 ) {
     private val views = PhotoViews(context, content)
 
@@ -204,8 +208,13 @@ internal class PhotoEstimateScreen(
         model.photo?.let { photo ->
             views.label(PhotoEstimateText.photo(photo.width, photo.height, photo.photo.bytes.size), "photo:ready")
             views.button(if (model.sending) PhotoEstimateText.SENDING else PhotoEstimateText.SEND, "photo:send",
-                !model.sending && model.setup() is PhotoSetup.Ready) { model.send() }
+                !model.sending && model.setup() is PhotoSetup.Ready) {
+                // bolus_ai sends the weight the scale shows, when it shows one, with the photo.
+                model.send((weigh?.invoke() as? org.bolusai.scale.ScaleUse.Grams)?.grams)
+            }
+            if (weigh != null) views.label(PhotoEstimateText.WITH_SCALE, "photo:with_scale", 13f, ink = R.color.secondary_text)
         }
+        model.sentWeight?.let { views.label(PhotoEstimateText.sentWeight(it), "photo:sent_weight") }
         model.answer?.let(::answer)
         if (model.photo != null || model.answer != null) {
             views.button(PhotoEstimateText.DISCARD, "photo:discard", !model.sending) { model.discard(); repaint() }

@@ -21,6 +21,12 @@
     <!-- ADR 0035: the local notice that asks to review a meal read on leaving MyFitnessPal. It replaces the review
          message Legacy sends through Telegram and never leaves the phone. Without it the drafts are saved all the same. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- ADR 0075: the Prozis kitchen scale over Bluetooth LE, only while the user has pressed «Conectar» with Next in
+         front. Android 12 and later only, so no location permission is involved; the search never derives location. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
