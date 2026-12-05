@@ -1026,7 +1026,7 @@ Informativa: no entra en ninguna dosis; versión del motor sin cambios.
 
 ### Gráfica de pronóstico, fase 4 — 2026-12-05
 
-[ADR 0059](adr/0059-forecast-formula-candidates.md). `engine.forecast.FormulaCandidates`
+[ADR 0061](adr/0061-forecast-formula-candidates.md). `engine.forecast.FormulaCandidates`
 mide en el banco de Diagnóstico el núcleo de la fórmula observada en bolus_ai
 (`e48c4ab`), el término de insulina solo y el núcleo con cada curva, a partir
 del IOB y del COB candidatos y de los ajustes de ahora; el banco cuenta además
@@ -1035,7 +1035,7 @@ la decisión 7 del plan. Informativa; versión del motor sin cambios.
 
 ### Gráfica de pronóstico, fase 5 (solo el carril) — 2026-12-05
 
-[ADR 0060](adr/0060-forecast-what-if-lane.md). `CandidateActivityLane` admite
+[ADR 0062](adr/0062-forecast-what-if-lane.md). `CandidateActivityLane` admite
 una dosis y unos hidratos hipotéticos en el instante del cálculo y los pasa por
 los mismos calculadores de IOB y COB. Bolo enseña «Con este bolo» bajo el
 resultado (del bolo dual, solo la parte de ahora) y Predicción el formulario

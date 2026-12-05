@@ -48,7 +48,7 @@ internal object ActivityLaneBlock {
 
     /**
      * The drawing of [lane] and its two lines, insulin first and carbohydrates second, each blocked series with the
-     * words [insulinCause] and [carbsCause] give its first cause. Shared with the lanes of ADR 0060.
+     * words [insulinCause] and [carbsCause] give its first cause. Shared with the lanes of ADR 0062.
      */
     fun compose(lane: ActivityLane, zone: ZoneId, insulinCause: (String) -> String, carbsCause: (String) -> String):
         Pair<ActivityLanePlot?, List<String>> {

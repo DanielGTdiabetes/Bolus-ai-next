@@ -19,7 +19,7 @@ import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 
 /**
- * Formula candidates of the glucose forecast (ADR 0059, phase 4 of `docs/FORECAST_CHART_PLAN.md`). They exist to be
+ * Formula candidates of the glucose forecast (ADR 0061, phase 4 of `docs/FORECAST_CHART_PLAN.md`). They exist to be
  * measured by the bench of [GlucoseOutcomes]; none is drawn and none enters a dose. The arithmetic is the core observed
  * in Legacy's forecast (`docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md`, §7): the glucose of the anchor, minus
  * the sensitivity times the insulin that acts until the horizon, plus sensitivity over ratio times the carbohydrates

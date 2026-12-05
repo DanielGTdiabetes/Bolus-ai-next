@@ -723,7 +723,7 @@ repositorio.
 ## 24. Fuentes de las fórmulas candidatas de «Glucosa futura» — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
-[ADR 0059](adr/0059-forecast-formula-candidates.md). No se leyó la base de
+[ADR 0061](adr/0061-forecast-formula-candidates.md). No se leyó la base de
 datos de producción.
 
 | Fuente | Símbolo o contrato | Afirmación que sustenta |

@@ -37,7 +37,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * ADR 0057 and 0059 on the device: the band «lo que suele pasar» on Inicio and Predicción and its bench in Diagnóstico. Injected
+ * ADR 0057 and 0061 on the device: the band «lo que suele pasar» on Inicio and Predicción and its bench in Diagnóstico. Injected
  * synthetic readings, seed and in-memory logs only: the app's own readings, seed and logs are never opened.
  */
 @RunWith(AndroidJUnit4::class)
@@ -189,7 +189,7 @@ class ForecastBandDeviceTest {
                 // Rising 1 mg/dL every five minutes: «stays as it is» misses by 6 at 30 minutes, in every one of the 38 cases.
                 assertTrue(lines[5].startsWith("30 min · todo: 38 casos · se queda igual 6,0 · mediana de la banda "))
                 assertTrue(lines[18].contains("glucose-outcomes-v1"))
-                // ADR 0059: the formula candidates are listed after it. This profile store is empty, so none is measured
+                // ADR 0061: the formula candidates are listed after it. This profile store is empty, so none is measured
                 // and the card says why; nothing is filled in.
                 assertTrue(requireNotNull(text(activity, "forecast_bench_line_19")).startsWith("Fórmulas candidatas: se miden y no se dibujan."))
                 assertEquals("Fórmulas: sin medir — falta o no vale un dato de los ajustes (profile.missing).",

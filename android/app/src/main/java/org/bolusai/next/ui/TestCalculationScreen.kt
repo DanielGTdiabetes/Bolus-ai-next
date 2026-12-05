@@ -309,7 +309,7 @@ internal class TestCalculationScreen(
     private val calculate: () -> Unit,
     private val changed: () -> Unit,
     /**
-     * ADR 0060: draws «Con este bolo» under the result, inside the same container, so editing a field removes it with
+     * ADR 0062: draws «Con este bolo» under the result, inside the same container, so editing a field removes it with
      * the result it was drawn for.
      */
     private val afterResult: ((LinearLayout) -> Unit)? = null,

@@ -51,7 +51,7 @@ import org.junit.Test
 import java.time.ZoneId
 
 /**
- * ADR 0060: «Con este bolo» of Bolo and «¿Y si…?» of Predicción. Synthetic profile, doses and meals only: linear curve
+ * ADR 0062: «Con este bolo» of Bolo and «¿Y si…?» of Predicción. Synthetic profile, doses and meals only: linear curve
  * with DIA 4 h, so 2 U two hours ago leave exactly 1 U, and 60 g two hours ago leave exactly 30 g.
  */
 class WhatIfBlockTest {

@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
 
     private fun typingInForm(): Boolean = currentFocus is android.widget.EditText
     private lateinit var testCalculation: TestCalculationModel
-    /** ADR 0060: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
+    /** ADR 0062: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
     private lateinit var whatIf: WhatIfModel
     private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
@@ -700,7 +700,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0060: the lane of ADR 0040 as it would be with [added] given and eaten at this instant, by the single engine
+     * ADR 0062: the lane of ADR 0040 as it would be with [added] given and eaten at this instant, by the single engine
      * from the same ledger and meal log. A question only: nothing is stored, noted or sent, and it enters no dose.
      */
     private fun hypotheticalLane(added: HypotheticalActivity, gate: org.bolusai.profile.ProfileGateState?) = clock().let { now ->
@@ -709,7 +709,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0060: «Con este bolo» under a calculation of Bolo with a total: what would be left to act if its dose were
+     * ADR 0062: «Con este bolo» under a calculation of Bolo with a total: what would be left to act if its dose were
      * given and its meal eaten now. Of a dual delivery only the part given now counts (ADR 0038).
      */
     private fun renderWithBolus(parent: LinearLayout) {
@@ -719,7 +719,7 @@ class MainActivity : ComponentActivity() {
             delivery, doseHistory.state, mealLog.state, java.time.ZoneId.systemDefault()), "with_bolus", parent)
     }
 
-    /** ADR 0060: «¿Y si…?» of Predicción, the local substitute of the lane part of bolus_ai's `/whatif`. */
+    /** ADR 0062: «¿Y si…?» of Predicción, the local substitute of the lane part of bolus_ai's `/whatif`. */
     private fun renderWhatIf() {
         WhatIfScreen(this, findViewById(R.id.screen_content), whatIf,
             lane = { added ->
@@ -752,12 +752,12 @@ class MainActivity : ComponentActivity() {
         return ForecastBandBlock.view(band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
     }
 
-    /** ADR 0057, phase 2, and ADR 0059: the bench with its formula candidates and the state of the seed, for Diagnóstico only. */
+    /** ADR 0057, phase 2, and ADR 0061: the bench with its formula candidates and the state of the seed, for Diagnóstico only. */
     private fun forecastBench(): List<String> {
         val doses = doseHistory.state
         val meals = mealLog.state
         val zone = java.time.ZoneId.systemDefault()
-        // ADR 0059: the formula candidates are measured off the main thread; until they land the card says so.
+        // ADR 0061: the formula candidates are measured off the main thread; until they land the card says so.
         val set = outcomes.benches(doses, meals, insulinProfile()) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
         return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), set.persistence, set.median, doses, meals,
             zone, set.formulas)

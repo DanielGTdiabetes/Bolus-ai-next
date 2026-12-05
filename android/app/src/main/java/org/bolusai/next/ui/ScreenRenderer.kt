@@ -56,7 +56,7 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
-    /** ADR 0060: «¿Y si…?» of Predicción, composed elsewhere. */
+    /** ADR 0062: «¿Y si…?» of Predicción, composed elsewhere. */
     private val renderWhatIf: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
@@ -425,7 +425,7 @@ internal class ScreenRenderer(
 
     /**
      * The lane «Lo que queda por actuar» (ADR 0040): the insulin and carbohydrate series of the single engine as
-     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve. ADR 0060
+     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve. ADR 0062
      * draws its two lanes with the same card, under their own [tag] and, for «¿Y si…?», inside [parent].
      */
     fun activityLane(lane: ActivityLaneData?, tag: String = "activity_lane", parent: LinearLayout = content) {

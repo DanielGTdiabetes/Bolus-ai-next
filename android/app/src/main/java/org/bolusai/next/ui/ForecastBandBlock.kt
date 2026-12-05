@@ -56,7 +56,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal data class OutcomeHistoryRead(val series: GlucoseChartPresentation, val seed: SeedIntake)
 
 /**
- * The formula candidates as the bench measured them (ADR 0059). [unavailable] is why there is none; [profileCause] why
+ * The formula candidates as the bench measured them (ADR 0061). [unavailable] is why there is none; [profileCause] why
  * the settings of now give them no sensitivity or ratio, or null.
  */
 internal class FormulaBenches(val measured: List<Pair<FormulaCandidate, ForecastBench>>, val unavailable: String?,
@@ -129,7 +129,7 @@ internal object OutcomeInputs {
         OutcomeRecords(atEpochMs, samples(read?.series), doseEvents(doses), mealEvents(meals))
 
     /**
-     * What the formula candidates read (ADR 0059): the insulin action, sensitivity and ratio of the settings of now and
+     * What the formula candidates read (ADR 0061): the insulin action, sensitivity and ratio of the settings of now and
      * the two local logs, as the IOB and the COB of Inicio get them. Nothing is filled in.
      */
     fun formula(profile: ProfileGateState?, atEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?): FormulaInputs =
@@ -202,7 +202,7 @@ internal class GlucoseOutcomeModel(private val reader: (Long) -> OutcomeHistoryR
     private var benchDone: Pair<BenchKey, BenchSet>? = null
 
     /**
-     * The bench of Diagnóstico (ADR 0057, phase 2; ADR 0059). Measuring every formula candidate over every stored
+     * The bench of Diagnóstico (ADR 0057, phase 2; ADR 0061). Measuring every formula candidate over every stored
      * reading takes too long for the main thread: it runs once per read, per state of the two logs and per settings, and
      * this is null until it lands, when [changed] is called.
      */
@@ -458,7 +458,7 @@ internal object ForecastBenchBlock {
     fun measuring(read: OutcomeHistoryRead?, zone: ZoneId): List<String> = seed(read?.seed, zone) + "Banco de medida: midiendo."
 
     /**
-     * ADR 0059: the formula candidates, measured and never drawn. One line per candidate and horizon: the error over
+     * ADR 0061: the formula candidates, measured and never drawn. One line per candidate and horizon: the error over
      * every case next to «stays as it is», then each context, then the lows it announced.
      */
     private fun formulas(formulas: FormulaBenches, doses: LedgerRead?, meals: MealLogRead?): List<String> = buildList {

@@ -18,7 +18,7 @@ import org.bolusai.profile.DecimalInputs
 import java.time.ZoneId
 
 /**
- * The form «¿Y si…?» of Predicción (ADR 0060), in memory only. [asked] is what the lane under the form was drawn for:
+ * The form «¿Y si…?» of Predicción (ADR 0062), in memory only. [asked] is what the lane under the form was drawn for:
  * null until the user asks and again after any edit, so a lane never stays next to amounts it was not drawn for.
  * Nothing here is stored, noted as a dose or a meal, or read by any calculation.
  */
@@ -50,7 +50,7 @@ internal sealed interface WhatIfInput {
 }
 
 /**
- * Pure text of the two lanes of ADR 0060, testable without views: «Con este bolo» in Bolo and «¿Y si…?» in Predicción.
+ * Pure text of the two lanes of ADR 0062, testable without views: «Con este bolo» in Bolo and «¿Y si…?» in Predicción.
  * Both are the lane of ADR 0040 with something added at this instant, computed by the single engine. They are insulin
  * and carbohydrates still to act, never a glucose forecast, and they enter no dose.
  */

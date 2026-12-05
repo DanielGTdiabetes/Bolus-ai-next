@@ -1,4 +1,4 @@
-# ADR 0059: «Glucosa futura» — fórmulas candidatas, medidas y no dibujadas
+# ADR 0061: «Glucosa futura» — fórmulas candidatas, medidas y no dibujadas
 
 - Estado: **aceptado e implementado el 2026-12-05**
 - Fecha: 2026-12-05
