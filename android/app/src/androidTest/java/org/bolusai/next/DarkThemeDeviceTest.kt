@@ -60,6 +60,11 @@ class DarkThemeDeviceTest {
             R.color.accent to R.color.accent_surface,
             R.color.on_hero to R.color.hero_start,
             R.color.on_hero to R.color.hero_end,
+            // ADR 0058: primary buttons and the group tones of «Más».
+            R.color.on_accent to R.color.accent,
+            R.color.tone_teal to R.color.page_background,
+            R.color.tone_violet to R.color.page_background,
+            R.color.tone_amber to R.color.page_background,
         )
         for (night in listOf(false, true)) {
             val context = themed(instrumentation.targetContext, night)
@@ -83,6 +88,35 @@ class DarkThemeDeviceTest {
         val day = themed(instrumentation.targetContext, false).getColor(R.color.page_background)
         val night = themed(instrumentation.targetContext, true).getColor(R.color.page_background)
         assertTrue(ColorUtils.calculateLuminance(night) < ColorUtils.calculateLuminance(day))
+    }
+
+    /**
+     * ADR 0058: «Claro» and «Oscuro» saved in Ajustes → Apariencia win over the phone's theme; «Sistema» follows it.
+     * The app's own preference is restored afterwards; the phone's display settings are never touched.
+     */
+    @Test fun savedThemeOverridesTheSystemThemeAndSystemFollowsIt() {
+        val context = instrumentation.targetContext
+        val previous = ThemePreference.read(context)
+        MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
+        MainActivity.profileRepositoryFactory = { org.bolusai.next.profile.SqliteClinicalProfileRepository(it, null) }
+        MainActivity.dexcomLogReader = { emptyDexcomLog }
+        val systemNight = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        try {
+            for ((choice, expected) in listOf(ThemeChoice.LIGHT to Configuration.UI_MODE_NIGHT_NO,
+                    ThemeChoice.DARK to Configuration.UI_MODE_NIGHT_YES, ThemeChoice.SYSTEM to systemNight)) {
+                assertTrue(ThemePreference.save(context, choice))
+                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                    scenario.onActivity { activity ->
+                        assertEquals(choice.name, expected, activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+                        val night = expected == Configuration.UI_MODE_NIGHT_YES
+                        assertEquals(choice.name, themed(context, night).getColor(R.color.page_background),
+                            activity.getColor(R.color.page_background))
+                    }
+                }
+            }
+        } finally {
+            ThemePreference.save(context, previous)
+        }
     }
 
     @Test fun screensRenderInBothThemesAndFoldWidthsWithoutChangingDraftOrSelection() {
@@ -115,7 +149,7 @@ class DarkThemeDeviceTest {
                         (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
                     for (night in listOf(false, true)) for (widthDp in listOf(360, 840)) for (scale in listOf(1f, 1.8f)) {
                         val context = themed(activity, night, scale)
-                        for (destination in listOf(Destination.HOME, Destination.BOLUS, Destination.MEALS)) {
+                        for (destination in listOf(Destination.HOME, Destination.BOLUS, Destination.MEALS, Destination.MORE)) {
                             val shell = LayoutInflater.from(context).inflate(R.layout.activity_main, null)
                             shell.findViewById<TextView>(R.id.screen_title).setText(destination.title)
                             val panel = shell.findViewById<LinearLayout>(R.id.screen_content)
