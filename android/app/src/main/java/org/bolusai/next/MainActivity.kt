@@ -288,6 +288,12 @@ class MainActivity : ComponentActivity() {
     /** ADR 0061: the summary of the night and the form of its notice. */
     private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
+    private lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+
+    /** ADR 0062: the system photo picker; it needs no permission and no content provider of the app (ADR 0017). */
+    private val pickPhoto = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) photo.prepare { org.bolusai.next.mealphoto.PlatePhotos.prepare(contentResolver, uri) } }
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
     /**
@@ -450,11 +456,19 @@ class MainActivity : ComponentActivity() {
         })[MfpLinkModel::class.java]
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
+        photo = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.PhotoEstimateModel(photoSettingsStore(applicationContext), photoTransport(), clock,
+                    { UUID.randomUUID().toString() }) as T
+        })[org.bolusai.next.ui.PhotoEstimateModel::class.java]
+        photo.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
-            { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
+            { settingsSection = it; profileDetailsOpen = false; themeDraft = null; photo.closeForm(); render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
-            ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) })
+            ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
+            renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -529,6 +543,9 @@ class MainActivity : ComponentActivity() {
 
     private fun open(destination: Destination) {
         rememberScroll()
+        // ADR 0062: a photo or an answer never outlives the Escanear screen.
+        if (navigation.current == Destination.SCAN && destination != Destination.SCAN) photo.discard()
+        if (navigation.current == Destination.SETTINGS && destination != Destination.SETTINGS) photo.closeForm()
         navigation.open(destination)
         refreshReview(destination)
         render()
@@ -621,6 +638,7 @@ class MainActivity : ComponentActivity() {
         dexcomReading.changed = null
         outcomes.changed = null
         mfp.changed = null
+        photo.changed = null
         closeMfpSession()
         super.onDestroy()
     }
@@ -1583,6 +1601,46 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
+    /**
+     * ADR 0062: the plate photo estimate. The photo leaves the phone only on «Enviar», to the provider of the
+     * settings; an accepted answer reaches a meal draft only on «Pasar a borrador», and Comidas opens it for review.
+     */
+    private fun renderPhoto() {
+        org.bolusai.next.ui.PhotoEstimateScreen(this, findViewById(R.id.screen_content), photo,
+            pick = {
+                pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            import = { answer, estimate ->
+                if (!photo.importing) {
+                    photo.importing = true
+                    meals.importDraft({ history, save ->
+                        org.bolusai.next.application.ImportPhotoEstimate(history, save)
+                            .import(answer.estimateId, estimate, answer.atEpochMs, java.time.ZoneId.systemDefault())
+                    }) { outcome ->
+                        photo.importing = false
+                        photo.imported = outcome
+                        if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+                    }
+                    rememberScroll()
+                    render()
+                }
+            },
+            openSettings = {
+                settingsSection = SettingsSection.VISION
+                open(Destination.SETTINGS)
+            },
+            repaint = { rememberScroll(); render() },
+        ).render()
+    }
+
+    private fun renderPhotoSettings() {
+        org.bolusai.next.ui.PhotoSettingsScreen(this, findViewById(R.id.screen_content), photo) {
+            rememberScroll()
+            render()
+        }.render()
+    }
+
     private fun renderSelection() {
         MealSelectionScreen(this, findViewById(R.id.screen_content), meals, testCalculation.folds) { record ->
             val edit = {
@@ -1837,6 +1895,22 @@ class MainActivity : ComponentActivity() {
         internal fun mfpSwitch(context: Context): MfpLinkSwitch =
             mfpSwitchFactory?.invoke(context) ?: if (MfpLinkGuard.active) VolatileMfpLinkSwitch()
             else StoredMfpLinkSwitch(context)
+
+        /** ADR 0062: synthetic photo settings and transport for device tests. */
+        var photoSettingsStoreFactory: ((Context) -> org.bolusai.mealphoto.PhotoSettingsStore)? = null
+        var photoTransportFactory: (() -> org.bolusai.mealphoto.PhotoTransport)? = null
+
+        /**
+         * During instrumentation a missing synthetic store gives an empty one that forgets, so no test reads or
+         * changes the installed app's settings or keys; the transport refuses by its own guard.
+         */
+        internal fun photoSettingsStore(context: Context): org.bolusai.mealphoto.PhotoSettingsStore =
+            photoSettingsStoreFactory?.invoke(context)
+                ?: if (org.bolusai.next.mealphoto.MealPhotoGuard.active) org.bolusai.mealphoto.VolatilePhotoSettingsStore()
+                else org.bolusai.next.mealphoto.KeystorePhotoSettingsStore(context)
+
+        internal fun photoTransport(): org.bolusai.mealphoto.PhotoTransport =
+            photoTransportFactory?.invoke() ?: org.bolusai.next.mealphoto.AndroidPhotoTransport()
 
         /** Longest draft identity a notice may ask to open; a technical bound, far above any real one. */
         private const val MAX_DRAFT_ID = 200
