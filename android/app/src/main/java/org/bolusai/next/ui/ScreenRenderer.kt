@@ -65,6 +65,8 @@ internal class ScreenRenderer(
     /** ADR 0062: the plate photo estimate of Escanear and its form in Ajustes → IA / Visión, composed elsewhere. */
     private val renderPhoto: (() -> Unit)? = null,
     private val renderPhotoSettings: (() -> Unit)? = null,
+    /** ADR 0068: «¿Y si…?» of Predicción, composed elsewhere. */
+    private val renderWhatIf: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -229,6 +231,7 @@ internal class ScreenRenderer(
                 glucoseChart(glucoseChart)
                 forecastBand(forecastBand)
                 activityLane(activityLane)
+                renderWhatIf?.invoke()
             }
             // ADR 0046: the local basal log and bolus_ai's chart of the last 24 h of readings, without target lines.
             Destination.BASAL -> if (renderBasal != null) {
@@ -432,18 +435,19 @@ internal class ScreenRenderer(
 
     /**
      * The lane «Lo que queda por actuar» (ADR 0040): the insulin and carbohydrate series of the single engine as
-     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve.
+     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve. ADR 0068
+     * draws its two lanes with the same card, under their own [tag] and, for «¿Y si…?», inside [parent].
      */
-    private fun activityLane(lane: ActivityLaneData?) {
+    fun activityLane(lane: ActivityLaneData?, tag: String = "activity_lane", parent: LinearLayout = content) {
         if (lane == null) return
-        card().also { box ->
-            box.tag = "activity_lane"
+        card(parent).also { box ->
+            box.tag = tag
             text(box, lane.title, 15f, true)
             lane.plot?.let { plot ->
                 box.addView(ActivityLaneCanvas(context).apply {
                     show(plot, color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.status_border),
                         color(R.color.secondary_text))
-                    tag = "activity_lane_plot"
+                    this.tag = "${tag}_plot"
                     contentDescription = lane.lines.joinToString(". ")
                     layoutParams = LinearLayout.LayoutParams(-1, dp(96)).apply { bottomMargin = dp(8) }
                 })
@@ -454,7 +458,7 @@ internal class ScreenRenderer(
                     1 -> R.color.lane_carbs
                     else -> R.color.secondary_text
                 }
-                text(box, line, 13f, ink = ink).tag = "activity_lane_line_$index"
+                text(box, line, 13f, ink = ink).tag = "${tag}_line_$index"
             }
         }
     }

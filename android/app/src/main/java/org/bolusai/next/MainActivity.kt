@@ -44,6 +44,10 @@ import org.bolusai.next.ui.GlucoseChartBlock
 import org.bolusai.next.ui.ActivityLaneBlock
 import org.bolusai.next.ui.ActivityLaneData
 import org.bolusai.engine.forecast.CandidateActivityLane
+import org.bolusai.engine.forecast.HypotheticalActivity
+import org.bolusai.next.ui.WhatIfModel
+import org.bolusai.next.ui.WhatIfScreen
+import org.bolusai.next.ui.WhatIfText
 import org.bolusai.engine.forecast.GlucoseOutcomes
 import org.bolusai.next.forecast.OutcomeSeeds
 import org.bolusai.next.forecast.SeedIntake
@@ -267,6 +271,8 @@ class MainActivity : ComponentActivity() {
 
     private fun typingInForm(): Boolean = currentFocus is android.widget.EditText
     private lateinit var testCalculation: TestCalculationModel
+    /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
+    private lateinit var whatIf: WhatIfModel
     private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
@@ -392,6 +398,7 @@ class MainActivity : ComponentActivity() {
         })[GlucoseOutcomeModel::class.java]
         outcomes.changed = { if (showsOutcomes(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
+        whatIf = ViewModelProvider(this)[WhatIfModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -468,7 +475,8 @@ class MainActivity : ComponentActivity() {
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
             ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
-            renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings)
+            renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
+            renderWhatIf = ::renderWhatIf)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -740,6 +748,38 @@ class MainActivity : ComponentActivity() {
             MealActivity.cobRequest(now, meals)), doses, meals, java.time.ZoneId.systemDefault())
     }
 
+    /**
+     * ADR 0068: the lane of ADR 0040 as it would be with [added] given and eaten at this instant, by the single engine
+     * from the same ledger and meal log. A question only: nothing is stored, noted or sent, and it enters no dose.
+     */
+    private fun hypotheticalLane(added: HypotheticalActivity, gate: org.bolusai.profile.ProfileGateState?) = clock().let { now ->
+        CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doseHistory.state),
+            MealActivity.cobRequest(now, mealLog.state), added)
+    }
+
+    /**
+     * ADR 0068: «Con este bolo» under a calculation of Bolo with a total: what would be left to act if its dose were
+     * given and its meal eaten now. Of a dual delivery only the part given now counts (ADR 0038).
+     */
+    private fun renderWithBolus(parent: LinearLayout) {
+        val request = testCalculation.request ?: return
+        val delivery = delivery() ?: return
+        renderer.activityLane(WhatIfText.withBolus(hypotheticalLane(WhatIfText.fromBolus(request, delivery), profile.gate),
+            delivery, doseHistory.state, mealLog.state, java.time.ZoneId.systemDefault()), "with_bolus", parent)
+    }
+
+    /** ADR 0068: «¿Y si…?» of Predicción, the local substitute of the lane part of bolus_ai's `/whatif`. */
+    private fun renderWhatIf() {
+        WhatIfScreen(this, findViewById(R.id.screen_content), whatIf,
+            lane = { added ->
+                WhatIfText.whatIf(hypotheticalLane(added, insulinProfile()), doseHistory.state, mealLog.state,
+                    java.time.ZoneId.systemDefault())
+            },
+            draw = { lane, parent -> renderer.activityLane(lane, "what_if_lane", parent) },
+            changed = { rememberScroll(); render() },
+        ).render()
+    }
+
     /** ADR 0057: Inicio and Predicción draw the band and Diagnóstico shows its bench; all read-only. */
     private fun showsOutcomes(destination: Destination): Boolean =
         destination == Destination.HOME || destination == Destination.FORECAST || destination == Destination.DIAGNOSTICS
@@ -761,13 +801,15 @@ class MainActivity : ComponentActivity() {
         return ForecastBandBlock.view(band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
     }
 
-    /** ADR 0057, phase 2: the bench and the state of the seed, for Diagnóstico only. */
+    /** ADR 0057, phase 2, and ADR 0063: the bench with its formula candidates and the state of the seed, for Diagnóstico only. */
     private fun forecastBench(): List<String> {
         val doses = doseHistory.state
         val meals = mealLog.state
-        val (persistence, median) = outcomes.bench(doses, meals)
-        return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), persistence, median, doses, meals,
-            java.time.ZoneId.systemDefault())
+        val zone = java.time.ZoneId.systemDefault()
+        // ADR 0063: the formula candidates are measured off the main thread; until they land the card says so.
+        val set = outcomes.benches(doses, meals, insulinProfile()) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
+        return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), set.persistence, set.median, doses, meals,
+            zone, set.formulas)
     }
 
     /**
@@ -1294,6 +1336,7 @@ class MainActivity : ComponentActivity() {
                 render()
             },
             changed = { rememberScroll(); render() },
+            afterResult = ::renderWithBolus,
         ).render()
         renderDoseRegister()
     }
@@ -1690,6 +1733,7 @@ class MainActivity : ComponentActivity() {
                 loadDualPlans()
             }
             history.reset()
+            whatIf.reset()
             basal.reset()
             sites.reset()
             supplies.reset()
