@@ -58,6 +58,12 @@ internal class TestCalculationModel : ViewModel() {
         private set
     var invalidated = false
         private set
+    /**
+     * The result on screen was computed again by Bolo because a reading, meal, dose or setting it used changed (owner
+     * decision 2026-12-05); the screen says so next to the new result.
+     */
+    var recalculated = false
+        private set
     private var dependencies: TestCalculationDependencies? = null
     /** Whether the user picked the glucose or the IOB source; from then on Bolo no longer preselects it (ADR 0039). */
     private var glucoseChosen = false
@@ -113,6 +119,7 @@ internal class TestCalculationModel : ViewModel() {
         if (next == form) return
         form = next
         if (result != null) invalidated = true
+        recalculated = false
         result = null
         request = null
         iob = null
@@ -128,10 +135,12 @@ internal class TestCalculationModel : ViewModel() {
         iobRequest = null
         calculatedAtEpochMs = null
         dependencies = null
+        recalculated = false
     }
 
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
-              request: CandidateRequest? = null, iobRequest: IobRequest? = null) {
+              request: CandidateRequest? = null, iobRequest: IobRequest? = null, recalculated: Boolean = false) {
+        this.recalculated = recalculated
         this.result = result
         this.request = request
         this.iob = iob
@@ -141,9 +150,12 @@ internal class TestCalculationModel : ViewModel() {
         invalidated = false
     }
 
-    /** Discards the result when a reading, meal or profile it used is no longer the current one. */
-    fun invalidateIfChanged(current: TestCalculationDependencies) {
-        if (result == null || current == dependencies) return
+    /**
+     * Discards the result when a reading, meal, dose or profile it used is no longer the current one, and says whether
+     * it did: Bolo then calculates again with the current inputs, so an old dose never stays next to new settings.
+     */
+    fun invalidateIfChanged(current: TestCalculationDependencies): Boolean {
+        if (result == null || current == dependencies) return false
         result = null
         request = null
         iob = null
@@ -151,6 +163,8 @@ internal class TestCalculationModel : ViewModel() {
         calculatedAtEpochMs = null
         dependencies = null
         invalidated = true
+        recalculated = false
+        return true
     }
 }
 
@@ -443,6 +457,7 @@ internal class TestCalculationScreen(
         }
         content.addView(result, LinearLayout.LayoutParams(-1, -2))
         if (model.invalidated) label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
+        if (model.recalculated && model.result != null) label(result, s(R.string.test_calc_recalculated), "test_calc:recalculated")
         model.result?.let { renderResult(result, it) }
     }
 

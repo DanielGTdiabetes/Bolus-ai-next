@@ -93,7 +93,9 @@ urgentes y cada cuánto se repiten urgentes e importantes.
    episodios pospuestos, entendidos, descartados o resueltos se retiran.
 7. **Compañero** muestra el estado, los episodios activos con el botón de su
    destino (Predicción, Bolo o Diagnóstico) y los tres botones, y el formulario
-   de preferencias con un único «Guardar» (ADR 0034).
+   de preferencias con un único «Guardar» (ADR 0034). Desde el 2026-12-05, por
+   decisión del propietario, el formulario está en Ajustes → Avisos y Compañero
+   solo muestra el estado y los episodios (ADR 0058, «1 bis»).
 8. **Almacenamiento.** `glucose-alerts.db` v1: una fila de preferencias y la
    fila actual de cada episodio, como `companion_preferences` y
    `companion_episodes`. No es historial clínico ni lo lee ningún cálculo: es
