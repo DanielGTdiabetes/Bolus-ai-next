@@ -33,29 +33,26 @@ internal val Destination.title: Int
     }
 
 internal data class MenuLink(val destination: Destination, val label: Int = destination.title)
-internal data class MenuSection(val title: Int, val links: List<MenuLink>)
 
-/** Labels, groups and destinations observed in Legacy MenuPage at the audited SHA. */
+/** [tone] is the colour of the group's heading and its bar (ADR 0058); presentation only. */
+internal data class MenuSection(val title: Int, val tone: Int, val links: List<MenuLink>)
+
+/**
+ * Groups observed in Legacy MenuPage at the audited SHA, keeping only the entries that «Más» is the only way, or the
+ * natural way, to reach (ADR 0058). Entries that a tab or a tab's screen already opens are left out: Compañero,
+ * Escanear and Bolo are tabs; Predicción, Báscula, Alimentos, Favoritos and Historial are on Inicio; Basal,
+ * Sugerencias, Perfil and Suministros are on Compañero. «Comprobar ISF» only opened Ajustes and has no counterpart
+ * in Next yet (LF-017). Every destination stays reachable: NavigationDeviceTest walks them all from Inicio.
+ */
 internal val menuSections = listOf(
-    MenuSection(R.string.group_android, listOf(
-        MenuLink(Destination.MOBILE), MenuLink(Destination.DIAGNOSTICS),
-        MenuLink(Destination.SCALE), MenuLink(Destination.MOBILE_SETTINGS),
+    MenuSection(R.string.group_android, R.color.tone_teal, listOf(
+        MenuLink(Destination.MOBILE), MenuLink(Destination.MOBILE_SETTINGS), MenuLink(Destination.DIAGNOSTICS),
     )),
-    MenuSection(R.string.group_tracking, listOf(
-        MenuLink(Destination.COMPANION, R.string.my_companion), MenuLink(Destination.FORECAST),
-        MenuLink(Destination.BASAL), MenuLink(Destination.SETTINGS, R.string.check_isf),
+    MenuSection(R.string.group_history, R.color.tone_violet, listOf(
+        MenuLink(Destination.LEARNING), MenuLink(Destination.BODY_MAP),
     )),
-    MenuSection(R.string.group_food, listOf(
-        MenuLink(Destination.SCAN, R.string.scan_food), MenuLink(Destination.BOLUS, R.string.calculate_bolus_link),
-        MenuLink(Destination.FOODS), MenuLink(Destination.FAVORITES),
-    )),
-    MenuSection(R.string.group_history, listOf(
-        MenuLink(Destination.HISTORY), MenuLink(Destination.LEARNING),
-        MenuLink(Destination.SUGGESTIONS), MenuLink(Destination.BODY_MAP),
-    )),
-    MenuSection(R.string.group_account, listOf(
-        MenuLink(Destination.PROFILE), MenuLink(Destination.SUPPLIES), MenuLink(Destination.STATUS),
-        MenuLink(Destination.SETTINGS), MenuLink(Destination.MANUAL),
+    MenuSection(R.string.group_account, R.color.tone_amber, listOf(
+        MenuLink(Destination.SETTINGS), MenuLink(Destination.STATUS), MenuLink(Destination.MANUAL),
     )),
 )
 
@@ -63,4 +60,6 @@ internal enum class SettingsSection(val title: Int) {
     NIGHTSCOUT(R.string.nightscout), GLUCOSE(R.string.glucose_sources), DEXCOM(R.string.dexcom),
     CALCULATION(R.string.calc_settings), VISION(R.string.vision), ANALYSIS(R.string.analysis),
     LEARNING(R.string.learning_ml), DATA(R.string.data), BOT(R.string.bot), LOGS(R.string.logs),
+    /** ADR 0058: «Sistema / Claro / Oscuro», a plain form with one «Guardar». */
+    APPEARANCE(R.string.appearance),
 }

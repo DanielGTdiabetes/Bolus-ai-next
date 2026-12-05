@@ -130,7 +130,7 @@ internal class ProfileViews(private val context: Context) {
 
     /** The one main action of a screen. */
     fun primary(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
-        button(parent, value, tag, enabled, R.color.accent, R.color.page_background, run).apply {
+        button(parent, value, tag, enabled, R.color.accent, R.color.on_accent, run).apply {
             setTypeface(typeface, Typeface.BOLD)
         }
 

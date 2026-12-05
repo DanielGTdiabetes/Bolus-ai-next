@@ -15,4 +15,9 @@
     <color name="on_hero">#FFFFFF</color>
     <color name="lane_insulin">#9CC2FF</color>
     <color name="lane_carbs">#FFB870</color>
+    <!-- ADR 0058: text on a filled accent button, and the tones of the «Más» groups. -->
+    <color name="on_accent">#0B1A33</color>
+    <color name="tone_teal">#5EEAD4</color>
+    <color name="tone_violet">#C4B5FD</color>
+    <color name="tone_amber">#FCD34D</color>
 </resources>
