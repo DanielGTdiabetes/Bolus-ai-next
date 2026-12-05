@@ -4,11 +4,14 @@ import org.bolusai.basal.BasalEvent
 import org.bolusai.basal.BasalLogRead
 import org.bolusai.basal.BasalLogState
 import org.bolusai.basal.BasalReminderTime
+import org.bolusai.basal.MorningEventRule
 import org.bolusai.basal.MorningNight
+import org.bolusai.basal.MorningThresholds
 import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.NoReadingCause
 import org.bolusai.next.ui.MorningSummaryChange
+import org.bolusai.next.ui.MorningSummaryForm
 import org.bolusai.next.ui.MorningSummaryText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,13 +32,19 @@ class MorningSummaryTest {
     private fun at(year: Int, month: Int, day: Int, hour: Int, min: Int = 0, zone: ZoneId = madrid) =
         LocalDateTime.of(year, month, day, hour, min).atZone(zone).toInstant().toEpochMilli()
 
-    private class MemoryStore(var time: BasalReminderTime? = null) : MorningSummaryStore {
+    /** Legacy's observed literals (70 mg/dL and 2 readings, 250 mg/dL and 4), declared as a user would; not a default. */
+    private val legacy = MorningThresholds(MorningEventRule(70, 2), MorningEventRule(250, 4))
+
+    private class MemoryStore(var time: BasalReminderTime? = null,
+                              var thresholds: MorningThresholds = MorningThresholds.NONE) : MorningSummaryStore {
         val shown = mutableMapOf<String, Long>()
         var unreadable = false
         var closed = 0
         override fun read(): MorningSummaryRead =
-            if (unreadable) MorningSummaryRead.Failed(MorningSummaryCodes.READ_FAILED) else MorningSummaryRead.Available(time)
-        override fun save(time: BasalReminderTime?): String? { this.time = time; return null }
+            if (unreadable) MorningSummaryRead.Failed(MorningSummaryCodes.READ_FAILED) else MorningSummaryRead.Available(time, thresholds)
+        override fun save(time: BasalReminderTime?, thresholds: MorningThresholds): String? {
+            this.time = time; this.thresholds = thresholds; return null
+        }
         override fun shownOn(day: String): Boolean? = if (unreadable) null else day in shown
         override fun markShown(day: String, atMs: Long): String? { shown[day] = atMs; return null }
         override fun close() { closed++ }
@@ -84,7 +93,7 @@ class MorningSummaryTest {
         val view = MorningSummaryReader.view(now, madrid, { at, window ->
             asked = at to window
             series(from, now, now) { if (it == from + 100 * minute || it == from + 105 * minute) 65 else 120 }
-        }, basal(checkIn("2026-12-05", at(2026, 12, 5, 7, 30))))
+        }, basal(checkIn("2026-12-05", at(2026, 12, 5, 7, 30))), legacy)
         assertEquals(now to now - from, asked)
         val night = view.night as MorningNight.Summarized
         assertTrue(night.complete)
@@ -99,15 +108,15 @@ class MorningSummaryTest {
         val now = at(2026, 12, 5, 8)
         val view = MorningSummaryReader.view(now, madrid,
             { _, _ -> GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_log.corrupt") },
-            BasalLogRead.Failed("basal_log.read_failed"))
+            BasalLogRead.Failed("basal_log.read_failed"), legacy)
         assertEquals(MorningNight.Unread("2026-12-05", at(2026, 12, 5, 0), at(2026, 12, 5, 6), "dexcom_log.corrupt"),
             view.night)
         assertEquals(MorningWake.Unknown("basal_log.read_failed"), view.wake)
         assertNull(view.latest)
         val withoutDetail = MorningSummaryReader.view(now, madrid,
-            { _, _ -> GlucoseChartPresentation.Unavailable(NoReadingCause.RECEIVER_DISABLED, null) }, basal())
+            { _, _ -> GlucoseChartPresentation.Unavailable(NoReadingCause.RECEIVER_DISABLED, null) }, basal(), legacy)
         assertEquals(NoReadingCause.RECEIVER_DISABLED.code, (withoutDetail.night as MorningNight.Unread).cause)
-        val failing = MorningSummaryReader.view(now, madrid, { _, _ -> throw IllegalStateException() }, basal())
+        val failing = MorningSummaryReader.view(now, madrid, { _, _ -> throw IllegalStateException() }, basal(), legacy)
         assertEquals(MorningSummaryCodes.READINGS_READ_FAILED, (failing.night as MorningNight.Unread).cause)
         assertEquals(MorningWake.NotNoted, failing.wake)
     }
@@ -115,7 +124,7 @@ class MorningSummaryTest {
     @Test fun aNightWithFewReadingsSaysHowManyAndWhatIsMissing() {
         val now = at(2026, 12, 5, 8)
         val from = at(2026, 12, 5, 0)
-        val view = MorningSummaryReader.view(now, madrid, { _, _ -> series(from, from + 60 * minute, now) }, basal())
+        val view = MorningSummaryReader.view(now, madrid, { _, _ -> series(from, from + 60 * minute, now) }, basal(), legacy)
         val night = view.night as MorningNight.Summarized
         assertFalse(night.complete)
         assertEquals(13, night.readings)
@@ -129,8 +138,8 @@ class MorningSummaryTest {
 
     private fun fire(now: Long, store: MemoryStore, zone: ZoneId = madrid): Pair<Long?, List<MorningSummaryView>> {
         val shown = mutableListOf<MorningSummaryView>()
-        val next = MorningSummaryDelivery.fire(now, zone, store, {
-            MorningSummaryReader.view(now, zone, { _, _ -> series(at(2026, 12, 5, 0), now, now) }, basal())
+        val next = MorningSummaryDelivery.fire(now, zone, store, { thresholds ->
+            MorningSummaryReader.view(now, zone, { _, _ -> series(at(2026, 12, 5, 0), now, now) }, basal(), thresholds)
         }) { shown += it }
         return next to shown
     }
@@ -201,15 +210,16 @@ class MorningSummaryTest {
         val from = at(2026, 12, 5, 0)
         val view = MorningSummaryReader.view(now, madrid, { _, _ ->
             series(from, now - 10 * minute, now) { t -> if (t in from + 200 * minute..from + 215 * minute) 260 else 140 }
-        }, basal(checkIn("2026-12-05", at(2026, 12, 5, 7, 30), "131.5")))
+        }, basal(checkIn("2026-12-05", at(2026, 12, 5, 7, 30), "131.5")), legacy)
         val lines = MorningSummaryText.lines(view, madrid)
         // The abbreviation of the day depends on the locale data of the JDK («sáb» or «sáb.»).
         assertEquals("noche del sáb 05/12, de 00:00 a 06:00", lines[0].lowercase().replace(".", ""))
         assertEquals(listOf(
             "73 lecturas, sin huecos",
             "Rango: 140–260 mg/dL",
-            "Hipos: 0 · Hipers: 1",
+            "Hipos: 0 (2 lecturas seguidas por debajo de 70 mg/dL)",
             "Lecturas por debajo de 70: 0",
+            "Hipers: 1 (4 lecturas seguidas por encima de 250 mg/dL)",
             "Hiper persistente (> 250 mg/dL) a las 03:35",
             "Glucosa al levantarte: 131,5 mg/dL a las 07:30",
             "Última lectura: 140 mg/dL a las 07:50 (hace 10 min)",
@@ -218,11 +228,11 @@ class MorningSummaryTest {
 
     @Test fun aNightWithoutReadingsOrUnreadSaysSoInTheNotice() {
         val now = at(2026, 12, 5, 8)
-        val empty = MorningSummaryReader.view(now, madrid, { _, _ -> series(now, now - 1, now) }, basal())
+        val empty = MorningSummaryReader.view(now, madrid, { _, _ -> series(now, now - 1, now) }, basal(), legacy)
         assertEquals("Sin lecturas de Dexcom entre las 00:00 y las 06:00.", MorningSummaryText.notice(empty, madrid).first)
         assertTrue(MorningSummaryText.lines(empty, madrid).contains("Última lectura: ninguna desde las 00:00"))
         val unread = MorningSummaryReader.view(now, madrid,
-            { _, _ -> GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x") }, basal())
+            { _, _ -> GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x") }, basal(), legacy)
         assertEquals("No se pueden leer las lecturas de Dexcom (x): no hay resumen de la noche.",
             MorningSummaryText.notice(unread, madrid).first)
     }
@@ -233,7 +243,7 @@ class MorningSummaryTest {
         // Five separate hypos: two low readings, then four normal ones.
         val view = MorningSummaryReader.view(now, madrid, { _, _ ->
             series(from, now, now) { t -> if (((t - from) / (5 * minute)) % 6 < 2 && t < from + 150 * minute) 60 else 100 }
-        }, basal())
+        }, basal(), legacy)
         assertEquals(5, (view.night as MorningNight.Summarized).hypoEvents)
         val (short, long) = MorningSummaryText.notice(view, madrid)
         assertEquals("00:00–06:00 · 60–100 mg/dL · Hipos: 5 · Hipers: 0", short)
@@ -245,14 +255,75 @@ class MorningSummaryTest {
         assertFalse(long.contains(" U") || long.contains("bolo", ignoreCase = true) || long.contains("dosis", ignoreCase = true))
     }
 
-    @Test fun theFormHasNoDefaultAndAcceptsOnlyTimesFromTheEndOfTheNight() {
-        assertEquals(MorningSummaryChange.Time(null), MorningSummaryText.read("  "))
-        assertEquals(MorningSummaryChange.Time(BasalReminderTime(8 * 60)), MorningSummaryText.read("8:00"))
-        assertEquals(MorningSummaryChange.Time(BasalReminderTime(6 * 60)), MorningSummaryText.read("06:00"))
-        assertEquals(MorningSummaryChange.Invalid(MorningSummaryCodes.TIME_BEFORE_NIGHT_END), MorningSummaryText.read("05:59"))
-        assertEquals(MorningSummaryChange.Invalid(MorningSummaryText.TIME_INVALID), MorningSummaryText.read("8h"))
-        assertEquals("", MorningSummaryText.typed(MorningSummaryRead.Available(null)))
-        assertEquals("08:15", MorningSummaryText.typed(MorningSummaryRead.Available(BasalReminderTime(8 * 60 + 15))))
+    @Test fun withoutDeclaredThresholdsTheEventsAreNotComputedAndTheCauseIsSaid() {
+        val now = at(2026, 12, 5, 8)
+        val from = at(2026, 12, 5, 0)
+        val view = MorningSummaryReader.view(now, madrid, { _, _ ->
+            series(from, now - 10 * minute, now) { t -> if (t in from + 200 * minute..from + 215 * minute) 260 else 60 }
+        }, basal(), MorningThresholds.NONE)
+        val night = view.night as MorningNight.Summarized
+        assertTrue(night.events.isEmpty())
+        val lines = MorningSummaryText.lines(view, madrid)
+        assertEquals(listOf(
+            "73 lecturas, sin huecos",
+            "Rango: 60–260 mg/dL",
+            "Hipos: no se calculan, falta indicar su glucosa y sus lecturas seguidas en «Aviso del resumen»",
+            "Hipers: no se calculan, falta indicar su glucosa y sus lecturas seguidas en «Aviso del resumen»",
+            "Glucosa al levantarte: sin anotar en Basal",
+            "Última lectura: 60 mg/dL a las 07:50 (hace 10 min)",
+        ), lines.drop(1))
+        // No threshold appears that the user did not declare.
+        assertFalse(lines.any { it.contains("70") || it.contains("250") })
+        val (short, long) = MorningSummaryText.notice(view, madrid)
+        assertEquals("00:00–06:00 · 60–260 mg/dL · Hipos: sin umbral · Hipers: sin umbral", short)
+        assertTrue(long.lines().any { it.startsWith("Hipos: no se calculan") })
+        // Only the hyper pair declared: hypos still say why, hypers are counted with the declared values.
+        val onlyHyper = MorningSummaryReader.view(now, madrid, { _, _ ->
+            series(from, now - 10 * minute, now) { t -> if (t in from + 200 * minute..from + 215 * minute) 260 else 60 }
+        }, basal(), MorningThresholds(null, MorningEventRule(250, 4)))
+        val hyperLines = MorningSummaryText.lines(onlyHyper, madrid)
+        assertTrue(hyperLines.contains("Hipers: 1 (4 lecturas seguidas por encima de 250 mg/dL)"))
+        assertTrue(hyperLines.any { it.startsWith("Hipos: no se calculan") })
+        assertFalse(hyperLines.any { it.startsWith("Lecturas por debajo") })
+    }
+
+    @Test fun theNoticeIsBuiltWithTheStoredThresholds() {
+        val store = MemoryStore(BasalReminderTime(8 * 60))
+        assertNull((fire(at(2026, 12, 5, 9), store).second.single().night as MorningNight.Summarized).hypoEvents)
+        val declared = MemoryStore(BasalReminderTime(8 * 60), legacy)
+        assertEquals(0, (fire(at(2026, 12, 5, 9), declared).second.single().night as MorningNight.Summarized).hypoEvents)
+    }
+
+    @Test fun theFormHasNoDefaultsAndValidatesOnlyTheStructure() {
+        assertEquals(MorningSummaryChange.Settings(null, MorningThresholds.NONE), MorningSummaryText.read(MorningSummaryForm("  ")))
+        assertEquals(MorningSummaryChange.Settings(BasalReminderTime(8 * 60), legacy),
+            MorningSummaryText.read(MorningSummaryForm("8:00", "70", "2", "250", "4")))
+        assertEquals(MorningSummaryChange.Settings(null, MorningThresholds(MorningEventRule(1, 1), null)),
+            MorningSummaryText.read(MorningSummaryForm("", " 1 ", "1")))
+        // No «reasonable» range: any whole number above zero is accepted.
+        assertEquals(MorningSummaryChange.Settings(null, MorningThresholds(null, MorningEventRule(900, 300))),
+            MorningSummaryText.read(MorningSummaryForm(hyperMgDl = "900", hyperReadings = "300")))
+        assertEquals(MorningSummaryChange.Invalid(MorningSummaryText.PAIR_INCOMPLETE),
+            MorningSummaryText.read(MorningSummaryForm(hypoMgDl = "70")))
+        assertEquals(MorningSummaryChange.Invalid(MorningSummaryText.PAIR_INCOMPLETE),
+            MorningSummaryText.read(MorningSummaryForm(hyperReadings = "4")))
+        for (bad in listOf("0", "-3", "7.5", "70,5", "x")) {
+            assertEquals(bad, MorningSummaryChange.Invalid(MorningSummaryText.THRESHOLD_INVALID),
+                MorningSummaryText.read(MorningSummaryForm(hypoMgDl = bad, hypoReadings = "2")))
+        }
+        assertEquals(MorningSummaryForm(), MorningSummaryText.typed(MorningSummaryRead.Available(null)))
+        assertEquals(MorningSummaryForm(), MorningSummaryText.typed(null))
+        assertEquals(MorningSummaryForm("08:15", "70", "2"), MorningSummaryText.typed(
+            MorningSummaryRead.Available(BasalReminderTime(8 * 60 + 15), MorningThresholds(MorningEventRule(70, 2), null))))
+        assertTrue(MorningSummaryText.rejected(MorningSummaryText.PAIR_INCOMPLETE).contains(MorningSummaryText.PAIR_INCOMPLETE))
+    }
+
+    @Test fun theFormAcceptsOnlyTimesFromTheEndOfTheNight() {
+        assertEquals(MorningSummaryChange.Settings(BasalReminderTime(6 * 60), MorningThresholds.NONE),
+            MorningSummaryText.read(MorningSummaryForm("06:00")))
+        assertEquals(MorningSummaryChange.Invalid(MorningSummaryCodes.TIME_BEFORE_NIGHT_END),
+            MorningSummaryText.read(MorningSummaryForm("05:59")))
+        assertEquals(MorningSummaryChange.Invalid(MorningSummaryText.TIME_INVALID), MorningSummaryText.read(MorningSummaryForm("8h")))
         assertEquals("Sin aviso", MorningSummaryText.state(MorningSummaryRead.Available(null)))
         assertEquals("Aviso diario a las 08:15", MorningSummaryText.state(MorningSummaryRead.Available(BasalReminderTime(495))))
         assertEquals("Aviso no disponible (morning_summary.read_failed)",

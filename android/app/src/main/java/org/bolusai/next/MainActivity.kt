@@ -175,7 +175,10 @@ import org.bolusai.next.morning.MorningSummaryReader
 import org.bolusai.next.morning.MorningSummaryStore
 import org.bolusai.next.morning.SqliteMorningSummaryStore
 import org.bolusai.next.morning.UnavailableMorningSummaryStore
+import org.bolusai.next.morning.MorningSummaryRead
 import org.bolusai.next.ui.MorningSummaryChange
+import org.bolusai.next.ui.MorningSummaryForm
+import org.bolusai.basal.MorningThresholds
 import org.bolusai.next.ui.MorningSummaryModel
 import org.bolusai.next.ui.MorningSummaryScreen
 import org.bolusai.next.ui.MorningSummaryText
@@ -1089,16 +1092,19 @@ class MainActivity : ComponentActivity() {
         val view = morning.view?.takeIf { it.night.date == MorningNightWindow.lastEnded(now, zone).date }
             ?: MorningSummaryReader.view(now, zone,
                 morningReadingsReader ?: { at, window -> readDexcomScreen(applicationContext, at, windowMs = window).chart },
-                basal.log.read()).also { morning.view = it }
+                basal.log.read(),
+                (morning.state as? MorningSummaryRead.Available)?.thresholds ?: MorningThresholds.NONE)
+                .also { morning.view = it }
         MorningSummaryScreen(this, findViewById(R.id.screen_content), morning, view, zone, noticesAllowed(),
             save = {
-                when (val change = MorningSummaryText.read(morning.typed.orEmpty())) {
+                when (val change = MorningSummaryText.read(morning.typed ?: MorningSummaryForm())) {
                     is MorningSummaryChange.Invalid -> { morning.saved = false; morning.rejection = change.code }
-                    is MorningSummaryChange.Time -> {
-                        morning.rejection = morning.store.save(change.time)
+                    is MorningSummaryChange.Settings -> {
+                        morning.rejection = morning.store.save(change.time, change.thresholds)
                         morning.saved = morning.rejection == null
                         morning.load()
-                        if (morning.saved) morning.typed = null
+                        // The summary is built again with the rules just saved.
+                        if (morning.saved) { morning.typed = null; morning.view = null }
                         syncMorning()
                     }
                 }

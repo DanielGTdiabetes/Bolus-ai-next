@@ -12,8 +12,9 @@
   abiertas al final
 - Evidencia clínica requerida: ninguna nueva. Es un resumen de lectura: no
   propone dosis, no entra en el IOB, la predicción ni el bolo y no ofrece
-  ninguna acción de tratamiento. Los umbrales son literales de Legacy con su
-  procedencia, como regla candidata (`candidate_rule_not_treatment_authority`)
+  ninguna acción de tratamiento. Los umbrales de los eventos los declara el
+  usuario, sin valores por defecto; la regla es candidata
+  (`candidate_rule_not_treatment_authority`)
 - Sigue el patrón de: ADR 0049 y 0054 (noches de 00:00 a 06:00 del registro
   Dexcom local, glucosa al levantarse), ADR 0051 (aviso local a la hora
   declarada, sin hora por defecto), ADR 0053 (aviso como notificación local),
@@ -54,10 +55,10 @@ con el push deshabilitado). Fuentes en `docs/LEGACY_SOURCE_MAP.md` §25.
 
 1. **Lógica común en `shared/basal-log`** (`MorningSummary.kt`), pura y sin
    reloj ni zona: `MorningSummaries.summarize` y `MorningSummarySchedule`.
-   `MorningSummaryRules` recoge los literales con su procedencia, `RULE_VERSION`
-   y el estado candidato. Vive en `basal-log` porque reutiliza la noche del
-   ADR 0049 (`EvaluateBasalChange.night`, `NIGHT_FROM_HOUR`/`NIGHT_TO_HOUR`) y
-   `verify.ps1` prohíbe que otro módulo compartido lea el registro de basal.
+   `MorningSummaryRules` recoge `RULE_VERSION` y el estado candidato; no hay
+   umbrales clínicos en el código. Vive en `basal-log` porque reutiliza la
+   noche del ADR 0049 (`NIGHT_FROM_HOUR`/`NIGHT_TO_HOUR`) y `verify.ps1` prohíbe
+   que otro módulo compartido lea el registro de basal.
    iOS puede usarla igual; Android solo calcula los instantes con la zona del
    móvil, programa y muestra.
 2. **Diferencias deliberadas con Legacy:**
@@ -82,8 +83,22 @@ con el push deshabilitado). Fuentes en `docs/LEGACY_SOURCE_MAP.md` §25.
       (rango, hipos e hipers, hasta 3 eventos y «… y N más.») y la pantalla, la
       completa.
    7. *Sin el defecto:* el recuento y el aviso funcionan; se programa a diario.
+   8. *Umbrales declarados:* 70 mg/dL con 2 lecturas y 250 mg/dL con 4 lecturas
+      son literales observados de Legacy (§25 del mapa de fuentes), no valores
+      aprobados. Next no los usa por defecto: en el formulario del resumen el
+      usuario declara la glucosa y las lecturas seguidas de la hipo y de la
+      hiper («tocar, cambiar, Guardar»), sin valores sugeridos. La validación
+      es solo estructural (enteros mayores que cero, y cada par completo o en
+      blanco); no se presuponen rangos. Sin el par de un tipo, ese evento no se
+      calcula y el resumen lo dice en una línea («Hipos: no se calculan, falta
+      indicar…»); lecturas, cobertura, mínima, máxima, última lectura y glucosa
+      al levantarse salen igual. La cuenta de «lecturas por debajo de» usa la
+      glucosa de hipo declarada y no aparece sin ella. Una prueba del módulo
+      demuestra que, declarando esos literales, se obtiene lo que dice el código
+      de Legacy.
 3. **Aviso.** La hora la declara el usuario en «Resumen de la noche» (campo
-   `hh:mm` y un «Guardar»); en blanco no hay aviso y no hay hora sugerida. Se
+   `hh:mm`, junto a los dos pares de umbrales, y un único «Guardar»); en blanco
+   no hay aviso y no hay hora sugerida. Se
    rechaza una hora anterior a las 06:00 (la noche aún no ha terminado). Una
    alarma inexacta `setAndAllowWhileIdle`, sin permisos nuevos; el receptor
    `MorningSummaryReceiver` no está exportado y no tiene filtros. El aviso sale
@@ -96,7 +111,9 @@ con el push deshabilitado). Fuentes en `docs/LEGACY_SOURCE_MAP.md` §25.
    Compañero: la última noche terminada con sus líneas, las reglas usadas, y el
    formulario del aviso. Sin avisos de política ni botones bloqueados.
 5. **Almacenamiento.** `morning-summary.db` v1: la hora (con `CHECK` desde las
-   06:00) y los días ya mostrados. No es historial clínico; un esquema ajeno o
+   06:00), los dos pares de umbrales (`CHECK` de enteros mayores que cero y de
+   par completo o vacío) y los días ya mostrados. Como no se había publicado,
+   el esquema final sigue siendo v1. No es historial clínico; un esquema ajeno o
    posterior se informa y no se toca. `MorningSummaryGuard` se activa en
    `ProfileIsolationTestRunner`: ninguna prueba abre el archivo real, pone la
    alarma ni muestra el aviso.
@@ -122,34 +139,31 @@ como decisión pendiente del cliente iOS.
 
 ## Pruebas
 
-- **Módulo** (`shared/basal-log`, `MorningSummaryTest`, 17): literales, hipo e
-  hiper con sus límites (70 y 250 no cuentan), rachas, huecos que cortan la
-  racha, extremos incluidos, orden y ceros, sin lecturas, sin leer, noche sin
-  terminar, noches de 5 y 7 horas y la programación diaria (también tras
-  reinicio).
-- **JVM** (`android/app`, `morning/MorningSummaryTest`, 15): última noche
+- **Módulo** (`shared/basal-log`, `MorningSummaryTest`, 21): con los literales
+  de Legacy declarados, hipo e hiper con sus límites (70 y 250 no cuentan) y
+  rachas como en su código; sin umbrales, ningún evento y el resto igual; solo
+  el tipo declarado; otros valores tal cual; validación solo estructural;
+  huecos que cortan la racha, extremos incluidos, orden y ceros, sin lecturas,
+  sin leer, noche sin terminar, noches de 5 y 7 horas y la programación diaria
+  (también tras reinicio).
+- **JVM** (`android/app`, `morning/MorningSummaryTest`, 18): última noche
   terminada, cambio de hora y de zona, resumen desde la gráfica presentada,
-  causa real sin lecturas, noche incompleta, un aviso al día, reinicio del
-  móvil, día ilegible sin aviso, textos de pantalla y de aviso, tope de 3
-  eventos, sin palabras de tratamiento, formulario sin valor por defecto.
+  causa real sin lecturas, noche incompleta, un aviso al día con los umbrales
+  guardados, reinicio del móvil, día ilegible sin aviso, textos de pantalla y
+  de aviso, causa de los eventos sin declarar sin ningún umbral a la vista,
+  tope de 3 eventos, sin palabras de tratamiento, formulario sin valores por
+  defecto (par incompleto, no enteros, cero y negativos rechazados).
   `AppNavigationTest` comprueba la pestaña.
 - **Dispositivo** (escritas, sin ejecutar): `SqliteMorningSummaryStoreDeviceTest`
   y `MorningSummaryDeviceTest`; ajustes en `NavigationDeviceTest`,
   `DexcomG7ReceiverDeviceTest` y `AndroidDexcomSenderEvidenceTest` por el
   receptor nuevo.
 
-## Decisiones pendientes del propietario
+## Decisiones resueltas en la revisión del 2026-12-05
 
-1. **Ventana de la noche:** (A) 00:00–06:00, como Basal (implementado); (B) las
-   8 horas anteriores a la hora del aviso, como Legacy.
-2. **Umbrales de eventos:** (A) los literales de Legacy 70 / 2 lecturas y 250 /
-   4 lecturas como regla candidata (implementado); (B) que los declare el
-   usuario en el formulario, sin valor por defecto; (C) quitar los eventos y
-   dejar solo rango y lecturas por debajo de 70.
-3. **Reinicio del móvil:** (A) como el recordatorio de basal, la alarma se
-   recupera al abrir Next (implementado, sin permisos nuevos); (B) añadir
-   `RECEIVE_BOOT_COMPLETED` y un receptor de arranque, lo que cambia la lista
-   cerrada de permisos de `verify.ps1`.
-4. **Huecos y rachas:** (A) un hueco de más de 7 min corta la racha
-   (implementado); (B) contar seguidas las lecturas de la lista sin mirar el
-   tiempo, como Legacy.
+- Ventana de 00:00 a 06:00, como Basal: se mantiene.
+- Reinicio del móvil: la alarma se recupera al abrir Next, sin permiso de
+  arranque.
+- Un hueco de más de 7 min corta la racha: se mantiene.
+- Umbrales de eventos: los declara el usuario, sin valores por defecto (opción
+  B); los literales de Legacy quedan solo como evidencia.

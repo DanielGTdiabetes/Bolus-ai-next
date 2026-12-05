@@ -17,11 +17,13 @@ import org.bolusai.basal.BasalChangeRules
 import org.bolusai.basal.BasalEvent
 import org.bolusai.basal.BasalLogRead
 import org.bolusai.basal.BasalReminderTime
+import org.bolusai.basal.MorningEventRule
 import org.bolusai.basal.MorningNight
 import org.bolusai.basal.MorningReading
 import org.bolusai.basal.MorningSummaries
 import org.bolusai.basal.MorningSummarySchedule
 import org.bolusai.basal.MorningSummaryStep
+import org.bolusai.basal.MorningThresholds
 import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.PresentGlucoseChart
@@ -37,21 +39,26 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.Executors
 
-/** What the store of the morning summary answers: the declared time (null = no notice) or why it cannot be read. */
+/**
+ * What the store of the morning summary answers: the declared time (null = no notice) and the declared rules of the
+ * events (none by default), or why they cannot be read.
+ */
 internal sealed interface MorningSummaryRead {
-    data class Available(val time: BasalReminderTime?) : MorningSummaryRead
+    data class Available(val time: BasalReminderTime?, val thresholds: MorningThresholds = MorningThresholds.NONE) :
+        MorningSummaryRead
     data class Failed(val code: String) : MorningSummaryRead
 }
 
 /**
- * The setting and the days shown of the morning summary (ADR 0061). Not clinical: an hour of the day and the days whose
- * notice was already shown. Only the current setting is kept, as every setting (ADR 0034).
+ * The settings and the days shown of the morning summary (ADR 0061): an hour of the day, the rules of the events the
+ * user declared and the days whose notice was already shown. Only the current settings are kept, as every setting
+ * (ADR 0034).
  */
 internal interface MorningSummaryStore : Closeable {
     fun read(): MorningSummaryRead
 
-    /** Stores [time], or no notice at all; returns null when stored, else a stable code. */
-    fun save(time: BasalReminderTime?): String?
+    /** Stores [time] (null: no notice) and [thresholds]; returns null when stored, else a stable code. */
+    fun save(time: BasalReminderTime?, thresholds: MorningThresholds): String?
 
     /** Whether the notice of [day] was shown; null when it cannot be read. */
     fun shownOn(day: String): Boolean?
@@ -92,7 +99,8 @@ internal object MorningSummaryGuard {
 /** Store used when no synthetic one was injected during instrumentation: unknown, never «no notice». */
 internal object UnavailableMorningSummaryStore : MorningSummaryStore {
     override fun read(): MorningSummaryRead = MorningSummaryRead.Failed(MorningSummaryCodes.UNAVAILABLE_IN_INSTRUMENTATION)
-    override fun save(time: BasalReminderTime?) = MorningSummaryCodes.UNAVAILABLE_IN_INSTRUMENTATION
+    override fun save(time: BasalReminderTime?, thresholds: MorningThresholds) =
+        MorningSummaryCodes.UNAVAILABLE_IN_INSTRUMENTATION
     override fun shownOn(day: String): Boolean? = null
     override fun markShown(day: String, atMs: Long) = MorningSummaryCodes.UNAVAILABLE_IN_INSTRUMENTATION
     override fun close() = Unit
@@ -104,7 +112,14 @@ internal object MorningSummarySchema {
     val V1: List<String> = listOf(
         "CREATE TABLE summary_settings (id INTEGER PRIMARY KEY CHECK (id = 1), " +
             "minute_of_day INTEGER CHECK (minute_of_day IS NULL OR minute_of_day BETWEEN " +
-            "${MorningSummarySchedule.EARLIEST_MINUTE_OF_DAY} AND 1439))",
+            "${MorningSummarySchedule.EARLIEST_MINUTE_OF_DAY} AND 1439), " +
+            // ADR 0061: the rules of the events, declared by the user in pairs; only whole numbers above zero.
+            "hypo_mg_dl INTEGER CHECK (hypo_mg_dl IS NULL OR hypo_mg_dl > 0), " +
+            "hypo_readings INTEGER CHECK (hypo_readings IS NULL OR hypo_readings > 0), " +
+            "hyper_mg_dl INTEGER CHECK (hyper_mg_dl IS NULL OR hyper_mg_dl > 0), " +
+            "hyper_readings INTEGER CHECK (hyper_readings IS NULL OR hyper_readings > 0), " +
+            "CHECK ((hypo_mg_dl IS NULL) = (hypo_readings IS NULL)), " +
+            "CHECK ((hyper_mg_dl IS NULL) = (hyper_readings IS NULL)))",
         "CREATE TABLE summary_days (day TEXT PRIMARY KEY CHECK (length(day) = 10), shown_at_ms INTEGER NOT NULL)",
     )
 
@@ -153,8 +168,15 @@ internal class SqliteMorningSummaryStore(context: Context, name: String? = DATAB
     }
 
     override fun read(): MorningSummaryRead = try {
-        helper.readableDatabase.rawQuery("SELECT minute_of_day FROM summary_settings WHERE id = 1", null).use {
-            MorningSummaryRead.Available(if (it.moveToFirst() && !it.isNull(0)) BasalReminderTime(it.getInt(0)) else null)
+        helper.readableDatabase.rawQuery("SELECT minute_of_day, hypo_mg_dl, hypo_readings, hyper_mg_dl, hyper_readings " +
+            "FROM summary_settings WHERE id = 1", null).use {
+            if (!it.moveToFirst()) MorningSummaryRead.Available(null)
+            else {
+                fun rule(mgDl: Int, readings: Int) =
+                    if (it.isNull(mgDl) || it.isNull(readings)) null else MorningEventRule(it.getInt(mgDl), it.getInt(readings))
+                MorningSummaryRead.Available(if (it.isNull(0)) null else BasalReminderTime(it.getInt(0)),
+                    MorningThresholds(rule(1, 2), rule(3, 4)))
+            }
         }
     } catch (_: UnsupportedSchema) {
         MorningSummaryRead.Failed(MorningSummaryCodes.UNSUPPORTED_SCHEMA)
@@ -162,12 +184,18 @@ internal class SqliteMorningSummaryStore(context: Context, name: String? = DATAB
         MorningSummaryRead.Failed(MorningSummaryCodes.READ_FAILED)
     }
 
-    override fun save(time: BasalReminderTime?): String? {
+    override fun save(time: BasalReminderTime?, thresholds: MorningThresholds): String? {
         if (time != null && !MorningSummarySchedule.accepts(time)) return MorningSummaryCodes.TIME_BEFORE_NIGHT_END
         return write {
             insertWithOnConflict("summary_settings", null, ContentValues().apply {
                 put("id", 1)
                 if (time == null) putNull("minute_of_day") else put("minute_of_day", time.minuteOfDay)
+                fun put(prefix: String, rule: MorningEventRule?) {
+                    if (rule == null) { putNull("${prefix}_mg_dl"); putNull("${prefix}_readings") }
+                    else { put("${prefix}_mg_dl", rule.mgDl); put("${prefix}_readings", rule.readings) }
+                }
+                put("hypo", thresholds.hypo)
+                put("hyper", thresholds.hyper)
             }, SQLiteDatabase.CONFLICT_REPLACE)
         }
     }
@@ -239,8 +267,8 @@ internal data class MorningSummaryView(
  * that ends at its first argument and spans its second.
  */
 internal object MorningSummaryReader {
-    fun view(nowEpochMs: Long, zone: ZoneId, readings: (Long, Long) -> GlucoseChartPresentation, basal: BasalLogRead?):
-        MorningSummaryView {
+    fun view(nowEpochMs: Long, zone: ZoneId, readings: (Long, Long) -> GlucoseChartPresentation, basal: BasalLogRead?,
+             thresholds: MorningThresholds): MorningSummaryView {
         val window = MorningNightWindow.lastEnded(nowEpochMs, zone)
         val chart = try {
             readings(nowEpochMs, nowEpochMs - window.fromEpochMs)
@@ -254,7 +282,8 @@ internal object MorningSummaryReader {
             is GlucoseChartPresentation.Series -> null
         }
         val night = MorningSummaries.summarize(window.date, window.fromEpochMs, window.toEpochMs, nowEpochMs,
-            points?.map { MorningReading(it.measuredAtEpochMs, it.valueMgDl) }, cause, PresentGlucoseChart.GAP_THRESHOLD_MS)
+            points?.map { MorningReading(it.measuredAtEpochMs, it.valueMgDl) }, cause, PresentGlucoseChart.GAP_THRESHOLD_MS,
+            thresholds)
         val wake = when (basal) {
             null -> MorningWake.Unknown("basal_log.read_pending")
             is BasalLogRead.Failed -> MorningWake.Unknown(basal.code)
@@ -268,23 +297,28 @@ internal object MorningSummaryReader {
 /** When the notice is due and what the alarm does, without Android: testable on the JVM. */
 internal object MorningSummaryDelivery {
     /** The step at [now], from what is stored; null without a time or when the setting cannot be read. */
-    fun step(now: Long, zone: ZoneId, store: MorningSummaryStore): Pair<ReminderWindow, MorningSummaryStep>? {
-        val time = (store.read() as? MorningSummaryRead.Available)?.time ?: return null
+    fun step(now: Long, zone: ZoneId, store: MorningSummaryStore): Pair<ReminderWindow, MorningSummaryStep>? =
+        step(now, zone, store, store.read() as? MorningSummaryRead.Available)
+
+    private fun step(now: Long, zone: ZoneId, store: MorningSummaryStore, read: MorningSummaryRead.Available?):
+        Pair<ReminderWindow, MorningSummaryStep>? {
+        val time = read?.time ?: return null
         if (!MorningSummarySchedule.accepts(time)) return null
         val window = ReminderWindow.of(now, zone, time)
         return window to MorningSummarySchedule.step(now, window.dueMs, window.dueTomorrowMs, store.shownOn(window.day))
     }
 
     /**
-     * The alarm at [now]: when the notice is due it is built and handed to [show], and the day is marked shown whether
-     * or not the phone lets it be seen, so it is never repeated that day. Returns the instant of the next alarm, or
-     * null when there is no notice to schedule.
+     * The alarm at [now]: when the notice is due it is built with the declared rules and handed to [show], and the day
+     * is marked shown whether or not the phone lets it be seen, so it is never repeated that day. Returns the instant
+     * of the next alarm, or null when there is no notice to schedule.
      */
-    fun fire(now: Long, zone: ZoneId, store: MorningSummaryStore, view: () -> MorningSummaryView,
+    fun fire(now: Long, zone: ZoneId, store: MorningSummaryStore, view: (MorningThresholds) -> MorningSummaryView,
              show: (MorningSummaryView) -> Unit): Long? {
-        val (window, step) = step(now, zone, store) ?: return null
+        val read = store.read() as? MorningSummaryRead.Available
+        val (window, step) = step(now, zone, store, read) ?: return null
         if (step.notifyNow) {
-            show(view())
+            show(view(read!!.thresholds))
             store.markShown(window.day, now)
         }
         return step.nextAlarmMs
@@ -357,9 +391,9 @@ internal object MorningSummaryNotices {
                 val now = System.currentTimeMillis()
                 val zone = ZoneId.systemDefault()
                 MainActivity.morningStore(app).use { store ->
-                    val next = MorningSummaryDelivery.fire(now, zone, store, {
+                    val next = MorningSummaryDelivery.fire(now, zone, store, { thresholds ->
                         MorningSummaryReader.view(now, zone, { at, window -> readDexcomScreen(app, at, windowMs = window).chart },
-                            MainActivity.basalLog(app).use { it.read() })
+                            MainActivity.basalLog(app).use { it.read() }, thresholds)
                     }) { notify(app, it, zone) }
                     // The next alarm comes from this step, so a day that could not be marked is not shown again at once.
                     if (next == null) sync(app, now, store) else set(app, next)

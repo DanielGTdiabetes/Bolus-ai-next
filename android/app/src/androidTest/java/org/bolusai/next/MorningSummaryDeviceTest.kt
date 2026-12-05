@@ -9,6 +9,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.bolusai.basal.BasalReminderTime
+import org.bolusai.basal.MorningEventRule
+import org.bolusai.basal.MorningThresholds
 import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.LatestReadingPresentation
@@ -21,6 +23,7 @@ import org.bolusai.next.morning.MorningSummaryNotices
 import org.bolusai.next.morning.MorningSummaryRead
 import org.bolusai.next.morning.SqliteMorningSummaryStore
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.ui.MorningSummaryText
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -113,12 +116,17 @@ class MorningSummaryDeviceTest {
             scenario.onActivity { activity ->
                 val lines = lines(activity)
                 assertTrue(lines.toString(), lines.contains("73 lecturas, sin huecos"))
-                assertTrue(lines.toString(), lines.contains("Hipos: 1 · Hipers: 0"))
-                assertTrue(lines.toString(), lines.any { it.startsWith("Hipo detectada (64 mg/dL) a las ") })
+                // No threshold is assumed: without the declared pairs no event is computed, and the cause is said.
+                assertTrue(lines.toString(), lines.any { it.startsWith("Hipos: no se calculan") })
+                assertTrue(lines.toString(), lines.any { it.startsWith("Hipers: no se calculan") })
+                assertTrue(lines.toString(), lines.none { it.startsWith("Hipo detectada") })
                 // Without a synthetic basal log entry the waking glucose is not noted; never invented.
                 assertTrue(lines.toString(), lines.contains("Glucosa al levantarte: sin anotar en Basal"))
-                // No time is suggested and there is no notice until one is saved.
-                assertEquals("", (view(activity, "morning:time") as EditText).text.toString())
+                // No time or threshold is suggested and there is no notice until one is saved.
+                for (tag in listOf("morning:time", "morning:hypo_mg_dl", "morning:hypo_readings", "morning:hyper_mg_dl",
+                        "morning:hyper_readings")) {
+                    assertEquals(tag, "", (view(activity, tag) as EditText).text.toString())
+                }
                 assertEquals("Sin aviso", text(activity, "morning:state"))
                 // The screen offers no action of treatment.
                 assertEquals(null, view(activity, "link:/bolus"))
@@ -131,15 +139,28 @@ class MorningSummaryDeviceTest {
                 assertTrue(text(it, "morning:rejected").orEmpty().contains(MorningSummaryCodes.TIME_BEFORE_NIGHT_END))
             }
             type(scenario, "morning:time", "8:15")
+            type(scenario, "morning:hypo_mg_dl", "70")
+            click(scenario, "morning:save")
+            await(scenario, "pair rejected") { text(it, "morning:rejected").orEmpty().contains(MorningSummaryText.PAIR_INCOMPLETE) }
+            assertEquals(MorningSummaryRead.Available(null), requireNotNull(store).read())
+            // Synthetic declared values; the test types them as the user would.
+            type(scenario, "morning:hypo_readings", "2")
             click(scenario, "morning:save")
             await(scenario, "saved") { view(it, "morning:saved") != null }
-            assertEquals(MorningSummaryRead.Available(BasalReminderTime(8 * 60 + 15)), requireNotNull(store).read())
-            scenario.onActivity { assertEquals("Aviso diario a las 08:15", text(it, "morning:state")) }
-            // Blank and «Guardar» turns the notice off.
+            val declared = MorningThresholds(MorningEventRule(70, 2), null)
+            assertEquals(MorningSummaryRead.Available(BasalReminderTime(8 * 60 + 15), declared), requireNotNull(store).read())
+            scenario.onActivity { activity ->
+                assertEquals("Aviso diario a las 08:15", text(activity, "morning:state"))
+                val lines = lines(activity)
+                assertTrue(lines.toString(), lines.contains("Hipos: 1 (2 lecturas seguidas por debajo de 70 mg/dL)"))
+                assertTrue(lines.toString(), lines.any { it.startsWith("Hipo detectada (64 mg/dL) a las ") })
+                assertTrue(lines.toString(), lines.any { it.startsWith("Hipers: no se calculan") })
+            }
+            // Blank and «Guardar» turns the notice off; the declared rule stays.
             type(scenario, "morning:time", "")
             click(scenario, "morning:save")
             await(scenario, "off") { text(it, "morning:state") == "Sin aviso" }
-            assertEquals(MorningSummaryRead.Available(null), requireNotNull(store).read())
+            assertEquals(MorningSummaryRead.Available(null, declared), requireNotNull(store).read())
         }
     }
 

@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -25,16 +26,19 @@ class MorningSummaryTest {
 
     private fun flat(value: Int) = every5(List(73) { value })
 
-    private fun summarize(readings: List<MorningReading>?, now: Long = after, cause: String? = null) =
-        MorningSummaries.summarize("2026-12-05", from, to, now, readings, cause, gap)
+    /**
+     * The literals observed in Legacy (`conf_hypo_mgdl = 70`, `min_readings_low = 2`, `conf_hyper_mgdl = 250`,
+     * `max(1, int(conf_hyper_min / 5))` with `conf_hyper_min = 20`, that is 4), declared as a user would. They are not
+     * a default of Next: these tests show that declaring them gives what Legacy's code says.
+     */
+    private val legacy = MorningThresholds(MorningEventRule(70, 2), MorningEventRule(250, 4))
+
+    private fun summarize(readings: List<MorningReading>?, now: Long = after, cause: String? = null,
+                          thresholds: MorningThresholds = legacy) =
+        MorningSummaries.summarize("2026-12-05", from, to, now, readings, cause, gap, thresholds)
 
     @Test
-    fun literalsAreLegacys() {
-        assertEquals(70, MorningSummaryRules.HYPO_BELOW_MG_DL)
-        assertEquals(2, MorningSummaryRules.HYPO_READINGS)
-        assertEquals(250, MorningSummaryRules.HYPER_ABOVE_MG_DL)
-        // max(1, int(20 / 5))
-        assertEquals(4, MorningSummaryRules.HYPER_READINGS)
+    fun rulesAreCandidatesWithoutDefaultThresholds() {
         assertEquals(3, MorningSummaryRules.EVENTS_SHOWN)
         assertEquals("candidate_rule_not_treatment_authority", MorningSummaryRules.STATUS)
         assertEquals(BasalStatusRules.LEGACY_SHA, MorningSummaryRules.LEGACY_SHA)
@@ -48,7 +52,7 @@ class MorningSummaryTest {
         assertTrue(night.complete)
         assertEquals(100, night.minMgDl)
         assertEquals(104, night.maxMgDl)
-        assertEquals(0, night.night.readingsBelow)
+        assertEquals(0, night.readingsBelowHypo)
         assertEquals(emptyList(), night.events)
         assertEquals(0L, night.missingMs)
     }
@@ -61,7 +65,7 @@ class MorningSummaryTest {
         val night = assertIs<MorningNight.Summarized>(summarize(every5(values)))
         assertEquals(listOf(MorningEvent(MorningEventKind.HYPO, 155 * minute, 64)), night.events)
         assertEquals(1, night.hypoEvents)
-        assertEquals(4, night.night.readingsBelow)
+        assertEquals(4, night.readingsBelowHypo)
         assertEquals(62, night.minMgDl)
     }
 
@@ -120,7 +124,7 @@ class MorningSummaryTest {
         assertEquals(emptyList(), night.events)
         assertEquals(listOf(MorningGap(60 * minute, 90 * minute)), night.gaps)
         // Without the gap the same two readings are one event, as in Legacy.
-        assertEquals(1, MorningSummaries.events(readings, 60 * minute).size)
+        assertEquals(1, MorningSummaries.events(readings, 60 * minute, legacy).size)
     }
 
     @Test
@@ -163,11 +167,66 @@ class MorningSummaryTest {
     @Test
     fun aShorterOrLongerNightOfAChangeOfTimeIsReadAsGiven() {
         // A night of 5 hours (summer time starts) with a reading every 5 minutes is complete; the caller gives the edges.
-        val short = MorningSummaries.summarize("2027-03-28", from, 300 * minute, after, every5(List(61) { 110 }), null, gap)
+        val short = MorningSummaries.summarize("2027-03-28", from, 300 * minute, after, every5(List(61) { 110 }), null, gap, legacy)
         assertTrue(assertIs<MorningNight.Summarized>(short).complete)
         // A night of 7 hours (summer time ends) with readings for only 6 of them misses the last hour.
-        val long = MorningSummaries.summarize("2026-10-25", from, 420 * minute, after, flat(110), null, gap)
+        val long = MorningSummaries.summarize("2026-10-25", from, 420 * minute, after, flat(110), null, gap, legacy)
         assertEquals(listOf(MorningGap(360 * minute, 420 * minute)), assertIs<MorningNight.Summarized>(long).gaps)
+    }
+
+    @Test
+    fun withoutDeclaredThresholdsNoEventIsComputedAndTheRestIsTheSame() {
+        val values = MutableList(73) { 110 }
+        values[30] = 60; values[31] = 61
+        for (i in 40..45) values[i] = 300
+        val night = assertIs<MorningNight.Summarized>(summarize(every5(values), thresholds = MorningThresholds.NONE))
+        assertEquals(emptyList(), night.events)
+        assertNull(night.hypoEvents)
+        assertNull(night.hyperEvents)
+        assertNull(night.readingsBelowHypo)
+        assertEquals(73, night.readings)
+        assertEquals(60, night.minMgDl)
+        assertEquals(300, night.maxMgDl)
+        assertTrue(night.complete)
+    }
+
+    @Test
+    fun onlyTheDeclaredKindIsComputed() {
+        val values = MutableList(73) { 110 }
+        values[30] = 60; values[31] = 61
+        for (i in 40..45) values[i] = 300
+        val onlyHypo = assertIs<MorningNight.Summarized>(
+            summarize(every5(values), thresholds = MorningThresholds(MorningEventRule(70, 2), null)))
+        assertEquals(listOf(MorningEventKind.HYPO), onlyHypo.events.map { it.kind })
+        assertEquals(1, onlyHypo.hypoEvents)
+        assertNull(onlyHypo.hyperEvents)
+        val onlyHyper = assertIs<MorningNight.Summarized>(
+            summarize(every5(values), thresholds = MorningThresholds(null, MorningEventRule(250, 4))))
+        assertEquals(listOf(MorningEventKind.HYPER), onlyHyper.events.map { it.kind })
+        assertNull(onlyHyper.hypoEvents)
+        assertNull(onlyHyper.readingsBelowHypo)
+    }
+
+    @Test
+    fun otherDeclaredValuesAreUsedAsGiven() {
+        val values = MutableList(73) { 110 }
+        values[10] = 79; values[11] = 78; values[12] = 77 // three below 80
+        for (i in 40..41) values[i] = 190 // two above 180
+        val night = assertIs<MorningNight.Summarized>(summarize(every5(values),
+            thresholds = MorningThresholds(MorningEventRule(80, 3), MorningEventRule(180, 2))))
+        assertEquals(listOf(MorningEvent(MorningEventKind.HYPO, 60 * minute, 77),
+            MorningEvent(MorningEventKind.HYPER, 205 * minute, 190)), night.events)
+        assertEquals(3, night.readingsBelowHypo)
+    }
+
+    @Test
+    fun aRuleIsOnlyStructurallyValidated() {
+        assertNull(MorningEventRule.of(0, 2))
+        assertNull(MorningEventRule.of(70, 0))
+        assertNull(MorningEventRule.of(-1, 2))
+        assertEquals(MorningEventRule(1, 1), MorningEventRule.of(1, 1))
+        assertEquals(MorningEventRule(1000, 500), MorningEventRule.of(1000, 500))
+        assertFailsWith<IllegalArgumentException> { MorningEventRule(70, 0) }
     }
 
     @Test
