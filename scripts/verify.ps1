@@ -365,7 +365,9 @@ try {
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\cob\CandidateCob.kt"; Rules = "CandidateCobRules" },
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\alerts\CandidateGlucoseAlerts.kt"; Rules = "CandidateGlucoseAlertRules" },
             # ADR 0057: the band and the bench are informative and enter no dose.
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\GlucoseOutcomes.kt"; Rules = "GlucoseOutcomeRules" })) {
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\GlucoseOutcomes.kt"; Rules = "GlucoseOutcomeRules" },
+            # ADR 0064: what a meal already has covered is a candidate rule too.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
         if (-not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public val usableForTreatment: Boolean get() = false') -or
                 -not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public const val VALIDATION: String = "pending"') -or
