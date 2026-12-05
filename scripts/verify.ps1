@@ -398,7 +398,11 @@ try {
             # ADR 0063: the formula candidates are measured, never drawn, and enter no dose.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\FormulaCandidates.kt"; Rules = "FormulaCandidateRules" },
             # ADR 0064: what a meal already has covered is a candidate rule too.
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" })) {
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" },
+            # ADR 0071: local Autosens, dynamic ISF by TDD and their hybrid combination are candidate rules.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\LocalAutosens.kt"; Rules = "LocalAutosensRules" },
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\DynamicIsf.kt"; Rules = "DynamicIsfRules" },
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\HybridAutosens.kt"; Rules = "HybridAutosensRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
         if (-not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public val usableForTreatment: Boolean get() = false') -or
                 -not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public const val VALIDATION: String = "pending"') -or

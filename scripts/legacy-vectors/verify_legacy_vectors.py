@@ -108,6 +108,36 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/prebolus/CandidatePreBolusWait.kt",
     ),
     (
+        "capture_activity_curve_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/autosens/ActivityCurveLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/autosens/LocalAutosens.kt",
+    ),
+    (
+        "capture_autosens_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/autosens/LocalAutosensLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/autosens/LocalAutosens.kt",
+    ),
+    (
+        "capture_dynamic_isf_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/autosens/DynamicIsfLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/autosens/DynamicIsf.kt",
+    ),
+    (
+        "capture_hybrid_autosens_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/autosens/HybridAutosensLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/autosens/HybridAutosens.kt",
+    ),
+    (
+        "capture_autosens_advisor_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/autosens/AutosensAdvisorLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/autosens/AutosensAdvisor.kt",
+    ),
+    (
+        "capture_autosens_bolus_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/candidate/CandidateAutosensLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/CandidateEngine.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,
