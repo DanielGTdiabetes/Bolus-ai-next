@@ -23,6 +23,44 @@ internal object InsulinCurves {
         }
 
     /**
+     * Activity (fraction of one unit acting per minute) `t` minutes after delivery: Legacy
+     * `InsulinCurves.get_activity` at `e48c4ab896751091f323379b17c6211aff793487` (ADR 0071), the same file as
+     * [remaining]. Legacy's `get_activity` has no `linear` branch either, but its final `else` is the bilinear curve
+     * (with the peak), not the linear one of `get_iob`: [InsulinCurve.LINEAR] therefore needs a peak here. The
+     * Walsh fallback to the bilinear curve for a peak at or after half the duration is ported as observed; the rules
+     * that use this function block such an action before reaching it.
+     */
+    fun activity(curve: InsulinCurve, tMinutes: Double, durationMinutes: Double, peakMinutes: Double): Double =
+        when (curve) {
+            InsulinCurve.WALSH -> exponentialActivity(tMinutes, peakMinutes, durationMinutes)
+            InsulinCurve.BILINEAR -> bilinearActivity(tMinutes, peakMinutes, durationMinutes)
+            InsulinCurve.FIASP -> FIASP.activity(tMinutes, durationMinutes)
+            InsulinCurve.NOVORAPID -> NOVORAPID.activity(tMinutes, durationMinutes)
+            // Legacy `get_activity`: `else: return InsulinCurves.bilinear_activity(t_min, peak_min, duration_min)`.
+            InsulinCurve.LINEAR -> bilinearActivity(tMinutes, peakMinutes, durationMinutes)
+        }
+
+    /** Legacy `exponential_activity`, with its fallback to `bilinear_activity` when `tau <= 0`. */
+    fun exponentialActivity(t: Double, peak: Double, duration: Double): Double {
+        if (t <= 0 || t >= duration) return 0.0
+        val tau = walshTau(peak, duration)
+        if (tau <= 0) return bilinearActivity(t, peak, duration)
+        val f0 = walshF(0.0, duration, tau)
+        val fd = walshF(duration, duration, tau)
+        val area = fd - f0
+        if (area == 0.0) return 0.0
+        val raw = (1 - t / duration) * exp(-t / tau)
+        return raw / area
+    }
+
+    /** Legacy `bilinear_activity`: a triangle of area 1 with its top at [peak]. */
+    fun bilinearActivity(t: Double, peak: Double, duration: Double): Double {
+        if (t <= 0 || t >= duration) return 0.0
+        val h = 2.0 / duration
+        return if (t < peak) h * (t / peak) else h * ((duration - t) / (duration - peak))
+    }
+
+    /**
      * Minutes after which [curve] leaves no insulin for a declared [durationMinutes]. The tabulated curves end at
      * their table (300 min) and Legacy only stretches them when the DIA differs by more than 1 min, so a DIA of
      * 4.99 h still acts for 300 min. Every other curve ends exactly at the DIA.
@@ -130,6 +168,32 @@ internal object InsulinCurves {
                 }
             }
             return max(0.0, 1.0 - area / totalArea)
+        }
+
+        /**
+         * Legacy `InterpolatedCurves.get_activity`: the table value at [tMinutes], linearly interpolated, divided by
+         * the table area (one unit) and by the stretch factor, so that a stretched curve keeps an area of one.
+         */
+        fun activity(tMinutes: Double, durationOverride: Double): Double {
+            var t = tMinutes
+            var scale = 1.0
+            if (stretches(durationOverride)) {
+                scale = durationOverride / maxTime
+                t /= scale
+            }
+            if (t < 0) return 0.0
+            if (t > maxTime) return 0.0
+            for (i in 1 until points.size) {
+                val (t1, y1) = points[i]
+                if (t <= t1) {
+                    val (t0, y0) = points[i - 1]
+                    val ratio = (t - t0) / (t1 - t0)
+                    val value = y0 + ratio * (y1 - y0)
+                    if (totalArea > 0) return value / totalArea / scale
+                    return 0.0
+                }
+            }
+            return 0.0
         }
     }
 

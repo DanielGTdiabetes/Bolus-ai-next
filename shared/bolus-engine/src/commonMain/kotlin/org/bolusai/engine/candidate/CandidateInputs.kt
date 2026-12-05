@@ -214,6 +214,28 @@ public sealed interface LastBolus {
     }
 }
 
+/**
+ * Autosens of this calculation (ADR 0071), Legacy `autosens_ratio` and `autosens_reason` of `_calculate_core`. [Off] is
+ * Autosens declared off: the calculation, its facts and its fingerprint are exactly those of before. [Applied] divides
+ * the carb ratio and the sensitivity by [Applied.ratio], as Legacy does; [Applied.reference] identifies what produced
+ * the ratio (the input fingerprint of the hybrid Autosens) and enters the fingerprint of the calculation.
+ */
+public sealed interface SensitivityAdjustment {
+    public data object Off : SensitivityAdjustment
+
+    public data class Applied(public val ratio: Double, public val reason: String, public val reference: String) :
+        SensitivityAdjustment {
+        init {
+            require(ratio.isFinite() && ratio > 0.0) { "engine.autosens.invalid_ratio" }
+            require('\n' !in reason) { "engine.autosens.invalid_reason" }
+            require(reference.isNotBlank() && '\n' !in reference) { "engine.autosens.invalid_reference" }
+        }
+
+        /** Legacy writes its «Autosens: Ajustando ratios» line and the «(Base …)» notes only when `abs(ratio - 1) > 0.01`. */
+        public val shownAsAdjustment: Boolean get() = kotlin.math.abs(ratio - 1.0) > CandidateRuleSet.LEGACY_AUTOSENS_SHOWN_ABOVE
+    }
+}
+
 /** Local wall-clock interval [startMinute, endMinute) of one profile parameter. [value] absent means not configured. */
 public data class SegmentValue(
     public val startMinute: Int,
@@ -286,6 +308,8 @@ public data class CandidateRequest(
      * user, never inferred; off is the Legacy default `dual_bolus.enabled_default = False`. It never changes the total.
      */
     public val dualDelivery: Boolean = false,
+    /** Autosens (ADR 0071). [SensitivityAdjustment.Off] leaves every result and fingerprint as before. */
+    public val sensitivityAdjustment: SensitivityAdjustment = SensitivityAdjustment.Off,
 ) {
     init {
         val minute = (localMinuteOfDay as? Input.Provided)?.value

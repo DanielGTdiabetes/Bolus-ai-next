@@ -836,3 +836,28 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/api/integrations.py` | `_nightscout_direction`, `DEXCOM_TO_NIGHTSCOUT_TREND` | normalización de la tendencia del G7 que recibe el bot |
 | `frontend/src/components/bolus/PreBolusTimer.jsx`, `ResultView.jsx` | `pre_bolus_min > 0` → «Espera {min} min» | variante web incondicional (no portada) |
 | `frontend/src/pages/SettingsPage.jsx` | 5 min para Fiasp, 15 para el resto al elegir insulina | sugerencias de la web; no portadas |
+
+## 31. Fuentes de Autosens y del ISF dinámico — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`; el núcleo del
+bolo en `bcac891d85e6fb3e84398c118061e6aeae3f73f1` (`bolus_engine.py` idéntico).
+Sustentan el [ADR 0071](adr/0071-autosens-and-dynamic-isf-rules.md); los
+vectores los reproducen `capture_activity_curve_vectors.py`,
+`capture_autosens_vectors.py`, `capture_dynamic_isf_vectors.py`,
+`capture_hybrid_autosens_vectors.py`, `capture_autosens_advisor_vectors.py` y
+`capture_autosens_bolus_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/math/curves.py` | `InsulinCurves.get_activity` (walsh exponencial, `else` bilineal, tablas `fiasp`/`novorapid`), `CarbCurves.variable_absorption` (pico 60) | curvas de actividad y de absorción; `linear` es bilineal en la actividad |
+| `backend/app/services/autosens_service.py` | `AutosensService.calculate_autosens`: ventanas 24 h + 15 min y 8 h, pares 200–400 s, `recent_hypos`, exclusión 600 min (alcohol, sick, enfermedad), medianas 8/24 h, `1 + 0.05 · mediana`, motivos | regla del Autosens local y sus literales |
+| `backend/app/services/dynamic_isf_service.py` | `calculate_dynamic_ratio`, `_get_real_basal_doses`: 7 días, basal real/horario/45 % del TDD, 0,6/0,4, base < 5 U, ±30 % | regla del ISF dinámico; días por 24 h frente a basal por fecha |
+| `backend/app/services/autosens_hybrid.py` | `combine_hybrid_autosens`, `BLOCKING_AUTOSENS_FLAGS = {"recent_hypos"}`, `ValueError` con límites inválidos | combinación, bloqueo por hipo y `local_error` |
+| `backend/app/services/bolus_calc_service.py` | bloque Autosens de `calculate_bolus_stateless_service` (~307-377): sufijo `[TDD: Recent=…U, Base=…U, Basal src=…]`, `except` → `Error (usando 1.0)` | motivo y error del híbrido en el bolo |
+| `backend/app/services/bolus_engine.py` | `_calculate_core` 148-167: `cr / ratio`, `isf / ratio`, línea y «(Base …)» si `abs(ratio − 1) > 0.01`, rellenos 10,0 g/U y 30,0 mg/dL/U | aplicación en el bolo; los rellenos no se portan |
+| `backend/app/api/bolus.py` | `check_autosens_advisor` (anidada, `asyncio.create_task`): Autosens local, ruido 0,95–1,05, `getattr(us.cf, slot, 30.0)`, `round(isf / ratio, 1)`, cambio < 0,5, `ParameterSuggestion` | asesor; el relleno 30,0 no se porta |
+| `backend/app/models/settings.py` | `AutosensConfig` (`enabled = False`, 0,7, 1,2, 12, 12, 10), `absorption` (`MealDuration`) | ajustes y valores que propone el ADR 0072 |
+| `backend/app/bot/proactive.py` | `check_isf_suggestions` (línea 1314) sin llamador | hecho de auditoría: código muerto |
+| `backend/app/api/autosens.py`, `frontend/src/lib/api.ts` | `GET /autosens/runs` sin llamador; solo `/autosens/calculate` | hecho de auditoría |
+| `frontend/src/components/bolus/ResultView.jsx` | línea 57 busca «Autosens (Consejo)», que el backend no escribe | hecho de auditoría |
+| `backend/app/api/forecast.py` | ~583-609: Autosens local propio que divide ICR e ISF | el pronóstico no usa el híbrido (ADR 0074) |
