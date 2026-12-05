@@ -107,7 +107,7 @@ notificación local del móvil.
 | Modos temporales: deporte, enfermo, alcohol | herramienta `set_temp_mode` | conservar | reducción por ejercicio en Bolo (ADR 0031); modos sin implementar (LF-028) |
 | Estado (glucosa, IOB, COB) y estadísticas (tiempo en rango, media) | `/status`, `/stats` | conservar | glucosa, IOB y COB en Inicio; estadísticas sin implementar |
 | Rotación del punto de inyección | herramientas `get_last_injection_site`; rotación al aceptar | conservar | cubierto (ADR 0050): punto sugerido y anotado con cada dosis; Mapa corporal |
-| Resumen matutino de la noche | `/morning`; roto en Legacy (el envío quedó tras un `return`) y nunca programado | conservar | sin implementar; se construye sin copiar el defecto |
+| Resumen matutino de la noche | `/morning`; roto en Legacy (el envío quedó tras un `return`) y nunca programado | conservar | cubierto el 2026-12-05 ([ADR 0061](../adr/0061-morning-summary.md)): «Resumen de la noche» (desde Compañero) y notificación local diaria a la hora declarada, sin hora por defecto; noche de 00:00 a 06:00 ya terminada del registro Dexcom local, con lecturas, huecos, rango, hipos e hipers con los literales de Legacy y glucosa al levantarse. Sin vectores: el recuento nunca se ejecuta en Legacy. `MorningSummaryTest` (módulo y JVM); pruebas de dispositivo escritas, sin ejecutar |
 | Segunda dosis del bolo dual | `jobs.py` `active_plans_check` | ya cubierto | aviso local (ADR 0038) |
 | Revisar la comida importada de MyFitnessPal | botones `im_*` | ya cubierto | aviso y formulario (ADR 0035 y 0043) |
 | Renombrar o corregir el tratamiento; guardar como plato | `rename_txn`, `edit_dose`, `save_fav_txn` | ya cubierto | Historial y Mis platos (ADR 0045) |

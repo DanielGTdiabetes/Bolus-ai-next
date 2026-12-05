@@ -705,3 +705,19 @@ reproduce `scripts/legacy-vectors/capture_basal_status_vectors.py`.
 | `frontend/src/lib/api.ts`, `AUDIT_REPORT_V2.md`, `backend/app/api/ml_features.py`, `services/ml_training_pipeline.py` | `getBasalActive` sin llamadas; la misma cuenta repetida para ML | la «Basal activa» no tiene uso en la interfaz |
 | `frontend/src/pages/BasalPage.jsx` | `calculateLateDose`: `diff <= 0.5`, `diff > 12`, `usualDose * ((24 − diff) / 24)`, `Math.round(x * 2) / 2`, iniciales `22:00` y `16`; `applyCalc` | segunda regla de retraso, distinta de la del bot, no portada; «Usar esta dosis» rellena el formulario |
 | `frontend/src/pages/BasalPage.jsx` | `BasalAdviceSection` (`getBasalAdvice(3)`, `includes("alza")`), `BasalTimelineSection` (`getBasalTimeline(14)`, columnas Fecha, Basal, Despertar, Noche), `handleCheckinWake` (descarta la respuesta) | 3 y 14 días; presentación; la web no muestra el aviso matinal |
+
+## 23. Fuentes del resumen matutino de la noche (`/morning`) — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-05). Sustentan el
+[ADR 0061](adr/0061-morning-summary.md). No hay vectores: el recuento nunca se
+ejecuta en Legacy.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/proactive.py` | `morning_summary` (líneas 795–862): `conf_hypo_mgdl = 70`, `conf_hyper_mgdl = 250`, `conf_hyper_min = 20`, `range_hours = 8`, `get_sgv_range(now − 8 h, now)`, `min_bg`, `max_bg`, `last_bg`; la función acaba en `hypo_events = 0` | literales y ventana de Legacy; la función termina sin enviar nada (defecto) |
+| `backend/app/bot/proactive.py` | final de `post_meal_feedback` (líneas 959–1043): `min_readings_low = 2`, `max(1, int(conf_hyper_min / 5))`, `v < conf_hypo_mgdl`, `v > conf_hyper_mgdl`, `in_hypo`/`in_hyper`, textos «Hipo detectada (…) a las HH:MM», «Hiper persistente (> 250) a las HH:MM», «Noche tranquila», `router.handle_event("morning_summary")`, `_send` | recuento de eventos y envío, pegados tras el último `store.save_events` de otra función: usan `values_chrono`, que allí no existe |
+| `backend/app/bot/llm/router.py` | `handle_event`, rama `morning_summary`: «Resumen Matutino (8h)», «Glucosa actual», «Rango: min - max», «Hipos: N \| Hipers: N», `highlights[:3]`, «... y N más.»; modo `alerts` | forma del mensaje y tope de 3 eventos |
+| `backend/app/bot/service.py` | `morning_command` (`/morning`, `/morning alerts`), `CommandHandler("morning", …)` | el caso de uso es a petición; dos modos |
+| `backend/app/jobs.py` | `_run_morning` definido (líneas 469–472) y nunca pasado a `schedule_task` | el resumen nunca se programó |
+| `backend/app/bot/capabilities/registry.py`, `bot/proactive_rules.py` | `JobDef(id="morning_summary")`, `"morning_summary": 1200` | ejecución manual por `/run` y silencio de 20 h; sin efecto en Next (un aviso al día) |
