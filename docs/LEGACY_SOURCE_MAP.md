@@ -734,3 +734,17 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/bot/service.py` | `_exec_tool`, rama `get_nightscout_stats`: `Avg: {avg_bg} \| TIR: {tir_pct}%` | la respuesta del bot solo muestra media y tiempo en rango; vacío, `None` |
 | `backend/app/bot/capabilities/registry.py`, `bot/tools.py` (declaración de la herramienta), `bot/llm/prompt.py` | descripción «TIR, promedio, alertas», ventana «24/168», `range_hours=9` para la noche | periodos de 24 h y 7 días; la noche es el resumen matutino |
 | `backend/app/services/nightscout_client.py` | `get_sgv_range`: `find[date][$gte]`, `$lte`, `count` | ventana inclusiva y límite de entradas (lo más antiguo se pierde si hay más) |
+
+## 25. Fuentes de la cobertura de la comida y de la cantidad puesta — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0064](adr/0064-meal-coverage-and-entered-dose.md); los vectores los
+reproduce `scripts/legacy-vectors/capture_meal_coverage_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/meal_coverage_service.py` | `calculate_incremental_nutrition`, `normalize_nutrition`, `NUTRIENTS` | nuevos = `max(0, actual − cubierto)` y reducción por hidratos, grasa, proteína y fibra, a décimas `HALF_UP`; nunca negativos |
+| `backend/app/services/meal_coverage_service.py` | `covered_after_confirmation`: `tolerance = max(0.001, round_step_u / 2)`, comida antes que corrección, `Decimal(str(fraction))` | cuánto avanza la cobertura una dosis completa o menor; la corrección no cubre comida |
+| `backend/app/services/meal_coverage_service.py` | `reserve_confirmation`, `finalize_confirmation`, `release_confirmation` | reserva de 10 minutos entre clientes; en Next, comprobación al confirmar |
+| `backend/app/models/meal_coverage.py` | una fila por comida con lo cubierto | una identidad y una cobertura por comida; Next la deriva del registro de dosis |
+| `backend/app/bot/service.py` | callbacks `edit_dose\|<u>\|<id>` y `accept_manual\|<u>\|<id>` | «✏️ Cantidad»: la cantidad tecleada solo se rechaza si es negativa; sin máximo |
