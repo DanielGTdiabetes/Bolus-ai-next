@@ -56,6 +56,8 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
+    /** ADR 0065: the local status of «Estado» with its export, composed elsewhere. */
+    private val renderStatus: (() -> Unit)? = null,
     /** ADR 0060: «Estadísticas», composed elsewhere. */
     private val renderStatistics: (() -> Unit)? = null,
     /** ADR 0061: «Resumen de la noche», composed elsewhere. */
@@ -262,9 +264,12 @@ internal class ScreenRenderer(
             Destination.STATISTICS -> renderStatistics?.invoke() ?: info(R.string.statistics, R.string.screen_pending)
             // ADR 0061: the last ended night from the local Dexcom readings, and the time of its notice.
             Destination.MORNING -> renderMorning?.invoke() ?: info(R.string.morning_summary, R.string.morning_summary_detail)
+            // ADR 0065: one line per element of this phone with its real state, then the technical detail.
             Destination.STATUS -> {
-                info(R.string.local_operation, R.string.local_detail)
-                info(R.string.authority_title, R.string.authority_detail)
+                if (renderStatus != null) renderStatus.invoke() else {
+                    info(R.string.local_operation, R.string.local_detail)
+                    info(R.string.authority_title, R.string.authority_detail)
+                }
                 link(Destination.DIAGNOSTICS)
             }
             Destination.SETTINGS -> settings(state, settings)

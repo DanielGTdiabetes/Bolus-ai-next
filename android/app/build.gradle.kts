@@ -59,6 +59,8 @@ dependencies {
     implementation(project(":shared:supplies"))
     // ADR 0032: interpretation of the MyFitnessPal diary; verify.ps1 limits it to the link files.
     implementation(project(":shared:mfp-import"))
+    // ADR 0065: the local status of «Estado», the technical log and the sanitized diagnostic export.
+    implementation(project(":shared:local-status"))
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")

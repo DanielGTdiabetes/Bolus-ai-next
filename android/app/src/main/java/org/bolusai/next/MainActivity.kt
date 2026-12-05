@@ -211,6 +211,18 @@ import org.bolusai.supplies.SupplyClock
 import org.bolusai.supplies.SupplyItem
 import org.bolusai.supplies.SupplyLog
 import org.bolusai.supplies.SupplyRead
+import org.bolusai.next.status.AndroidClockText
+import org.bolusai.next.status.AndroidStatusProviders
+import org.bolusai.next.status.DexcomStatusSource
+import org.bolusai.next.status.DiagnosticExportFile
+import org.bolusai.next.status.TechnicalLog
+import org.bolusai.next.ui.LocalStatusModel
+import org.bolusai.next.ui.LocalStatusScreen
+import org.bolusai.next.ui.LocalStatusText
+import org.bolusai.status.ClearTechnicalLog
+import org.bolusai.status.ReadLocalStatus
+import org.bolusai.status.StatusProvider
+import androidx.activity.result.contract.ActivityResultContracts
 import java.util.UUID
 
 class MainActivity : ComponentActivity() {
@@ -298,6 +310,12 @@ class MainActivity : ComponentActivity() {
     private var mfpSignedOut = false
     /** ADR 0035: Android shows its permission dialog once; after that the button opens the notification settings. */
     private var mfpNoticesAsked = false
+    /** ADR 0065: «Estado», its export and the clearing of the technical log. */
+    private lateinit var status: LocalStatusModel
+    /** ADR 0065: the system's document picker; Next writes only the document the user creates there. */
+    private val exportDocument = registerForActivityResult(ActivityResultContracts.CreateDocument(DiagnosticExportFile.MIME)) { uri ->
+        if (uri != null) status.export { text -> DiagnosticExportFile.write(applicationContext, uri, text) }
+    }
     private val overview = ReadOverview(ReadLocalGlucoseStatus(PendingDexcomSource))
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = goBack()
@@ -446,15 +464,31 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 MfpLinkModel(mfpSwitch(applicationContext), clock,
-                    java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()) as T
+                    java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString(),
+                    noteRead = { ok, code, at ->
+                        TechnicalLog.record(applicationContext, org.bolusai.status.DiagnosticSources.MFP_LINK,
+                            if (ok) org.bolusai.status.DiagnosticOutcome.OK else org.bolusai.status.DiagnosticOutcome.FAILED, code, at)
+                    }) as T
         })[MfpLinkModel::class.java]
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
+        status =ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val app = applicationContext
+                val providers = statusProvidersFactory?.invoke(app) ?: AndroidStatusProviders.all(app, AndroidClockText,
+                    DexcomStatusSource.of(app, dexcomLogReader, AndroidClockText))
+                return LocalStatusModel({ ReadLocalStatus(providers, clock).read() },
+                    { TechnicalLog.open(app).use { it.read() } },
+                    { TechnicalLog.open(app).use { ClearTechnicalLog(it, clock).run() } }, AndroidClockText) as T
+            }
+        })[LocalStatusModel::class.java]
+        status.changed = { if (navigation.current == Destination.STATUS) { rememberScroll(); render() } }
         glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance,
-            ::renderStatistics, renderMorning = ::renderMorning)
+            renderStatus = ::renderStatus, renderStatistics = ::renderStatistics, renderMorning = ::renderMorning)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -552,6 +586,8 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
+        // ADR 0065: permissions and system settings may have changed while Next was away.
+        if (navigation.current == Destination.STATUS) status.load()
         if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
@@ -621,6 +657,7 @@ class MainActivity : ComponentActivity() {
         dexcomReading.changed = null
         outcomes.changed = null
         mfp.changed = null
+        status.changed = null
         closeMfpSession()
         super.onDestroy()
     }
@@ -1569,6 +1606,20 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
+    /**
+     * ADR 0065: «Estado». The export goes through the system's document picker; clearing the technical log asks first,
+     * because it cannot be undone, and touches no other store.
+     */
+    private fun renderStatus() {
+        LocalStatusScreen(this, findViewById(R.id.screen_content), status,
+            export = { exportDocument.launch(LocalStatusText.fileName(AndroidClockText.stamp(clock()))) },
+            clear = {
+                android.app.AlertDialog.Builder(this).setMessage(LocalStatusText.CLEAR_QUESTION)
+                    .setNegativeButton(LocalStatusText.CANCEL, null)
+                    .setPositiveButton(LocalStatusText.CLEAR_CONFIRM) { _, _ -> status.clear() }.show()
+            }).render()
+    }
+
     private fun renderSelection() {
         MealSelectionScreen(this, findViewById(R.id.screen_content), meals, testCalculation.folds) { record ->
             val edit = {
@@ -1629,6 +1680,8 @@ class MainActivity : ComponentActivity() {
                 sites.load()
             }
             if (destination == Destination.SUPPLIES) supplies.load()
+            // ADR 0065: each entry into Estado looks again, read-only.
+            if (destination == Destination.STATUS) status.load()
             // ADR 0060: each entry into «Estadísticas» reads the readings and the limits afresh, for 24 h.
             glucoseStats.reset()
             if (destination == Destination.STATISTICS) loadGlucoseStats()
@@ -1823,6 +1876,12 @@ class MainActivity : ComponentActivity() {
         internal fun mfpSwitch(context: Context): MfpLinkSwitch =
             mfpSwitchFactory?.invoke(context) ?: if (MfpLinkGuard.active) VolatileMfpLinkSwitch()
             else StoredMfpLinkSwitch(context)
+
+        /**
+         * Process-local test seam of «Estado» (ADR 0065). Without it, during instrumentation every store is reported as
+         * not checked and the guarded factories give unavailable stores, so no test looks at the app's own files.
+         */
+        var statusProvidersFactory: ((Context) -> List<StatusProvider>)? = null
 
         /** Longest draft identity a notice may ask to open; a technical bound, far above any real one. */
         private const val MAX_DRAFT_ID = 200
