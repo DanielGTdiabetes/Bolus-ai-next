@@ -705,3 +705,18 @@ reproduce `scripts/legacy-vectors/capture_basal_status_vectors.py`.
 | `frontend/src/lib/api.ts`, `AUDIT_REPORT_V2.md`, `backend/app/api/ml_features.py`, `services/ml_training_pipeline.py` | `getBasalActive` sin llamadas; la misma cuenta repetida para ML | la «Basal activa» no tiene uso en la interfaz |
 | `frontend/src/pages/BasalPage.jsx` | `calculateLateDose`: `diff <= 0.5`, `diff > 12`, `usualDose * ((24 − diff) / 24)`, `Math.round(x * 2) / 2`, iniciales `22:00` y `16`; `applyCalc` | segunda regla de retraso, distinta de la del bot, no portada; «Usar esta dosis» rellena el formulario |
 | `frontend/src/pages/BasalPage.jsx` | `BasalAdviceSection` (`getBasalAdvice(3)`, `includes("alza")`), `BasalTimelineSection` (`getBasalTimeline(14)`, columnas Fecha, Basal, Despertar, Noche), `handleCheckinWake` (descarta la respuesta) | 3 y 14 días; presentación; la web no muestra el aviso matinal |
+
+## 23. Fuentes de las estadísticas de glucosa (`/stats`) — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0060](adr/0060-glucose-statistics.md); los vectores los reproduce
+`scripts/legacy-vectors/capture_glucose_stats_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/service.py` | `tool_wrapper_stats`, `CommandHandler("stats", ...)` | `/stats` sin argumento son 24 h; un argumento no entero vuelve a 24 h; `0` y negativos se aceptan |
+| `backend/app/bot/tools.py` | `get_nightscout_stats`: `start = now − range_hours`, `count = range_hours * 12 + 60`, `v < 70`, `v > 250`, `70 <= v <= 180`, `round(tir, 1)`, `round(avg, 0)`, `quality = "empty"` | fórmulas, redondeo y vacío; límites literales sin procedencia (no portados) |
+| `backend/app/bot/tools.py` | `NightscoutStats` (`avg_bg`, `tir_pct`, `lows`, `highs`, `min_bg_val`, `max_bg_val`, `sample_size`, `quality`) | cifras que devuelve la herramienta |
+| `backend/app/bot/service.py` | `_exec_tool`, rama `get_nightscout_stats`: `Avg: {avg_bg} \| TIR: {tir_pct}%` | la respuesta del bot solo muestra media y tiempo en rango; vacío, `None` |
+| `backend/app/bot/capabilities/registry.py`, `bot/tools.py` (declaración de la herramienta), `bot/llm/prompt.py` | descripción «TIR, promedio, alertas», ventana «24/168», `range_hours=9` para la noche | periodos de 24 h y 7 días; la noche es el resumen matutino |
+| `backend/app/services/nightscout_client.py` | `get_sgv_range`: `find[date][$gte]`, `$lte`, `count` | ventana inclusiva y límite de entradas (lo más antiguo se pierde si hay más) |
