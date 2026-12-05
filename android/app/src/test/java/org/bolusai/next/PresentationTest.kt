@@ -23,7 +23,9 @@ class PresentationTest {
         assertTrue("duplicated in «Más»: ${listed.filter { it in elsewhere }}", listed.none { it in elsewhere })
         assertEquals(setOf(Destination.MOBILE, Destination.MOBILE_SETTINGS, Destination.DIAGNOSTICS, Destination.FORECAST,
             Destination.LEARNING, Destination.SUGGESTIONS, Destination.BODY_MAP, Destination.SETTINGS, Destination.BASAL,
-            Destination.SUPPLIES, Destination.PROFILE, Destination.STATUS, Destination.MANUAL), listed.toSet())
+            Destination.SUPPLIES, Destination.PROFILE, Destination.STATUS, Destination.MANUAL,
+            // ADR 0060: «Estadísticas» has no other entry.
+            Destination.STATISTICS), listed.toSet())
         // Basal and Suministros sit with Ajustes, in the configuration group.
         val configuration = menuSections.single { Destination.SETTINGS in it.links.map { link -> link.destination } }
         assertTrue(configuration.links.map { it.destination }.containsAll(listOf(Destination.BASAL, Destination.SUPPLIES)))

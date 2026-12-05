@@ -56,6 +56,8 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
+    /** ADR 0060: «Estadísticas», composed elsewhere. */
+    private val renderStatistics: (() -> Unit)? = null,
     /** Owner decision 2026-12-05: the preferences of the glucose alerts in Ajustes → Avisos, composed elsewhere. */
     private val renderAlertSettings: (() -> Unit)? = null,
 ) {
@@ -249,6 +251,8 @@ internal class ScreenRenderer(
             }
             // ADR 0052: the local stock of needles and sensors, composed elsewhere.
             Destination.SUPPLIES -> renderSupplies?.invoke() ?: info(R.string.supplies, R.string.supplies_detail)
+            // ADR 0060: bolus_ai's `/stats` over the local Dexcom readings, composed elsewhere.
+            Destination.STATISTICS -> renderStatistics?.invoke() ?: info(R.string.statistics, R.string.screen_pending)
             Destination.STATUS -> {
                 info(R.string.local_operation, R.string.local_detail)
                 info(R.string.authority_title, R.string.authority_detail)
@@ -291,6 +295,7 @@ internal class ScreenRenderer(
             !(destination == Destination.BASAL && renderBasal != null) &&
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
+            !(destination == Destination.STATISTICS && renderStatistics != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&

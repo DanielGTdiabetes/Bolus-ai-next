@@ -155,7 +155,9 @@ class NavigationDeviceTest {
                     (destination == Destination.BASAL && (tag.startsWith("basal:") || tag.startsWith("reminder:"))) ||
                     (destination == Destination.SUPPLIES && tag.startsWith("supplies:")) ||
                     // ADR 0053: the preferences of the glucose alerts, in Ajustes → Avisos since 2026-12-05.
-                    (destination == Destination.SETTINGS && tag.startsWith("alerts:form:"))
+                    (destination == Destination.SETTINGS && tag.startsWith("alerts:form:")) ||
+                    // ADR 0060: the limits of «Estadísticas».
+                    (destination == Destination.STATISTICS && tag.startsWith("stats:form:"))
             })
         }
     }

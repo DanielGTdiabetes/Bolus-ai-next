@@ -8,7 +8,9 @@ internal enum class Destination(val route: String) {
     PROFILE("/profile"), SUPPLIES("/supplies"), STATUS("/status"), SETTINGS("/settings"),
     MANUAL("/manual"), SCALE("/scale"), NIGHTSCOUT("/nightscout-settings"),
     MOBILE("native/mobile"), MEALS("native/meals"), DIAGNOSTICS("native/diagnostics"),
-    MOBILE_SETTINGS("native/settings"), OFFLINE_BOLUS("native/bolus");
+    MOBILE_SETTINGS("native/settings"), OFFLINE_BOLUS("native/bolus"),
+    /** ADR 0060: bolus_ai's `/stats` over the local Dexcom readings. */
+    STATISTICS("native/stats");
 
     val tab: Destination
         get() = when (this) {
