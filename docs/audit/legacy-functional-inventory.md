@@ -98,7 +98,7 @@ notificación local del móvil.
 
 | Caso de uso en Legacy | Evidencia | Decisión del propietario | Estado en Next |
 |---|---|---|---|
-| Avisos de glucosa (riesgo de hipo, recuperación, alta mantenida, subida o bajada rápida, alta tras comer, sin datos del sensor) | `jobs.py` `guardian_check` cada 5 min; `companion_service.py` | conservar | cubierto el 2026-12-04 ([ADR 0053](../adr/0053-glucose-alerts-as-local-notices.md)): motor con 32 vectores de Legacy, notificación local con sus tres botones y ajustes en Compañero |
+| Avisos de glucosa (riesgo de hipo, recuperación, alta mantenida, subida o bajada rápida, alta tras comer, sin datos del sensor) | `jobs.py` `guardian_check` cada 5 min; `companion_service.py` | conservar | cubierto el 2026-12-04 ([ADR 0053](../adr/0053-glucose-alerts-as-local-notices.md)): motor con 32 vectores de Legacy, notificación local con sus tres botones, episodios en Compañero y ajustes en Ajustes → Avisos (2026-12-05, ADR 0058 «1 bis») |
 | Recordatorio de basal diaria con registro desde el aviso | `jobs.py` `basal_reminder` cada 45 min; `proactive.py`; apagado por defecto | conservar | cubierto (ADR 0051): aviso local a la hora declarada, repite cada 3 h, «15 min» y «Omitir hoy»; abre Basal, donde se anota (ADR 0046) |
 | Aviso de suministros bajos y gestión del stock | `jobs.py` `supplies_check` a las 09:00; herramientas `check_supplies_stock`, `update_supply_quantity` | conservar | cubierto (ADR 0052): Suministros y aviso local de stock bajo |
 | Sugerencias de ISF (Autosens) | `api/bolus.py`; botones `autosens_*`; apagado por defecto | conservar | sin implementar (LF-017, regla clínica sin aprobar) |

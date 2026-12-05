@@ -68,7 +68,7 @@
     <string name="menu_detail">Lo que no está en las pestañas ni en sus pantallas.</string>
     <string name="group_android">Integraciones Android</string>
     <string name="group_history">Aprendizaje y registro</string>
-    <string name="group_account">Cuenta y sistema</string>
+    <string name="group_account">Configuración y sistema</string>
     <string name="check_isf">Comprobar ISF</string>
     <string name="forecast_band_title">Glucosa futura</string>
     <string name="basal_detail">Registro local de basal no disponible en esta vista.</string>
@@ -77,6 +77,7 @@
     <string name="learning_detail">Patrones y absorción no disponibles todavía.</string>
     <string name="isf_check_detail">En bolus_ai, «Comprobar ISF» revisa cómo bajó la glucosa tras las correcciones de los últimos días. Next todavía no lo tiene.</string>
     <string name="appearance">Apariencia</string>
+    <string name="alert_settings">Avisos</string>
     <string name="appearance_title">Tema</string>
     <string name="appearance_detail">«Sistema» sigue el tema claro u oscuro del móvil.</string>
     <string name="theme_system">Sistema</string>
