@@ -36,6 +36,39 @@ class DoseLedgerTest {
             state().doses)
     }
 
+    /** ADR 0064: the units given and the calculated ones are two facts of the same dose; IOB reads the given ones. */
+    @Test fun aDoseKeepsTheCalculatedUnitsAndItsMealApartFromTheGivenOnes() {
+        log.startTracking("t1")
+        now = 5_000
+        val meal = MealLink("mfp:2026-12-05:Cena", 3, "meal-coverage-v1;synthetic")
+        assertEquals(AppendOutcome.Appended, log.noteDose("d1", "3", DoseOrigin.TEST_CALCULATION, sha, "4.5", meal))
+        val dose = state().doses.single()
+        assertEquals("3", dose.unitsText)
+        assertEquals("4.5", dose.calculatedUnitsText)
+        assertEquals(meal, dose.meal)
+        // A correction keeps both and changes only what was given.
+        now = 6_000
+        assertEquals(AppendOutcome.Appended, log.correctDose("c1", dose, "2", 5_000, null))
+        assertEquals(listOf("4.5" to meal), state().doses.map { it.calculatedUnitsText to it.meal })
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.CORRECTION_ORIGIN_MISMATCH),
+            ledger.append(DoseEvent.Dose("c2", 6_000, "w", "2", DoseOrigin.TEST_CALCULATION, sha, 5_000, null, "c1",
+                "4.5", meal.copy(mealRevision = 4))))
+    }
+
+    @Test fun calculatedUnitsAndMealLinksAreValidated() {
+        log.startTracking("t1")
+        listOf("-1", "4,5", "", "1.2345").forEach {
+            assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.INVALID_CALCULATED_UNITS),
+                log.noteDose("d-$it".filter { c -> c.isLetterOrDigit() || c == '-' }, "2", DoseOrigin.USER_NOTE, null, it), it)
+        }
+        listOf(MealLink("", 1, "x"), MealLink("mfp:x", 0, "x"), MealLink("mfp:x", 1, ""),
+            MealLink("mfp:x", 1, "a\nb"), MealLink("m".repeat(201), 1, "x")).forEachIndexed { index, link ->
+            assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.INVALID_MEAL_LINK),
+                log.noteDose("m$index", "2", DoseOrigin.USER_NOTE, null, null, link))
+        }
+        assertTrue(state().doses.isEmpty())
+    }
+
     @Test fun theSameIdWithAnotherCalculationRecordIsAConflict() {
         log.startTracking("t1")
         log.noteDose("d1", "2", DoseOrigin.TEST_CALCULATION, sha)
