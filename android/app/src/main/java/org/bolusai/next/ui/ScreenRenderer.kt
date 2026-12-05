@@ -58,6 +58,7 @@ internal class ScreenRenderer(
     private val renderAppearance: (() -> Unit)? = null,
     /** ADR 0065: the local status of «Estado» with its export, composed elsewhere. */
     private val renderStatus: (() -> Unit)? = null,
+
     /** ADR 0060: «Estadísticas», composed elsewhere. */
     private val renderStatistics: (() -> Unit)? = null,
     /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis, composed elsewhere. */
@@ -73,6 +74,8 @@ internal class ScreenRenderer(
     private val renderWhatIf: (() -> Unit)? = null,
     /** ADR 0075: bolus_ai's scale screen, composed elsewhere. */
     private val renderScale: (() -> Unit)? = null,
+    /** ADR 0070: the local backup of Ajustes → Datos, composed elsewhere. */
+    private val renderData: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -320,7 +323,8 @@ internal class ScreenRenderer(
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ANALYSIS && renderIsfCheck != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null) &&
-            !(destination == Destination.SETTINGS && settings == SettingsSection.VISION && renderPhotoSettings != null)) {
+            !(destination == Destination.SETTINGS && settings == SettingsSection.VISION && renderPhotoSettings != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.DATA && renderData != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -603,7 +607,8 @@ internal class ScreenRenderer(
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&
             (selected != SettingsSection.ANALYSIS || renderIsfCheck == null) &&
             (selected != SettingsSection.ALERTS || renderAlertSettings == null) &&
-            (selected != SettingsSection.VISION || renderPhotoSettings == null)) {
+            (selected != SettingsSection.VISION || renderPhotoSettings == null) &&
+            (selected != SettingsSection.DATA || renderData == null)) {
             text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
         }
         when (selected) {
@@ -623,7 +628,11 @@ internal class ScreenRenderer(
             SettingsSection.ANALYSIS -> renderIsfCheck?.invoke() ?: info(R.string.check_isf, R.string.isf_check_detail)
             SettingsSection.LEARNING -> info(R.string.learning, R.string.learning_detail)
             // ADR 0036: the doses stored in this phone are listed in Historial.
-            SettingsSection.DATA -> link(Destination.HISTORY)
+            // ADR 0070: the local backup; the link to Historial stays below it.
+            SettingsSection.DATA -> {
+                renderData?.invoke()
+                link(Destination.HISTORY)
+            }
             SettingsSection.LOGS -> {
                 info(R.string.diagnostics, R.string.sync_detail)
                 link(Destination.DIAGNOSTICS)
