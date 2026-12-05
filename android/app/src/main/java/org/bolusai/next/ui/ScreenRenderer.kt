@@ -185,11 +185,12 @@ internal class ScreenRenderer(
     fun render(destination: Destination, state: UnavailableOverview, settings: SettingsSection,
                blocking: BlockingView? = null, dexcomLog: DexcomLogView? = null, dexcomReading: DexcomReadingView? = null,
                glucoseChart: GlucoseChartData? = null, homeSummary: HomeSummary? = null,
-               activityLane: ActivityLaneData? = null) {
+               activityLane: ActivityLaneData? = null, forecastBand: ForecastBandData? = null,
+               forecastBench: List<String>? = null) {
         check(!state.allowsCalculation && !state.allowsTreatment)
         content.removeAllViews()
         when (destination) {
-            Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane)
+            Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand)
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, dexcomReading)
             Destination.COMPANION -> {
@@ -219,11 +220,12 @@ internal class ScreenRenderer(
                 ?: info(R.string.favorites, R.string.favorites_detail)
             // ADR 0044: bolus_ai's food catalog, composed elsewhere.
             Destination.FOODS -> renderFoods?.invoke() ?: info(R.string.foods, R.string.foods_detail)
-            // ADR 0040: the readings with their doses and meals, and what is still to act. No future glucose is drawn.
+            // ADR 0040: the readings with their doses and meals, and what is still to act. ADR 0057: the band of what
+            // usually happens from the current glucose. No line of a formula is drawn.
             Destination.FORECAST -> {
                 glucoseChart(glucoseChart)
+                forecastBand(forecastBand)
                 activityLane(activityLane)
-                info(R.string.forecast_band_title, R.string.forecast_detail)
             }
             // ADR 0046: the local basal log and bolus_ai's chart of the last 24 h of readings, without target lines.
             Destination.BASAL -> if (renderBasal != null) {
@@ -274,6 +276,7 @@ internal class ScreenRenderer(
                 info(R.string.diagnostics, R.string.sync_detail)
                 details(blocking)
                 renderCalculationDiagnostics?.invoke()
+                forecastBench(forecastBench)
                 dexcomLog(requireNotNull(dexcomLog) { "dexcom_log.missing" })
             }
             Destination.MOBILE_SETTINGS -> {
@@ -379,6 +382,45 @@ internal class ScreenRenderer(
     }
 
     /**
+     * The card «Glucosa futura» (ADR 0057): the band of what usually happens as [ForecastBandBlock] composed it, or the
+     * real cause there is none. The renderer draws and labels nothing of its own.
+     */
+    private fun forecastBand(band: ForecastBandData?) {
+        if (band == null) return
+        card().also { box ->
+            box.tag = "forecast_band"
+            text(box, R.string.forecast_band_title, 15f, true)
+            band.plot?.let { plot ->
+                box.addView(ForecastBandCanvas(context).apply {
+                    show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text),
+                        ForecastBandBlock.CUT_LABEL)
+                    tag = "forecast_band_plot"
+                    contentDescription = band.lines.joinToString(" ")
+                    layoutParams = LinearLayout.LayoutParams(-1, dp(150)).apply { bottomMargin = dp(8) }
+                })
+            }
+            band.lines.forEachIndexed { index, line ->
+                text(box, line, 13f, ink = R.color.secondary_text).tag = "forecast_band_line_$index"
+            }
+        }
+    }
+
+    /** Diagnóstico (ADR 0057, phase 2): the table of the bench and the state of the seed, as technical lines. */
+    private fun forecastBench(lines: List<String>?) {
+        if (lines == null) return
+        card().also { box ->
+            box.tag = "forecast_bench"
+            text(box, ForecastBenchBlock.TITLE, 17f, true)
+            lines.forEachIndexed { index, line ->
+                text(box, line, 12f, ink = R.color.secondary_text).apply {
+                    tag = "forecast_bench_line_$index"
+                    setTextIsSelectable(true)
+                }
+            }
+        }
+    }
+
+    /**
      * The lane «Lo que queda por actuar» (ADR 0040): the insulin and carbohydrate series of the single engine as
      * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve.
      */
@@ -412,7 +454,7 @@ internal class ScreenRenderer(
      * the local dose ledger, each absent value with its cause. Without it the cells say only that nothing is known.
      */
     private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?,
-                     summary: HomeSummary?, lane: ActivityLaneData?) {
+                     summary: HomeSummary?, lane: ActivityLaneData?, band: ForecastBandData?) {
         heading(R.string.overview_intro)
         text(content, R.string.overview_detail, ink = R.color.secondary_text)
         card().also {
@@ -422,6 +464,7 @@ internal class ScreenRenderer(
             link(Destination.FORECAST, parent = it)
         }
         glucoseChart(chart)
+        forecastBand(band)
         activityLane(lane)
         renderSecondDose?.invoke()
         val metrics = LinearLayout(context).apply {
