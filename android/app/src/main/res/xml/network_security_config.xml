@@ -6,6 +6,11 @@
     MyFitnessPal link trust the system authorities. They must equal MfpHosts.resourceAllowed: the unit test
     MfpNetworkSecurityConfigTest and scripts/verify.ps1 keep both in step. Cleartext traffic is never permitted.
     No user-added authority, no debug override and no pin: nothing here may widen the limit.
+
+    ADR 0062: the photo estimate adds the two provider hosts, exactly and without subdomains. They must equal
+    ProviderEndpoints.httpsHosts of shared/meal-photo-estimate; MealPhotoNetworkSecurityConfigTest and verify.ps1 keep
+    both in step. A compatible server on the local network is reached by a plain socket after its addresses are
+    checked to be local (AndroidPhotoTransport); cleartext stays refused to the platform clients.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
@@ -14,6 +19,13 @@
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="true">myfitnesspal.com</domain>
         <domain includeSubdomains="false">challenges.cloudflare.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">api.anthropic.com</domain>
+        <domain includeSubdomains="false">api.openai.com</domain>
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

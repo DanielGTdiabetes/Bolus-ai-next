@@ -151,4 +151,105 @@ class ActivityLaneTest {
             CandidateActivityLane.calculate(IobRequest(NOW, action(), doses(emptyList())), CobRequest(NOW + 1, carbs(emptyList())))
         }
     }
+
+    // ADR 0068: the lane with something added at the calculation instant.
+
+    private val logged = listOf(InsulinDose("d", NOW - 90 * MINUTE, Quantity("2.5"), 0))
+    private val eaten = listOf(CarbEntry("m", NOW - 50 * MINUTE, Quantity("30")))
+
+    private fun whatIf(insulin: Hypothetical, carbs: Hypothetical, action: Input<InsulinAction> = action(),
+                       doses: Input<DoseHistory> = doses(logged), meals: Input<CarbHistory> = carbs(eaten)) =
+        CandidateActivityLane.calculate(IobRequest(NOW, action, doses), CobRequest(NOW, meals), HypotheticalActivity(insulin, carbs))
+
+    private fun amount(text: String) = Hypothetical.Amount(Quantity(text))
+
+    @Test fun aHypotheticalDoseAndMealGiveBitForBitTheLaneOfAHistoryWhereTheyAreLoggedNow() {
+        for (curve in InsulinCurve.entries) {
+            val a = action(curve)
+            val hypothetical = whatIf(amount("3.5"), amount("45"), a)
+            val noted = lane(a, doses(logged + InsulinDose("noted", NOW, Quantity("3.5"), 0)),
+                carbs(eaten + CarbEntry("noted", NOW, Quantity("45"))))
+            val iob = computed(hypothetical.iob)
+            val cob = computed(hypothetical.cob)
+            assertEquals(computed(noted.iob).points.map { it.atEpochMs to it.value.toRawBits() },
+                iob.points.map { it.atEpochMs to it.value.toRawBits() }, curve.code)
+            assertEquals(computed(noted.cob).points.map { it.atEpochMs to it.value.toRawBits() },
+                cob.points.map { it.atEpochMs to it.value.toRawBits() }, curve.code)
+            // It is more than what is logged, and it lasts as long as a dose and a meal of this instant last.
+            val base = lane(a, doses(logged), carbs(eaten))
+            assertTrue(iob.points.first().value > computed(base.iob).points.first().value, curve.code)
+            assertTrue(iob.exhaustedAtEpochMs > computed(base.iob).exhaustedAtEpochMs, curve.code)
+            assertEquals(NOW + 4 * HOUR, cob.exhaustedAtEpochMs, curve.code)
+            assertFalse(hypothetical.usableForTreatment)
+            assertEquals(HypotheticalActivity(amount("3.5"), amount("45")), hypothetical.hypothetical)
+            // Never the fingerprint of what is really logged.
+            assertTrue(hypothetical.iobFingerprintSha256 != base.iobFingerprintSha256, curve.code)
+            assertTrue(hypothetical.cobFingerprintSha256 != base.cobFingerprintSha256, curve.code)
+        }
+    }
+
+    @Test fun onlyOneOfTheTwoCanBeAddedAndTheOtherSeriesIsTheLoggedOne() {
+        val base = lane(action(), doses(logged), carbs(eaten))
+        val onlyInsulin = whatIf(amount("1"), Hypothetical.None)
+        assertEquals(base.cob, onlyInsulin.cob)
+        assertEquals(base.cobFingerprintSha256, onlyInsulin.cobFingerprintSha256)
+        assertTrue(computed(onlyInsulin.iob).points.first().value > computed(base.iob).points.first().value)
+        val onlyCarbs = whatIf(Hypothetical.None, amount("20"))
+        assertEquals(base.iob, onlyCarbs.iob)
+        assertEquals(base.iobFingerprintSha256, onlyCarbs.iobFingerprintSha256)
+        // 30 g fifty minutes ago leave 23.75 g; 20 g more now.
+        assertEquals(43.75, computed(onlyCarbs.cob).points.first().value, 1e-9)
+    }
+
+    @Test fun nothingAddedOrAStatedZeroIsTheLaneOfTheHistory() {
+        val base = lane(action(), doses(logged), carbs(eaten))
+        for (none in listOf(Hypothetical.None, amount("0"))) {
+            val result = whatIf(none, none)
+            assertEquals(base.iob, result.iob)
+            assertEquals(base.cob, result.cob)
+            assertEquals(base.iobFingerprintSha256, result.iobFingerprintSha256)
+            assertEquals(base.cobFingerprintSha256, result.cobFingerprintSha256)
+        }
+        assertEquals(null, base.hypothetical)
+    }
+
+    @Test fun anUnknownHypotheticalAmountBlocksItsOwnSeriesOnlyAndIsNeverReadAsNothingAdded() {
+        val result = whatIf(amount("2"), Hypothetical.Unknown("meal.carbs.missing"))
+        assertEquals(LaneSeries.Blocked(listOf("meal.carbs.missing")), result.cob)
+        assertTrue(result.iob is LaneSeries.Computed)
+        val other = whatIf(Hypothetical.Unknown("lane.hypothetical_dose.not_representable"), amount("20"))
+        assertEquals(LaneSeries.Blocked(listOf("lane.hypothetical_dose.not_representable")), other.iob)
+        assertTrue(other.cob is LaneSeries.Computed)
+        assertFailsWith<IllegalArgumentException> { Hypothetical.Unknown(" ") }
+    }
+
+    @Test fun anUnknownHistoryOrProfileStaysBlockedWithItsCauseAndTheHypotheticalNeverStandsAlone() {
+        val noLedger = whatIf(amount("3"), amount("40"), doses = Input.Unavailable("iob.history.tracking_not_started"),
+            meals = Input.Unavailable("cob.history.tracking_not_started"))
+        assertEquals(LaneSeries.Blocked(listOf("iob.history.tracking_not_started")), noLedger.iob)
+        assertEquals(LaneSeries.Blocked(listOf("cob.history.tracking_not_started")), noLedger.cob)
+        val noProfile = whatIf(amount("3"), amount("40"), action = Input.Unavailable("profile.insulin_action.missing"))
+        assertEquals(LaneSeries.Blocked(listOf("profile.insulin_action.missing")), noProfile.iob)
+        assertTrue(noProfile.cob is LaneSeries.Computed)
+        // A history that does not reach the instant cannot take an entry at it either.
+        val stale = whatIf(amount("3"), Hypothetical.None,
+            doses = Input.Provided(DoseHistory("synthetic", NOW - 12 * HOUR, NOW - MINUTE, 0, logged)))
+        assertTrue("iob.history.not_current" in (stale.iob as LaneSeries.Blocked).causes)
+    }
+
+    @Test fun ofADualBolusOnlyThePartGivenNowIsInTheLane() {
+        // 5 U split as 3 U now and 2 U later: the caller adds the 3 U; the planned 2 U are not insulin given (ADR 0038).
+        val a = action(InsulinCurve.LINEAR, dia = "4")
+        val nowPart = whatIf(amount("3"), Hypothetical.None, a, doses = doses(emptyList()), meals = carbs(emptyList()))
+        val iob = computed(nowPart.iob)
+        assertEquals(3.0, iob.points.first().value)
+        assertEquals(NOW + 4 * HOUR, iob.exhaustedAtEpochMs)
+        assertTrue(iob.points.all { it.value <= 3.0 })
+    }
+
+    @Test fun aLoggedEntryWithTheHypotheticalIdentityBlocksInsteadOfBeingMerged() {
+        val clash = whatIf(amount("1"), Hypothetical.None,
+            doses = doses(listOf(InsulinDose(ActivityLaneRules.HYPOTHETICAL_DOSE_ID, NOW - HOUR, Quantity("1"), 0))))
+        assertTrue("iob.history.duplicate_identity" in (clash.iob as LaneSeries.Blocked).causes)
+    }
 }

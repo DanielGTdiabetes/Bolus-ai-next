@@ -39,6 +39,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
         // ADR 0060: no test reads or changes the limits of «Estadísticas» stored by the installed app.
         org.bolusai.next.stats.StatsRangeGuard.activateForInstrumentation()
+        // ADR 0062: no test reaches a photo provider or reads the app's own photo settings and keys.
+        org.bolusai.next.mealphoto.MealPhotoGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }
