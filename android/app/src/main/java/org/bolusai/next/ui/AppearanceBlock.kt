@@ -28,8 +28,8 @@ internal enum class ThemeChoice(val label: Int) {
 
 /** Local preference of the theme: one private key of this phone; never synchronised or backed up (allowBackup=false). */
 internal object ThemePreference {
-    private const val FILE = "appearance"
-    private const val KEY = "theme"
+    const val FILE = "appearance"
+    const val KEY = "theme"
 
     fun read(context: Context): ThemeChoice =
         ThemeChoice.parse(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null))

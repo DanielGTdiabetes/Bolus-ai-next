@@ -69,7 +69,7 @@ internal object IsfRunGuard {
 
 /** One private preference of this phone; never synchronised or backed up (allowBackup=false). */
 internal class StoredIsfRuns(context: Context) : IsfRunStore {
-    private val preferences = context.applicationContext.getSharedPreferences("isf-check", Context.MODE_PRIVATE)
+    private val preferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     override fun read(): List<IsfRun> =
         preferences.getString(KEY, null).orEmpty().lines().mapNotNull(IsfRun::decode).take(IsfRunStore.KEPT)
@@ -78,7 +78,8 @@ internal class StoredIsfRuns(context: Context) : IsfRunStore {
     override fun add(run: IsfRun): Boolean = preferences.edit()
         .putString(KEY, (listOf(run) + read()).take(IsfRunStore.KEPT).joinToString("\n") { it.encode() }).commit()
 
-    private companion object {
+    internal companion object {
+        const val FILE = "isf-check"
         const val KEY = "runs"
     }
 }

@@ -49,9 +49,9 @@ internal class StoredStatsRange(context: Context) : StatsRangeStore {
     companion object {
         const val FILE = "glucose-stats"
         const val UNREADABLE = "stats.range.unreadable"
-        private const val LOW = "range_low_mg_dl"
-        private const val HIGH = "range_high_mg_dl"
-        private const val VERY_HIGH = "very_high_above_mg_dl"
+        const val LOW = "range_low_mg_dl"
+        const val HIGH = "range_high_mg_dl"
+        const val VERY_HIGH = "very_high_above_mg_dl"
     }
 }
 

@@ -292,8 +292,16 @@ class NavigationDeviceTest {
                         // Owner decision 2026-12-05: the form of the glucose alerts lives here, not in Compañero.
                         assertFalse(generic)
                         assertNotNull(root.findViewWithTag<View>("alerts:form:save"))
+                    } else if (section == SettingsSection.VISION) {
+                        // ADR 0062: the form of the plate photo provider lives here.
+                        assertFalse(generic)
+                        assertNotNull(root.findViewWithTag<View>("photo:settings:model"))
+                    } else if (section == SettingsSection.DATA) {
+                        // ADR 0070: the local copy and its restore live here.
+                        assertFalse(generic)
+                        assertNotNull(root.findViewWithTag<View>("backup:export"))
                     } else {
-                        assertTrue(generic)
+                        assertTrue(section.name, generic)
                     }
                 }
             }

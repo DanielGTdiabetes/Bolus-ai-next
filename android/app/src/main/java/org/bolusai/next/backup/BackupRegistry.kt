@@ -1,0 +1,144 @@
+package org.bolusai.next.backup
+
+import android.content.Context
+import org.bolusai.basal.BasalLogRead
+import org.bolusai.dexcomg7.ObservationIds
+import org.bolusai.dexcomg7.ObservationSummaryRead
+import org.bolusai.injection.SiteLogRead
+import org.bolusai.insulin.DualPlanRead
+import org.bolusai.insulin.LedgerRead
+import org.bolusai.meallog.MealLogRead
+import org.bolusai.meals.MealKind
+import org.bolusai.meals.MealRead
+import org.bolusai.meals.MealSelection
+import org.bolusai.next.alerts.GlucoseAlertSchema
+import org.bolusai.next.basal.BasalLogSchema
+import org.bolusai.next.basal.BasalReminderSchema
+import org.bolusai.next.doses.DoseLedgerSchema
+import org.bolusai.next.doses.DualPlanSchema
+import org.bolusai.next.forecast.OutcomeSeedFile
+import org.bolusai.next.forecast.OutcomeSeedSchema
+import org.bolusai.next.glucose.dexcom.storage.DexcomObservationSchema
+import org.bolusai.next.injection.InjectionSiteSchema
+import org.bolusai.next.meallog.MealLogSchema
+import org.bolusai.next.supplies.SupplySchema
+import org.bolusai.next.alerts.GlucoseAlertRead
+import org.bolusai.next.alerts.SqliteGlucoseAlertStore
+import org.bolusai.next.basal.ReminderRead
+import org.bolusai.next.basal.SqliteBasalLog
+import org.bolusai.next.basal.SqliteBasalReminderStore
+import org.bolusai.next.doses.SqliteDoseLedger
+import org.bolusai.next.doses.SqliteDualPlans
+import org.bolusai.next.forecast.SeedRead
+import org.bolusai.next.forecast.SqliteOutcomeSeedStore
+import org.bolusai.next.glucose.dexcom.storage.AndroidTransmitterHasher
+import org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStore
+import org.bolusai.next.injection.SqliteInjectionSiteLog
+import org.bolusai.next.meallog.SqliteMealLog
+import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.morning.MorningSummaryRead
+import org.bolusai.next.morning.MorningSummarySchema
+import org.bolusai.next.morning.SqliteMorningSummaryStore
+import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.stats.StoredStatsRange
+import org.bolusai.next.supplies.SqliteSupplyStore
+import org.bolusai.next.ui.ThemePreference
+import org.bolusai.profile.ProfileRecordRead
+import org.bolusai.supplies.SupplyRead
+
+/**
+ * Every local store of the app and what the backup does with it (ADR 0070). A new store is one line here: in
+ * [databases] or [preferences] with the store's own code to open a file, or in [excluded] with the reason. The JVM test
+ * `BackupRegistryCoverageTest` fails while a database or preferences file of the app is in neither list.
+ */
+internal object BackupRegistry {
+    /** A SQLite store: its id in the file, file name, the newest schema this version knows and how its code opens it. */
+    class DatabaseSpec(val id: String, val fileName: String, val schemaVersion: Int, val open: (Context, String) -> Unit)
+
+    class PreferencesSpec(val id: String, val fileName: String, val keys: Map<String, String>)
+
+    /** The meal store has no constant for its file name; this is the default it opens. */
+    const val MEAL_DRAFTS = "meal-drafts.db"
+
+    private fun refuse(store: String): Nothing = throw IllegalStateException("backup.store_refused.$store")
+
+    val databases: List<DatabaseSpec> = listOf(
+        DatabaseSpec("clinical-profile", SqliteClinicalProfileRepository.DATABASE_NAME,
+            SqliteClinicalProfileRepository.SCHEMA_VERSION) { context, name ->
+            SqliteClinicalProfileRepository(context, name).use {
+                if (it.readRecord() is ProfileRecordRead.Failed) refuse("clinical-profile")
+            }
+        },
+        DatabaseSpec("insulin-doses", SqliteDoseLedger.DATABASE_NAME, DoseLedgerSchema.VERSION) { context, name ->
+            SqliteDoseLedger(context, name).use { if (it.read() is LedgerRead.Failed) refuse("insulin-doses") }
+        },
+        DatabaseSpec("dual-plans", SqliteDualPlans.DATABASE_NAME, DualPlanSchema.VERSION) { context, name ->
+            SqliteDualPlans(context, name).use { if (it.read() is DualPlanRead.Failed) refuse("dual-plans") }
+        },
+        DatabaseSpec("meal-log", SqliteMealLog.DATABASE_NAME, MealLogSchema.VERSION) { context, name ->
+            SqliteMealLog(context, name).use { if (it.read() is MealLogRead.Failed) refuse("meal-log") }
+        },
+        DatabaseSpec("meal-drafts", MEAL_DRAFTS, SqliteMealRepository.SCHEMA_VERSION) { context, name ->
+            SqliteMealRepository(context, name).use { store ->
+                if (MealKind.entries.any { store.read(it) is MealRead.Failed } || store.readSelection() is MealSelection.Failed) {
+                    refuse("meal-drafts")
+                }
+            }
+        },
+        DatabaseSpec("basal-doses", SqliteBasalLog.DATABASE_NAME, BasalLogSchema.VERSION) { context, name ->
+            SqliteBasalLog(context, name).use { if (it.read() is BasalLogRead.Failed) refuse("basal-doses") }
+        },
+        DatabaseSpec("basal-reminder", SqliteBasalReminderStore.DATABASE_NAME, BasalReminderSchema.VERSION) { context, name ->
+            SqliteBasalReminderStore(context, name).use { if (it.read() is ReminderRead.Failed) refuse("basal-reminder") }
+        },
+        DatabaseSpec("injection-sites", SqliteInjectionSiteLog.DATABASE_NAME, InjectionSiteSchema.VERSION) { context, name ->
+            SqliteInjectionSiteLog(context, name).use { if (it.read() is SiteLogRead.Failed) refuse("injection-sites") }
+        },
+        DatabaseSpec("supplies", SqliteSupplyStore.DATABASE_NAME, SupplySchema.VERSION) { context, name ->
+            SqliteSupplyStore(context, name).use { if (it.read() is SupplyRead.Failed) refuse("supplies") }
+        },
+        DatabaseSpec("glucose-alerts", SqliteGlucoseAlertStore.DATABASE_NAME, GlucoseAlertSchema.VERSION) { context, name ->
+            SqliteGlucoseAlertStore(context, name).use { if (it.read() is GlucoseAlertRead.Failed) refuse("glucose-alerts") }
+        },
+        DatabaseSpec("forecast-seed", SqliteOutcomeSeedStore.DATABASE_NAME, OutcomeSeedSchema.VERSION) { context, name ->
+            SqliteOutcomeSeedStore(context, name).use { if (it.read() is SeedRead.Failed) refuse("forecast-seed") }
+        },
+        DatabaseSpec("dexcom-observations", SqliteDexcomObservationStore.DATABASE_NAME,
+            DexcomObservationSchema.V2) { context, name ->
+            SqliteDexcomObservationStore(context, name, ObservationIds { error("backup.read_only") }, AndroidTransmitterHasher)
+                .use { if (it.summary() is ObservationSummaryRead.Failed) refuse("dexcom-observations") }
+        },
+        // ADR 0061: the time and the event rules of «Resumen de la noche» declared by the user, and the days shown.
+        DatabaseSpec("morning-summary", SqliteMorningSummaryStore.DATABASE_NAME, MorningSummarySchema.VERSION) { context, name ->
+            SqliteMorningSummaryStore(context, name).use { if (it.read() is MorningSummaryRead.Failed) refuse("morning-summary") }
+        },
+    )
+
+    val preferences: List<PreferencesSpec> = listOf(
+        PreferencesSpec("appearance", ThemePreference.FILE, mapOf(ThemePreference.KEY to "string")),
+        // ADR 0060: the limits of «Estadísticas» declared by the user, as typed in mg/dL.
+        PreferencesSpec("glucose-stats", StoredStatsRange.FILE, mapOf(StoredStatsRange.LOW to "int",
+            StoredStatsRange.HIGH to "int", StoredStatsRange.VERY_HIGH to "int")),
+        // ADR 0059: «Últimos análisis» of «Comprobar ISF», the last runs kept on this phone as text.
+        PreferencesSpec("isf-check", org.bolusai.next.ui.StoredIsfRuns.FILE, mapOf(org.bolusai.next.ui.StoredIsfRuns.KEY to "string")),
+    )
+
+    /**
+     * Files of the app the backup leaves out on purpose, by name, with the reason (ADR 0070, «Fuera de la copia»).
+     * Nothing here is clinical history: it is a session, a transient input or the backup's own record. The
+     * MyFitnessPal browser session (cookies and storage kept by the system for the link screen) is a credential and is
+     * never read by the backup; it is not listed because the app's code does not name its files.
+     */
+    val excluded: Map<String, String> = mapOf(
+        "mfp-link" to "MyFitnessPal link switch and the text of the last exit read: the session is never exported, so " +
+            "the link starts off on the restored phone and the user links again.",
+        OutcomeSeedFile.NAME to "Input file of the forecast seed, deleted once imported into forecast-seed.db (which is " +
+            "in the copy); a file not imported is an input waiting on the old phone, not stored data.",
+        org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE to "Plate photo settings (ADR 0062): the API keys are " +
+            "encrypted under a key of this phone's Android Keystore that never leaves it, so they could not be read " +
+            "elsewhere and are never exported; the user types provider, model and key again.",
+        org.bolusai.next.status.SqliteDiagnosticLog.DATABASE_NAME to "Technical log of «Estado» (ADR 0065): when the " +
+            "background jobs of this phone ran and how they ended. It describes this installation, not the user's data.",
+        LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",
+    )
+}

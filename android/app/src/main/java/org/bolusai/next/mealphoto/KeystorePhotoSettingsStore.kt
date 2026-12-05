@@ -107,7 +107,8 @@ internal class KeystorePhotoSettingsStore(context: Context) : PhotoSettingsStore
         }
     }
 
-    private companion object {
+    internal companion object {
+        /** Read by the backup registry (ADR 0070), which leaves this file out of the copy. */
         const val FILE = "meal-photo"
         const val SELECTED = "selected"
         const val MODEL = "model."

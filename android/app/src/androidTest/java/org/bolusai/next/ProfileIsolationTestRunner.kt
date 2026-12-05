@@ -47,6 +47,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.mealphoto.MealPhotoGuard.activateForInstrumentation()
         // ADR 0065: no test opens the app's own diagnostic-log.db, and «Estado» looks at no file of the app.
         org.bolusai.next.status.LocalStatusGuard.activateForInstrumentation()
+        // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.
+        org.bolusai.next.backup.LocalBackupGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }
