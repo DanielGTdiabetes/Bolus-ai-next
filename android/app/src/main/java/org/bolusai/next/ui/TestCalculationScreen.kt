@@ -359,7 +359,12 @@ internal class TestCalculationScreen(
             option(s(R.string.test_calc_carbs_meal), "test_calc:carbs:meal", form.carbsChoice == CarbsChoice.MEAL_SELECTION,
                 mealAvailable || form.carbsChoice == CarbsChoice.MEAL_SELECTION) {
                 model.form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)
-            }))
+            },
+            option(s(R.string.test_calc_carbs_correction), "test_calc:carbs:correction",
+                form.carbsChoice == CarbsChoice.CORRECTION) { model.form.copy(carbsChoice = CarbsChoice.CORRECTION) }))
+        if (form.carbsChoice == CarbsChoice.CORRECTION) {
+            kit.views.help(meal, s(R.string.test_calc_correction_help), "test_calc:correction_help")
+        }
         if (form.carbsChoice == CarbsChoice.MANUAL) {
             kit.views.help(meal, s(R.string.test_calc_unknown_help), "test_calc:blank_help")
             val first = kit.columns(meal)
@@ -424,6 +429,13 @@ internal class TestCalculationScreen(
         kit.views.help(deliveryCard, DualText.CHOICE_HELP)
 
         kit.views.primary(content, s(R.string.test_calc_run), "test_calc:run", true) { calculate() }
+        // ADR 0056: a correction bolus in one touch, without unfolding the meal; the header then says so.
+        if (form.carbsChoice != CarbsChoice.CORRECTION) {
+            kit.views.secondary(content, s(R.string.test_calc_run_correction), "test_calc:run_correction", true) {
+                model.update(model.form.copy(carbsChoice = CarbsChoice.CORRECTION))
+                calculate()
+            }
+        }
         content.addView(result, LinearLayout.LayoutParams(-1, -2))
         if (model.invalidated) label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
         model.result?.let { renderResult(result, it) }
