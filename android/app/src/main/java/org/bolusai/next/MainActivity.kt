@@ -1337,7 +1337,8 @@ class MainActivity : ComponentActivity() {
 
     /** ADR 0070: Ajustes → Datos; the copy and the file to restore are chosen in the system picker, never uploaded. */
     private fun renderData() {
-        if (!backup.view.busy && backup.view.lastExportEpochMs == null && backup.view.restoredFromEpochMs == null) backup.load()
+        // Once: every finished read repaints this screen, so asking again here would repaint without end.
+        if (!backup.loadRequested) backup.load()
         LocalBackupScreen(this, findViewById(R.id.screen_content), backup.view, java.time.ZoneId.systemDefault(),
             export = {
                 val day = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()

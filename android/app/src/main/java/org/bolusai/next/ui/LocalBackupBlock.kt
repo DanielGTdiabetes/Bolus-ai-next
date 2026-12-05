@@ -54,7 +54,17 @@ internal class LocalBackupModel(private val operations: LocalBackupOperations) :
     /** Called once a restore is in place: the app must restart over the restored files. */
     var restored: (() -> Unit)? = null
 
-    fun load() = run(loading = false) {
+    /** True once [load] has been asked for: a phone with no copy yet stays without dates and is not read again. */
+    @Volatile
+    var loadRequested: Boolean = false
+        private set
+
+    fun load() {
+        loadRequested = true
+        read()
+    }
+
+    private fun read() = run(loading = false) {
         view = view.copy(lastExportEpochMs = operations.lastExportEpochMs(), restoredFromEpochMs = operations.restoredFromEpochMs())
     }
 
