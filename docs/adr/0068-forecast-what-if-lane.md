@@ -31,7 +31,8 @@ anterior, con el ratio y la sensibilidad de «comida» a cualquier hora y la
 curva `fiasp` fija. La medición del 2026-12-03 mostró que esa simulación falla
 más que suponer que la glucosa se queda igual. El plan decidió no dibujar una
 glucosa futura por fórmula hasta que una pase el criterio (decisión 7, sin
-fijar; fase 4, otra entrega).
+fijar entonces y fijada el 2026-12-05,
+[ADR 0063](0063-forecast-formula-candidates.md); fase 4, otra entrega).
 
 Lo que sí se puede sostener hoy es el carril de la fase 1 con algo añadido:
 cuánta insulina y cuántos hidratos quedarían por actuar, y hasta cuándo.
@@ -93,7 +94,8 @@ Legacy. La decisión 8 del plan («no se reproduce») requería el visto bueno
 expreso del propietario. Lo dio el 2026-12-05, preguntado por esta diferencia:
 «Si la diferencia soporta más que una curva errónea y no fiable, adelante». `/whatif`
 queda cubierto por «¿Y si…?» con la diferencia aceptada; LF-015 sigue cubierta
-**en parte** solo por la decisión 7 (cuándo se dibuja una fórmula). La
+**en parte** solo por la decisión 7 (cuándo se dibuja una fórmula), que el
+propietario fijó el mismo día (ADR 0063) y que hoy no cumple ninguna fórmula. La
 aceptación no aprueba reglas clínicas ni da autoridad de tratamiento. Si una fórmula pasa el criterio de la
 decisión 7 (fase 4), la línea de glucosa «con este bolo» se añadiría con su
 propio ADR.
@@ -149,7 +151,8 @@ hidratos. No usa ratio ni sensibilidad, porque no convierte nada en glucosa.
 ## Consecuencias
 
 - `/whatif`: cubierto con la diferencia aceptada por el propietario (decisión
-  8, 2026-12-05). LF-015: cubierta en parte; falta la decisión 7 y, si procede,
+  8, 2026-12-05). LF-015: cubierta con esa diferencia aceptada; decisión 7 fijada el
+  2026-12-05 (ADR 0063) y, si una fórmula la cumple,
   la línea de glucosa tras la fase 4.
 - Reversión: revertir los commits. No hay datos guardados, esquema ni
   migración.
