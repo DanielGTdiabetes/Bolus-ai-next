@@ -26,7 +26,11 @@ internal class MfpReviewNotifier(private val context: Context) {
 
     val allowed: Boolean get() = manager.areNotificationsEnabled()
 
-    fun show(outcome: MfpExitRead) {
+    /**
+     * [coverage] is, per draft id, the «Ya cubiertos / nuevos» line of a meal already dosed in part (ADR 0064), written
+     * beforehand: the notice itself reads no ledger.
+     */
+    fun show(outcome: MfpExitRead, coverage: Map<String, String> = emptyMap()) {
         if (!allowed) return
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, MfpExitText.CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
@@ -37,7 +41,8 @@ internal class MfpReviewNotifier(private val context: Context) {
             is MfpExitRead.Read -> {
                 outcome.saved.forEach { saved ->
                     val draft = MfpDraftImport.draftId(saved.meal)
-                    post(TAG_MEAL, draft, MfpExitText.mealTitle(saved.meal, saved.kind), MfpExitText.mealBody(saved.meal),
+                    val body = listOfNotNull(MfpExitText.mealBody(saved.meal), coverage[draft]).joinToString("\n")
+                    post(TAG_MEAL, draft, MfpExitText.mealTitle(saved.meal, saved.kind), body,
                         Intent(context, MainActivity::class.java).setAction(ACTION_REVIEW).putExtra(EXTRA_DRAFT, draft))
                 }
                 val incomplete = MfpExitText.incomplete(outcome)

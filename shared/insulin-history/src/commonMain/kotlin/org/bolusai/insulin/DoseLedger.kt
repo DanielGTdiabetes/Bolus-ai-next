@@ -46,6 +46,8 @@ object DoseLedgerCodes {
     const val OCCURRED_AFTER_NOTE = "dose_ledger.occurred_after_note"
     const val OCCURRED_BEFORE_TRACKING = "dose_ledger.occurred_before_tracking_start"
     const val INVALID_NOTE = "dose_ledger.invalid_note"
+    const val INVALID_CALCULATED_UNITS = "dose_ledger.invalid_calculated_units"
+    const val INVALID_MEAL_LINK = "dose_ledger.invalid_meal_link"
     const val EVENT_ID_CONFLICT = "dose_ledger.event_id_conflict"
     const val WRITE_FAILED = "dose_ledger.write_failed"
     const val READ_FAILED = "dose_ledger.read_failed"
@@ -64,6 +66,19 @@ data class CalculationRecord(val inputSha256: String, val requestText: String, v
     companion object {
         /** Technical storage bound of each text, not a clinical limit. */
         const val MAX_TEXT_LENGTH = 65_536
+    }
+}
+
+/**
+ * ADR 0064: the imported meal a dose was calculated for. [mealId] is the meal's identity (`mfp:<date>:<meal>`),
+ * [mealRevision] the revision of the meal the calculation used and [coverageText] the engine's coverage record of that
+ * calculation, stored verbatim and never interpreted here.
+ */
+data class MealLink(val mealId: String, val mealRevision: Long, val coverageText: String) {
+    companion object {
+        /** Technical storage bounds, not clinical limits. */
+        const val MAX_ID_LENGTH = 200
+        const val MAX_TEXT_LENGTH = 2_048
     }
 }
 
@@ -98,6 +113,13 @@ sealed interface DoseEvent {
         val note: String? = null,
         /** The dose this one corrects (ADR 0045), or null. */
         val replacesEventId: String? = null,
+        /**
+         * ADR 0064: the units the calculation proposed for this dose, when it came from one: the total, the first part of
+         * a dual plan or its planned second part. [unitsText] is what the user says was given, the one IOB uses.
+         */
+        val calculatedUnitsText: String? = null,
+        /** ADR 0064: the imported meal the dose was calculated for, or null. */
+        val meal: MealLink? = null,
     ) : DoseEvent {
         /** The instant the insulin was given: the one IOB, totals, days and marks use. */
         val takenAtEpochMs: Long get() = occurredAtEpochMs ?: atEpochMs
@@ -123,6 +145,11 @@ object DoseEvents {
     /** A note is one line of visible text: not blank, bounded, without control characters. */
     fun isNote(text: String): Boolean = text.isNotBlank() && text.length <= MAX_NOTE_LENGTH && text.none { it.isISOControl() }
 
+    private fun mealLink(link: MealLink): Boolean = link.mealRevision > 0 &&
+        link.mealId.isNotBlank() && link.mealId.length <= MealLink.MAX_ID_LENGTH && link.mealId.none { it.isISOControl() } &&
+        link.coverageText.isNotEmpty() && link.coverageText.length <= MealLink.MAX_TEXT_LENGTH &&
+        link.coverageText.none { it.isISOControl() }
+
     /** Structural validation shared by the use case and the storage codec. Returns a stable code or null. */
     fun defect(event: DoseEvent): String? {
         if (!EVENT_ID.matches(event.eventId)) return DoseLedgerCodes.INVALID_EVENT_ID
@@ -147,6 +174,9 @@ object DoseEvents {
                     event.replacesEventId == event.eventId) -> DoseLedgerCodes.INVALID_EVENT_ID
                 event.occurredAtEpochMs != null && event.occurredAtEpochMs > event.atEpochMs ->
                     DoseLedgerCodes.OCCURRED_AFTER_NOTE
+                event.calculatedUnitsText != null && !UNITS.matches(event.calculatedUnitsText) ->
+                    DoseLedgerCodes.INVALID_CALCULATED_UNITS
+                event.meal != null && !mealLink(event.meal) -> DoseLedgerCodes.INVALID_MEAL_LINK
                 else -> null
             }
         }
@@ -256,7 +286,10 @@ object DoseLedgerRules {
         }
     }
 
-    /** A correction replaces a dose in force and keeps its origin and calculation record. */
+    /**
+     * A correction replaces a dose in force and keeps its origin, calculation record, calculated units and meal
+     * (ADR 0064): only what was given, when and the note change.
+     */
     private fun correction(state: LedgerState, event: DoseEvent.Dose): AppendOutcome {
         val target = event.replacesEventId
         val original = state.doses.firstOrNull { it.eventId == target } ?: return AppendOutcome.Rejected(when {
@@ -264,7 +297,8 @@ object DoseLedgerRules {
             state.replaced.any { it.eventId == target } -> DoseLedgerCodes.ALREADY_REPLACED
             else -> DoseLedgerCodes.UNKNOWN_DOSE
         })
-        return if (original.origin != event.origin || original.calculation != event.calculation) {
+        return if (original.origin != event.origin || original.calculation != event.calculation ||
+            original.calculatedUnitsText != event.calculatedUnitsText || original.meal != event.meal) {
             AppendOutcome.Rejected(DoseLedgerCodes.CORRECTION_ORIGIN_MISMATCH)
         } else AppendOutcome.Appended
     }
@@ -280,8 +314,14 @@ class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseCloc
     fun startTracking(eventId: String): AppendOutcome =
         ledger.append(DoseEvent.TrackingStarted(eventId, clock.nowEpochMs(), writer))
 
-    fun noteDose(eventId: String, unitsText: String, origin: DoseOrigin, calculation: CalculationRecord?): AppendOutcome =
-        ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, origin, calculation))
+    /**
+     * ADR 0064: [unitsText] is what the user says was given; [calculatedUnitsText] what the calculation proposed and
+     * [meal] the imported meal it was calculated for, when there are.
+     */
+    fun noteDose(eventId: String, unitsText: String, origin: DoseOrigin, calculation: CalculationRecord?,
+                 calculatedUnitsText: String? = null, meal: MealLink? = null): AppendOutcome =
+        ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, origin, calculation,
+            calculatedUnitsText = calculatedUnitsText, meal = meal))
 
     fun voidDose(eventId: String, doseEventId: String): AppendOutcome =
         ledger.append(DoseEvent.Void(eventId, clock.nowEpochMs(), writer, doseEventId))
@@ -292,7 +332,7 @@ class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseCloc
      */
     fun correctDose(eventId: String, original: DoseEvent.Dose, unitsText: String, takenAtEpochMs: Long, note: String?):
         AppendOutcome = ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, original.origin,
-            original.calculation, takenAtEpochMs, note, original.eventId))
+            original.calculation, takenAtEpochMs, note, original.eventId, original.calculatedUnitsText, original.meal))
 }
 
 /** In-memory ledger for tests and previews. Not durable. */

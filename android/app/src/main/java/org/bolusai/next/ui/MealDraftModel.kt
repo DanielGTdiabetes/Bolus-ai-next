@@ -69,6 +69,26 @@ internal class MealDraftModel(
         }
     }
 
+    /**
+     * ADR 0064: reads the selection again on the storage worker and hands it to [done] on the main thread, so a dose
+     * is noted against the meal as it is now. The shown selection is updated with it. Nothing is read while saving.
+     */
+    fun checkSelection(done: (MealSelection) -> Unit) {
+        if (disposed.get()) return
+        val request = ++selectionRequest
+        worker.execute {
+            val result = review?.read() ?: MealSelection.Failed(MealFailure.READ_FAILED)
+            main.post {
+                if (disposed.get()) return@post
+                if (request == selectionRequest) {
+                    selection = result
+                    readingSelection = false
+                }
+                done(result)
+            }
+        }
+    }
+
     fun select(record: MealRecord) {
         if (disposed.get() || busy) return
         busy = true

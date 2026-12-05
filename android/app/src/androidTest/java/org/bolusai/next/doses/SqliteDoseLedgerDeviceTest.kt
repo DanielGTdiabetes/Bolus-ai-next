@@ -12,6 +12,7 @@ import org.bolusai.insulin.DoseLedgerCodes
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.insulin.LedgerState
+import org.bolusai.insulin.MealLink
 import org.bolusai.next.MainActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -126,7 +127,7 @@ class SqliteDoseLedgerDeviceTest {
 
     @Test fun aNewerFileVersionIsUnsupported() {
         ledger().use { log(it).startTracking("t1") }
-        raw().use { it.version = 3 }
+        raw().use { it.version = 4 }
         ledger().use { assertEquals(LedgerRead.Failed(DoseLedgerCodes.UNSUPPORTED_SCHEMA), it.read()) }
     }
 
@@ -153,8 +154,49 @@ class SqliteDoseLedgerDeviceTest {
             assertEquals(listOf("d1"), state.replaced.map { it.eventId })
         }
         raw().use { db ->
-            assertEquals(2, db.version)
+            assertEquals(3, db.version)
             db.rawQuery("SELECT COUNT(*) FROM dose_events", null).use { assertTrue(it.moveToFirst()); assertEquals(3L, it.getLong(0)) }
+        }
+    }
+
+    /** ADR 0064: a v2 file gains the v3 columns in place; its rows read as before and a new dose keeps both amounts. */
+    @Test fun aVersionTwoFileIsUpgradedInPlaceWithoutRewritingRows() {
+        raw().use { db ->
+            (DoseLedgerSchema.V1 + DoseLedgerSchema.V2).forEach(db::execSQL)
+            db.execSQL("INSERT INTO dose_events (event_id, kind, at_ms, writer, status) VALUES " +
+                "('t1', 'tracking_started', 1000, 'test/synthetic', '${DoseLedgerCodes.STATUS}')")
+            db.execSQL("INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, occurred_ms, note, status) " +
+                "VALUES ('d1', 'dose', 2000, 'test/synthetic', '2.5', 'user_note', 1500, 'nota', '${DoseLedgerCodes.STATUS}')")
+            db.version = 2
+        }
+        val meal = MealLink("mfp:2026-12-05:Cena", 2, "meal-coverage-v1;synthetic")
+        ledger().use { l ->
+            assertEquals(listOf(DoseEvent.Dose("d1", 2_000, "test/synthetic", "2.5", DoseOrigin.USER_NOTE, null, 1_500,
+                "nota")), state(l).doses)
+            now = 5_000
+            assertEquals(AppendOutcome.Appended, log(l).noteDose("d2", "3", DoseOrigin.TEST_CALCULATION, sha, "4.5", meal))
+        }
+        ledger().use { l ->
+            val noted = state(l).doses.last()
+            assertEquals("3", noted.unitsText)
+            assertEquals("4.5", noted.calculatedUnitsText)
+            assertEquals(meal, noted.meal)
+        }
+        raw().use { db ->
+            assertEquals(3, db.version)
+            // The meal columns go together and only a dose row may carry them.
+            for (sql in listOf(
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, meal_id, status) VALUES " +
+                    "('d8', 'dose', 6000, 'w', '1', 'user_note', 'mfp:x', '${DoseLedgerCodes.STATUS}')",
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, calculated_units, status) VALUES " +
+                    "('t9', 'tracking_started', 6000, 'w', '1', '${DoseLedgerCodes.STATUS}')",
+            )) {
+                try {
+                    db.execSQL(sql)
+                    fail(sql)
+                } catch (_: android.database.SQLException) {
+                }
+            }
         }
     }
 

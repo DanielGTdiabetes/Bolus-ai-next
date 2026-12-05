@@ -735,7 +735,39 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/bot/capabilities/registry.py`, `bot/tools.py` (declaración de la herramienta), `bot/llm/prompt.py` | descripción «TIR, promedio, alertas», ventana «24/168», `range_hours=9` para la noche | periodos de 24 h y 7 días; la noche es el resumen matutino |
 | `backend/app/services/nightscout_client.py` | `get_sgv_range`: `find[date][$gte]`, `$lte`, `count` | ventana inclusiva y límite de entradas (lo más antiguo se pierde si hay más) |
 
-## 26. Fuentes de la espera previa al comer — lote 2026-12-05
+## 25. Fuentes del resumen matutino de la noche (`/morning`) — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-05). Sustentan el
+[ADR 0061](adr/0061-morning-summary.md). No hay vectores: el recuento nunca se
+ejecuta en Legacy. Los umbrales 70/2 y 250/4 son literales observados de
+Legacy: Next no los usa por defecto; los eventos de hipo e hiper se calculan
+solo con los pares que declare el usuario.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/proactive.py` | `morning_summary` (líneas 795–862): `conf_hypo_mgdl = 70`, `conf_hyper_mgdl = 250`, `conf_hyper_min = 20`, `range_hours = 8`, `get_sgv_range(now − 8 h, now)`, `min_bg`, `max_bg`, `last_bg`; la función acaba en `hypo_events = 0` | literales y ventana de Legacy; la función termina sin enviar nada (defecto) |
+| `backend/app/bot/proactive.py` | final de `post_meal_feedback` (líneas 959–1043): `min_readings_low = 2`, `max(1, int(conf_hyper_min / 5))`, `v < conf_hypo_mgdl`, `v > conf_hyper_mgdl`, `in_hypo`/`in_hyper`, textos «Hipo detectada (…) a las HH:MM», «Hiper persistente (> 250) a las HH:MM», «Noche tranquila», `router.handle_event("morning_summary")`, `_send` | recuento de eventos y envío, pegados tras el último `store.save_events` de otra función: usan `values_chrono`, que allí no existe |
+| `backend/app/bot/llm/router.py` | `handle_event`, rama `morning_summary`: «Resumen Matutino (8h)», «Glucosa actual», «Rango: min - max», «Hipos: N \| Hipers: N», `highlights[:3]`, «... y N más.»; modo `alerts` | forma del mensaje y tope de 3 eventos |
+| `backend/app/bot/service.py` | `morning_command` (`/morning`, `/morning alerts`), `CommandHandler("morning", …)` | el caso de uso es a petición; dos modos |
+| `backend/app/jobs.py` | `_run_morning` definido (líneas 469–472) y nunca pasado a `schedule_task` | el resumen nunca se programó |
+| `backend/app/bot/capabilities/registry.py`, `bot/proactive_rules.py` | `JobDef(id="morning_summary")`, `"morning_summary": 1200` | ejecución manual por `/run` y silencio de 20 h; sin efecto en Next (un aviso al día) |
+
+## 27. Fuentes de la cobertura de la comida y de la cantidad puesta — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0064](adr/0064-meal-coverage-and-entered-dose.md); los vectores los
+reproduce `scripts/legacy-vectors/capture_meal_coverage_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/meal_coverage_service.py` | `calculate_incremental_nutrition`, `normalize_nutrition`, `NUTRIENTS` | nuevos = `max(0, actual − cubierto)` y reducción por hidratos, grasa, proteína y fibra, a décimas `HALF_UP`; nunca negativos |
+| `backend/app/services/meal_coverage_service.py` | `covered_after_confirmation`: `tolerance = max(0.001, round_step_u / 2)`, comida antes que corrección, `Decimal(str(fraction))` | cuánto avanza la cobertura una dosis completa o menor; la corrección no cubre comida |
+| `backend/app/services/meal_coverage_service.py` | `reserve_confirmation`, `finalize_confirmation`, `release_confirmation` | reserva de 10 minutos entre clientes; en Next, comprobación al confirmar |
+| `backend/app/models/meal_coverage.py` | una fila por comida con lo cubierto | una identidad y una cobertura por comida; Next la deriva del registro de dosis |
+| `backend/app/bot/service.py` | callbacks `edit_dose\|<u>\|<id>` y `accept_manual\|<u>\|<id>` | «✏️ Cantidad»: la cantidad tecleada solo se rechaza si es negativa; sin máximo |
+
+## 28. Fuentes de la espera previa al comer — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0066](adr/0066-pre-bolus-wait-notice.md); los vectores los reproduce

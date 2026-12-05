@@ -76,10 +76,17 @@ internal object DualText {
         else "Es la hora de la segunda dosis (hace ${-remaining / 60_000} min)"
     }
 
-    fun give(plan: DualPlan) = "Poner ${DoseHistoryText.units(plan.opened.laterUnitsText)} U ahora"
+    fun give(plan: DualPlan) = give(plan.opened.laterUnitsText)
 
-    fun giveQuestion(plan: DualPlan) =
-        "¿Anotar ${DoseHistoryText.units(plan.opened.laterUnitsText)} U como puestas ahora y cerrar el bolo dual?"
+    /** ADR 0064: the button says the amount typed as given, which starts as the planned one. */
+    fun give(unitsText: String) = "Poner ${DoseHistoryText.units(unitsText)} U ahora"
+
+    fun giveQuestion(plan: DualPlan) = giveQuestion(plan.opened.laterUnitsText)
+
+    fun giveQuestion(unitsText: String) =
+        "¿Anotar ${DoseHistoryText.units(unitsText)} U como puestas ahora y cerrar el bolo dual?"
+
+    fun rejection(code: String) = if (code.startsWith("dose.given.")) DoseHistoryText.givenCause(code) else rejected(code)
 
     fun reminderText(laterUnits: String) = "Segunda dosis planificada: ${DoseHistoryText.units(laterUnits)} U. " +
         "Ábrela en Inicio para ponerla, cancelarla o recalcular."
@@ -97,9 +104,13 @@ internal class SecondDoseScreen(
     private val atEpochMs: Long,
     private val zone: ZoneId,
     private val rejection: String?,
-    private val give: () -> Unit,
+    /** Receives the amount typed as given (ADR 0064), raw; the activity validates it and confirms. */
+    private val give: (String) -> Unit,
     private val cancel: () -> Unit,
     private val recalculate: () -> Unit,
+    /** The amount typed so far for this plan, or null to start from the planned one. */
+    private val typed: String? = null,
+    private val typedChanged: (String) -> Unit = {},
 ) {
     private val kit = FormKit(context)
     private lateinit var box: LinearLayout
@@ -110,11 +121,19 @@ internal class SecondDoseScreen(
     fun render() {
         box = kit.views.card(content, "dual:card", R.color.accent_surface)
         kit.views.title(box, DualText.PANEL_TITLE, "dual:title")
-        rejection?.let { label(DualText.rejected(it), "dual:rejected", ink = R.color.error_text) }
+        rejection?.let { label(DualText.rejection(it), "dual:rejected", ink = R.color.error_text) }
         label(DualText.timing(plan, atEpochMs), "dual:timing", 17f, true)
         label(DualText.planned(plan), "dual:planned")
         label(DualText.origin(plan, zone), "dual:origin", 13f, ink = R.color.secondary_text)
-        kit.views.primary(box, DualText.give(plan), "dual:give", true, give)
+        // ADR 0064: what is really given of the second part, prefilled with the planned amount.
+        var amount = typed ?: plan.opened.laterUnitsText
+        lateinit var button: android.widget.Button
+        kit.field(box, DoseHistoryText.GIVEN_HINT, "dual:given_units", amount) { text ->
+            amount = text
+            typedChanged(text)
+            button.text = DualText.give(GivenDose.shown(text))
+        }
+        button = kit.views.primary(box, DualText.give(GivenDose.shown(amount)), "dual:give", true) { give(amount) }
         kit.views.secondary(box, DualText.RECALCULATE, "dual:recalculate", true, recalculate)
         kit.views.secondary(box, DualText.CANCEL, "dual:cancel", true, cancel)
     }

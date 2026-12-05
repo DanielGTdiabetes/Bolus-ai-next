@@ -74,6 +74,11 @@ internal data class TestCalculationDependencies(
      * new dose discards the result whatever the IOB choice is.
      */
     val doses: LedgerRead? = null,
+    /**
+     * ADR 0064: what the doses noted for an imported meal already cover. A dose is noted only while it is still this
+     * one, so a meal or a dose that changed after the calculation is never noted against it.
+     */
+    val coverage: MealCoverageState = MealCoverageState.NotApplicable,
 )
 
 /** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
@@ -134,7 +139,7 @@ internal object TestCalculation {
             // person typing. An invalid amount still blocks, and a chosen meal keeps its unknown amounts unknown.
             CarbsChoice.MANUAL -> MealNutrition(quantity(form.fiber, "meal.fiber", blankIsZero = true),
                 quantity(form.fat, "meal.fat", blankIsZero = true), quantity(form.protein, "meal.protein", blankIsZero = true))
-            CarbsChoice.MEAL_SELECTION -> mealNutrition(meal)
+            CarbsChoice.MEAL_SELECTION -> mealNutrition(meal, doses)
             CarbsChoice.CORRECTION -> MealNutrition(NONE, NONE, NONE)
         }
         return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition)
@@ -151,7 +156,7 @@ internal object TestCalculation {
         profile = profile(profile),
         carbs = when (form.carbsChoice) {
             CarbsChoice.MANUAL -> quantity(form.carbs, "meal.carbs", blankIsZero = true).map { CarbsValue(it, CarbsOrigin.MANUAL_ENTRY) }
-            CarbsChoice.MEAL_SELECTION -> mealCarbs(meal)
+            CarbsChoice.MEAL_SELECTION -> mealCarbs(meal, doses)
             CarbsChoice.CORRECTION -> Input.Provided(CarbsValue(Quantity("0"), CarbsOrigin.MANUAL_ENTRY))
         },
         glucose = when (form.glucoseChoice) {
@@ -358,10 +363,11 @@ internal object TestCalculation {
         doses: LedgerRead? = null,
     ) = TestCalculationDependencies(
         profile(profile),
-        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal) else null,
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
         if (form.glucoseChoice == GlucoseChoice.DEXCOM) dexcomGlucose(dexcom) else null,
-        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal) else null,
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal, doses) else null,
         doses ?: LedgerRead.Failed("iob.history.read_pending"),
+        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) MealCoverage.state(meal, doses) else MealCoverageState.NotApplicable,
     )
 
     private fun manualGlucose(form: TestCalculationForm): Input<GlucoseValue> =
@@ -452,12 +458,16 @@ internal object TestCalculation {
         is LatestReadingPresentation.NoReading -> Input.Unavailable("glucose.${presentation.cause.code}")
     }
 
-    /** Carbohydrates of the pinned meal revision, only when it is current and its basis is total grams. */
-    fun mealCarbs(selection: MealSelection?): Input<CarbsValue> = when (selection) {
+    /**
+     * Carbohydrates of the pinned meal revision, only when it is current and its basis is total grams. For an imported
+     * meal (ADR 0064) they are the new grams only, what the doses noted for it do not cover yet, read from [doses].
+     */
+    fun mealCarbs(selection: MealSelection?, doses: LedgerRead? = null): Input<CarbsValue> = when (selection) {
         is MealSelection.Reviewed -> when {
             selection.obsolete -> Input.Unavailable("meal.selection.obsolete")
             selection.snapshot.content.basis != NutritionBasis.TOTAL_GRAMS -> Input.Unavailable("meal.basis.not_total_grams")
-            else -> when (val carbs = selection.snapshot.content.carbs) {
+            else -> MealCoverage.input(MealCoverage.state(selection, doses)) { it.carbs }
+                ?.map { CarbsValue(it, CarbsOrigin.MEAL_REVISION) } ?: when (val carbs = selection.snapshot.content.carbs) {
                 DraftField.Missing -> Input.Unavailable("meal.carbs.missing")
                 is DraftField.Entered -> quantity(carbs.text, "meal.carbs").map { CarbsValue(it, CarbsOrigin.MEAL_REVISION) }
             }
@@ -469,14 +479,18 @@ internal object TestCalculation {
 
     /**
      * Fibre, fat and protein of the pinned meal revision, under the same conditions as its carbohydrates. A field the
-     * revision does not have stays unknown: it is never read as zero.
+     * revision does not have stays unknown: it is never read as zero. For an imported meal they are the new grams only
+     * (ADR 0064), as its carbohydrates.
      */
-    fun mealNutrition(selection: MealSelection?): MealNutrition {
-        fun field(name: String, read: (org.bolusai.meals.MealContent) -> DraftField): Input<Quantity> = when (selection) {
+    fun mealNutrition(selection: MealSelection?, doses: LedgerRead? = null): MealNutrition {
+        val coverage = MealCoverage.state(selection, doses)
+        fun field(name: String, read: (org.bolusai.meals.MealContent) -> DraftField,
+                  pick: (org.bolusai.engine.coverage.MealNutrients) -> org.bolusai.engine.coverage.NutrientGrams):
+            Input<Quantity> = when (selection) {
             is MealSelection.Reviewed -> when {
                 selection.obsolete -> Input.Unavailable("meal.selection.obsolete")
                 selection.snapshot.content.basis != NutritionBasis.TOTAL_GRAMS -> Input.Unavailable("meal.basis.not_total_grams")
-                else -> when (val value = read(selection.snapshot.content)) {
+                else -> MealCoverage.input(coverage, pick) ?: when (val value = read(selection.snapshot.content)) {
                     DraftField.Missing -> Input.Unavailable("meal.$name.missing")
                     is DraftField.Entered -> quantity(value.text, "meal.$name")
                 }
@@ -485,7 +499,8 @@ internal object TestCalculation {
             MealSelection.Missing -> Input.Unavailable("meal.selection.missing")
             is MealSelection.Failed -> Input.Unavailable("meal.selection.unreadable")
         }
-        return MealNutrition(field("fiber") { it.fiber }, field("fat") { it.fat }, field("protein") { it.protein })
+        return MealNutrition(field("fiber", { it.fiber }) { it.fiber }, field("fat", { it.fat }) { it.fat },
+            field("protein", { it.protein }) { it.protein })
     }
 
     /** A schema 1 version has no limits: unknown, never filled in from another version or a default. */

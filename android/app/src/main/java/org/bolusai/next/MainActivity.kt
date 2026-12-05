@@ -85,6 +85,10 @@ import org.bolusai.insulin.DoseClock
 import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.next.application.CalculationAudit
+import org.bolusai.next.application.MealCoverage
+import org.bolusai.next.application.MealCoverageState
+import org.bolusai.next.ui.GivenDose
+import org.bolusai.next.ui.MealCoverageText
 import org.bolusai.next.application.IobChoice
 import org.bolusai.basal.BasalClock
 import org.bolusai.basal.BasalDoseLog
@@ -168,6 +172,20 @@ import org.bolusai.next.basal.BasalReminderGuard
 import org.bolusai.next.basal.BasalReminderStore
 import org.bolusai.next.basal.SqliteBasalReminderStore
 import org.bolusai.next.basal.UnavailableBasalReminderStore
+import org.bolusai.next.morning.MorningNightWindow
+import org.bolusai.next.morning.MorningSummaryGuard
+import org.bolusai.next.morning.MorningSummaryNotices
+import org.bolusai.next.morning.MorningSummaryReader
+import org.bolusai.next.morning.MorningSummaryStore
+import org.bolusai.next.morning.SqliteMorningSummaryStore
+import org.bolusai.next.morning.UnavailableMorningSummaryStore
+import org.bolusai.next.morning.MorningSummaryRead
+import org.bolusai.next.ui.MorningSummaryChange
+import org.bolusai.next.ui.MorningSummaryForm
+import org.bolusai.basal.MorningThresholds
+import org.bolusai.next.ui.MorningSummaryModel
+import org.bolusai.next.ui.MorningSummaryScreen
+import org.bolusai.next.ui.MorningSummaryText
 import org.bolusai.next.injection.ClosableSiteLog
 import org.bolusai.next.injection.InjectionSiteStorageGuard
 import org.bolusai.next.injection.SqliteInjectionSiteLog
@@ -271,6 +289,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
+    /** ADR 0061: the summary of the night and the form of its notice. */
+    private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
@@ -411,7 +431,12 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = ReminderModel(reminderStore(applicationContext)) as T
         })[ReminderModel::class.java]
-        alerts = ViewModelProvider(this, object : ViewModelProvider.Factory {
+        morning = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                MorningSummaryModel(morningStore(applicationContext)) as T
+        })[MorningSummaryModel::class.java]
+        alerts =ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext)) as T
@@ -433,7 +458,7 @@ class MainActivity : ComponentActivity() {
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance,
-            ::renderStatistics)
+            ::renderStatistics, renderMorning = ::renderMorning)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -472,6 +497,8 @@ class MainActivity : ComponentActivity() {
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
+            // ADR 0061: the notice of the morning summary opens «Resumen de la noche».
+            MorningSummaryNotices.ACTION_OPEN -> open(Destination.MORNING)
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -484,7 +511,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES)) {
+        if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES,
+                Destination.MORNING)) {
             rememberScroll()
             render()
         }
@@ -528,8 +556,11 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
+        if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
+        // ADR 0061: the same for the morning summary; a notice of today not shown yet is shown now.
+        syncMorning()
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
@@ -599,12 +630,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderMeals(kind: MealKind) {
+        if (doseHistory.state == null) doseHistory.load()
         MealDraftScreen(this, findViewById(R.id.screen_content), meals, {
             // «Usar en el bolo»: the meal is what Bolo calculates from, and Bolo opens at its button.
             testCalculation.mealPicked()
             focusCalculationUntil = android.os.SystemClock.uptimeMillis() + FOCUS_CALCULATION_MS
             open(Destination.BOLUS)
-        }) {
+        }, coverage = { MealCoverageText.lines(MealCoverage.of(it, doseHistory.state)) }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
         }.render(kind)
     }
@@ -1055,6 +1087,46 @@ class MainActivity : ComponentActivity() {
         BasalReminder.sync(this, clock(), reminder.store, basal.log.read())
     }
 
+    /**
+     * ADR 0061: «Resumen de la noche», the last ended night from the local Dexcom readings and the form of its daily
+     * notice, with one «Guardar». The summary is read on entering the screen and again when another night has ended.
+     * Nothing is sent and no action of treatment is offered.
+     */
+    private fun renderMorning() {
+        if (morning.state == null) morning.load()
+        fun repaint() { rememberScroll(); render() }
+        val zone = java.time.ZoneId.systemDefault()
+        val now = clock()
+        val view = morning.view?.takeIf { it.night.date == MorningNightWindow.lastEnded(now, zone).date }
+            ?: MorningSummaryReader.view(now, zone,
+                morningReadingsReader ?: { at, window -> readDexcomScreen(applicationContext, at, windowMs = window).chart },
+                basal.log.read(),
+                (morning.state as? MorningSummaryRead.Available)?.thresholds ?: MorningThresholds.NONE)
+                .also { morning.view = it }
+        MorningSummaryScreen(this, findViewById(R.id.screen_content), morning, view, zone, noticesAllowed(),
+            save = {
+                when (val change = MorningSummaryText.read(morning.typed ?: MorningSummaryForm())) {
+                    is MorningSummaryChange.Invalid -> { morning.saved = false; morning.rejection = change.code }
+                    is MorningSummaryChange.Settings -> {
+                        morning.rejection = morning.store.save(change.time, change.thresholds)
+                        morning.saved = morning.rejection == null
+                        morning.load()
+                        // The summary is built again with the rules just saved.
+                        if (morning.saved) { morning.typed = null; morning.view = null }
+                        syncMorning()
+                    }
+                }
+                repaint()
+            },
+            allowNotices = ::allowNotices,
+        ).render()
+    }
+
+    /** ADR 0061: sets the next alarm of the morning summary from what is stored, or cancels it. */
+    private fun syncMorning() {
+        MorningSummaryNotices.sync(this, clock(), morning.store)
+    }
+
     private fun noticesAllowed(): Boolean =
         getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled() &&
             (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
@@ -1216,6 +1288,7 @@ class MainActivity : ComponentActivity() {
                 render()
             },
             changed = { rememberScroll(); render() },
+            coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)),
         ).render()
         renderDoseRegister()
     }
@@ -1327,17 +1400,24 @@ class MainActivity : ComponentActivity() {
         }
         SecondDoseScreen(this, findViewById(R.id.screen_content), plan, clock(), java.time.ZoneId.systemDefault(),
             dualPlans.rejection,
-            give = {
-                confirmed(DualText.giveQuestion(plan)) {
-                    val doseId = doseEventIds()
-                    val noted = doseHistory.log.noteDose(doseId, plan.opened.laterUnitsText, DoseOrigin.USER_NOTE, null)
-                    // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
-                    if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
-                    else close(DualPlanOutcome.GIVEN, doseId)
+            give = { typed ->
+                // ADR 0064: the amount given is noted and the planned one is kept apart; a dual plan is never edited.
+                when (val parsed = GivenDose.parse(typed)) {
+                    is GivenDose.Parsed.Invalid -> { dualPlans.rejection = parsed.code; rememberScroll(); render() }
+                    is GivenDose.Parsed.Valid -> confirmed(DualText.giveQuestion(parsed.unitsText)) {
+                        val doseId = doseEventIds()
+                        val noted = doseHistory.log.noteDose(doseId, parsed.unitsText, DoseOrigin.USER_NOTE, null,
+                            calculatedUnitsText = plan.opened.laterUnitsText)
+                        // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
+                        if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
+                        else close(DualPlanOutcome.GIVEN, doseId)
+                    }
                 }
             },
             cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
             recalculate = { open(Destination.BOLUS) },
+            typed = doseHistory.given?.takeIf { it.first == "second:${plan.opened.eventId}" }?.second,
+            typedChanged = { doseHistory.given = "second:${plan.opened.eventId}" to it },
         ).render()
     }
 
@@ -1354,14 +1434,32 @@ class MainActivity : ComponentActivity() {
         // A total can be noted only with the request it came from, so its audit record is complete.
         val total = dual?.first?.first ?: (result?.total as? StepOutcome.Computed)?.units?.takeIf { request != null }
             ?.let(DoseHistoryText::totalUnits)
-        fun confirmed(question: String, append: (String) -> AppendOutcome, after: (String) -> Unit = {}) {
+        fun repaint() { rememberScroll(); render() }
+        /**
+         * ADR 0064: a dose for an imported meal is noted only if the meal and its doses are still those of the
+         * calculation, read again now; otherwise nothing is noted, the result is dropped and the cause is shown.
+         */
+        fun stillCurrent(coverage: MealCoverageState, proceed: () -> Unit) {
+            if (coverage == MealCoverageState.NotApplicable) return proceed()
+            doseHistory.load()
+            meals.checkSelection { selection ->
+                if (MealCoverage.state(selection, doseHistory.state) == coverage) proceed() else {
+                    doseHistory.reject(MealCoverage.CHANGED)
+                    testCalculation.discard()
+                    repaint()
+                }
+            }
+        }
+        fun confirmed(question: String, coverage: MealCoverageState, append: (String) -> AppendOutcome,
+                      after: (String) -> Unit = {}) {
             val eventId = doseEventIds()
             android.app.AlertDialog.Builder(this).setMessage(question)
                 .setNegativeButton(DoseHistoryText.CANCEL, null)
                 .setPositiveButton(DoseHistoryText.CONFIRM) { _, _ ->
-                    if (doseHistory.applied(append(eventId))) after(eventId)
-                    rememberScroll()
-                    render()
+                    stillCurrent(coverage) {
+                        if (doseHistory.applied(append(eventId))) after(eventId)
+                        repaint()
+                    }
                 }.show()
         }
         // ADR 0037: the meal of the calculation is noted with its dose, when there is one and its log is started.
@@ -1375,11 +1473,27 @@ class MainActivity : ComponentActivity() {
         val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
             .joinToString("\n").ifEmpty { null }
         DoseRegisterScreen(this, findViewById(R.id.screen_content), doseHistory, total, totalNote,
-            registerTotal = { units ->
-                val audit = CalculationAudit.record(checkNotNull(request), checkNotNull(result), testCalculation.iob,
-                    testCalculation.iobRequest, testCalculation.preBolus)
-                confirmed(DoseHistoryText.noteQuestion(units),
-                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit) }) { doseEventId ->
+            amountKey = "${testCalculation.calculatedAtEpochMs}:$total",
+            registerTotal = register@{ typed ->
+                val calculated = checkNotNull(total)
+                // ADR 0064: the amount given is noted; the calculated one is kept apart in the same record.
+                val units = when (val parsed = GivenDose.parse(typed)) {
+                    is GivenDose.Parsed.Invalid -> { doseHistory.reject(parsed.code); repaint(); return@register }
+                    is GivenDose.Parsed.Valid -> parsed.unitsText
+                }
+                val calculation = checkNotNull(request)
+                val outcome = checkNotNull(result)
+                val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
+                    testCalculation.preBolus)
+                val coverage = testCalculation.coverage
+                val link = when (coverage) {
+                    MealCoverageState.NotApplicable -> null
+                    is MealCoverageState.Unknown -> { doseHistory.reject(coverage.cause); repaint(); return@register }
+                    is MealCoverageState.Known -> MealCoverage.link(coverage, calculation, outcome, calculated.toDouble())
+                        ?: run { doseHistory.reject(MealCoverage.LINK_UNAVAILABLE); repaint(); return@register }
+                }
+                confirmed(DoseHistoryText.noteQuestion(units), coverage,
+                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link) }) { doseEventId ->
                     // ADR 0050 and ADR 0052: the site shown and one needle, as bolus_ai when a bolus is saved.
                     noteSite(InsulinKind.RAPID, SiteText.formChoice(InsulinKind.RAPID, sites.formChoice, sites.state),
                         doseEventId, clock())
@@ -1557,7 +1671,9 @@ class MainActivity : ComponentActivity() {
             sites.reset()
             supplies.reset()
             reminder.reset()
+            morning.reset()
             if (destination == Destination.BASAL) { basal.load(); reminder.load() }
+            if (destination == Destination.MORNING) morning.load()
             if (destination == Destination.BASAL || destination == Destination.BOLUS || destination == Destination.BODY_MAP) {
                 sites.load()
             }
@@ -1714,6 +1830,16 @@ class MainActivity : ComponentActivity() {
         internal fun reminderStore(context: Context): BasalReminderStore =
             reminderStoreFactory?.invoke(context) ?: if (BasalReminderGuard.active) UnavailableBasalReminderStore
             else SqliteBasalReminderStore(context)
+
+        /** Process-local test seams for the morning summary (ADR 0061); production uses the app database and log. */
+        var morningStoreFactory: ((Context) -> MorningSummaryStore)? = null
+        /** The readings of the night: (now, window), as [basalNightsReader]. */
+        var morningReadingsReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+
+        /** The summary store the activity and the alarm use; during instrumentation a missing synthetic one is unavailable. */
+        internal fun morningStore(context: Context): MorningSummaryStore =
+            morningStoreFactory?.invoke(context) ?: if (MorningSummaryGuard.active) UnavailableMorningSummaryStore
+            else SqliteMorningSummaryStore(context)
 
         /** Process-local test seam for the dual plan record (ADR 0038); production uses the app database. */
         var dualPlanFactory: ((Context) -> ClosableDualPlans)? = null

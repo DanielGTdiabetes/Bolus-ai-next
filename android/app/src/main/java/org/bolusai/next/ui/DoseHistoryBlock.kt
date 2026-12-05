@@ -28,6 +28,11 @@ internal class DoseHistoryModel(private val ledger: ClosableDoseLedger, val log:
     var rejection: String? = null
         private set
     var typedUnits: String = ""
+    /**
+     * ADR 0064: the amount typed as given for one calculated dose, keyed by that dose, so a new calculation starts again
+     * from what it proposes.
+     */
+    var given: Pair<String, String>? = null
 
     fun load() {
         state = log.read()
@@ -38,6 +43,11 @@ internal class DoseHistoryModel(private val ledger: ClosableDoseLedger, val log:
         rejection = (outcome as? AppendOutcome.Rejected)?.code
         load()
         return outcome !is AppendOutcome.Rejected
+    }
+
+    /** A dose that was not even offered to the ledger: an invalid amount or a calculation no longer current. */
+    fun reject(code: String) {
+        rejection = code
     }
 
     override fun onCleared() = ledger.close()
@@ -88,6 +98,22 @@ internal object DoseHistoryText {
 
     fun registerTotal(unitsText: String) = "Registrar ${units(unitsText)} U como bolo puesto ahora"
 
+    /** ADR 0064: the amount field of a calculated dose, prefilled with what the calculation proposes. */
+    const val GIVEN_HINT = "Cantidad puesta (U)"
+
+    fun calculated(unitsText: String) = "Calculadas: ${units(unitsText)} U"
+
+    /** A given amount that is not the calculated one says both; Historial shows it on the dose. */
+    fun givenApart(dose: DoseEvent.Dose): String? = dose.calculatedUnitsText?.takeIf { it != dose.unitsText }
+        ?.let { "calculadas ${units(it)} U" }
+
+    fun givenCause(code: String) = when (code) {
+        GivenDose.MISSING -> "Escribe la cantidad puesta"
+        GivenDose.INVALID -> "La cantidad puesta no es un número válido"
+        GivenDose.ZERO -> "Una cantidad de 0 U no se anota: si no te has puesto insulina, no registres la dosis"
+        else -> rejected(code)
+    }
+
     /**
      * The canonical text of a computed total, or null when it is zero or not representable with three decimals, the
      * representation bound of the ledger. The engine rounds in binary (`round(value / step) * step`), so 0.3 U arrives
@@ -120,10 +146,13 @@ internal class DoseRegisterScreen(
     private val totalUnits: String?,
     /** What else is stored when the total is registered (ADR 0037: the meal of the calculation), or null. */
     private val totalNote: String?,
+    /** Receives the amount typed as given (ADR 0064), raw; the activity validates it and confirms. */
     private val registerTotal: (String) -> Unit,
     private val openHistory: () -> Unit,
     /** ADR 0050: the injection site of the dose, drawn before the button that notes it. */
     private val beforeRegister: ((LinearLayout) -> Unit)? = null,
+    /** Identity of the calculated dose: the typed amount belongs to it and starts again with a new one. */
+    private val amountKey: String? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -131,7 +160,7 @@ internal class DoseRegisterScreen(
         kit.views.text(content, text, tag, size, false, ink).apply { setTextIsSelectable(true) }
 
     fun render() {
-        model.rejection?.let { label(DoseHistoryText.rejected(it), "doses:rejected", ink = R.color.error_text) }
+        model.rejection?.let { label(DoseRegisterText.cause(it), "doses:rejected", ink = R.color.error_text) }
         // Nothing to register: Bolo says nothing more about the ledger.
         val units = totalUnits ?: return
         when (val read = model.state) {
@@ -143,8 +172,18 @@ internal class DoseRegisterScreen(
                 kit.views.secondary(content, DoseHistoryText.OPEN_HISTORY, "doses:open_history", true, openHistory)
             } else {
                 beforeRegister?.invoke(content)
-                kit.views.primary(content, DoseHistoryText.registerTotal(units), "doses:register_total", true) {
-                    registerTotal(units)
+                // ADR 0064: what was really given, prefilled with what the calculation proposes.
+                val key = amountKey ?: units
+                val typed = model.given?.takeIf { it.first == key }?.second ?: units
+                label(DoseHistoryText.calculated(units), "doses:calculated_units", 13f, R.color.secondary_text)
+                lateinit var button: android.widget.Button
+                kit.field(content, DoseHistoryText.GIVEN_HINT, "doses:given_units", typed) { text ->
+                    model.given = key to text
+                    button.text = DoseHistoryText.registerTotal(GivenDose.shown(text))
+                }
+                button = kit.views.primary(content, DoseHistoryText.registerTotal(GivenDose.shown(typed)),
+                    "doses:register_total", true) {
+                    registerTotal(model.given?.takeIf { it.first == key }?.second ?: units)
                 }
                 totalNote?.let { label(it, "doses:register_total_note", 13f, R.color.secondary_text) }
             }
