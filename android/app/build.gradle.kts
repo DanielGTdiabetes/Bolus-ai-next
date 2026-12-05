@@ -59,8 +59,12 @@ dependencies {
     implementation(project(":shared:supplies"))
     // ADR 0032: interpretation of the MyFitnessPal diary; verify.ps1 limits it to the link files.
     implementation(project(":shared:mfp-import"))
+    // ADR 0063: local backup format and all-or-nothing restore; the app provides files and SQLite.
+    implementation(project(":shared:local-backup"))
 
     testImplementation("junit:junit:4.13.2")
+    // ADR 0063: real SQLite files in the JVM tests of the backup (round trip, migrations, failures). Tests only.
+    testImplementation("org.xerial:sqlite-jdbc:3.47.1.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
