@@ -30,7 +30,7 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
 `git ls-remote` el 2026-12-05). Copia temporal fuera del repositorio, en
 detached y con el push deshabilitado. No se ejecutó la aplicación, ni se llamó
 a NAS, Render, Nightscout o Telegram. Fuentes en `docs/LEGACY_SOURCE_MAP.md`
-§23.
+§24.
 
 1. **Comando.** `bot/service.py::tool_wrapper_stats`: `/stats` sin argumento son
    24 h; con un entero, esas horas; un argumento que no es entero (`abc`, `2.5`)

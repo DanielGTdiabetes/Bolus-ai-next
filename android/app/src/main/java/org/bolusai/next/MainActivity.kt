@@ -44,6 +44,16 @@ import org.bolusai.next.ui.GlucoseChartBlock
 import org.bolusai.next.ui.ActivityLaneBlock
 import org.bolusai.next.ui.ActivityLaneData
 import org.bolusai.engine.forecast.CandidateActivityLane
+import org.bolusai.engine.forecast.GlucoseOutcomes
+import org.bolusai.next.forecast.OutcomeSeeds
+import org.bolusai.next.forecast.SeedIntake
+import org.bolusai.next.forecast.UnavailableOutcomeSeedStore
+import org.bolusai.next.ui.ForecastBandBlock
+import org.bolusai.next.ui.ForecastBandData
+import org.bolusai.next.ui.ForecastBenchBlock
+import org.bolusai.next.ui.GlucoseOutcomeModel
+import org.bolusai.next.ui.OutcomeHistoryRead
+import org.bolusai.next.ui.OutcomeInputs
 import org.bolusai.dexcomg7.ObservationSummaryRead
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.ui.DexcomReadingBlock
@@ -217,6 +227,8 @@ class MainActivity : ComponentActivity() {
     /** Folded Dexcom log block of Diagnóstico; not saved, folds on another destination and after recreation (F3). */
     private var dexcomLogOpen = false
     private lateinit var dexcomReading: DexcomReadingModel
+    /** ADR 0057: every stored reading and the seed, for the band of Inicio and Predicción and the bench of Diagnóstico. */
+    private lateinit var outcomes: GlucoseOutcomeModel
     private val dexcomRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
     /**
      * While Inicio or Basal stays open the reading is re-read, so a new one appears and an old one stops being shown
@@ -339,6 +351,24 @@ class MainActivity : ComponentActivity() {
                 rememberScroll(); render()
             }
         }
+        outcomes = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                // As above: with an injected presentation the log is never read, and neither is the app's own seed.
+                val reader: (Long) -> OutcomeHistoryRead = outcomeHistoryReader ?: if (dexcomPresentationReader != null) {
+                    { _ ->
+                        OutcomeHistoryRead(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE,
+                            DexcomStorageGuard.REAL_DATABASE_DENIED), SeedIntake(UnavailableOutcomeSeedStore.read()))
+                    }
+                } else {
+                    // The whole log: a window that starts at the epoch.
+                    { now -> OutcomeHistoryRead(readDexcomScreen(applicationContext, now, windowMs = now).chart,
+                        OutcomeSeeds.intake(applicationContext, now)) }
+                }
+                return GlucoseOutcomeModel(reader, clock) as T
+            }
+        })[GlucoseOutcomeModel::class.java]
+        outcomes.changed = { if (showsOutcomes(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
@@ -507,6 +537,10 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (showsDexcomReading(navigation.current)) dexcomReading.load()
+        if (showsOutcomes(navigation.current)) {
+            if (navigation.current == Destination.DIAGNOSTICS) { doseHistory.load(); mealLog.load() }
+            outcomes.load()
+        }
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         dexcomRefreshHandler.postDelayed(dexcomRefresh, DexcomReadingModel.REFRESH_INTERVAL_MS)
         mfpSession?.resume()
@@ -558,6 +592,7 @@ class MainActivity : ComponentActivity() {
         profile.changed = null
         dexcomLog.changed = null
         dexcomReading.changed = null
+        outcomes.changed = null
         mfp.changed = null
         closeMfpSession()
         super.onDestroy()
@@ -658,6 +693,36 @@ class MainActivity : ComponentActivity() {
         val meals = mealLog.state
         return ActivityLaneBlock.view(CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doses),
             MealActivity.cobRequest(now, meals)), doses, meals, java.time.ZoneId.systemDefault())
+    }
+
+    /** ADR 0057: Inicio and Predicción draw the band and Diagnóstico shows its bench; all read-only. */
+    private fun showsOutcomes(destination: Destination): Boolean =
+        destination == Destination.HOME || destination == Destination.FORECAST || destination == Destination.DIAGNOSTICS
+
+    /**
+     * ADR 0057: the band «lo que suele pasar» from the current glucose, by the single engine, from the stored readings,
+     * the two local logs and the seed. Informative: it enters no dose and nothing is stored or sent.
+     */
+    private fun forecastBand(reading: org.bolusai.next.ui.DexcomReadingView?): ForecastBandData {
+        val now = clock()
+        val doses = doseHistory.state
+        val meals = mealLog.state
+        val band = GlucoseOutcomes.band(outcomes.statistics(doses, meals),
+            OutcomeInputs.bandRequest(dexcomReading.state, now, doses, meals))
+        // What «Glucosa actual» says when it has no value: the same real cause, with the age of the last reading.
+        val glucoseCause = reading?.current?.takeIf { it.value == null }?.let { current ->
+            listOfNotNull(current.status, current.detail).joinToString(", ") { getString(it.id, *it.args.toTypedArray()) }
+        }
+        return ForecastBandBlock.view(band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
+    }
+
+    /** ADR 0057, phase 2: the bench and the state of the seed, for Diagnóstico only. */
+    private fun forecastBench(): List<String> {
+        val doses = doseHistory.state
+        val meals = mealLog.state
+        val (persistence, median) = outcomes.bench(doses, meals)
+        return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), persistence, median, doses, meals,
+            java.time.ZoneId.systemDefault())
     }
 
     /**
@@ -1477,8 +1542,10 @@ class MainActivity : ComponentActivity() {
             dexcomReading.windowMs = if (destination == Destination.BASAL) PresentGlucoseChart.BASAL_WINDOW_MS
             else PresentGlucoseChart.WINDOW_MS
             if (showsDexcomReading(destination)) dexcomReading.load()
-            // ADR 0028: each entry into Bolo reads the local dose ledger afresh.
-            if (destination == Destination.BOLUS || showsDoseSummary(destination)) {
+            if (showsOutcomes(destination)) outcomes.load()
+            // ADR 0028: each entry into Bolo reads the local dose ledger afresh. ADR 0057: Diagnóstico reads both logs
+            // for the bench.
+            if (destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS || showsDoseSummary(destination)) {
                 doseHistory.load()
                 mealLog.load()
                 loadDualPlans()
@@ -1513,7 +1580,8 @@ class MainActivity : ComponentActivity() {
         } else null
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
             reading, chart, if (destination == Destination.HOME) homeSummary() else null,
-            if (charted) activityLane() else null)
+            if (charted) activityLane() else null, if (charted) forecastBand(reading) else null,
+            if (destination == Destination.DIAGNOSTICS) forecastBench() else null)
         val bar = findViewById<LinearLayout>(R.id.bottom_navigation)
         bar.removeAllViews()
         Destination.primary.forEach { tab ->
@@ -1579,6 +1647,8 @@ class MainActivity : ComponentActivity() {
         var dexcomLogReader: (() -> ObservationSummaryRead)? = null
         /** Process-local test seam for the latest reading of Inicio and Bolo (ADR 0023); production reads the app log. */
         var dexcomPresentationReader: ((Long) -> LatestReadingPresentation)? = null
+        /** Process-local test seam for the history of the band (ADR 0057); production reads the app log and seed. */
+        var outcomeHistoryReader: ((Long) -> OutcomeHistoryRead)? = null
         /** Process-local test seam for the chart of Inicio; used only together with [dexcomPresentationReader]. */
         var dexcomChartReader: ((Long) -> GlucoseChartPresentation)? = null
         /** Process-local test seam for the dose ledger (ADR 0028); production uses the app database. */

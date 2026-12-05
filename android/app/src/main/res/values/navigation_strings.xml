@@ -71,7 +71,6 @@
     <string name="group_account">Cuenta y sistema</string>
     <string name="check_isf">Comprobar ISF</string>
     <string name="forecast_band_title">Glucosa futura</string>
-    <string name="forecast_detail">No se dibuja una línea de glucosa futura: con los datos de los últimos días, ninguna fórmula acierta más que suponer que la glucosa se queda como está. Más adelante aparecerá aquí la banda de lo que suele pasar, sacada de su propia historia.</string>
     <string name="basal_detail">Registro local de basal no disponible en esta vista.</string>
     <string name="foods_detail">Catálogo de alimentos de bolus_ai, local y sin conexión.</string>
     <string name="favorites_detail">Platos guardados en el móvil.</string>
