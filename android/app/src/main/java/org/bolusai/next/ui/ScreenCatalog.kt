@@ -41,8 +41,9 @@ internal data class MenuSection(val title: Int, val tone: Int, val links: List<M
  * Groups observed in Legacy MenuPage at the audited SHA, keeping only the entries that «Más» is the only way, or the
  * natural way, to reach (ADR 0058). Entries that a tab or a tab's screen already opens are left out: Compañero,
  * Escanear and Bolo are tabs; Predicción, Báscula, Alimentos, Favoritos and Historial are on Inicio; Basal,
- * Sugerencias, Perfil and Suministros are on Compañero. «Comprobar ISF» only opened Ajustes and has no counterpart
- * in Next yet (LF-017). Every destination stays reachable: NavigationDeviceTest walks them all from Inicio.
+ * Sugerencias, Perfil and Suministros are on Compañero. «Comprobar ISF» only opened Ajustes: it lives in Ajustes →
+ * Análisis (ADR 0059) and is not listed twice. Every destination stays reachable: NavigationDeviceTest walks them all
+ * from Inicio.
  */
 internal val menuSections = listOf(
     MenuSection(R.string.group_android, R.color.tone_teal, listOf(

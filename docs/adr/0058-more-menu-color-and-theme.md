@@ -60,6 +60,10 @@ Ajustes → Análisis dice la causa real («Next todavía no lo tiene») en luga
 «Patrones y absorción no disponibles todavía». Queda pendiente la decisión del
 propietario sobre si se audita y porta como siguiente capacidad.
 
+Actualización del 2026-12-05: el propietario lo pidió y el
+[ADR 0059](0059-isf-check.md) lo implementa en Ajustes → Análisis. Sigue fuera
+de «Más».
+
 ### 3. Color
 
 Acento moderado sobre la paleta existente, en claro y oscuro:

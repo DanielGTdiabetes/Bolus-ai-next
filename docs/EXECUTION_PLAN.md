@@ -1028,6 +1028,15 @@ empieza siempre en «Todo ahora» salvo que el perfil pida el dual por defecto; 
 fila «Punto de inyección» de Bolo y Basal sale desplegada con «Toca: …» y el
 mapa; «Detalles del bloqueo» solo en Diagnóstico. Sin cambios en el motor.
 
+### «Comprobar ISF» — 2026-12-05
+
+[ADR 0059](adr/0059-isf-check.md): Ajustes → Análisis compara el ISF del perfil
+con lo que bajó la glucosa tras las correcciones limpias de 7, 14 o 30 días,
+con la regla candidata de `bolus_ai` en el motor único (63 vectores) y los
+registros del teléfono. Es una comprobación: no escribe en el perfil ni entra
+en ningún cálculo. Autosens y las sugerencias del bot siguen pendientes
+(LF-017).
+
 ### Secuencia de capacidades
 
 La secuencia inicial siguiente queda como referencia de dependencias, no como

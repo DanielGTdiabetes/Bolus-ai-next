@@ -88,6 +88,11 @@ CAPTURES = [
         REPOSITORY / "shared/basal-log/src/commonMain/kotlin/org/bolusai/basal/BasalStatus.kt",
     ),
     (
+        "capture_isf_check_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/isfcheck/IsfCheckLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/isfcheck/IsfCheck.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,

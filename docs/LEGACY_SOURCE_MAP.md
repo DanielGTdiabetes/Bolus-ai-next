@@ -705,3 +705,19 @@ reproduce `scripts/legacy-vectors/capture_basal_status_vectors.py`.
 | `frontend/src/lib/api.ts`, `AUDIT_REPORT_V2.md`, `backend/app/api/ml_features.py`, `services/ml_training_pipeline.py` | `getBasalActive` sin llamadas; la misma cuenta repetida para ML | la «Basal activa» no tiene uso en la interfaz |
 | `frontend/src/pages/BasalPage.jsx` | `calculateLateDose`: `diff <= 0.5`, `diff > 12`, `usualDose * ((24 − diff) / 24)`, `Math.round(x * 2) / 2`, iniciales `22:00` y `16`; `applyCalc` | segunda regla de retraso, distinta de la del bot, no portada; «Usar esta dosis» rellena el formulario |
 | `frontend/src/pages/BasalPage.jsx` | `BasalAdviceSection` (`getBasalAdvice(3)`, `includes("alza")`), `BasalTimelineSection` (`getBasalTimeline(14)`, columnas Fecha, Basal, Despertar, Noche), `handleCheckinWake` (descarta la respuesta) | 3 y 14 días; presentación; la web no muestra el aviso matinal |
+
+## 23. Fuentes de «Comprobar ISF» — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0059](adr/0059-isf-check.md); los vectores los reproduce
+`scripts/legacy-vectors/capture_isf_check_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `frontend/src/pages/MenuPage.jsx`, `frontend/src/components/settings/IsfAnalyzer.jsx` | entrada «Comprobar ISF» → `#/settings`; selector 7, 14 y 30 días; tarjetas por franja; «Últimos análisis» | entrada, ventanas ofrecidas y presentación |
+| `backend/app/api/isf.py` | `GET /isf/analysis` (`days` de 7 a 90, 14 por defecto), lectura de las 5 últimas `isf_runs` | contrato y límite del historial |
+| `backend/app/services/isf_analysis_service.py` | `IsfAnalysisService.run_analysis`: `cutoff_time = now - 4h`, `insulin < 0.5`, `carbs > 0`, palabras de `context_interference`, solape (`insulin > 0.1`, hidratos 3 h antes), `iob_curr > 0.5`, `window_minutes=10`, `bg_start < 120`, `CGM_GAP_MINUTES = 25`, `MAX_SLOPE_MGDL_PER_MIN = 5`, `sgv < 70`, `isf_obs > 200`, franjas 00–06/06–12/12–18/18–24, `count >= 5`, `0.15`, `0.30`, pasos `1.05`/`1.10`/`0.95`/`0.90`, `RECENT_HYPO_HOURS = 12`, confianza `>= 10` | regla candidata y sus literales |
+| `backend/app/services/isf_analysis_service.py` | rellenos del perfil: DIA 4, curva `walsh`, pico 75, ISF 30, zona `Europe/Madrid`; ISF de la cena para 00–06 | valores de relleno que Next no porta |
+| `backend/app/models/isf.py`, `backend/app/models/isf_run.py` | `IsfAnalysisResponse`, `IsfBucketStat`, `IsfEvent`; tabla `isf_runs` (días, eventos limpios, recomendación, diferencia) | campos del resultado y de cada ejecución guardada |
+| `backend/tests/test_isf_analysis_service.py` | casos del servicio | evidencia de lo que existe, no aprobación |
+| `backend/app/bot/proactive.py` (`isf_check` diario), `backend/app/services/suggestion_engine.py` | `generate_isf_suggestions`, botones de aceptar | otra capacidad (sugerencias de ISF), no portada |

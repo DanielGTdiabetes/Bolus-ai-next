@@ -24,7 +24,7 @@ class PresentationTest {
         assertTrue("duplicated in «Más»: ${listed.filter { it in elsewhere }}", listed.none { it in elsewhere })
         assertEquals(setOf(Destination.MOBILE, Destination.MOBILE_SETTINGS, Destination.DIAGNOSTICS, Destination.LEARNING,
             Destination.BODY_MAP, Destination.SETTINGS, Destination.STATUS, Destination.MANUAL), listed.toSet())
-        // «Comprobar ISF» only opened Ajustes; it is not listed until Next has the analysis (LF-017).
+        // «Comprobar ISF» only opened Ajustes; Next has it in Ajustes → Análisis (ADR 0059), not as a second entry.
         assertTrue(menuSections.flatMap { it.links }.none { it.label == R.string.check_isf })
     }
 
