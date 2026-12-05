@@ -39,10 +39,10 @@ object DexcomStatus {
             StatusFact("readings_stored", log.storedReadings.toString()),
             StatusFact("unreadable", log.unreadable.toString()),
             StatusFact("last_received_epoch_ms", log.lastReceivedAtEpochMs?.toString() ?: "none"),
-        ) + log.rejectedByCode.toSortedMap().map { (code, count) -> StatusFact("rejected.$code", count.toString()) }
+        ) + log.rejectedByCode.entries.sortedBy { it.key }.map { (code, count) -> StatusFact("rejected.$code", count.toString()) }
         val last = log.lastReceivedAtEpochMs
         val lastLine = last?.let { "Última emisión recibida: ${times.past(it)}." }
-        val rejections = log.rejectedByCode.toSortedMap().map { (code, count) -> "Rechazadas por $code: $count." } +
+        val rejections = log.rejectedByCode.entries.sortedBy { it.key }.map { (code, count) -> "Rechazadas por $code: $count." } +
             if (log.unreadable > 0) listOf("Ilegibles: ${log.unreadable}.") else emptyList()
         return when {
             last != null && times.inFuture(last) -> item(StatusLevel.ERROR,

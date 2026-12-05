@@ -78,7 +78,7 @@ object AppStatus {
         is DiagnosticLogRead.Available -> if (read.events.isEmpty()) StatusItem(LOG_ID, StatusGroup.APP, "Registro técnico",
             StatusLevel.ABSENT, "Sin entradas todavía.", "technical_log.empty", facts = listOf(StatusFact("events", "0")))
         else StatusItem(LOG_ID, StatusGroup.APP, "Registro técnico", StatusLevel.OK,
-            "${read.events.size} entradas (se guardan las ${DiagnosticLogCodes.MAX_EVENTS} últimas).",
+            "${read.events.size} entradas (se guardan las ${DiagnosticLogCodes.MAX_EVENTS} últimas de cada origen).",
             lines = listOf("Desde ${times.past(read.events.first().atEpochMs)}.",
                 "Última: ${times.past(read.events.last().atEpochMs)} · ${read.events.last().source} · ${read.events.last().code}."),
             facts = listOf(StatusFact("events", read.events.size.toString()),

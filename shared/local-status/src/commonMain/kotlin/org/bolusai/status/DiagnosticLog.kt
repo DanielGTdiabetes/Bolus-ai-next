@@ -63,10 +63,10 @@ object DiagnosticLogCodes {
     const val CLEARED = "technical_log.cleared"
 
     /**
-     * Entries kept: the oldest are dropped in the same write. A technical bound of a diagnostic log, not clinical; the
-     * clinical registers are never pruned by it.
+     * Entries kept per source: the oldest of that source are dropped in the same write. A technical bound of a
+     * diagnostic log, not clinical; the clinical registers are never pruned by it.
      */
-    const val MAX_EVENTS = 500
+    const val MAX_EVENTS = 200
 }
 
 /** What the technical log answers: its entries, oldest first, or why it cannot be read. Unknown is never «empty». */
