@@ -7,6 +7,26 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LocalStatusTest {
+    @Test fun statisticsLimitsShowWhetherDeclaredOrWhyUnreadable() {
+        val none = StatsLimitsStatus.item(StatsLimitsFacts.Declared(rangeDeclared = false, veryHighDeclared = false))
+        assertEquals(StatusLevel.OFF, none.level)
+        assertNull(none.code)
+        val range = StatsLimitsStatus.item(StatsLimitsFacts.Declared(rangeDeclared = true, veryHighDeclared = false))
+        assertEquals(StatusLevel.OK, range.level)
+        assertTrue(range.facts.contains(StatusFact("range_declared", "true")))
+        assertTrue(range.facts.contains(StatusFact("very_high_declared", "false")))
+        val unreadable = StatsLimitsStatus.item(StatsLimitsFacts.Unreadable("stats.range.unreadable"))
+        assertEquals(StatusLevel.ERROR, unreadable.level)
+        assertEquals("stats.range.unreadable", unreadable.code)
+        assertTrue(unreadable.summary.contains("stats.range.unreadable"))
+        assertEquals(StatusGroup.STORES, unreadable.group)
+    }
+
+    @Test fun theMorningSummaryIsAValidLogSource() {
+        assertTrue(DiagnosticTokens.valid(DiagnosticSources.MORNING_SUMMARY))
+        assertTrue(DiagnosticEvent.of(1L, DiagnosticSources.MORNING_SUMMARY, DiagnosticOutcome.OK, "morning_summary.notified") != null)
+    }
+
     private val now = 1_800_000_000_000L
     private val times = StatusTimes(now, LocalClockText { "t$it" })
     private val min = 60_000L

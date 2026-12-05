@@ -1,6 +1,11 @@
 package org.bolusai.next.status
 
+import org.bolusai.next.stats.StatsRangeRead
+import org.bolusai.next.stats.StatsRangeValues
+import org.bolusai.next.stats.StoredStatsRange
 import org.bolusai.next.ui.LocalStatusText
+import org.bolusai.status.StatsLimitsFacts
+import org.bolusai.status.StatsLimitsStatus
 import org.bolusai.status.StatusGroup
 import org.bolusai.status.StatusItem
 import org.bolusai.status.StatusLevel
@@ -25,6 +30,24 @@ class LocalStatusScreenTest {
         assertEquals(files.size, files.toSet().size)
         assertTrue(LocalStores.all.all { it.expectedVersion > 0 })
         assertTrue(LocalStores.all.map { it.id }.all { org.bolusai.status.DiagnosticTokens.valid(it) })
+    }
+
+    @Test fun theMorningSummaryStoreIsListedAndCannotBeCleared() {
+        assertTrue(LocalStores.all.any { it.file == "morning-summary.db" && it.kind == StoreKind.SETTINGS })
+        assertFalse("morning-summary.db" in LocalStores.clearable)
+    }
+
+    @Test fun theStatisticsLimitsSayOnlyWhetherTheyAreDeclared() {
+        assertEquals(StatsLimitsFacts.Declared(rangeDeclared = true, veryHighDeclared = false),
+            AndroidStatusProviders.statsLimits(StatsRangeRead.Read(StatsRangeValues(70, 180, null))))
+        assertEquals(StatsLimitsFacts.Declared(rangeDeclared = false, veryHighDeclared = false),
+            AndroidStatusProviders.statsLimits(StatsRangeRead.Read(StatsRangeValues.NONE)))
+        assertEquals(StatsLimitsFacts.Unreadable(StoredStatsRange.UNREADABLE),
+            AndroidStatusProviders.statsLimits(StatsRangeRead.Unreadable(StoredStatsRange.UNREADABLE)))
+        // The values of the limits never reach the element nor the export.
+        val item = StatsLimitsStatus.item(AndroidStatusProviders.statsLimits(StatsRangeRead.Read(StatsRangeValues(71, 181, 251))))
+        val text = (listOf(item.summary) + item.lines + item.facts.map { it.value }).joinToString(" ")
+        assertFalse(text.contains("71") || text.contains("181") || text.contains("251"))
     }
 
     @Test fun anElementShowsStateCauseCodeAndInstants() {

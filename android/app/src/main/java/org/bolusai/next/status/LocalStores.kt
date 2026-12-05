@@ -22,6 +22,8 @@ import org.bolusai.next.injection.SqliteInjectionSiteLog
 import org.bolusai.next.meallog.MealLogSchema
 import org.bolusai.next.meallog.SqliteMealLog
 import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.morning.MorningSummarySchema
+import org.bolusai.next.morning.SqliteMorningSummaryStore
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
 import org.bolusai.next.supplies.SqliteSupplyStore
 import org.bolusai.next.supplies.SupplySchema
@@ -47,13 +49,15 @@ internal object LocalStores {
     val REMINDER = StoreSpec(SqliteBasalReminderStore.DATABASE_NAME, "Recordatorio de basal", BasalReminderSchema.VERSION,
         StoreKind.SETTINGS)
     val ALERTS = StoreSpec(SqliteGlucoseAlertStore.DATABASE_NAME, "Alertas de glucosa", GlucoseAlertSchema.VERSION, StoreKind.SETTINGS)
+    val MORNING = StoreSpec(SqliteMorningSummaryStore.DATABASE_NAME, "Resumen de la noche", MorningSummarySchema.VERSION,
+        StoreKind.SETTINGS)
     val FORECAST_SEED = StoreSpec(SqliteOutcomeSeedStore.DATABASE_NAME, "Semilla de la predicción", OutcomeSeedSchema.VERSION,
         StoreKind.CLINICAL)
     val TECHNICAL_LOG = StoreSpec(SqliteDiagnosticLog.DATABASE_NAME, "Registro técnico", DiagnosticLogSchema.VERSION,
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, FORECAST_SEED, TECHNICAL_LOG)
+        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, FORECAST_SEED, TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */
     val clearable: Set<String> get() = all.filter { it.kind == StoreKind.TECHNICAL }.map { it.file }.toSet()

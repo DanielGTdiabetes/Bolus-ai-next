@@ -61,6 +61,43 @@ object StoreStatus {
     }
 }
 
+/**
+ * What the limits of «Estadísticas» (ADR 0060) say, without their values: only whether each one is declared, or why
+ * they cannot be read. The values never reach this module nor the export; their coherence is shown by «Estadísticas».
+ */
+sealed interface StatsLimitsFacts {
+    data class Declared(val rangeDeclared: Boolean, val veryHighDeclared: Boolean) : StatsLimitsFacts
+    data class Unreadable(val code: String) : StatsLimitsFacts
+
+    /** Not looked at, for example during instrumentation. */
+    data class Unavailable(val code: String) : StatsLimitsFacts
+}
+
+object StatsLimitsStatus {
+    const val ID = "settings.glucose_stats"
+    const val TITLE = "Límites de Estadísticas"
+
+    private fun yes(value: Boolean) = if (value) "declarado" else "sin declarar"
+
+    fun item(facts: StatsLimitsFacts): StatusItem = when (facts) {
+        is StatsLimitsFacts.Unreadable -> StatusItem(ID, StatusGroup.STORES, TITLE, StatusLevel.ERROR,
+            "No se pueden leer (${facts.code}).", facts.code)
+        is StatsLimitsFacts.Unavailable -> StatusItem(ID, StatusGroup.STORES, TITLE, StatusLevel.ERROR,
+            "No se ha comprobado (${facts.code}).", facts.code)
+        is StatsLimitsFacts.Declared -> {
+            val lines = listOf("Rango: ${yes(facts.rangeDeclared)} · Muy alta: ${yes(facts.veryHighDeclared)}.")
+            val more = listOf(StatusFact("range_declared", facts.rangeDeclared.toString()),
+                StatusFact("very_high_declared", facts.veryHighDeclared.toString()))
+            when {
+                !facts.rangeDeclared && !facts.veryHighDeclared -> StatusItem(ID, StatusGroup.STORES, TITLE, StatusLevel.OFF,
+                    "Sin límites declarados.", lines = lines, facts = more)
+                else -> StatusItem(ID, StatusGroup.STORES, TITLE, StatusLevel.OK, "Límites declarados.", lines = lines,
+                    facts = more)
+            }
+        }
+    }
+}
+
 /** The app itself: its version and the technical log. */
 object AppStatus {
     const val VERSION_ID = "app.version"

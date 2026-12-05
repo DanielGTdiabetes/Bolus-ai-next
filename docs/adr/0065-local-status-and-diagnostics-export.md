@@ -40,8 +40,9 @@ Módulo KMP sin dependencias (`org.bolusai.status`), reutilizable por iOS:
 | Fuentes | MyFitnessPal · enlace | desactivado; última lectura correcta y último error (código y hora); `status.mfp.never_read`, `last_read_failed` |
 | Fuentes | MyFitnessPal · lectura al salir | desactivada; `status.mfp.watch_not_enabled`; `mfp.exit.watch_not_running` (el mismo código del ADR 0035) |
 | Avisos | Permisos y sistema | notificaciones, restricción en segundo plano (API 28+), grupo de uso restringido (API 30+), optimización de batería; todos los avisos usan alarmas inexactas, así que el permiso de alarmas exactas no aplica |
-| Avisos | Alertas de glucosa, recordatorio de basal, segunda dosis, suministros, comida importada | activado o no y por qué; canal bloqueado; última ejecución y último fallo (registro técnico); próxima alarma cuando se conoce (alertas: última + 5 min; basal: `BasalReminder.step`; segunda dosis: hora del plan) o el suceso que la dispara |
-| Almacenes | cada base local (13) | versión y tamaño; `status.store.absent`, `older_schema`, `empty_schema`, `newer_schema`, `corrupt`, `cannot_open`, `open_failed` |
+| Avisos | Alertas de glucosa, recordatorio de basal, resumen de la noche, segunda dosis, suministros, comida importada | activado o no y por qué (hora declarada en basal y resumen de la noche); canal bloqueado; última ejecución y último fallo (registro técnico); próxima alarma cuando se conoce (alertas: última + 5 min; basal: `BasalReminder.step`; resumen de la noche: `MorningSummaryDelivery.step`; segunda dosis: hora del plan) o el suceso que la dispara |
+| Almacenes | cada base local (14, con `morning-summary.db` del ADR 0061) | versión y tamaño; `status.store.absent`, `older_schema`, `empty_schema`, `newer_schema`, `corrupt`, `cannot_open`, `open_failed` |
+| Almacenes | Límites de Estadísticas (preferencia privada `glucose-stats` del ADR 0060, sin base de datos) | si el rango y el umbral de muy alta están declarados o no, nunca sus valores; ilegible: `stats.range.unreadable`. La coherencia del conjunto la muestra «Estadísticas», único archivo que puede usar el módulo Dexcom para comprobarla (`verify.ps1`) |
 | Aplicación | versión y registro técnico | `versionName (versionCode)`, API de Android; entradas del registro y su antigüedad |
 
 Debajo, «Exportar diagnóstico», «Borrar registro técnico» y el enlace a Diagnóstico.
@@ -61,8 +62,8 @@ origen, resultado (`ok`, `failed`, `skipped`) y código estable. Validado en el 
 admiten `[a-z0-9_.:-]`, hasta 80 caracteres, así que ningún texto libre, valor, nombre, cookie ni sesión puede
 entrar. Se conservan los 200 últimos de cada origen (límite técnico, no clínico). Escriben en él, sin poder fallar
 ni frenar el trabajo: la evaluación de alertas, el receptor del recordatorio de basal, el de la segunda dosis, el
-aviso de suministros (código con el artículo, nunca la cantidad), la lectura manual de MyFitnessPal y la lectura al
-salir.
+aviso de suministros (código con el artículo, nunca la cantidad), el receptor del resumen de la noche
+(`morning_summary.notified`, `not_due`, `run_failed`), la lectura manual de MyFitnessPal y la lectura al salir.
 
 ### 5. Exportar el diagnóstico
 
@@ -71,8 +72,9 @@ documentos del sistema (`ACTION_CREATE_DOCUMENT`): sin permisos de almacenamient
 
 Criterio de mínimos: estados, códigos, contadores y marcas de tiempo. No lleva valores de glucosa, dosis, comidas ni
 sus nutrientes, ni la cantidad de suministros, ni el texto de la última lectura de MyFitnessPal (que puede nombrar
-comidas), ni cookies, sesión, claves o huellas. Lleva la hora de la próxima segunda dosis y la hora declarada del
-recordatorio de basal, que son horarios, no dosis. Como barrera final, `DiagnosticSanitizer` retira direcciones,
+comidas), ni cookies, sesión, claves o huellas. Lleva la hora de la próxima segunda dosis y las horas declaradas del
+recordatorio de basal y del resumen de la noche, que son horarios, no dosis (decisión del propietario, 2026-12-05). De
+Estadísticas solo lleva si cada límite está declarado. Como barrera final, `DiagnosticSanitizer` retira direcciones,
 asignaciones del tipo `cookie=`/`token:`, `Bearer`, correos y cadenas opacas largas con dígitos; un evento cuyo código
 no es un token estable se exporta como `invalid_token`. Las pruebas plantan un secreto sintético en título, resumen,
 líneas, hechos y eventos y comprueban que no sale.
@@ -97,12 +99,11 @@ hasta que iOS sea plataforma soportada (ADR 0004).
 No se muestran ni se anuncian hasta que existan; cada uno será un proveedor y su prueba:
 
 - copia de seguridad: última copia correcta, último error, destino;
-- estadísticas: almacén y último cálculo;
-- resumen matutino: activado, última y próxima ejecución;
 - foto del plato: permiso de cámara y último análisis;
 - Nightscout: conexión, última sincronización y último error.
 
-Sus almacenes se añaden a `LocalStores` y sus trabajos escriben en el registro técnico con su propio origen.
+Estadísticas (ADR 0060) y el resumen de la noche (ADR 0061) ya están incluidos. Estadísticas
+no tiene trabajo en segundo plano ni base de datos: no aporta origen al registro técnico. Sus almacenes se añaden a `LocalStores` y sus trabajos escriben en el registro técnico con su propio origen.
 
 ## Consecuencias
 
@@ -110,4 +111,5 @@ Sus almacenes se añaden a `LocalStores` y sus trabajos escriben en el registro 
 - `verify.ps1` admite `status/DexcomStatusSource.kt` y su prueba como lectores del resumen Dexcom, comprueba que el
   módulo común no depende de nada, que el paquete `status` no envía nada ni escribe fuera del documento elegido y que
   el runner activa la barrera.
-- Pruebas de dispositivo escritas y no ejecutadas: `LocalStatusDeviceTest`, `status/LocalStatusStorageDeviceTest`.
+- Pruebas de dispositivo escritas y no ejecutadas: `LocalStatusDeviceTest`, `status/LocalStatusStorageDeviceTest`,
+  añadidas a `-e class` de `verify.ps1`; se ejecutarán cuando el Pixel vuelva a estar disponible.

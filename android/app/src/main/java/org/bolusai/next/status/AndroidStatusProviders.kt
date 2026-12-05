@@ -17,6 +17,14 @@ import org.bolusai.next.basal.ReminderRead
 import org.bolusai.next.doses.DualReminder
 import org.bolusai.next.mfp.MfpExitWatchService
 import org.bolusai.next.mfp.MfpReviewNotifier
+import org.bolusai.next.morning.MorningSummaryDelivery
+import org.bolusai.next.morning.MorningSummaryNotices
+import org.bolusai.next.morning.MorningSummaryRead
+import org.bolusai.next.stats.StatsRangeGuard
+import org.bolusai.next.stats.StatsRangeRead
+import org.bolusai.next.stats.StoredStatsRange
+import org.bolusai.status.StatsLimitsFacts
+import org.bolusai.status.StatsLimitsStatus
 import org.bolusai.next.supplies.SupplyNotifier
 import org.bolusai.status.AppStatus
 import org.bolusai.status.DiagnosticLogRead
@@ -132,6 +140,23 @@ internal object AndroidStatusProviders {
                 }
                 switch to next
             },
+            notice(app, "notice.morning_summary", "Resumen de la noche", MorningSummaryNotices.CHANNEL,
+                DiagnosticSources.MORNING_SUMMARY, true, clock, log, limits) { now, _ ->
+                var next: NextRun = NextRun.Unknown
+                val switch = gated(probe, LocalStores.MORNING, "Sin hora de aviso.") {
+                    MainActivity.morningStore(app).use { store ->
+                        when (val read = store.read()) {
+                            is MorningSummaryRead.Failed -> NoticeSwitch.Unknown(read.code)
+                            is MorningSummaryRead.Available -> read.time?.let { time ->
+                                MorningSummaryDelivery.step(now, ZoneId.systemDefault(), store)
+                                    ?.let { next = NextRun.Alarm(it.second.nextAlarmMs) }
+                                NoticeSwitch.On("cada día a las ${time.text}")
+                            } ?: NoticeSwitch.Off("Sin hora de aviso.")
+                        }
+                    }
+                }
+                switch to next
+            },
             notice(app, "notice.second_dose", "Segunda dosis del bolo dual", DualReminder.CHANNEL,
                 DiagnosticSources.DUAL_REMINDER, true, clock, log, limits) { now, _ ->
                 var next: NextRun = NextRun.Unknown
@@ -167,6 +192,9 @@ internal object AndroidStatusProviders {
             FunctionProvider("stores", StatusGroup.STORES, "Almacenes locales") {
                 LocalStores.all.map { StoreStatus.item(it, probe.look(it)) }
             },
+            FunctionProvider(StatsLimitsStatus.ID, StatusGroup.STORES, StatsLimitsStatus.TITLE) {
+                listOf(StatsLimitsStatus.item(statsLimits(app)))
+            },
             FunctionProvider(AppStatus.VERSION_ID, StatusGroup.APP, "Versión de Next") {
                 val info = app.packageManager.getPackageInfo(app.packageName, 0)
                 listOf(AppStatus.version(info.versionName ?: "desconocida",
@@ -176,6 +204,24 @@ internal object AndroidStatusProviders {
                 listOf(AppStatus.technicalLog(log(), times(now)))
             },
         )
+    }
+
+    const val STATS_UNAVAILABLE_IN_INSTRUMENTATION = "status.stats.unavailable_in_instrumentation"
+
+    /**
+     * Whether the limits of «Estadísticas» are declared and coherent, never their values (ADR 0060, 0065). Instrumentation
+     * never reads the installed app's limits.
+     */
+    internal fun statsLimits(context: Context): StatsLimitsFacts {
+        if (StatsRangeGuard.active || LocalStatusGuard.active) return StatsLimitsFacts.Unavailable(STATS_UNAVAILABLE_IN_INSTRUMENTATION)
+        return statsLimits(StoredStatsRange(context).read())
+    }
+
+    internal fun statsLimits(read: StatsRangeRead): StatsLimitsFacts = when (read) {
+        is StatsRangeRead.Unreadable -> StatsLimitsFacts.Unreadable(read.code)
+        // Whether the stored set is coherent is shown by «Estadísticas» itself, the only file allowed to check it (ADR 0060).
+        is StatsRangeRead.Read -> StatsLimitsFacts.Declared(read.values.rangeLowMgDl != null || read.values.rangeHighMgDl != null,
+            read.values.veryHighAboveMgDl != null)
     }
 
     /** Reads [spec] with its own class only when it exists at its version; else the switch is off or unknown. */

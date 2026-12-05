@@ -47,6 +47,11 @@ class LocalStatusStorageDeviceTest {
         assertTrue(TechnicalLog.open(context) === UnavailableDiagnosticLog)
     }
 
+    @Test fun theInstalledStatisticsLimitsAreNotReadDuringInstrumentation() {
+        assertEquals(org.bolusai.status.StatsLimitsFacts.Unavailable(AndroidStatusProviders.STATS_UNAVAILABLE_IN_INSTRUMENTATION),
+            AndroidStatusProviders.statsLimits(context))
+    }
+
     @Test fun appendKeepsTheNewestOfEachSourceAndReadsInOrder() {
         SqliteDiagnosticLog(context, logName).use { log ->
             repeat(DiagnosticLogCodes.MAX_EVENTS + 5) {
