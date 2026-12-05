@@ -656,6 +656,10 @@ try {
     if (@(Select-String -LiteralPath $exitWriters -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation|sendBroadcast|rootInActiveWindow|\.windows\b|performAction|performGlobalAction' -List).Count -gt 0) {
         throw "The reading on leaving MyFitnessPal must only write meal drafts and never read or act on a screen (ADR 0035)"
     }
+    # ADR 0064: the coverage line of its notice only reads the drafts and the dose ledger.
+    if (Select-String -LiteralPath (Join-Path $appMain "org\bolusai\next\application\MealCoverageNotice.kt") -Pattern '\.append\(|noteDose|\.save\(|\.select\(|CandidateEngine|TestCalculation' -Quiet) {
+        throw "The coverage line of the MyFitnessPal notice must only read drafts and the dose ledger (ADR 0064)"
+    }
     # ADR 0030: the shadow replay is offline and read-only. Its engine package, tool and extractor never open a
     # connection, send a broadcast or touch a database, and no export of real Legacy rows is ever committed.
     $shadowSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\shadow"),

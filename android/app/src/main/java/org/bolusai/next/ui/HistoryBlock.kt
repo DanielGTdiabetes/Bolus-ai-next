@@ -207,6 +207,7 @@ internal object HistoryText {
             val range = range(period, atEpochMs, zone)
             fun dose(it: DoseEvent.Dose, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
                 "${DoseHistoryText.units(it.unitsText)} U · ${DoseHistoryText.origin(it.origin)}" +
+                    DoseHistoryText.givenApart(it).orEmpty().let { apart -> if (apart.isEmpty()) "" else " · $apart" } +
                     marks(it.replacesEventId, it.note, voided), voided, it.calculation?.resultText, HistoryKind.DOSE)
             fun meal(it: MealEvent.Meal, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
                 "Comida · ${MealLogText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,

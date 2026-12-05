@@ -27,6 +27,8 @@ internal class MealDraftScreen(
     private val model: MealDraftModel,
     private val openBolus: () -> Unit = {},
     private val openDrafts: () -> Unit,
+    /** ADR 0064: «Total / Ya cubiertos / Nuevos» of an imported meal, from the doses noted for it. */
+    private val coverage: (MealRecord) -> List<String> = { emptyList() },
 ) {
     private val ui = ProfileViews(context)
     private fun dp(value: Int) = ui.dp(value)
@@ -108,6 +110,9 @@ internal class MealDraftScreen(
             }
         }
         saveAndDiscard(top, "")
+        coverage(record).takeIf { it.isNotEmpty() }?.let { lines ->
+            ui.text(ui.card(content, "meal:coverage_card"), lines.joinToString("\n"), "meal:coverage", 14f)
+        }
 
         val foods = record.content.foods
         foods?.let { MealFoodsSection(context, ui, !model.busy, model::changeFoods).render(content, it) }

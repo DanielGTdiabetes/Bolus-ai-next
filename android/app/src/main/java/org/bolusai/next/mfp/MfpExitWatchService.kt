@@ -18,6 +18,8 @@ import org.bolusai.mfp.MfpSha256
 import org.bolusai.mfp.ReadStableMfpDiary
 import org.bolusai.next.MainActivity
 import org.bolusai.next.application.ImportMfpMeal
+import org.bolusai.next.application.MealCoverageNotice
+import org.bolusai.next.application.MfpDraftImport
 import org.bolusai.next.application.MfpExitRead
 import org.bolusai.next.application.ReadMfpOnExit
 import org.bolusai.next.meals.SqliteMealRepository
@@ -123,7 +125,10 @@ class MfpExitWatchService : AccessibilityService() {
 
     private fun report(switch: MfpLinkSwitch, outcome: MfpExitRead) {
         switch.noteExitRead(MfpExitNote(MainActivity.clock(), MfpExitText.summary(outcome)))
-        MfpReviewNotifier(applicationContext).show(outcome)
+        // ADR 0064: a meal already dosed in part says what is covered and what is new; read only, after saving.
+        val coverage = (outcome as? MfpExitRead.Read)?.saved?.map { MfpDraftImport.draftId(it.meal) }
+            ?.let { MealCoverageNotice.read(applicationContext, it) }.orEmpty()
+        MfpReviewNotifier(applicationContext).show(outcome, coverage)
     }
 
     companion object {
