@@ -90,7 +90,7 @@ class BasalStatusDeviceTest {
     }
 
     private fun openBasal(scenario: ActivityScenario<MainActivity>) {
-        click(scenario, "tab:/notifications")
+        click(scenario, "tab:/menu")
         click(scenario, "link:/basal")
         await(scenario, "Basal") { view(it, "basal:form") != null && view(it, "basal:status") != null }
     }

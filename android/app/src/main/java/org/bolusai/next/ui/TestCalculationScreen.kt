@@ -64,6 +64,12 @@ internal class TestCalculationModel : ViewModel() {
         private set
     var invalidated = false
         private set
+    /**
+     * The result on screen was computed again by Bolo because a reading, meal, dose or setting it used changed (owner
+     * decision 2026-12-05); the screen says so next to the new result.
+     */
+    var recalculated = false
+        private set
     private var dependencies: TestCalculationDependencies? = null
     /** ADR 0064: the coverage of the imported meal the stored result dosed, if any. */
     val coverage: org.bolusai.next.application.MealCoverageState
@@ -122,6 +128,7 @@ internal class TestCalculationModel : ViewModel() {
         if (next == form) return
         form = next
         if (result != null) invalidated = true
+        recalculated = false
         result = null
         request = null
         iob = null
@@ -139,10 +146,13 @@ internal class TestCalculationModel : ViewModel() {
         preBolus = null
         calculatedAtEpochMs = null
         dependencies = null
+        recalculated = false
     }
 
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
-              request: CandidateRequest? = null, iobRequest: IobRequest? = null, preBolus: PreBolusResult? = null) {
+              request: CandidateRequest? = null, iobRequest: IobRequest? = null, recalculated: Boolean = false,
+              preBolus: PreBolusResult? = null) {
+        this.recalculated = recalculated
         this.result = result
         this.preBolus = preBolus
         this.request = request
@@ -153,9 +163,12 @@ internal class TestCalculationModel : ViewModel() {
         invalidated = false
     }
 
-    /** Discards the result when a reading, meal or profile it used is no longer the current one. */
-    fun invalidateIfChanged(current: TestCalculationDependencies) {
-        if (result == null || current == dependencies) return
+    /**
+     * Discards the result when a reading, meal, dose or profile it used is no longer the current one, and says whether
+     * it did: Bolo then calculates again with the current inputs, so an old dose never stays next to new settings.
+     */
+    fun invalidateIfChanged(current: TestCalculationDependencies): Boolean {
+        if (result == null || current == dependencies) return false
         result = null
         request = null
         iob = null
@@ -164,6 +177,8 @@ internal class TestCalculationModel : ViewModel() {
         calculatedAtEpochMs = null
         dependencies = null
         invalidated = true
+        recalculated = false
+        return true
     }
 }
 
@@ -313,6 +328,8 @@ internal object TestCalculationText {
         code == "iob.history.tracking_not_started" -> "El registro de dosis está sin empezar"
         code.startsWith("iob.") -> "No se puede calcular el IOB del registro ($code)"
         code.startsWith("exercise.") -> "Faltan los minutos o la intensidad del ejercicio"
+        code == "meal_time.missing" -> "Falta la hora de la comida (o elige «Ahora»)"
+        code == "meal_time.invalid" -> "La hora de la comida no es una hora válida (hh:mm)"
         code == "profile.missing" -> "Faltan los ajustes de cálculo (Ajustes → Cálculo)"
         code == "profile.unconfirmed" -> "Los ajustes de cálculo están sin guardar para su uso"
         code.startsWith("profile.warsaw_strategy.") ->
@@ -344,6 +361,13 @@ internal class TestCalculationScreen(
     private val now: () -> Long,
     private val calculate: () -> Unit,
     private val changed: () -> Unit,
+    /** ADR 0066: the minute that chooses the segments now, as the request would carry it; for display only. */
+    private val segmentMinute: Input<Int>? = null,
+    /**
+     * ADR 0068: draws «Con este bolo» under the result, inside the same container, so editing a field removes it with
+     * the result it was drawn for.
+     */
+    private val afterResult: ((LinearLayout) -> Unit)? = null,
     /** ADR 0064: «Total / Ya cubiertos / Nuevos» of the chosen imported meal, shown under the carbohydrate source. */
     private val coverageLines: List<String> = emptyList(),
 ) {
@@ -461,6 +485,32 @@ internal class TestCalculationScreen(
             })
         }
 
+        // ADR 0066: the hour the meal is for chooses the segments, as the meal slot of bolus_ai's form. The header and
+        // the line under it name the ratio segment in use, so a calculation made before its hour is seen at once.
+        val mealTime = fold(BolusLayout.MEAL_TIME_TITLE, BolusLayout.mealTimeSummary(form), BolusLayout.MEAL_TIME,
+            BolusLayout.mealTimeOpen(form))
+        kit.choices(mealTime, listOf(
+            option(BolusLayout.MEAL_TIME_NOW, "test_calc:meal_time:now", !form.mealTimeDeclared) {
+                model.form.copy(mealTimeDeclared = false)
+            },
+            option(BolusLayout.MEAL_TIME_OTHER, "test_calc:meal_time:other", form.mealTimeDeclared) {
+                model.form.copy(mealTimeDeclared = true)
+            }))
+        if (form.mealTimeDeclared) {
+            kit.field(mealTime, BolusLayout.MEAL_TIME_HINT, "test_calc:meal_time", form.mealTime) { text ->
+                val hadResult = model.result != null
+                model.update(model.form.copy(mealTime = text))
+                if (hadResult) {
+                    result.removeAllViews()
+                    label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
+                }
+            }.inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+            kit.views.help(mealTime, BolusLayout.MEAL_TIME_HELP, "test_calc:meal_time:help")
+        } else if (segmentMinute != null) {
+            kit.views.help(mealTime, BolusLayout.ratioSegmentLine(
+                org.bolusai.next.application.TestCalculation.ratioSegment(profile, segmentMinute)), "test_calc:meal_time:segment")
+        }
+
         // ADR 0038: delivery is a declaration of the user; what Bolo preselects is shown as the selected choice.
         val deliveryCard = fold(DualText.CHOICE_TITLE, if (dual) DualText.CHOICE_DUAL else DualText.CHOICE_SINGLE,
             BolusLayout.DELIVERY, false)
@@ -479,6 +529,7 @@ internal class TestCalculationScreen(
         }
         content.addView(result, LinearLayout.LayoutParams(-1, -2))
         if (model.invalidated) label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
+        if (model.recalculated && model.result != null) label(result, s(R.string.test_calc_recalculated), "test_calc:recalculated")
         model.result?.let { renderResult(result, it) }
     }
 
@@ -488,6 +539,10 @@ internal class TestCalculationScreen(
             is StepOutcome.Computed -> context.getString(R.string.test_calc_total, TestCalculationText.units(total.units))
             is StepOutcome.Blocked -> s(R.string.test_calc_total_blocked)
         }, "test_calc:total", 24f, true)
+        // ADR 0066: a dose computed for a declared hour says so, under the total.
+        if (model.form.mealTimeDeclared) (model.request?.localMinuteOfDay as? Input.Provided)?.value?.let {
+            label(card, BolusLayout.declaredTimeLine(it), "test_calc:meal_time:used", 14f)
+        }
         DualText.delivery(delivery).forEachIndexed { index, line ->
             label(card, line, "test_calc:delivery:$index", 17f, true)
         }
@@ -535,5 +590,6 @@ internal class TestCalculationScreen(
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
+        afterResult?.invoke(parent)
     }
 }

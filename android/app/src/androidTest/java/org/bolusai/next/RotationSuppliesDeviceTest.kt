@@ -153,7 +153,7 @@ class RotationSuppliesDeviceTest {
                 assertEquals("Agujas: 3 · aviso con menos de 3", text(it, "supplies:supplies_needles:status"))
             }
 
-            open(scenario, "/notifications", "/basal")
+            open(scenario, "/menu", "/basal")
             await(scenario, "basal") { view(it, "basal:form") != null && view(it, "basal:site:fold") != null }
             // ADR 0056: the map starts open with the point that is due; the user picks the left glute instead.
             await(scenario, "due point") { view(it, "basal:site:due") != null }

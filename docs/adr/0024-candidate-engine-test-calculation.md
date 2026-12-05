@@ -122,6 +122,23 @@ registra, confirma ni sincroniza. Cualquier cambio en el formulario lo descarta.
 Confirmar y registrar siguen deshabilitados. `ReadOverview` sigue sin glucosa ni
 perfil y la ruta terapéutica permanece bloqueada.
 
+**Recálculo al cambiar los datos — 2026-12-05.** El propietario calculó un bolo
+unos minutos antes de la hora de la franja del desayuno, corrigió la franja en
+Ajustes → Cálculo y esperaba ver el bolo actualizado al volver. Desde entonces,
+cuando cambia algo de fuera del formulario que el resultado en pantalla usó
+(ajustes, lectura de Dexcom, comida elegida o registro de dosis), Bolo no deja
+el resultado descartado a la espera de «Calcular»: vuelve a calcular con el
+motor único y las entradas de ese instante, y lo dice sobre el resultado («Los
+datos o los ajustes cambiaron: se ha vuelto a calcular con los actuales»).
+Escribir en el formulario sigue descartando el resultado hasta pulsar
+«Calcular», y una dosis ya anotada no se recalcula. No cambia ninguna regla,
+bloqueo ni lo que se registra: una entrada ausente o caducada bloquea o avisa en
+el resultado nuevo igual que en un cálculo pedido a mano. La franja se elige por la hora del cálculo (zona de los ajustes) salvo que la
+persona declare la hora de la comida ([ADR 0066](0066-bolus-meal-time.md)). Pruebas: `TestCalculationTest`
+(`aChangedRatioScheduleDiscardsTheResultAndTheRecalculationIsMarked`) y
+`TestCalculationDeviceTest`
+(`aChangedSyntheticDexcomReadingRecalculatesTheDisplayedDose`).
+
 ## Alternativas consideradas
 
 - **Elegir la variante de Android Companion.** Descartada: resta IOB de los

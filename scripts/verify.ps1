@@ -58,7 +58,7 @@ try {
         if (($androidPermissions -join ",") -cne "android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.QUERY_ALL_PACKAGES" -or
                 $permissionApplication.GetAttribute("usesCleartextTraffic", $permissionNs) -cne "false" -or
                 $permissionApplication.GetAttribute("networkSecurityConfig", $permissionNs) -cne "@xml/network_security_config") {
-            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032), POST_NOTIFICATIONS (its review notice, ADR 0035) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
+            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032; plate photo estimate, ADR 0062), POST_NOTIFICATIONS (its review notice, ADR 0035) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
         }
     }
     # ADR 0032, "Limite de red impuesto por el sistema": the request filter of the session runs in a web view callback
@@ -72,6 +72,15 @@ try {
     if (-not $linkDomain -or -not $linkChallengeHost -or
             -not $linkHostsText.Contains('return host == DOMAIN || host.endsWith(".$DOMAIN") || host == CHALLENGE_HOST')) {
         throw "MfpHosts.kt must allow exactly DOMAIN, its subdomains and CHALLENGE_HOST (ADR 0032)"
+    }
+    # ADR 0062: the plate photo estimate adds exactly the two provider hosts, without subdomains. They are read from
+    # ProviderEndpoints, the only hosts its transport sends HTTPS to.
+    $photoEndpointsText = Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "shared\meal-photo-estimate\src\commonMain\kotlin\org\bolusai\mealphoto\PhotoTransport.kt")
+    $photoAnthropicHost = [regex]::Match($photoEndpointsText, '(?m)^\s+const val ANTHROPIC_HOST = "([a-z0-9.-]+)"\r?$').Groups[1].Value
+    $photoOpenAiHost = [regex]::Match($photoEndpointsText, '(?m)^\s+const val OPENAI_HOST = "([a-z0-9.-]+)"\r?$').Groups[1].Value
+    if (-not $photoAnthropicHost -or -not $photoOpenAiHost -or
+            -not $photoEndpointsText.Contains('val httpsHosts: Set<String> = setOf(ANTHROPIC_HOST, OPENAI_HOST)')) {
+        throw "ProviderEndpoints must name exactly the Anthropic and OpenAI API hosts (ADR 0062)"
     }
     $securityConfigFiles = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android") -Recurse -File -Filter "network_security_config.xml" |
         Where-Object { $_.FullName -notmatch '[\\/]build[\\/]' })
@@ -93,6 +102,11 @@ try {
         "network-security-config/domain-config [cleartextTrafficPermitted=false]",
         "network-security-config/domain-config/domain [includeSubdomains=true] $linkDomain",
         "network-security-config/domain-config/domain [includeSubdomains=false] $linkChallengeHost",
+        "network-security-config/domain-config/trust-anchors []",
+        "network-security-config/domain-config/trust-anchors/certificates [src=system]",
+        "network-security-config/domain-config [cleartextTrafficPermitted=false]",
+        "network-security-config/domain-config/domain [includeSubdomains=false] $photoAnthropicHost",
+        "network-security-config/domain-config/domain [includeSubdomains=false] $photoOpenAiHost",
         "network-security-config/domain-config/trust-anchors []",
         "network-security-config/domain-config/trust-anchors/certificates [src=system]"
     ) -join "`n"
@@ -374,6 +388,8 @@ try {
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\alerts\CandidateGlucoseAlerts.kt"; Rules = "CandidateGlucoseAlertRules" },
             # ADR 0057: the band and the bench are informative and enter no dose.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\GlucoseOutcomes.kt"; Rules = "GlucoseOutcomeRules" },
+            # ADR 0063: the formula candidates are measured, never drawn, and enter no dose.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\FormulaCandidates.kt"; Rules = "FormulaCandidateRules" },
             # ADR 0064: what a meal already has covered is a candidate rule too.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
@@ -616,11 +632,13 @@ try {
     $appMain = Join-Path $repositoryRoot "android\app\src\main\java"
     $mfpSessionSource = Join-Path $appMain "org\bolusai\next\mfp\MfpWebSession.kt"
     $mfpHostsSource = Join-Path $appMain "org\bolusai\next\mfp\MfpHosts.kt"
+    # ADR 0062: the photo transport is the second and last class that opens connections.
+    $photoTransportSource = Join-Path $appMain "org\bolusai\next\mealphoto\PhotoHttpTransport.kt"
     $networkUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
-        Where-Object { $_.FullName -ne $mfpSessionSource } |
+        Where-Object { $_.FullName -ne $mfpSessionSource -and $_.FullName -ne $photoTransportSource } |
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|CookieManager|WebStorage|loadUrl|evaluateJavascript|DownloadManager' -List)
     if ($networkUsers.Count -gt 0) {
-        throw "Only the MyFitnessPal session may open connections (ADR 0032): $($networkUsers.Path -join ', ')"
+        throw "Only the MyFitnessPal session and the photo transport may open connections (ADR 0032, ADR 0062): $($networkUsers.Path -join ', ')"
     }
     $addressUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
         Where-Object { $_.FullName -ne $mfpHostsSource } |
@@ -662,6 +680,36 @@ try {
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'MfpLinkGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the MyFitnessPal barrier (ADR 0032)"
+    }
+    # ADR 0062: the photo estimate module only builds requests and reads answers. It depends on no other module and on
+    # no platform API and opens no connection; the transport refuses under instrumentation, sends HTTPS only to the
+    # provider hosts and plain HTTP only to checked local addresses; the estimate writes drafts and nothing else.
+    $photoRoot = Join-Path $repositoryRoot "shared\meal-photo-estimate"
+    $photoReferences = @(Get-ChildItem -LiteralPath $photoRoot -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|profileunavailability|meals|dexcomg7|insulin|mfp|next)|^import (android|androidx|java|javax|platform)\.|project\(' -List)
+    if ($photoReferences.Count -gt 0) {
+        throw "The photo estimate module must stay self-contained (ADR 0062): $($photoReferences.Path -join ', ')"
+    }
+    $photoNetwork = @(Get-ChildItem -LiteralPath (Join-Path $photoRoot "src\commonMain") -Recurse -File |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|CookieManager|ContentResolver' -List)
+    if ($photoNetwork.Count -gt 0) {
+        throw "The photo estimate module must not open connections (ADR 0062): $($photoNetwork.Path -join ', ')"
+    }
+    $photoTransportText = Get-Content -Raw -LiteralPath $photoTransportSource
+    if (-not $photoTransportText.Contains('if (MealPhotoGuard.active) return PhotoExchange.Refused(EstimateFailure.UNREACHABLE)') -or
+            -not $photoTransportText.Contains('if (url.host !in ProviderEndpoints.httpsHosts || url.port != HTTPS_PORT)') -or
+            -not $photoTransportText.Contains('addresses.any { !LocalNetwork.isLocal(it.address) }') -or
+            -not $photoTransportText.Contains('connection.instanceFollowRedirects = false') -or
+            $photoTransportText -match 'Log\.|println|printStackTrace') {
+        throw "The photo transport must refuse under instrumentation, reach only the provider hosts or checked local addresses, never follow redirects and never log (ADR 0062)"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'MealPhotoGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the photo estimate barrier (ADR 0062)"
+    }
+    if (Select-String -LiteralPath (Join-Path $appMain "org\bolusai\next\application\ImportPhotoEstimate.kt") -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation' -Quiet) {
+        throw "The photo estimate must only write meal drafts (ADR 0062)"
     }
     # A MyFitnessPal meal reaches a calculation only as a reviewed draft: the import writes drafts and nothing else.
     if (Select-String -LiteralPath (Join-Path $appMain "org\bolusai\next\application\ImportMfpMeal.kt") -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation' -Quiet) {
@@ -986,7 +1034,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Could not wake the display for UI instrumentation" }
             # Direct instrumentation avoids collecting unrelated device logcat or clinical data.
             $instrumentation = @(adb shell am instrument -w -r `
-                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest `
+                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest `
                 "$testPackage/$isolationRunner")
             $instrumentationExit = $LASTEXITCODE
             $instrumentation | Write-Output
