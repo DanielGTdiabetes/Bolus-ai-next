@@ -6,7 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** ADR 0070: Autosens settings in content schema 9. No stored default, no clinical range, coherence only. */
+/** ADR 0072: Autosens settings in content schema 9. No stored default, no clinical range, coherence only. */
 class ProfileAutosensTest {
     private val fields = AutosensSettings.FIELDS
 

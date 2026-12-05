@@ -76,7 +76,7 @@ enum class ProfileFieldGroup {
  *   literals of the bot (`bg_val < 90`, `bg_age > 20`). Owner decision of 2026-12-05: all three are declared by the
  *   user; Legacy's 15, 90 and 20 are never used. Both times are whole minutes, as the Legacy `int`; the glucose is in the
  *   version's own unit.
- * - Content schema 9 (ADR 0070): the Autosens settings of Legacy `AutosensConfig` (`enabled`, `min_ratio`,
+ * - Content schema 9 (ADR 0072): the Autosens settings of Legacy `AutosensConfig` (`enabled`, `min_ratio`,
  *   `max_ratio`), `UserSettings.tdd_u` and the absorption time Autosens models meals with (`MealDuration.lunch`). The
  *   switch is `0` or `1`, a declaration like [DUAL_DEFAULT]; the absorption is whole minutes, as the Legacy `int`.
  *   Nothing is defaulted here (Legacy: off, 0.7, 1.2, none, 180); the coherence of the group is [AutosensSettings].
@@ -167,7 +167,7 @@ enum class WarsawStrategyCode(val code: String) {
  * 1 to 4 have no IOB ceiling or bolus interval, schemas 1 to 5 have no dual delivery settings and schemas 1 to 6
  * have no Warsaw strategy, so those versions keep them unknown forever and are never filled in. Schema 7 (ADR 0048)
  * adds no limit: only the Warsaw strategy. Schema 8 (ADR 0069) adds the three pre-bolus wait settings; schemas 1 to 7
- * keep them unknown. Schema 9 (ADR 0070) adds the five Autosens settings; schemas 1 to 8 keep them unknown.
+ * keep them unknown. Schema 9 (ADR 0072) adds the five Autosens settings; schemas 1 to 8 keep them unknown.
  */
 object ProfileCatalog {
     const val CURRENT_SCHEMA = 9

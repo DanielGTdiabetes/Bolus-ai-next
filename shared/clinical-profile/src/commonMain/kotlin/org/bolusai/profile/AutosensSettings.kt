@@ -10,7 +10,7 @@ sealed interface SettingRead<out T> {
 }
 
 /**
- * The Autosens settings of content schema 9 (ADR 0070), as declared by the user. Every reader is pure and adds no
+ * The Autosens settings of content schema 9 (ADR 0072), as declared by the user. Every reader is pure and adds no
  * default: a version of an earlier schema reads `profile.<code>.not_in_schema`, an empty field
  * `profile.<code>.not_configured` and a value that cannot be what the field means `profile.<code>.invalid`.
  */
@@ -111,7 +111,7 @@ object AutosensSettings {
 sealed interface AutosensProfile {
     data object Off : AutosensProfile
 
-    /** [typicalDailyDose] may be unavailable: Legacy then uses the seven-day average (an engine rule, ADR 0070). */
+    /** [typicalDailyDose] may be unavailable: Legacy then uses the seven-day average (an engine rule, ADR 0072). */
     data class On(
         val minRatio: CanonicalDecimal,
         val maxRatio: CanonicalDecimal,
@@ -123,7 +123,7 @@ sealed interface AutosensProfile {
 }
 
 /**
- * Starting values the settings form proposes for Autosens (owner decision of 2026-12-05, ADR 0070: «utiliza como punto
+ * Starting values the settings form proposes for Autosens (owner decision of 2026-12-05, ADR 0072: «utiliza como punto
  * de partida los que ya tiene bolus_ai que son los ya probados»). They are form text only: storage, codec,
  * fingerprint and every reader above never use them, and they become profile data only when the user saves them.
  * The switch and the typical daily dose have none (Legacy `tdd_u` has no value). All from `DanielGTdiabetes/bolus_ai`
