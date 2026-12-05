@@ -8,6 +8,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -201,6 +202,7 @@ internal class ClinicalProfileScreen(
         stackingSafety(editor, ::refresh)
         dualDelivery(editor, ::refresh)
         preBolusWait(editor, ::refresh)
+        autosens(editor, ::refresh)
         actions(ui.card(content, "profile:actions", R.color.page_background), ":bottom")
         refresh()
     }
@@ -235,6 +237,11 @@ internal class ClinicalProfileScreen(
         ProfileLimit.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_wait
         ProfileLimit.PRE_BOLUS_LOW_GLUCOSE -> R.string.profile_pre_bolus_low_glucose
         ProfileLimit.PRE_BOLUS_MAX_READING_AGE -> R.string.profile_pre_bolus_max_age
+        ProfileLimit.AUTOSENS_ENABLED -> R.string.profile_autosens_enabled
+        ProfileLimit.AUTOSENS_MIN_RATIO -> R.string.profile_autosens_min_ratio
+        ProfileLimit.AUTOSENS_MAX_RATIO -> R.string.profile_autosens_max_ratio
+        ProfileLimit.TDD_TYPICAL -> R.string.profile_autosens_tdd
+        ProfileLimit.CARB_ABSORPTION -> R.string.profile_autosens_absorption
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -643,6 +650,43 @@ internal class ClinicalProfileScreen(
         limitFields(card, ProfileFieldGroup.PRE_BOLUS_WAIT, refresh)
     }
 
+    /**
+     * Autosens of content schema 9 (ADR 0072): a switch shown off until the version declares it on, then the two ratios,
+     * the usual daily dose and the carbohydrate absorption. Switching it on proposes the values of bolus_ai in the empty
+     * fields (owner decision of 2026-12-05); they are only stored with «Guardar». An empty daily dose is allowed: the
+     * seven-day average is used instead.
+     */
+    private fun autosens(editor: ProfileEditor, refresh: () -> Unit) {
+        val card = groupCard(R.string.profile_autosens_title, "profile:autosens", R.string.profile_autosens_explanation,
+            "profile:autosens:explanation")
+        if (editor.start.limit(ProfileLimit.AUTOSENS_ENABLED) == null) {
+            ui.notice(card, s(R.string.profile_autosens_not_in_schema_notice), "profile:autosens:not_in_schema")
+        }
+        val switchKey = ClinicalProfileModel.limitKey(ProfileLimit.AUTOSENS_ENABLED)
+        CheckBox(context).apply {
+            tag = "profile:limit:${ProfileLimit.AUTOSENS_ENABLED.code}"
+            text = s(R.string.profile_autosens_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = AutosensForm.isOn(editor.content)
+            // Attached after the initial state so rendering never declares anything.
+            setOnCheckedChangeListener { _, checked -> model.setAutosensEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        if (editor.content.limit(ProfileLimit.AUTOSENS_ENABLED) !is ProfileValue.Entered) {
+            ui.help(card, s(R.string.profile_autosens_switch_unset), "profile:autosens:switch_unset")
+        }
+        model.error(switchKey)?.let { ui.notice(card, previewText(ProfileEditorField.Limit(ProfileLimit.AUTOSENS_ENABLED)),
+            "profile:preview:$switchKey") }
+        AutosensForm.VALUE_FIELDS.forEach { limit ->
+            limitField(card, limit, refresh,
+                if (limit == ProfileLimit.TDD_TYPICAL) s(R.string.profile_autosens_tdd_help) else null)
+        }
+    }
+
     private fun groupCard(title: Int, tag: String, help: Int, helpTag: String): LinearLayout {
         val card = ui.card(content, "$tag:card")
         ui.title(card, s(title), tag)
@@ -752,7 +796,9 @@ internal class ClinicalProfileScreen(
     }
 
     private fun previewText(field: ProfileEditorField): String {
-        model.error(field.key)?.let { return s(R.string.profile_preview_error, it.code) }
+        model.error(field.key)?.let { failure ->
+            return AutosensForm.message(failure)?.let { s(it, failure.code) } ?: s(R.string.profile_preview_error, failure.code)
+        }
         val editor = model.editor ?: return ""
         return when (field) {
             ProfileEditorField.Zone -> when (val zone = editor.content.timeZone) {
@@ -776,6 +822,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_preview_unknown
                     ProfileFieldGroup.DUAL_DELIVERY -> R.string.profile_dual_preview_unknown
                     ProfileFieldGroup.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_preview_unknown
+                    ProfileFieldGroup.AUTOSENS -> R.string.profile_autosens_preview_unknown
                 })
             }
         }

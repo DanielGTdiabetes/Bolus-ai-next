@@ -243,6 +243,21 @@ internal class ClinicalProfileModel(
         changed?.invoke()
     }
 
+    /**
+     * The Autosens switch (ADR 0072). Switching it on types the starting values of [AutosensFormStart] (owner decision
+     * of 2026-12-05) into the fields that are still empty; nothing is stored until «Guardar», and every value can be
+     * changed first. Switching it off keeps the other fields as they are.
+     */
+    fun setAutosensEnabled(on: Boolean) {
+        if (editor == null || busy) return
+        setInput(limitKey(ProfileLimit.AUTOSENS_ENABLED), if (on) "1" else "0")
+        if (on) {
+            val current = editor ?: return
+            AutosensForm.startingTexts(current.content, ::input).forEach { (key, text) -> setInput(key, text) }
+        }
+        changed?.invoke()
+    }
+
     /** Structural edits need a settled schedule: not locked, no pending invalid text, nothing saving. */
     fun canEditStructure(parameter: ProfileParameter): Boolean {
         val current = editor ?: return false
@@ -392,6 +407,8 @@ internal class ClinicalProfileModel(
         inputs[key] = text
         errors.remove(key)
         failure = null
+        // A refused save of the Autosens section is judged again on the next «Guardar» (ADR 0072).
+        if (AutosensForm.isAutosensKey(key)) errors.values.removeAll { it in AutosensForm.SAVE_FAILURES }
         if (key == TIME_ZONE) {
             when (val zone = useCases.parseTimeZone(text)) {
                 is TimeZoneInput.Invalid -> errors[key] = zone.reason
@@ -482,6 +499,17 @@ internal class ClinicalProfileModel(
      * settings in use when they are complete and not in use yet. Incomplete settings are saved but never put in use.
      */
     fun saveAndUse() {
+        // ADR 0072: incoherent Autosens settings are refused before anything is written, with the cause on each field.
+        val current = editor
+        if (current != null && canSave) {
+            val refused = AutosensForm.saveErrors(current)
+            if (refused.isNotEmpty()) {
+                errors.putAll(refused)
+                failure = refused.values.first()
+                changed?.invoke()
+                return
+            }
+        }
         when {
             canSave -> {
                 // New values replace a use proven not to be stored; it concerned settings that are no longer current.
