@@ -132,6 +132,29 @@ internal class ClinicalProfileModel(
 
     fun retry() = if (pending != null) resolvePending(notify = true) else read(notify = true)
 
+    /**
+     * ADR 0073: the use cases over the same repository, for accepting an ISF suggestion, which saves and puts in use a
+     * new version with exactly the steps of [saveAndUse]. Call [reloadStored] afterwards.
+     */
+    val profiles: ClinicalProfiles get() = useCases
+
+    /**
+     * ADR 0073: the settings were saved outside this form. Reads them again and, when the form holds no unsaved work,
+     * reopens it on them; unsaved work is kept, and saving it later answers with the existing conflict.
+     */
+    fun reloadStored() {
+        if (disposed.get() || busy || pending != null) return
+        if (!dirty) {
+            editor = null
+            inputs.clear()
+            errors.clear()
+            closePanel()
+            editFailure = null
+            failure = null
+        }
+        read(notify = true)
+    }
+
     private fun read(notify: Boolean) {
         if (disposed.get()) return
         val token = ++stateToken

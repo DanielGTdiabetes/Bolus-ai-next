@@ -251,6 +251,8 @@ class MainActivity : ComponentActivity() {
     private var themeDraft: ThemeChoice? = null
     /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis; the result lives while the activity does. */
     private val isfCheck = org.bolusai.next.ui.IsfCheckState()
+    /** ADR 0073: «Sugerencias de ISF» below it; the outcome of the last action lives while the activity does. */
+    private val isfSuggestions = org.bolusai.next.ui.IsfSuggestionState()
     /** Technical block of the profile screen; deliberately not saved, so it opens folded after recreation (ADR 0016, A3). */
     private var profileDetailsOpen = false
     /**
@@ -557,6 +559,11 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
             // ADR 0061: the notice of the morning summary opens «Resumen de la noche».
             MorningSummaryNotices.ACTION_OPEN -> open(Destination.MORNING)
+            // ADR 0073: a suggestion notice opens Ajustes → Análisis, where its card is listed.
+            org.bolusai.next.suggestions.IsfSuggestionNotices.ACTION_OPEN_ANALYSIS -> {
+                settingsSection = SettingsSection.ANALYSIS
+                open(Destination.SETTINGS)
+            }
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -1307,6 +1314,8 @@ class MainActivity : ComponentActivity() {
      * ADR 0059: bolus_ai's «Comprobar ISF». «Ejecutar análisis» reads the dose ledger, the meal log, the readings of the
      * Dexcom log and the calculation settings again, runs the candidate rule of the single engine and keeps the run in
      * «Últimos análisis». It shows a check: nothing here writes a setting, a dose or anything outside this phone.
+     * ADR 0073: the run also stores the suggestions it gives, listed below in «Sugerencias de ISF»; only «Aceptar» of
+     * one of them writes the calculation settings, through the settings' own save and use.
      */
     private fun renderIsfCheck() {
         fun repaint() { rememberScroll(); render() }
@@ -1316,8 +1325,15 @@ class MainActivity : ComponentActivity() {
         // Days and hours are shown where the profile's schedules are written; the phone's zone only without one.
         val zone = (org.bolusai.next.application.IsfCheckInputs.zone(profile.gate)
             as? org.bolusai.engine.candidate.Input.Provided)?.value ?: java.time.ZoneId.systemDefault()
+        val suggestionRead = isfSuggestionStore(applicationContext).use { it.read() }
+        val suggestedKeys = (suggestionRead as? org.bolusai.next.suggestions.IsfSuggestionRead.Available)?.pending
+            ?.map { it.bucketKey }?.toSet().orEmpty()
+        fun <T> suggestionActions(block: (org.bolusai.next.suggestions.IsfSuggestionActions) -> T): T =
+            isfSuggestionStore(applicationContext).use { store ->
+                block(org.bolusai.next.suggestions.IsfSuggestionActions(store, isfSuggestionIds, clock))
+            }
         org.bolusai.next.ui.IsfCheckScreen(this, findViewById(R.id.screen_content), isfCheck,
-            org.bolusai.next.ui.IsfCheckText.view(isfCheck.result, zone),
+            org.bolusai.next.ui.IsfCheckText.view(isfCheck.result, zone, suggestedKeys),
             runs.read().map { org.bolusai.next.ui.IsfCheckText.run(it, zone) },
             choose = { isfCheck.days = it; repaint() },
             run = {
@@ -1331,10 +1347,42 @@ class MainActivity : ComponentActivity() {
                 isfCheck.result = result
                 isfCheck.eventsOpen = false
                 isfCheck.runStored = org.bolusai.next.ui.IsfRun.of(result)?.let(runs::add) ?: true
+                // ADR 0073: run on this screen, so its new suggestions are shown here and never as a notice.
+                val generation = suggestionActions { it.generate(result) }
+                isfSuggestions.generationFailure = generation.storeFailure
+                    ?.let(org.bolusai.next.ui.IsfSuggestionText::generationFailure)
+                isfSuggestions.outcome = null
                 repaint()
             },
             close = { isfCheck.result = null; isfCheck.runStored = true; repaint() },
             toggledEvents = { isfCheck.eventsOpen = it },
+        ).render()
+        org.bolusai.next.ui.IsfSuggestionScreen(this, findViewById(R.id.screen_content), isfSuggestions,
+            org.bolusai.next.ui.IsfSuggestionText.view(suggestionRead, zone, isfSuggestions),
+            accept = { id ->
+                val outcome = suggestionActions { it.accept(id, profile.profiles, profileOperationIds ?: AndroidOperationIds) }
+                val text = org.bolusai.next.ui.IsfSuggestionText.outcome(outcome)
+                if (outcome is org.bolusai.next.suggestions.IsfAcceptOutcome.Refused && outcome.suggestion != null) {
+                    isfSuggestions.notices[id] = text
+                } else {
+                    isfSuggestions.notices.remove(id)
+                    isfSuggestions.outcome = text
+                    org.bolusai.next.suggestions.IsfSuggestionNotices.cancel(this, id)
+                }
+                // A new settings version was saved: Ajustes → Cálculo and every calculation read it from now on.
+                if (outcome is org.bolusai.next.suggestions.IsfAcceptOutcome.Accepted ||
+                    outcome is org.bolusai.next.suggestions.IsfAcceptOutcome.SavedButNotMarked) profile.reloadStored()
+                repaint()
+            },
+            discard = { id ->
+                val result = suggestionActions { it.discard(id) }
+                isfSuggestions.notices.remove(id)
+                isfSuggestions.outcome = org.bolusai.next.ui.IsfSuggestionText.discarded(result)
+                if (result !is org.bolusai.next.suggestions.IsfSuggestionResolve.Failed) {
+                    org.bolusai.next.suggestions.IsfSuggestionNotices.cancel(this, id)
+                }
+                repaint()
+            },
         ).render()
     }
 
@@ -2004,6 +2052,16 @@ class MainActivity : ComponentActivity() {
         internal fun basalLog(context: Context): ClosableBasalLog =
             basalLogFactory?.invoke(context) ?: if (BasalStorageGuard.active) UnavailableBasalLog
             else SqliteBasalLog(context)
+
+        /** Process-local test seams of «Sugerencias de ISF» (ADR 0073): the store and the identities of new ones. */
+        var isfSuggestionStoreFactory: ((Context) -> org.bolusai.next.suggestions.IsfSuggestionStore)? = null
+        var isfSuggestionIds: () -> String = { UUID.randomUUID().toString() }
+
+        /** The suggestions the activity lists; during instrumentation a missing synthetic store is unavailable. */
+        internal fun isfSuggestionStore(context: Context): org.bolusai.next.suggestions.IsfSuggestionStore =
+            isfSuggestionStoreFactory?.invoke(context) ?: if (org.bolusai.next.suggestions.IsfSuggestionGuard.active)
+                org.bolusai.next.suggestions.UnavailableIsfSuggestionStore
+            else org.bolusai.next.suggestions.SqliteIsfSuggestionStore(context)
 
         /** Process-local test seams of «Comprobar ISF» (ADR 0059): the readings (now, window) and the last runs. */
         var isfCheckReader: ((Long, Long) -> GlucoseChartPresentation)? = null
