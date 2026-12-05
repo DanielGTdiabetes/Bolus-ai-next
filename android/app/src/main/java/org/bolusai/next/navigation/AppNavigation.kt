@@ -13,7 +13,7 @@ internal enum class Destination(val route: String) {
     val tab: Destination
         get() = when (this) {
             HOME -> HOME
-            COMPANION, FORECAST, BASAL, SUGGESTIONS -> COMPANION
+            COMPANION -> COMPANION
             SCAN, SCALE -> SCAN
             BOLUS -> BOLUS
             else -> MORE
