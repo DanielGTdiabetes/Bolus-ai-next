@@ -15,7 +15,7 @@
 - Amplía: ADR 0058 (punto 2). Usa el registro de dosis (ADR 0028), el de
   comidas (ADR 0037), las lecturas de Dexcom (ADR 0023) y la acción de la
   insulina del perfil (ADR 0027)
-- Numeración: el 0057 es de la banda del pronóstico, en otra rama
+- Numeración: el 0057 es de la banda del pronóstico, fusionada el mismo día
 
 ## Contexto
 
