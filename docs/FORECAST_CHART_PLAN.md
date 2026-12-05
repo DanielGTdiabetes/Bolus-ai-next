@@ -7,7 +7,7 @@ bolus_ai. Estado: el 2026-12-04 el propietario pidió prepararla «nueva»
 decisiones 3 a 6 y se implementaron las **fases 2 y 3** en el
 [ADR 0057](adr/0057-forecast-band-what-usually-happens.md). El mismo día pidió
 las fases 4 y 5: la **fase 4** está hecha en el
-[ADR 0061](adr/0061-forecast-formula-candidates.md) (las fórmulas se miden y no
+[ADR 0063](adr/0063-forecast-formula-candidates.md) (las fórmulas se miden y no
 se dibujan; la decisión 7 sigue pendiente) y de la **fase 5**, la parte que no
 necesita fórmula ([ADR 0062](adr/0062-forecast-what-if-lane.md)); su línea de
 glucosa sigue como propuesta.
@@ -117,7 +117,7 @@ una comida en los últimos 15 min.
 
 ### Fase 4 — Modelos de fórmula, solo como candidatos
 
-**Hecha el 2026-12-05** ([ADR 0061](adr/0061-forecast-formula-candidates.md)):
+**Hecha el 2026-12-05** ([ADR 0063](adr/0063-forecast-formula-candidates.md)):
 `engine.forecast.FormulaCandidates` y sus filas en el banco de Diagnóstico. Se
 miden el núcleo con hidratos lineales, el término de insulina solo y el núcleo
 con cada curva de insulina, y el banco cuenta las hipos anunciadas que no

@@ -32,7 +32,7 @@ public object GlucoseOutcomeRules {
     public const val MIN_CASES: Int = 20
 
     /**
-     * Below this a stated or real glucose counts as a low in the bench (ADR 0061). It is the cut of the measurement of
+     * Below this a stated or real glucose counts as a low in the bench (ADR 0063). It is the cut of the measurement of
      * Legacy's forecast (`docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md`, §7), kept so that the figures can
      * be compared; it is a cut of a measurement, never a treatment threshold or an alert.
      */

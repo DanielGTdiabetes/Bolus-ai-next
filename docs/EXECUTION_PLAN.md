@@ -1026,7 +1026,7 @@ Informativa: no entra en ninguna dosis; versión del motor sin cambios.
 
 ### Gráfica de pronóstico, fase 4 — 2026-12-05
 
-[ADR 0061](adr/0061-forecast-formula-candidates.md). `engine.forecast.FormulaCandidates`
+[ADR 0063](adr/0063-forecast-formula-candidates.md). `engine.forecast.FormulaCandidates`
 mide en el banco de Diagnóstico el núcleo de la fórmula observada en bolus_ai
 (`e48c4ab`), el término de insulina solo y el núcleo con cada curva, a partir
 del IOB y del COB candidatos y de los ajustes de ahora; el banco cuenta además

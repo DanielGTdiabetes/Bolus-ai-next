@@ -28,7 +28,7 @@ private val SHA = "a".repeat(64)
 private const val NO_PEAK = "profile.insulin_peak.not_configured"
 
 /**
- * Synthetic records only (ADR 0061). With the linear curve and a DIA of 4 h a dose loses a 240th of itself per minute,
+ * Synthetic records only (ADR 0063). With the linear curve and a DIA of 4 h a dose loses a 240th of itself per minute,
  * as a meal does: every expected figure follows from that. Sensitivity 50 mg/dL per U, ratio 10 g per U.
  */
 class FormulaCandidatesTest {
