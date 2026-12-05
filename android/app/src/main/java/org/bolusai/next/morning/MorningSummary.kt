@@ -31,6 +31,9 @@ import org.bolusai.next.MainActivity
 import org.bolusai.next.R
 import org.bolusai.next.basal.ReminderWindow
 import org.bolusai.next.glucose.dexcom.readDexcomScreen
+import org.bolusai.next.status.TechnicalLog
+import org.bolusai.status.DiagnosticOutcome
+import org.bolusai.status.DiagnosticSources
 import org.bolusai.next.ui.MorningSummaryText
 import java.io.Closeable
 import java.time.Instant
@@ -387,23 +390,32 @@ internal object MorningSummaryNotices {
         if (MorningSummaryGuard.active) { done(); return }
         val app = context.applicationContext
         worker.execute {
+            val now = System.currentTimeMillis()
             try {
-                val now = System.currentTimeMillis()
                 val zone = ZoneId.systemDefault()
+                var shown = false
                 MainActivity.morningStore(app).use { store ->
                     val next = MorningSummaryDelivery.fire(now, zone, store, { thresholds ->
                         MorningSummaryReader.view(now, zone, { at, window -> readDexcomScreen(app, at, windowMs = window).chart },
                             MainActivity.basalLog(app).use { it.read() }, thresholds)
-                    }) { notify(app, it, zone) }
+                    }) { notify(app, it, zone); shown = true }
                     // The next alarm comes from this step, so a day that could not be marked is not shown again at once.
                     if (next == null) sync(app, now, store) else set(app, next)
                 }
+                // ADR 0065: «Estado» shows the last run; the record never throws, so the notice is not affected.
+                note(app, if (shown) DiagnosticOutcome.OK else DiagnosticOutcome.SKIPPED,
+                    if (shown) "morning_summary.notified" else "morning_summary.not_due", now)
             } catch (_: RuntimeException) {
                 // A store that cannot be opened says nothing; «Resumen de la noche» shows why when opened.
+                note(app, DiagnosticOutcome.FAILED, "morning_summary.run_failed", now)
             } finally {
                 done()
             }
         }
+    }
+
+    private fun note(context: Context, outcome: DiagnosticOutcome, code: String, now: Long) {
+        TechnicalLog.record(context, DiagnosticSources.MORNING_SUMMARY, outcome, code, now)
     }
 }
 

@@ -21,7 +21,10 @@ import org.bolusai.next.application.ImportMfpMeal
 import org.bolusai.next.application.MfpExitRead
 import org.bolusai.next.application.ReadMfpOnExit
 import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.status.TechnicalLog
 import org.bolusai.next.ui.MfpExitText
+import org.bolusai.status.DiagnosticOutcome
+import org.bolusai.status.DiagnosticSources
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZoneId
@@ -123,6 +126,14 @@ class MfpExitWatchService : AccessibilityService() {
 
     private fun report(switch: MfpLinkSwitch, outcome: MfpExitRead) {
         switch.noteExitRead(MfpExitNote(MainActivity.clock(), MfpExitText.summary(outcome)))
+        // ADR 0065: «Estado» shows the last correct reading and the last error, as codes only.
+        val (result, code) = when (outcome) {
+            MfpExitRead.DayUnknown -> DiagnosticOutcome.FAILED to "mfp.exit.day_unknown"
+            is MfpExitRead.NotRead -> DiagnosticOutcome.FAILED to outcome.failure.code
+            is MfpExitRead.Read -> if (outcome.notSaved.isEmpty() && outcome.changed.isEmpty()) DiagnosticOutcome.OK to "mfp.exit.read_ok"
+                else DiagnosticOutcome.FAILED to "mfp.exit.incomplete"
+        }
+        TechnicalLog.record(applicationContext, DiagnosticSources.MFP_EXIT, result, code, MainActivity.clock())
         MfpReviewNotifier(applicationContext).show(outcome)
     }
 
