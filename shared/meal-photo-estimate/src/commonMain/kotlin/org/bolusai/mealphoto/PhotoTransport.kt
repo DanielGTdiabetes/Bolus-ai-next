@@ -123,7 +123,7 @@ object LocalNetwork {
 /**
  * HTTP/1.1 over a plain connection, for the compatible adapter on the local network only (ADR 0062). The platform's
  * HTTP client refuses cleartext by the app's network security configuration, which stays closed for everything else;
- * this codec lets the platform write the request and read the answer over a socket it opened to a checked address.
+ * this codec lets the platform write the request and read the answer over a connection it opened to a checked address.
  */
 object Http11 {
     /** Largest answer read; a technical bound, far above any estimate. */
