@@ -65,6 +65,7 @@ import org.bolusai.next.ui.OutcomeHistoryRead
 import org.bolusai.next.ui.OutcomeInputs
 import org.bolusai.dexcomg7.ObservationSummaryRead
 import org.bolusai.next.application.TestCalculation
+import org.bolusai.next.application.AutosensInputs
 import org.bolusai.next.ui.DexcomReadingBlock
 import org.bolusai.next.ui.DexcomReadingModel
 import org.bolusai.next.ui.TestCalculationModel
@@ -257,6 +258,8 @@ class MainActivity : ComponentActivity() {
     private val isfCheck = org.bolusai.next.ui.IsfCheckState()
     /** ADR 0073: «Sugerencias de ISF» below it; the outcome of the last action lives while the activity does. */
     private val isfSuggestions = org.bolusai.next.ui.IsfSuggestionState()
+    /** ADR 0074: the «Autosens» card of Ajustes → Análisis; its last «Calcular ahora» lives while the activity does. */
+    private val autosensCheck = org.bolusai.next.ui.AutosensCheckState()
     /** Technical block of the profile screen; deliberately not saved, so it opens folded after recreation (ADR 0016, A3). */
     private var profileDetailsOpen = false
     /**
@@ -1373,6 +1376,7 @@ class MainActivity : ComponentActivity() {
      * «Últimos análisis». It shows a check: nothing here writes a setting, a dose or anything outside this phone.
      * ADR 0073: the run also stores the suggestions it gives, listed below in «Sugerencias de ISF»; only «Aceptar» of
      * one of them writes the calculation settings, through the settings' own save and use.
+     * ADR 0074: the «Autosens» card at the end computes the Autosens of this instant on «Calcular ahora» and only shows it.
      */
     private fun renderIsfCheck() {
         fun repaint() { rememberScroll(); render() }
@@ -1441,6 +1445,19 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
         ).render()
+        // ADR 0074: the Autosens of this instant, as bolus_ai's «Ratio Actual»; it shows, never applies or stores.
+        org.bolusai.next.ui.AutosensCheckScreen(this, findViewById(R.id.screen_content), autosensCheck, zone,
+            run = {
+                val now = clock()
+                doseHistory.load()
+                mealLog.load()
+                basal.load()
+                autosensCheck.settings = AutosensInputs.settings(profile.gate)
+                autosensCheck.run = AutosensInputs.run(now, profile.gate, doseHistory.state, mealLog.state, basal.state,
+                    autosensChart(now))
+                repaint()
+            },
+        ).render()
     }
 
     /** ADR 0052: «Suministros» as a form; «Guardar» stores the counts and thresholds that changed, all together. */
@@ -1506,7 +1523,9 @@ class MainActivity : ComponentActivity() {
         // Owner decision 2026-12-05: a result whose reading, meal, doses or settings changed is not left discarded for
         // the user to ask again; Bolo calculates again with what is current, and the result says so.
         if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
-                dexcomReading.state, testCalculation.form, doseHistory.state))) calculateBolus(recalculated = true)
+                dexcomReading.state, testCalculation.form, doseHistory.state, mealLog.state, basal.state))) {
+            calculateBolus(recalculated = true)
+        }
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT, TestCalculation.profile(profile.gate),
@@ -1536,17 +1555,62 @@ class MainActivity : ComponentActivity() {
         // ADR 0028: read the ledger at calculation time, so the IOB uses what is stored now.
         doseHistory.load()
         val doses = doseHistory.state
+        // ADR 0074: with Autosens on, its registers are read now too and the hybrid ratio enters the request; off or
+        // unknown, nothing more is read and the request is exactly the one of before.
+        val autosens = if (AutosensInputs.settings(profile.gate) is org.bolusai.profile.AutosensProfile.On) {
+            mealLog.load()
+            basal.load()
+            AutosensInputs.run(now, profile.gate, doses, mealLog.state, basal.state, autosensChart(now))
+        } else null
         val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
-            testCalculation.form, doses)
+            testCalculation.form, doses, AutosensInputs.adjustment(autosens))
         val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
             TestCalculation.iobRequest(now, profile.gate, doses)
         } else null
         val result = TestCalculation.calculate(request)
         testCalculation.store(result, now, TestCalculation.dependencies(
-            profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
+            profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses, mealLog.state, basal.state),
             iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
             // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
-            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result))
+            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens)
+    }
+
+    /** ADR 0074: the readings Autosens reads, as the Dexcom chart shows them: its 24 h and 15 min. */
+    private fun autosensChart(now: Long): GlucoseChartPresentation =
+        autosensReader?.invoke(now, AutosensInputs.READINGS_WINDOW_MS)
+            ?: readDexcomScreen(applicationContext, now, windowMs = AutosensInputs.READINGS_WINDOW_MS).chart
+
+    /**
+     * ADR 0074: bolus_ai's Autosens advisor, which Legacy runs after a bolus is saved. With Autosens on, the local
+     * Autosens of this instant is computed again from the registers and, out of the noise, one ISF suggestion is stored
+     * and notified. It runs after the dose is stored and the screen repainted; whatever it does or fails is written to
+     * the technical log only, never shown as a problem of the dose.
+     */
+    private fun autosensAdvisorAfterDose() {
+        findViewById<View>(R.id.screen_content).post {
+            val now = clock()
+            val outcome = try {
+                val settings = AutosensInputs.settings(profile.gate) as? org.bolusai.profile.AutosensProfile.On
+                    ?: return@post
+                doseHistory.load()
+                mealLog.load()
+                val local = org.bolusai.engine.autosens.LocalAutosens.calculate(AutosensInputs.local(now, profile.gate,
+                    settings, doseHistory.state, mealLog.state, autosensChart(now)))
+                isfSuggestionStore(applicationContext).use { store ->
+                    org.bolusai.next.suggestions.AutosensAdvisorTrigger.run(
+                        org.bolusai.next.suggestions.IsfSuggestionActions(store, isfSuggestionIds, clock), store,
+                        profile.gate, local) { org.bolusai.next.suggestions.IsfSuggestionNotices.notifySuggestion(this, it) }
+                }
+            } catch (_: RuntimeException) {
+                org.bolusai.next.suggestions.AutosensAdvisorOutcome.Failed(
+                    org.bolusai.next.suggestions.AutosensAdvisorTrigger.RUN_FAILED)
+            }
+            TechnicalLog.record(applicationContext, org.bolusai.status.DiagnosticSources.AUTOSENS_ADVISOR, when (outcome) {
+                is org.bolusai.next.suggestions.AutosensAdvisorOutcome.Inserted -> org.bolusai.status.DiagnosticOutcome.OK
+                is org.bolusai.next.suggestions.AutosensAdvisorOutcome.Skipped -> org.bolusai.status.DiagnosticOutcome.SKIPPED
+                is org.bolusai.next.suggestions.AutosensAdvisorOutcome.Failed -> org.bolusai.status.DiagnosticOutcome.FAILED
+            }, outcome.code, now)
+        }
     }
 
     /**
@@ -1666,7 +1730,11 @@ class MainActivity : ComponentActivity() {
                             calculatedUnitsText = plan.opened.laterUnitsText)
                         // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
                         if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
-                        else close(DualPlanOutcome.GIVEN, doseId)
+                        else {
+                            close(DualPlanOutcome.GIVEN, doseId)
+                            // ADR 0074: bolus_ai also runs its Autosens advisor when the second part is saved.
+                            autosensAdvisorAfterDose()
+                        }
                     }
                 }
             },
@@ -1740,7 +1808,7 @@ class MainActivity : ComponentActivity() {
                 val calculation = checkNotNull(request)
                 val outcome = checkNotNull(result)
                 val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
-                    testCalculation.preBolus)
+                    testCalculation.preBolus, testCalculation.autosens)
                 val coverage = testCalculation.coverage
                 val link = when (coverage) {
                     MealCoverageState.NotApplicable -> null
@@ -1770,6 +1838,8 @@ class MainActivity : ComponentActivity() {
                     testCalculation.discard()
                     // ADR 0066: a declared hour belongs to the meal just noted; the next calculation starts from now.
                     testCalculation.update(testCalculation.form.copy(mealTimeDeclared = false, mealTime = ""))
+                    // ADR 0074: as bolus_ai after a bolus is saved; only with Autosens on, only to the technical log.
+                    autosensAdvisorAfterDose()
                 }
             },
             openHistory = { open(Destination.HISTORY) },
@@ -2125,6 +2195,9 @@ class MainActivity : ComponentActivity() {
 
         /** Process-local test seams of «Comprobar ISF» (ADR 0059): the readings (now, window) and the last runs. */
         var isfCheckReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+
+        /** Process-local test seam of Autosens (ADR 0074): the readings (now, window) of Bolo, Análisis and the advisor. */
+        var autosensReader: ((Long, Long) -> GlucoseChartPresentation)? = null
         var isfRunStoreFactory: ((Context) -> org.bolusai.next.ui.IsfRunStore)? = null
         private val volatileIsfRuns = org.bolusai.next.ui.VolatileIsfRuns()
 

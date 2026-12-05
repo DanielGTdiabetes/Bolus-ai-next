@@ -24,6 +24,7 @@ import org.bolusai.engine.candidate.WarsawStrategy
 import org.bolusai.engine.candidate.ProfileSnapshot
 import org.bolusai.engine.candidate.Quantity
 import org.bolusai.engine.candidate.SegmentValue
+import org.bolusai.engine.candidate.SensitivityAdjustment
 import org.bolusai.engine.iob.CandidateIob
 import org.bolusai.engine.iob.DoseHistory
 import org.bolusai.engine.iob.InsulinAction
@@ -37,7 +38,9 @@ import org.bolusai.engine.prebolus.CandidatePreBolusWait
 import org.bolusai.engine.prebolus.PreBolusRequest
 import org.bolusai.engine.prebolus.PreBolusResult
 import org.bolusai.engine.prebolus.PreBolusSettings
+import org.bolusai.basal.BasalLogRead
 import org.bolusai.insulin.LedgerRead
+import org.bolusai.meallog.MealLogRead
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealSelection
 import org.bolusai.meals.NutritionBasis
@@ -79,7 +82,17 @@ internal data class TestCalculationDependencies(
      * one, so a meal or a dose that changed after the calculation is never noted against it.
      */
     val coverage: MealCoverageState = MealCoverageState.NotApplicable,
+    /**
+     * ADR 0074: with Autosens on, the other registers it reads: a new meal or basal dose discards the result as a new
+     * dose does. Null with Autosens off or unknown, so those results depend on exactly what they did before. Readings
+     * are not here: as for the glucose of the form, a new reading discards the result only when Bolo takes the glucose
+     * from Dexcom, never every five minutes behind a typed glucose.
+     */
+    val autosens: AutosensDependencies? = null,
 )
+
+/** The registers an Autosens-on result read besides the dose ledger (ADR 0074). */
+internal data class AutosensDependencies(val meals: MealLogRead?, val basal: BasalLogRead?)
 
 /** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
 internal enum class IobChoice { MANUAL, DOSE_HISTORY }
@@ -140,6 +153,8 @@ internal object TestCalculation {
         dexcom: LatestReadingPresentation?,
         form: TestCalculationForm,
         doses: LedgerRead? = null,
+        /** ADR 0074: the hybrid Autosens with the switch on ([AutosensInputs.adjustment]); off or unknown is [Off]. */
+        autosens: SensitivityAdjustment = SensitivityAdjustment.Off,
     ): CandidateRequest {
         val nutrition = when (form.carbsChoice) {
             // ADR 0039, as Legacy defaults them: an amount left blank in the manual form is none, a declaration of the
@@ -149,7 +164,7 @@ internal object TestCalculation {
             CarbsChoice.MEAL_SELECTION -> mealNutrition(meal, doses)
             CarbsChoice.CORRECTION -> MealNutrition(NONE, NONE, NONE)
         }
-        return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition)
+        return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition, autosens)
     }
 
     /** Whether the calculation runs with dual delivery: the choice of the form, or what Bolo preselects (ADR 0038). */
@@ -157,7 +172,8 @@ internal object TestCalculation {
         form.dual ?: DualDelivery.preselected(DualDelivery.settings(profile))
 
     private fun request(atEpochMs: Long, profile: ProfileGateState?, meal: MealSelection?, dexcom: LatestReadingPresentation?,
-                        form: TestCalculationForm, doses: LedgerRead?, nutrition: MealNutrition): CandidateRequest = CandidateRequest(
+                        form: TestCalculationForm, doses: LedgerRead?, nutrition: MealNutrition,
+                        autosens: SensitivityAdjustment): CandidateRequest = CandidateRequest(
         calculationAtEpochMs = atEpochMs,
         localMinuteOfDay = segmentMinute(profile, atEpochMs, form),
         profile = profile(profile),
@@ -179,6 +195,7 @@ internal object TestCalculation {
         exercise = exercise(form),
         lastBolus = lastBolus(atEpochMs, doses),
         dualDelivery = dual(profile, form),
+        sensitivityAdjustment = autosens,
     )
 
     /**
@@ -368,6 +385,8 @@ internal object TestCalculation {
         dexcom: LatestReadingPresentation?,
         form: TestCalculationForm,
         doses: LedgerRead? = null,
+        meals: MealLogRead? = null,
+        basal: BasalLogRead? = null,
     ) = TestCalculationDependencies(
         profile(profile),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
@@ -375,6 +394,7 @@ internal object TestCalculation {
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal, doses) else null,
         doses ?: LedgerRead.Failed("iob.history.read_pending"),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) MealCoverage.state(meal, doses) else MealCoverageState.NotApplicable,
+        if (AutosensInputs.settings(profile) is org.bolusai.profile.AutosensProfile.On) AutosensDependencies(meals, basal) else null,
     )
 
     private fun manualGlucose(form: TestCalculationForm): Input<GlucoseValue> =
@@ -546,7 +566,7 @@ internal object TestCalculation {
         is ProfileValue.Entered -> Input.Provided(Quantity(value.decimal.text))
     }
 
-    private fun segments(schedule: ParameterSchedule): List<SegmentValue> = schedule.segments.map {
+    fun segments(schedule: ParameterSchedule): List<SegmentValue> = schedule.segments.map {
         SegmentValue(it.startMinute, it.endMinute, when (val value = it.value) {
             ProfileValue.NotConfigured -> Input.Unavailable("profile.value.not_configured")
             is ProfileValue.Entered -> Input.Provided(Quantity(value.decimal.text))

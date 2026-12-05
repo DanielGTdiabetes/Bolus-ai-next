@@ -3,7 +3,10 @@ package org.bolusai.next.application
 import org.bolusai.engine.candidate.CandidateCodec
 import org.bolusai.engine.candidate.CandidateRequest
 import org.bolusai.engine.candidate.CandidateResult
+import org.bolusai.engine.autosens.DynamicIsfOutcome
+import org.bolusai.engine.autosens.LocalAutosensOutcome
 import org.bolusai.engine.candidate.Input
+import org.bolusai.engine.candidate.SensitivityAdjustment
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.iob.IobCodec
 import org.bolusai.engine.iob.IobOutcome
@@ -23,8 +26,11 @@ import java.security.MessageDigest
  * request carries every profile value used, and since result codec v2 the IOB lines also name the insulin action of
  * the IOB request (profile version and fingerprint, curve, DIA and peak, or why it was unavailable) and the dose
  * history it covered. Since v3 (ADR 0069) the record ends with the pre-bolus wait notice shown with the result: its rule
- * set, input fingerprint and stable code. Records already stored stay as they were written: nothing in the app or in
- * tools parses any version, the text is only kept and shown.
+ * set, input fingerprint and stable code. Since v4 (ADR 0074) a calculation made with Autosens on ends with its block:
+ * the ratio and reason the bolus used, the hybrid state, its causes and the identity of the hybrid, local and TDD
+ * results, so a stored calculation explains its ratio. A calculation without Autosens is still written as v3, byte for
+ * byte. Records already stored stay as they were written: nothing in the app or in tools parses any version, the text
+ * is only kept and shown.
  */
 internal object CalculationAudit {
     const val MISMATCH = "calculation_audit.request_does_not_match_result"
@@ -32,10 +38,13 @@ internal object CalculationAudit {
     const val IOB_MISMATCH = "calculation_audit.iob_request_does_not_match_iob_result"
     /** The pre-bolus notice was not computed at the instant of the calculation it is recorded with. */
     const val PRE_BOLUS_MISMATCH = "calculation_audit.pre_bolus_does_not_match_result"
+    /** The Autosens of the record is not the adjustment the request carried, or one of the two is missing. */
+    const val AUTOSENS_MISMATCH = "calculation_audit.autosens_does_not_match_request"
     const val RESULT_CODEC = "bolus-ai-next/calculation-audit-result/v3"
+    const val RESULT_CODEC_AUTOSENS = "bolus-ai-next/calculation-audit-result/v4"
 
     fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?,
-               preBolus: PreBolusResult? = null): CalculationRecord {
+               preBolus: PreBolusResult? = null, autosens: AutosensRun? = null): CalculationRecord {
         val requestText = CandidateCodec.encode(request)
         // The record must describe one calculation: the request text hashes to the fingerprint the result carries.
         check(sha256(requestText) == result.inputFingerprintSha256) { MISMATCH }
@@ -43,11 +52,15 @@ internal object CalculationAudit {
         check((iob == null) == (iobRequest == null)) { IOB_MISMATCH }
         if (iob != null) check(sha256(IobCodec.encode(checkNotNull(iobRequest))) == iob.inputFingerprintSha256) { IOB_MISMATCH }
         check(preBolus == null || preBolus.calculationAtEpochMs == request.calculationAtEpochMs) { PRE_BOLUS_MISMATCH }
-        return CalculationRecord(result.inputFingerprintSha256, requestText, resultText(result, iob, iobRequest, preBolus))
+        // ADR 0074: the Autosens block describes the very adjustment the request carried, at the same instant.
+        check(request.sensitivityAdjustment == (autosens?.adjustment ?: SensitivityAdjustment.Off) &&
+            (autosens == null || autosens.atEpochMs == request.calculationAtEpochMs)) { AUTOSENS_MISMATCH }
+        return CalculationRecord(result.inputFingerprintSha256, requestText,
+            resultText(result, iob, iobRequest, preBolus, autosens))
     }
 
-    private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?, preBolus: PreBolusResult?):
-        String = buildString {
+    private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?, preBolus: PreBolusResult?,
+                           autosens: AutosensRun?): String = buildString {
         fun line(key: String, value: Any) { append(key).append('=').append(value).append('\n') }
         fun outcome(key: String, outcome: StepOutcome) = when (outcome) {
             is StepOutcome.Blocked -> line(key, "blocked:" + outcome.causes.joinToString(","))
@@ -56,7 +69,7 @@ internal object CalculationAudit {
                 outcome.facts.forEach { line("$key.fact.${it.key}", it.value) }
             }
         }
-        line("codec", RESULT_CODEC)
+        line("codec", if (autosens == null) RESULT_CODEC else RESULT_CODEC_AUTOSENS)
         line("engine", result.engineVersion)
         line("rule_set", result.ruleSetId)
         line("legacy_sha", result.legacySha)
@@ -118,6 +131,58 @@ internal object CalculationAudit {
                 is PreBolusOutcome.NotAdvised -> line("pre_bolus.outcome", o.code + o.causes.joinToString("") { ":$it" })
             }
             preBolus.warnings.forEach { line("pre_bolus.warning", it) }
+        }
+        if (autosens != null) autosensLines(autosens, ::line)
+    }
+
+    /** ADR 0074: everything that explains the Autosens ratio of the calculation; nothing here is computed again. */
+    private fun autosensLines(run: AutosensRun, line: (String, Any) -> Unit) {
+        val hybrid = run.hybrid
+        line("autosens.ratio", hybrid.ratio)
+        line("autosens.reason", hybrid.reason)
+        line("autosens.state", hybrid.state.code)
+        line("autosens.reference", run.adjustment.reference)
+        line("autosens.settings", "min=${run.settings.minRatio.text};max=${run.settings.maxRatio.text};" +
+            "absorption_min=${run.settings.carbAbsorptionMinutes};typical_tdd=" + when (val tdd = run.settings.typicalDailyDose) {
+                is org.bolusai.profile.SettingRead.Provided -> tdd.value.text
+                is org.bolusai.profile.SettingRead.Unavailable -> "unavailable:" + tdd.cause
+            })
+        line("autosens.hybrid.rule_set", hybrid.ruleSetId)
+        line("autosens.hybrid.legacy_sha", hybrid.legacySha)
+        line("autosens.hybrid.validation", hybrid.ruleValidation)
+        line("autosens.hybrid.input_sha256", hybrid.inputFingerprintSha256)
+        line("autosens.hybrid.raw_ratio", hybrid.rawRatio ?: "none")
+        line("autosens.hybrid.blocked", hybrid.blocked)
+        hybrid.blockingFlags.forEach { line("autosens.hybrid.blocking_flag", it) }
+        hybrid.causes.forEach { line("autosens.hybrid.cause", it) }
+        val local = run.local
+        line("autosens.local.rule_set", local.ruleSetId)
+        line("autosens.local.input_sha256", local.inputFingerprintSha256)
+        when (val o = local.outcome) {
+            is LocalAutosensOutcome.Unavailable -> line("autosens.local.outcome", "unavailable:" + o.causes.joinToString(","))
+            is LocalAutosensOutcome.Computed -> {
+                line("autosens.local.ratio", o.ratio)
+                line("autosens.local.reason", o.reason)
+                o.reasonFlags.forEach { line("autosens.local.flag", it) }
+                line("autosens.local.clamp_applied", o.clampApplied)
+                line("autosens.local.readings", o.inputSummary.numCgmPoints)
+                line("autosens.local.treatments", o.inputSummary.numTreatments)
+                line("autosens.local.deviations", "8h=${o.deviations8h};24h=${o.deviations24h}")
+            }
+        }
+        val tdd = run.dynamic
+        line("autosens.tdd.rule_set", tdd.ruleSetId)
+        line("autosens.tdd.input_sha256", tdd.inputFingerprintSha256)
+        when (val o = tdd.outcome) {
+            is DynamicIsfOutcome.Unavailable -> line("autosens.tdd.outcome", "unavailable:" + o.causes.joinToString(","))
+            is DynamicIsfOutcome.Computed -> {
+                line("autosens.tdd.ratio", o.ratio)
+                line("autosens.tdd.basal_source", o.debug.basalSource)
+                line("autosens.tdd.recent_u", o.debug.recentTdd)
+                line("autosens.tdd.week_avg_u", o.debug.weekAvgTdd)
+                line("autosens.tdd.baseline_u", o.debug.baselineTdd)
+                o.debug.safetyReason?.let { line("autosens.tdd.safety", it) }
+            }
         }
     }
 

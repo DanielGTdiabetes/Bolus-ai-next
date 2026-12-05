@@ -66,21 +66,23 @@ internal object IsfCheckInputs {
      * Doses and meals as the treatments Legacy reads, newest first. A dose carries the carbohydrates of the meals
      * noted with it (bolus_ai's «meal bolus»); a meal noted alone, or moved to another instant than its dose, is a
      * note of carbohydrates of its own. Voided and replaced notes are not read. Basal lives in another register and
-     * never enters.
+     * never enters. [causePrefix] names the reader in the causes (`isf_check.doses.unreadable`); ADR 0074 reads the
+     * same treatments for Autosens with `autosens`.
      */
-    fun treatments(doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId): Input<List<IsfTreatment>> {
+    fun treatments(doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId, causePrefix: String = "isf_check"):
+        Input<List<IsfTreatment>> {
         val ledger = when (doses) {
-            null -> return Input.Unavailable("isf_check.doses.read_pending")
-            is LedgerRead.Failed -> return Input.Unavailable("isf_check.doses.unreadable")
+            null -> return Input.Unavailable("$causePrefix.doses.read_pending")
+            is LedgerRead.Failed -> return Input.Unavailable("$causePrefix.doses.unreadable")
             is LedgerRead.Available -> doses.state
         }
         val log = when (meals) {
-            null -> return Input.Unavailable("isf_check.meals.read_pending")
-            is MealLogRead.Failed -> return Input.Unavailable("isf_check.meals.unreadable")
+            null -> return Input.Unavailable("$causePrefix.meals.read_pending")
+            is MealLogRead.Failed -> return Input.Unavailable("$causePrefix.meals.unreadable")
             is MealLogRead.Available -> meals.state
         }
-        if (ledger.trackingSinceEpochMs == null) return Input.Unavailable("isf_check.doses.tracking_not_started")
-        if (log.trackingSinceEpochMs == null) return Input.Unavailable("isf_check.meals.tracking_not_started")
+        if (ledger.trackingSinceEpochMs == null) return Input.Unavailable("$causePrefix.doses.tracking_not_started")
+        if (log.trackingSinceEpochMs == null) return Input.Unavailable("$causePrefix.meals.tracking_not_started")
         fun minute(epochMs: Long): Int = Instant.ofEpochMilli(epochMs).atZone(zone).let { it.hour * 60 + it.minute }
         val doseIds = ledger.doses.map { it.eventId }.toSet()
         val withDose = log.meals.filter { it.doseEventId in doseIds }.groupBy { it.doseEventId }
