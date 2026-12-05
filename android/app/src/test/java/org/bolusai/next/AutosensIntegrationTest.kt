@@ -179,9 +179,9 @@ class AutosensIntegrationTest {
         assertEquals("codec=${CalculationAudit.RESULT_CODEC}", audit.resultText.lines().first())
         assertTrue(audit.resultText.lines().none { it.startsWith("autosens.") })
         // Off reads nothing more, so a change of the meal log or the basal log never recalculates Bolo.
-        assertNull(TestCalculation.dependencies(off, null, null, form, doses.read(), meals.read(), emptyBasal).autosens)
+        assertNull(TestCalculation.dependencies(off, null, null, form, doses.read(), AutosensInputs.dependencies(off, meals.read(), emptyBasal)).autosens)
         assertEquals(TestCalculation.dependencies(off, null, null, form, doses.read()),
-            TestCalculation.dependencies(off, null, null, form, doses.read(), meals.read(), emptyBasal))
+            TestCalculation.dependencies(off, null, null, form, doses.read(), AutosensInputs.dependencies(off, meals.read(), emptyBasal)))
     }
 
     @Test fun onComputesTheHybridAndTheBolusDividesBothRatios() {
@@ -219,8 +219,8 @@ class AutosensIntegrationTest {
 
         // The model keeps the run with its result only.
         val model = TestCalculationModel()
-        model.store(adjustedResult, now, TestCalculation.dependencies(profile, null, null, form, doses.read(), meals.read(),
-            emptyBasal), request = withAutosens, autosens = run)
+        model.store(adjustedResult, now, TestCalculation.dependencies(profile, null, null, form, doses.read(),
+            AutosensInputs.dependencies(profile, meals.read(), emptyBasal)), request = withAutosens, autosens = run)
         assertEquals(run, model.autosens)
         model.update(model.form.copy(carbs = "50"))
         assertNull(model.autosens)
@@ -229,15 +229,18 @@ class AutosensIntegrationTest {
     @Test fun withAutosensOnAChangedMealOrBasalLogIsADependency() {
         start()
         val profile = profile(*on)
-        val first = TestCalculation.dependencies(profile, null, null, form, doses.read(), meals.read(), emptyBasal)
+        val first = TestCalculation.dependencies(profile, null, null, form, doses.read(),
+            AutosensInputs.dependencies(profile, meals.read(), emptyBasal))
         assertEquals(meals.read(), first.autosens?.meals)
         assertEquals(emptyBasal, first.autosens?.basal)
         clock = now - hour
         meals.noteMeal("snack", MealNote("20"))
-        assertNotEquals(first, TestCalculation.dependencies(profile, null, null, form, doses.read(), meals.read(), emptyBasal))
+        assertNotEquals(first, TestCalculation.dependencies(profile, null, null, form, doses.read(),
+            AutosensInputs.dependencies(profile, meals.read(), emptyBasal)))
         val basal = BasalLogRead.Available(BasalLogState(listOf(BasalEvent.Dose("b1", now - hour, "test/synthetic", "20",
             now - hour, "2026-12-04")), emptyList(), emptyList()))
-        assertNotEquals(first, TestCalculation.dependencies(profile, null, null, form, doses.read(), meals.read(), basal))
+        assertNotEquals(first, TestCalculation.dependencies(profile, null, null, form, doses.read(),
+            AutosensInputs.dependencies(profile, meals.read(), basal)))
     }
 
     @Test fun aRecentHypoNeutralisesTheWholeAdjustmentAndSaysWhy() {

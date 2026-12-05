@@ -48,11 +48,21 @@ internal data class AutosensRun(
 }
 
 /**
+ * The registers an Autosens-on result read besides the dose ledger (ADR 0074), part of
+ * [TestCalculationDependencies]: a new meal or basal dose makes Bolo calculate again.
+ */
+internal data class AutosensDependencies(val meals: MealLogRead?, val basal: BasalLogRead?)
+
+/**
  * ADR 0074: what Autosens reads, all of it from this phone, modelled on «Comprobar ISF» (ADR 0059). Legacy reads its
  * Nightscout treatments and readings, its `basal_dose` table and its settings; Next reads its dose ledger, its meal
  * log, the readings the Dexcom log shows, its basal log and Ajustes → Cálculo. Nothing is filled in: a register that is
  * unread, unreadable or not started, a closed Dexcom gate, a missing zone or unit make the input unavailable with its
  * cause, and the engine says what that blocks. A register younger than a window computes with what it has (ADR 0055).
+ *
+ * This is the only calculation use case that reads the basal log (ADR 0046 keeps every other one away from it): the
+ * dynamic ISF counts the basal doses in the daily dose, as Legacy's `_get_real_basal_doses`. Basal still never enters
+ * the IOB, the COB, the forecast or a step of the bolus.
  */
 internal object AutosensInputs {
     private const val MS_PER_MINUTE = 60_000L
@@ -88,6 +98,10 @@ internal object AutosensInputs {
         is ProfileGateState.Missing -> AutosensProfile.Unavailable("profile.missing")
         is ProfileGateState.Evaluated -> AutosensSettings.read(profile.latest.content)
     }
+
+    /** The registers a Bolo result depends on through Autosens; null with the switch off or unknown. */
+    fun dependencies(profile: ProfileGateState?, meals: MealLogRead?, basal: BasalLogRead?): AutosensDependencies? =
+        if (settings(profile) is AutosensProfile.On) AutosensDependencies(meals, basal) else null
 
     /** What the bolus receives: the hybrid with Autosens on, [SensitivityAdjustment.Off] otherwise (off or unknown). */
     fun adjustment(run: AutosensRun?): SensitivityAdjustment = run?.adjustment ?: SensitivityAdjustment.Off

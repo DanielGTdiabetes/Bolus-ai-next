@@ -1523,7 +1523,8 @@ class MainActivity : ComponentActivity() {
         // Owner decision 2026-12-05: a result whose reading, meal, doses or settings changed is not left discarded for
         // the user to ask again; Bolo calculates again with what is current, and the result says so.
         if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
-                dexcomReading.state, testCalculation.form, doseHistory.state, mealLog.state, basal.state))) {
+                dexcomReading.state, testCalculation.form, doseHistory.state,
+                AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state)))) {
             calculateBolus(recalculated = true)
         }
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
@@ -1569,7 +1570,8 @@ class MainActivity : ComponentActivity() {
         } else null
         val result = TestCalculation.calculate(request)
         testCalculation.store(result, now, TestCalculation.dependencies(
-            profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses, mealLog.state, basal.state),
+            profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses,
+            AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state)),
             iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
             // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
             TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens)

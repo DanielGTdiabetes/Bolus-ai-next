@@ -38,9 +38,7 @@ import org.bolusai.engine.prebolus.CandidatePreBolusWait
 import org.bolusai.engine.prebolus.PreBolusRequest
 import org.bolusai.engine.prebolus.PreBolusResult
 import org.bolusai.engine.prebolus.PreBolusSettings
-import org.bolusai.basal.BasalLogRead
 import org.bolusai.insulin.LedgerRead
-import org.bolusai.meallog.MealLogRead
 import org.bolusai.meals.DraftField
 import org.bolusai.meals.MealSelection
 import org.bolusai.meals.NutritionBasis
@@ -90,9 +88,6 @@ internal data class TestCalculationDependencies(
      */
     val autosens: AutosensDependencies? = null,
 )
-
-/** The registers an Autosens-on result read besides the dose ledger (ADR 0074). */
-internal data class AutosensDependencies(val meals: MealLogRead?, val basal: BasalLogRead?)
 
 /** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
 internal enum class IobChoice { MANUAL, DOSE_HISTORY }
@@ -385,8 +380,8 @@ internal object TestCalculation {
         dexcom: LatestReadingPresentation?,
         form: TestCalculationForm,
         doses: LedgerRead? = null,
-        meals: MealLogRead? = null,
-        basal: BasalLogRead? = null,
+        /** ADR 0074: [AutosensInputs.dependencies], null with Autosens off or unknown. */
+        autosens: AutosensDependencies? = null,
     ) = TestCalculationDependencies(
         profile(profile),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
@@ -394,7 +389,7 @@ internal object TestCalculation {
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal, doses) else null,
         doses ?: LedgerRead.Failed("iob.history.read_pending"),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) MealCoverage.state(meal, doses) else MealCoverageState.NotApplicable,
-        if (AutosensInputs.settings(profile) is org.bolusai.profile.AutosensProfile.On) AutosensDependencies(meals, basal) else null,
+        autosens,
     )
 
     private fun manualGlucose(form: TestCalculationForm): Input<GlucoseValue> =

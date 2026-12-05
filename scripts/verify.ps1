@@ -515,10 +515,13 @@ try {
     if ($basalReferences.Count -gt 0) {
         throw "The basal log module must stay self-contained (ADR 0046): $($basalReferences.Path -join ', ')"
     }
+    # ADR 0074: the dynamic ISF counts the basal doses in the TDD, as Legacy does; only AutosensInputs reads the log,
+    # and only with Autosens on. The bolus formula itself never sees a basal entry.
     $basalConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and $_.FullName -notmatch '\\shared\\basal-log\\' } |
         Select-String -Pattern 'basal-log|org\.bolusai\.basal' -List) +
         @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\application") -Recurse -File |
+        Where-Object { $_.Name -ne 'AutosensInputs.kt' } |
         Select-String -Pattern 'org\.bolusai\.basal' -List)
     if ($basalConsumers.Count -gt 0) {
         throw "No shared module or calculation use case may read the basal log (ADR 0046): $($basalConsumers.Path -join ', ')"
