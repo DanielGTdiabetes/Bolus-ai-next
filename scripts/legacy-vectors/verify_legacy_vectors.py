@@ -93,6 +93,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/isfcheck/IsfCheck.kt",
     ),
     (
+        "capture_isf_suggestion_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/isfcheck/IsfSuggestionLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/isfcheck/IsfSuggestions.kt",
+    ),
+    (
         "capture_glucose_stats_vectors.py",
         REPOSITORY / "shared/dexcom-g7-payload/src/commonTest/kotlin/org/bolusai/dexcomg7/GlucoseStatsLegacyVectors.kt",
         REPOSITORY / "shared/dexcom-g7-payload/src/commonMain/kotlin/org/bolusai/dexcomg7/GlucoseStatistics.kt",

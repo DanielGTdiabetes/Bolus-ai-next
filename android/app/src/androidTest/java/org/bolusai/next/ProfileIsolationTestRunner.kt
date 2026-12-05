@@ -41,6 +41,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.stats.StatsRangeGuard.activateForInstrumentation()
         // ADR 0059: the last runs of «Comprobar ISF» of the installed app are never read or written by a test.
         org.bolusai.next.ui.IsfRunGuard.activateForInstrumentation()
+        // ADR 0073: no test opens the app's own isf-suggestions.db, shows a suggestion notice or acts on one.
+        org.bolusai.next.suggestions.IsfSuggestionGuard.activateForInstrumentation()
         // ADR 0062: no test reaches a photo provider or reads the app's own photo settings and keys.
         org.bolusai.next.mealphoto.MealPhotoGuard.activateForInstrumentation()
         // ADR 0065: no test opens the app's own diagnostic-log.db, and «Estado» looks at no file of the app.
