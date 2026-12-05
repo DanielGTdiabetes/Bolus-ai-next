@@ -9,7 +9,7 @@ decisiones 3 a 6 y se implementaron las **fases 2 y 3** en el
 las fases 4 y 5: la **fase 4** está hecha en el
 [ADR 0063](adr/0063-forecast-formula-candidates.md) (las fórmulas se miden y no
 se dibujan; la decisión 7 sigue pendiente) y de la **fase 5**, la parte que no
-necesita fórmula ([ADR 0062](adr/0062-forecast-what-if-lane.md)); su línea de
+necesita fórmula ([ADR 0068](adr/0068-forecast-what-if-lane.md)); su línea de
 glucosa sigue como propuesta.
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
@@ -145,7 +145,7 @@ el banco cuando Next tenga semanas de registros; hoy tiene días.
 - Mientras tanto, junto al bolo se puede enseñar el carril de la fase 1 con la
   dosis propuesta añadida: es un hecho, no una predicción.
 
-**Hecho el 2026-12-05** ([ADR 0062](adr/0062-forecast-what-if-lane.md)), solo
+**Hecho el 2026-12-05** ([ADR 0068](adr/0068-forecast-what-if-lane.md)), solo
 el carril:
 
 - Motor: `CandidateActivityLane.calculate(iob, cob, hypothetical)` añade un

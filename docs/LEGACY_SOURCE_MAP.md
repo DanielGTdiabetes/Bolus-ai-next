@@ -753,7 +753,24 @@ solo con los pares que declare el usuario.
 | `backend/app/jobs.py` | `_run_morning` definido (líneas 469–472) y nunca pasado a `schedule_task` | el resumen nunca se programó |
 | `backend/app/bot/capabilities/registry.py`, `bot/proactive_rules.py` | `JobDef(id="morning_summary")`, `"morning_summary": 1200` | ejecución manual por `/run` y silencio de 20 h; sin efecto en Next (un aviso al día) |
 
-## 26. Fuentes de las fórmulas candidatas de «Glucosa futura» — lote 2026-12-05
+## 26. Fuentes de la estimación de hidratos desde una foto — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0062](adr/0062-meal-photo-estimate-providers.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/vision.py` | `PROMPT_SYSTEM`, líneas 27-33 (marcador fiducial: pluma roja estilo NovoPen Echo Plus, «exactly 16.5 cm (165 mm)», entera y en el mismo plano, baja confianza, no suponer peso) | instrucción de la pluma copiada literalmente en `EstimatePrompt.PEN_REFERENCE`; 16,5 cm es literal de Legacy |
+| `backend/app/services/vision.py` | `PROMPT_SYSTEM`, líneas 20-25, 35-36 y esquema (`carbs_range_g`, `fat_score`, `slow_absorption_score`, `needs_user_input`); «Be conservative» (línea 53) | lo que Next no copia (Warsaw, densidad de dulces, intervalos) y la frase que sí |
+| `backend/app/services/vision.py` | `_build_user_prompt`, línea 259 («a fully visible 16.5 cm red insulin pen») | texto de usuario del prompt común |
+| `backend/app/services/vision.py` | `_safe_json_load`, `_parse_estimation_data`, `_estimate_with_openai` (`json_object`, `temperature 0`, `gpt-4o`) | lectura tolerante y referencia normalizada en Legacy; Next es estricto |
+| `backend/app/models/vision.py` | `FoodItemEstimate.fat_g/protein_g/fiber_g = 0.0`; `VisionEstimateResponse.reference_type` `scale\|insulin_pen\|plate\|none` | ausente es cero en Legacy (divergencia); los cuatro tipos de referencia |
+| `backend/app/api/vision.py` | `estimate_from_image`: 501 sin clave, 413, 415 (jpeg/png/webp), `calculate_bolus_v2` | la web calcula el bolo con la estimación; Next no |
+| `backend/app/bot/ai.py`, `backend/app/bot/service.py` | `analyze_image` (dos esquemas en una petición, Gemini, 25 s); `handle_photo` (línea 1785: `alimentos`, `total_carbs` por defecto 0, texto crudo, «Calcular para Xg») | el bot ignora la pluma y ofrece calcular (divergencias bot/web) |
+| `frontend/src/pages/ScanPage.jsx` | líneas 100-118, `visionReference = reference_type` | la web enseña la referencia junto al plato |
+| historia de `backend/app/services/vision.py` | `aa506a7` (2026-08-07), `e8da41a`, `7c11f29` (2026-11-03) | origen de la pluma y del objeto `reference`; dulces; paso a Gemini |
+
+## 27. Fuentes de las fórmulas candidatas de «Glucosa futura» — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0063](adr/0063-forecast-formula-candidates.md). No se leyó la base de

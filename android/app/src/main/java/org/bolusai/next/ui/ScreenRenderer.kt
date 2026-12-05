@@ -62,7 +62,10 @@ internal class ScreenRenderer(
     private val renderMorning: (() -> Unit)? = null,
     /** Owner decision 2026-12-05: the preferences of the glucose alerts in Ajustes → Avisos, composed elsewhere. */
     private val renderAlertSettings: (() -> Unit)? = null,
-    /** ADR 0062: «¿Y si…?» of Predicción, composed elsewhere. */
+    /** ADR 0062: the plate photo estimate of Escanear and its form in Ajustes → IA / Visión, composed elsewhere. */
+    private val renderPhoto: (() -> Unit)? = null,
+    private val renderPhotoSettings: (() -> Unit)? = null,
+    /** ADR 0068: «¿Y si…?» of Predicción, composed elsewhere. */
     private val renderWhatIf: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
@@ -206,8 +209,7 @@ internal class ScreenRenderer(
             Destination.COMPANION -> renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
             Destination.SCAN -> {
                 info(R.string.scan_title, R.string.scan_detail)
-                disabled(R.string.camera_disabled, "camera")
-                disabled(R.string.gallery_disabled, "gallery")
+                renderPhoto?.invoke()
                 link(Destination.SCALE)
                 info(R.string.plate_title, R.string.plate_detail)
                 link(Destination.BOLUS)
@@ -433,7 +435,7 @@ internal class ScreenRenderer(
 
     /**
      * The lane «Lo que queda por actuar» (ADR 0040): the insulin and carbohydrate series of the single engine as
-     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve. ADR 0062
+     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve. ADR 0068
      * draws its two lanes with the same card, under their own [tag] and, for «¿Y si…?», inside [parent].
      */
     fun activityLane(lane: ActivityLaneData?, tag: String = "activity_lane", parent: LinearLayout = content) {
@@ -614,7 +616,8 @@ internal class ScreenRenderer(
                 info(R.string.diagnostics, R.string.sync_detail)
                 link(Destination.DIAGNOSTICS)
             }
-            SettingsSection.VISION, SettingsSection.BOT -> info(selected.title, R.string.external_detail)
+            SettingsSection.VISION -> renderPhotoSettings?.invoke() ?: info(selected.title, R.string.external_detail)
+            SettingsSection.BOT -> info(selected.title, R.string.external_detail)
             SettingsSection.APPEARANCE -> renderAppearance?.invoke() ?: info(R.string.appearance, R.string.appearance_detail)
             SettingsSection.ALERTS -> renderAlertSettings?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
         }

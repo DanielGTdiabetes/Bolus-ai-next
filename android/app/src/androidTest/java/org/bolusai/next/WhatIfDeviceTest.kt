@@ -28,7 +28,7 @@ import org.junit.runner.RunWith
 import java.util.UUID
 
 /**
- * ADR 0062 on the device: «¿Y si…?» in Predicción and «Con este bolo» in Bolo. Synthetic in-memory profile, ledger and
+ * ADR 0068 on the device: «¿Y si…?» in Predicción and «Con este bolo» in Bolo. Synthetic in-memory profile, ledger and
  * meal log only; the app's own files are never opened, and nothing the screens draw is stored.
  */
 @RunWith(AndroidJUnit4::class)

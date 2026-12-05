@@ -152,7 +152,7 @@ class ActivityLaneTest {
         }
     }
 
-    // ADR 0062: the lane with something added at the calculation instant.
+    // ADR 0068: the lane with something added at the calculation instant.
 
     private val logged = listOf(InsulinDose("d", NOW - 90 * MINUTE, Quantity("2.5"), 0))
     private val eaten = listOf(CarbEntry("m", NOW - 50 * MINUTE, Quantity("30")))

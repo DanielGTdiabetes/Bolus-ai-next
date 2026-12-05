@@ -1035,7 +1035,7 @@ la decisión 7 del plan. Informativa; versión del motor sin cambios.
 
 ### Gráfica de pronóstico, fase 5 (solo el carril) — 2026-12-05
 
-[ADR 0062](adr/0062-forecast-what-if-lane.md). `CandidateActivityLane` admite
+[ADR 0068](adr/0068-forecast-what-if-lane.md). `CandidateActivityLane` admite
 una dosis y unos hidratos hipotéticos en el instante del cálculo y los pasa por
 los mismos calculadores de IOB y COB. Bolo enseña «Con este bolo» bajo el
 resultado (del bolo dual, solo la parte de ahora) y Predicción el formulario

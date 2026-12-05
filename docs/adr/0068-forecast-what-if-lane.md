@@ -1,4 +1,4 @@
-# ADR 0062: «Con este bolo» y «¿Y si…?» — lo que quedaría por actuar, sin glucosa futura
+# ADR 0068: «Con este bolo» y «¿Y si…?» — lo que quedaría por actuar, sin glucosa futura
 
 - Estado: **aceptado e implementado el 2026-12-05** (pruebas JVM del motor y de
   Android; la clase de dispositivo compila y queda pendiente de ejecutarse en

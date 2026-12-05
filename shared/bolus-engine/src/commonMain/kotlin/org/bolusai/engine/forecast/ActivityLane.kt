@@ -31,7 +31,7 @@ public object ActivityLaneRules {
     public const val MAX_POINTS: Int = 24 * 60 / STEP_MINUTES + 1
 
     /**
-     * Identities of the hypothetical entries of a "what if" lane (ADR 0062). They are in the input fingerprint, so a
+     * Identities of the hypothetical entries of a "what if" lane (ADR 0068). They are in the input fingerprint, so a
      * lane with something added never shares a fingerprint with the IOB or the COB of what is really logged.
      */
     public const val HYPOTHETICAL_DOSE_ID: String = "hypothetical-dose"
@@ -44,7 +44,7 @@ public object ActivityLaneCauses {
 }
 
 /**
- * One amount the caller asks to see added at the calculation instant (ADR 0062): units of insulin or grams of
+ * One amount the caller asks to see added at the calculation instant (ADR 0068): units of insulin or grams of
  * carbohydrate. It is a question, never a fact of the history: nothing is stored and it enters no dose.
  */
 public sealed interface Hypothetical {
@@ -96,7 +96,7 @@ public data class ActivityLane(
     public val iobFingerprintSha256: String,
     public val cob: LaneSeries,
     public val cobFingerprintSha256: String,
-    /** What was added to the logged history for this lane (ADR 0062); null when it is the lane of the history alone. */
+    /** What was added to the logged history for this lane (ADR 0068); null when it is the lane of the history alone. */
     public val hypothetical: HypotheticalActivity? = null,
 ) {
     public val usableForTreatment: Boolean get() = false
@@ -113,7 +113,7 @@ public object CandidateActivityLane {
     public fun calculate(iob: IobRequest, cob: CobRequest): ActivityLane = lane(iob, cob, null)
 
     /**
-     * The lane as it would be if [hypothetical] were given and eaten at the calculation instant (ADR 0062): the same
+     * The lane as it would be if [hypothetical] were given and eaten at the calculation instant (ADR 0068): the same
      * requests with one more ordinary bolus and one more carbohydrate entry at that instant, asked to the same
      * calculators. It is therefore, bit for bit, the lane of a history where they are logged. A history that is
      * unavailable stays unavailable: the hypothetical amount never stands alone as if nothing else were active.
