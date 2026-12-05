@@ -30,6 +30,8 @@ internal class MfpLinkModel(
     private val clock: () -> Long,
     today: String,
     private val pause: MfpPause = MfpPause { Thread.sleep(it) },
+    /** ADR 0065: notes how a reading ended (ok, stable code) for «Estado»; never the meals or the page. */
+    private val noteRead: (ok: Boolean, code: String, atEpochMs: Long) -> Unit = { _, _, _ -> },
 ) : ViewModel() {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -96,6 +98,10 @@ internal class MfpLinkModel(
         worker.execute {
             val stable = ReadStableMfpDiary(reader, pause, interpreter).read(date)
             val readAt = clock()
+            when (stable) {
+                is MfpStableReading.Failed -> noteRead(false, stable.failure.code, readAt)
+                is MfpStableReading.Stable -> noteRead(true, "mfp.read.ok", readAt)
+            }
             main.post {
                 if (disposed.get() || current != request) return@post
                 reading = false

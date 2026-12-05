@@ -296,7 +296,10 @@ try {
         # ADR 0057: the band of usual outcomes reads the stored readings as the chart presents them; synthetic in tests.
         "android\app\src\main\java\org\bolusai\next\ui\ForecastBandBlock.kt",
         "android\app\src\test\java\org\bolusai\next\ForecastBandBlockTest.kt",
-        "android\app\src\androidTest\java\org\bolusai\next\ForecastBandDeviceTest.kt"
+        "android\app\src\androidTest\java\org\bolusai\next\ForecastBandDeviceTest.kt",
+        # ADR 0065: «Estado» reads the same guarded summary as Diagnóstico (counts and instants) and names the log file.
+        "android\app\src\main\java\org\bolusai\next\status\DexcomStatusSource.kt",
+        "android\app\src\test\java\org\bolusai\next\status\DexcomStatusSourceTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
     $dexcomParserConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android"), (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($dexcomParserRoot + [IO.Path]::DirectorySeparatorChar) } |
@@ -541,6 +544,23 @@ try {
     }
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet -Pattern "GlucoseAlertStorageGuard.activateForInstrumentation()")) {
         throw "The instrumentation runner must activate the glucose alerts barrier (ADR 0053)"
+    }
+    # ADR 0065: «Estado» and its export stay on the phone, the export is written only through the document picker and
+    # the technical log is closed to instrumentation. The shared status module depends on nothing.
+    $statusNetwork = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\status"),
+            (Join-Path $repositoryRoot "shared\local-status\src\commonMain") -Recurse -File |
+        Select-String -Pattern 'java\.net|HttpURLConnection|okhttp|Socket|sendBroadcast|ACTION_SEND|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|getExternalStorage' -List)
+    if ($statusNetwork.Count -gt 0) {
+        throw "Estado and its export must not send anything nor write outside the picked document (ADR 0065): $($statusNetwork.Path -join ', ')"
+    }
+    $statusReferences = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\local-status") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|meals|meallog|dexcomg7|insulin|basal|supplies|injection|mfp|next)|^import (android|java)\.' -List)
+    if ($statusReferences.Count -gt 0) {
+        throw "The local status module must stay self-contained (ADR 0065): $($statusReferences.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet -Pattern "LocalStatusGuard.activateForInstrumentation()")) {
+        throw "The instrumentation runner must activate the local status barrier (ADR 0065)"
     }
     # ADR 0032: the MyFitnessPal import module only interprets the text it is handed. It depends on no other module
     # and on no platform API, opens no connection and holds no session.

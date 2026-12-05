@@ -26,6 +26,9 @@ import org.bolusai.next.glucose.dexcom.readDexcomScreen
 import org.bolusai.next.profile.AndroidTimeZoneRules
 import org.bolusai.next.ui.GlucoseAlertText
 import org.bolusai.profile.ProfileGateState
+import org.bolusai.next.status.TechnicalLog
+import org.bolusai.status.DiagnosticOutcome
+import org.bolusai.status.DiagnosticSources
 import java.math.BigDecimal
 import java.time.ZoneId
 import java.util.UUID
@@ -173,9 +176,13 @@ internal object GlucoseAlerts {
             try {
                 val service = service(app)
                 service.evaluate(System.currentTimeMillis())
-                schedule(app, service.enabled())
+                val enabled = service.enabled()
+                schedule(app, enabled)
+                // ADR 0065: «Estado» shows when the alerts last ran.
+                if (enabled) TechnicalLog.record(app, DiagnosticSources.GLUCOSE_ALERTS, DiagnosticOutcome.OK, "glucose_alerts.evaluated")
             } catch (_: RuntimeException) {
                 // The alerts stay as they were; Compañero shows the store's state when opened.
+                TechnicalLog.record(app, DiagnosticSources.GLUCOSE_ALERTS, DiagnosticOutcome.FAILED, "glucose_alerts.run_failed")
             } finally {
                 done?.invoke()
             }

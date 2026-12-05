@@ -56,6 +56,8 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
+    /** ADR 0065: the local status of «Estado» with its export, composed elsewhere. */
+    private val renderStatus: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -252,9 +254,12 @@ internal class ScreenRenderer(
             }
             // ADR 0052: the local stock of needles and sensors, composed elsewhere.
             Destination.SUPPLIES -> renderSupplies?.invoke() ?: info(R.string.supplies, R.string.supplies_detail)
+            // ADR 0065: one line per element of this phone with its real state, then the technical detail.
             Destination.STATUS -> {
-                info(R.string.local_operation, R.string.local_detail)
-                info(R.string.authority_title, R.string.authority_detail)
+                if (renderStatus != null) renderStatus.invoke() else {
+                    info(R.string.local_operation, R.string.local_detail)
+                    info(R.string.authority_title, R.string.authority_detail)
+                }
                 link(Destination.DIAGNOSTICS)
             }
             Destination.SETTINGS -> settings(state, settings)
