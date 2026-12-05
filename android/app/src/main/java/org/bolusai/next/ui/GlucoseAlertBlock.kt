@@ -35,7 +35,8 @@ internal object GlucoseAlertText {
     const val CHANNEL_NAME = "Avisos de glucosa"
     const val CHANNEL_ABOUT = "Avisos de bajadas, subidas y lecturas retrasadas de Dexcom"
     const val TITLE = "Avisos de glucosa"
-    const val NOT_CONFIGURED = "Sin configurar: elige cómo quieres los avisos y pulsa Guardar."
+    const val NOT_CONFIGURED = "Sin configurar: elige cómo quieres los avisos en Ajustes → Avisos."
+    const val OPEN_SETTINGS = "Ajustes de avisos"
     const val OFF = "Desactivados"
     const val NONE_ACTIVE = "Sin avisos activos"
     const val NOTICES_BLOCKED = "Android tiene bloqueadas las notificaciones de Next: los avisos solo se ven aquí."
@@ -238,8 +239,9 @@ internal class GlucoseAlertModel(val service: GlucoseAlertService) : ViewModel()
 }
 
 /**
- * Views of the alerts in Compañero (ADR 0053): their state, the active episodes with the three buttons of the notice
- * and the form of the preferences with one «Guardar». The activity stores and repaints.
+ * Views of the alerts (ADR 0053). Owner decision 2026-12-05: Compañero shows [render], their state and the active
+ * episodes with the three buttons of the notice; Ajustes → Avisos shows [renderForm], the preferences with one
+ * «Guardar». The activity stores and repaints.
  */
 internal class GlucoseAlertScreen(
     private val context: Context,
@@ -251,6 +253,8 @@ internal class GlucoseAlertScreen(
     private val allowNotices: () -> Unit,
     private val act: (AlertEpisode, AlertAction) -> Unit,
     private val open: (Destination) -> Unit,
+    /** Opens Ajustes → Avisos; offered in Compañero only while the alerts are not configured or are off. */
+    private val openSettings: () -> Unit,
     private val save: () -> Unit,
     /** Repaints after a choice; typing only updates the model so a field keeps its focus. */
     private val refresh: () -> Unit,
@@ -278,6 +282,14 @@ internal class GlucoseAlertScreen(
                 ink = R.color.error_text)
             is GlucoseAlertRead.Available -> state(box, read.data)
         }
+    }
+
+    fun renderForm() {
+        if (model.read is GlucoseAlertRead.Failed || model.read == null) {
+            val code = (model.read as? GlucoseAlertRead.Failed)?.code ?: "glucose_alerts.read_pending"
+            label(GlucoseAlertText.unavailable(code), "alerts:state:line", kit.card(content, GlucoseAlertText.TITLE, "alerts:state"),
+                ink = R.color.error_text)
+        }
         form()
     }
 
@@ -289,7 +301,10 @@ internal class GlucoseAlertScreen(
             else -> label("${GlucoseAlertText.ON} · ${GlucoseAlertText.mode(preferences.mode)}", "alerts:state:line", box,
                 bold = true)
         }
-        if (preferences?.enabled != true) return
+        if (preferences?.enabled != true) {
+            kit.views.inline(box, GlucoseAlertText.OPEN_SETTINGS, "alerts:open_settings", true, openSettings)
+            return
+        }
         if (!noticesAllowed) {
             label(GlucoseAlertText.NOTICES_BLOCKED, "alerts:notices_blocked", box, ink = R.color.error_text)
             kit.views.secondary(box, GlucoseAlertText.ALLOW_NOTICES, "alerts:allow_notices", true, allowNotices)

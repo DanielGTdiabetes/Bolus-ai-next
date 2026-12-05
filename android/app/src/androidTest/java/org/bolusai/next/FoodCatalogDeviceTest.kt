@@ -80,7 +80,8 @@ class FoodCatalogDeviceTest {
 
     @Test fun aPlateOfTheCatalogFillsBoloManualCarbohydrates() {
         launch().use { scenario ->
-            click(scenario, "tab:/menu")
+            // ADR 0058: «Alimentos» is opened from Inicio (and Bolo); «Más» no longer lists it.
+            click(scenario, "tab:/")
             click(scenario, "link:/food-db")
             type(scenario, "foods:search", "cerveza sin")
             await(scenario, "foods:count", context.resources.getQuantityString(R.plurals.foods_count, 1, 1))

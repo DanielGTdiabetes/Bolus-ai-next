@@ -108,6 +108,13 @@ internal data class TestCalculationForm(
     val iobUnits: String = "",
     /** Dual delivery (ADR 0038). Null follows the profile default (ADR 0056); the user's choice overrides it. */
     val dual: Boolean? = null,
+    /**
+     * ADR 0066: the hour the meal is for, when it is not the hour of the calculation. Declared by the person, as the
+     * meal slot of bolus_ai's form; it chooses the ratio, sensitivity and target segments and nothing else.
+     */
+    val mealTimeDeclared: Boolean = false,
+    /** The declared hour as typed, `hh:mm`. Blank or unreadable blocks the segments; it never falls back to now. */
+    val mealTime: String = "",
 )
 
 /**
@@ -147,7 +154,7 @@ internal object TestCalculation {
     private fun request(atEpochMs: Long, profile: ProfileGateState?, meal: MealSelection?, dexcom: LatestReadingPresentation?,
                         form: TestCalculationForm, doses: LedgerRead?, nutrition: MealNutrition): CandidateRequest = CandidateRequest(
         calculationAtEpochMs = atEpochMs,
-        localMinuteOfDay = localMinute(profile, atEpochMs),
+        localMinuteOfDay = segmentMinute(profile, atEpochMs, form),
         profile = profile(profile),
         carbs = when (form.carbsChoice) {
             CarbsChoice.MANUAL -> quantity(form.carbs, "meal.carbs", blankIsZero = true).map { CarbsValue(it, CarbsOrigin.MANUAL_ENTRY) }
@@ -357,6 +364,35 @@ internal object TestCalculation {
                 minBolusIntervalMin = limit(content, ProfileLimit.MIN_BOLUS_INTERVAL),
             ))
         }
+    }
+
+    /**
+     * ADR 0066: the minute of the day that chooses the segments. The hour of the calculation, unless the person
+     * declared the hour of the meal: then that wall-clock hour, and a blank or unreadable one blocks with its cause.
+     */
+    fun segmentMinute(state: ProfileGateState?, atEpochMs: Long, form: TestCalculationForm): Input<Int> {
+        if (!form.mealTimeDeclared) return localMinute(state, atEpochMs)
+        val text = form.mealTime.trim()
+        if (text.isEmpty()) return Input.Unavailable("meal_time.missing")
+        return declaredMinute(text)?.let { Input.Provided(it) } ?: Input.Unavailable("meal_time.invalid")
+    }
+
+    /** `h:mm` or `hh:mm`, 0:00 to 23:59; anything else is not an hour. */
+    fun declaredMinute(text: String): Int? {
+        val match = Regex("([0-9]{1,2}):([0-9]{2})").matchEntire(text.trim()) ?: return null
+        val hour = match.groupValues[1].toInt()
+        val minute = match.groupValues[2].toInt()
+        return if (hour <= 23 && minute <= 59) hour * 60 + minute else null
+    }
+
+    /**
+     * The carbohydrate-ratio segment [minute] falls in, as `(startMinute, endMinute)`, for showing which one a
+     * calculation will use. Display only: the engine chooses the segment itself from the same minute.
+     */
+    fun ratioSegment(profile: Input<ProfileSnapshot>, minute: Input<Int>): Pair<Int, Int>? {
+        val at = (minute as? Input.Provided)?.value ?: return null
+        return (profile as? Input.Provided)?.value?.carbRatio?.firstOrNull { at >= it.startMinute && at < it.endMinute }
+            ?.let { it.startMinute to it.endMinute }
     }
 
     /** The local wall-clock minute in the profile's own zone. A missing or unknown zone blocks segment selection. */

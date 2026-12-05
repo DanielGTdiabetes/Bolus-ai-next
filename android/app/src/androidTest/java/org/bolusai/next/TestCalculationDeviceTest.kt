@@ -129,7 +129,43 @@ class TestCalculationDeviceTest {
         }
     }
 
-    @Test fun aChangedSyntheticDexcomReadingDiscardsTheDisplayedDose() {
+    /**
+     * ADR 0066: «Hora de la comida». «Ahora» names the ratio segment in use; «Otra hora» without an hour blocks, and
+     * with one the result says which hour chose the segments.
+     */
+    @Test fun aDeclaredMealHourBlocksWhileBlankAndIsNamedWithTheResult() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openAndFill(scenario)
+            enter(scenario, "iob", "0")
+            scenario.onActivity {
+                assertEquals(org.bolusai.next.ui.BolusLayout.ratioSegmentLine(0 to 1440),
+                    (view(it, "test_calc:meal_time:segment") as TextView).text.toString())
+                assertNull(view(it, "test_calc:meal_time"))
+            }
+            click(scenario, "test_calc:meal_time:other")
+            await(scenario, "hour field") { view(it, "test_calc:meal_time") != null }
+            click(scenario, "test_calc:run")
+            scenario.onActivity {
+                assertEquals(it.getString(R.string.test_calc_total_blocked), (view(it, "test_calc:total") as TextView).text.toString())
+                assertNull(view(it, "test_calc:meal_time:used"))
+            }
+            enter(scenario, "meal_time", "9:00")
+            click(scenario, "test_calc:run")
+            scenario.onActivity {
+                assertEquals(it.getString(R.string.test_calc_total, "8"), (view(it, "test_calc:total") as TextView).text.toString())
+                assertEquals(org.bolusai.next.ui.BolusLayout.declaredTimeLine(540),
+                    (view(it, "test_calc:meal_time:used") as TextView).text.toString())
+            }
+            click(scenario, "test_calc:meal_time:now")
+            scenario.onActivity { assertNull(view(it, "test_calc:total")) }
+        }
+    }
+
+    /**
+     * Owner decision 2026-12-05: a dose whose reading changed is not left on screen nor merely discarded; Bolo
+     * calculates again with the current reading and says so.
+     */
+    @Test fun aChangedSyntheticDexcomReadingRecalculatesTheDisplayedDose() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openAndFill(scenario)
             enter(scenario, "iob", "0")
@@ -143,8 +179,13 @@ class TestCalculationDeviceTest {
             }
             reading = reading.copy(valueMgDl = 191, measuredAtEpochMs = at - 60_000, ageMs = 60_000, receivedAtEpochMs = at - 57_000)
             scenario.onActivity { ViewModelProvider(it)[DexcomReadingModel::class.java].load() }
-            await(scenario, "old result discarded") { view(it, "test_calc:invalidated") != null }
-            scenario.onActivity { assertNull(view(it, "test_calc:total")) }
+            await(scenario, "recalculated") { view(it, "test_calc:recalculated") != null }
+            scenario.onActivity {
+                assertNull(view(it, "test_calc:invalidated"))
+                val model = ViewModelProvider(it)[org.bolusai.next.ui.TestCalculationModel::class.java]
+                assertEquals("191", (model.request?.glucose as? org.bolusai.engine.candidate.Input.Provided)?.value?.value?.text)
+                assertNotNull(view(it, "test_calc:total"))
+            }
         }
     }
 }

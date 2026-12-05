@@ -110,7 +110,7 @@ class MorningSummaryDeviceTest {
 
     @Test fun theSummaryIsReachedFromCompanionAndTheTimeIsSavedWithOneSave() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            click(scenario, "tab:/notifications")
+            click(scenario, "tab:/menu")
             click(scenario, "link:native/morning")
             await(scenario, "summary") { view(it, "morning:summary") != null && view(it, "morning:time") != null }
             scenario.onActivity { activity ->
@@ -169,7 +169,7 @@ class MorningSummaryDeviceTest {
             GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_log.synthetic_failure")
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            click(scenario, "tab:/notifications")
+            click(scenario, "tab:/menu")
             click(scenario, "link:native/morning")
             await(scenario, "summary") { view(it, "morning:summary") != null }
             scenario.onActivity { activity ->
