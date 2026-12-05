@@ -134,7 +134,9 @@ class ForecastBandDeviceTest {
                 assertEquals(content.indexOfChild(requireNotNull(view(activity, "glucose_chart"))) + 1, band)
                 assertEquals(band + 1, content.indexOfChild(requireNotNull(view(activity, "activity_lane"))))
             }
-            // Inicio links to Predicción from the card of the current glucose; Predicción has no link to itself.
+            // Owner decision 2026-12-05: Inicio draws the band itself and has no link to Predicción; «Más» opens it.
+            scenario.onActivity { assertNull(view(it, "link:/forecast")) }
+            click(scenario, "tab:/menu")
             click(scenario, "link:/forecast")
             await(scenario, "laid out band on Predicción") { activity ->
                 view(activity, "link:/forecast") == null &&

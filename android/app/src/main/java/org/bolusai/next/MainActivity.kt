@@ -173,6 +173,20 @@ import org.bolusai.next.basal.BasalReminderGuard
 import org.bolusai.next.basal.BasalReminderStore
 import org.bolusai.next.basal.SqliteBasalReminderStore
 import org.bolusai.next.basal.UnavailableBasalReminderStore
+import org.bolusai.next.morning.MorningNightWindow
+import org.bolusai.next.morning.MorningSummaryGuard
+import org.bolusai.next.morning.MorningSummaryNotices
+import org.bolusai.next.morning.MorningSummaryReader
+import org.bolusai.next.morning.MorningSummaryStore
+import org.bolusai.next.morning.SqliteMorningSummaryStore
+import org.bolusai.next.morning.UnavailableMorningSummaryStore
+import org.bolusai.next.morning.MorningSummaryRead
+import org.bolusai.next.ui.MorningSummaryChange
+import org.bolusai.next.ui.MorningSummaryForm
+import org.bolusai.basal.MorningThresholds
+import org.bolusai.next.ui.MorningSummaryModel
+import org.bolusai.next.ui.MorningSummaryScreen
+import org.bolusai.next.ui.MorningSummaryText
 import org.bolusai.next.injection.ClosableSiteLog
 import org.bolusai.next.injection.InjectionSiteStorageGuard
 import org.bolusai.next.injection.SqliteInjectionSiteLog
@@ -272,8 +286,12 @@ class MainActivity : ComponentActivity() {
     private val siteFolds = mutableMapOf<String, Boolean>()
     /** ADR 0052: the stock of supplies and its form. */
     private lateinit var supplies: SupplyModel
+    /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
+    private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
+    /** ADR 0061: the summary of the night and the form of its notice. */
+    private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
@@ -426,7 +444,12 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = ReminderModel(reminderStore(applicationContext)) as T
         })[ReminderModel::class.java]
-        alerts = ViewModelProvider(this, object : ViewModelProvider.Factory {
+        morning = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                MorningSummaryModel(morningStore(applicationContext)) as T
+        })[MorningSummaryModel::class.java]
+        alerts =ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext)) as T
@@ -456,10 +479,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         backup.restored = { runOnUiThread(::restartAfterRestore) }
+        glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance, ::renderData)
+            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
+            ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
+            renderData = ::renderData)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -501,6 +527,8 @@ class MainActivity : ComponentActivity() {
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
+            // ADR 0061: the notice of the morning summary opens «Resumen de la noche».
+            MorningSummaryNotices.ACTION_OPEN -> open(Destination.MORNING)
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -513,7 +541,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES)) {
+        if (navigation.current in listOf(Destination.MOBILE_SETTINGS, Destination.BASAL, Destination.SUPPLIES,
+                Destination.MORNING)) {
             rememberScroll()
             render()
         }
@@ -557,8 +586,11 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
+        if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
+        // ADR 0061: the same for the morning summary; a notice of today not shown yet is shown now.
+        syncMorning()
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
@@ -878,14 +910,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0053: the glucose alerts in Compañero: their state, the active episodes with the buttons of the notice and
-     * the form of the preferences with one «Guardar». Nothing is sent; the evaluation runs in the background.
+     * ADR 0053: the glucose alerts. Compañero shows their state and the active episodes with the buttons of the notice;
+     * Ajustes → Avisos ([form]) the preferences with one «Guardar» (owner decision 2026-12-05). Nothing is sent; the
+     * evaluation runs in the background.
      */
-    private fun renderAlerts() {
+    private fun renderAlerts(form: Boolean) {
         if (alerts.read == null) alerts.load()
         fun repaint() { rememberScroll(); render() }
         val manager = getSystemService(android.app.NotificationManager::class.java)
-        org.bolusai.next.ui.GlucoseAlertScreen(this, findViewById(R.id.screen_content), alerts, clock(),
+        val screen = org.bolusai.next.ui.GlucoseAlertScreen(this, findViewById(R.id.screen_content), alerts, clock(),
             java.time.ZoneId.systemDefault(), manager.areNotificationsEnabled(),
             allowNotices = {
                 if (Build.VERSION.SDK_INT >= 33 && !alertNoticesAsked &&
@@ -903,6 +936,7 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             open = ::open,
+            openSettings = { settingsSection = SettingsSection.ALERTS; open(Destination.SETTINGS) },
             save = save@{
                 val form = alerts.form ?: return@save
                 when (val change = org.bolusai.next.ui.GlucoseAlertEditing.read(form)) {
@@ -919,7 +953,8 @@ class MainActivity : ComponentActivity() {
                             org.bolusai.next.alerts.GlucoseAlerts.schedule(applicationContext, change.preferences.enabled)
                             org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
                                 runOnUiThread {
-                                    if (!isFinishing && navigation.current == Destination.COMPANION) {
+                                    if (!isFinishing && (navigation.current == Destination.COMPANION ||
+                                            navigation.current == Destination.SETTINGS)) {
                                         alerts.applied(alerts.service.read()); repaint()
                                     }
                                 }
@@ -930,7 +965,8 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             refresh = ::repaint,
-        ).render()
+        )
+        if (form) screen.renderForm() else screen.render()
     }
 
     /**
@@ -1084,6 +1120,46 @@ class MainActivity : ComponentActivity() {
         BasalReminder.sync(this, clock(), reminder.store, basal.log.read())
     }
 
+    /**
+     * ADR 0061: «Resumen de la noche», the last ended night from the local Dexcom readings and the form of its daily
+     * notice, with one «Guardar». The summary is read on entering the screen and again when another night has ended.
+     * Nothing is sent and no action of treatment is offered.
+     */
+    private fun renderMorning() {
+        if (morning.state == null) morning.load()
+        fun repaint() { rememberScroll(); render() }
+        val zone = java.time.ZoneId.systemDefault()
+        val now = clock()
+        val view = morning.view?.takeIf { it.night.date == MorningNightWindow.lastEnded(now, zone).date }
+            ?: MorningSummaryReader.view(now, zone,
+                morningReadingsReader ?: { at, window -> readDexcomScreen(applicationContext, at, windowMs = window).chart },
+                basal.log.read(),
+                (morning.state as? MorningSummaryRead.Available)?.thresholds ?: MorningThresholds.NONE)
+                .also { morning.view = it }
+        MorningSummaryScreen(this, findViewById(R.id.screen_content), morning, view, zone, noticesAllowed(),
+            save = {
+                when (val change = MorningSummaryText.read(morning.typed ?: MorningSummaryForm())) {
+                    is MorningSummaryChange.Invalid -> { morning.saved = false; morning.rejection = change.code }
+                    is MorningSummaryChange.Settings -> {
+                        morning.rejection = morning.store.save(change.time, change.thresholds)
+                        morning.saved = morning.rejection == null
+                        morning.load()
+                        // The summary is built again with the rules just saved.
+                        if (morning.saved) { morning.typed = null; morning.view = null }
+                        syncMorning()
+                    }
+                }
+                repaint()
+            },
+            allowNotices = ::allowNotices,
+        ).render()
+    }
+
+    /** ADR 0061: sets the next alarm of the morning summary from what is stored, or cancels it. */
+    private fun syncMorning() {
+        MorningSummaryNotices.sync(this, clock(), morning.store)
+    }
+
     private fun noticesAllowed(): Boolean =
         getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled() &&
             (Build.VERSION.SDK_INT < 33 || checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
@@ -1202,6 +1278,28 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * ADR 0060: «Estadísticas». A period button reads the readings of that period; «Guardar» stores the limits. Nothing
+     * here enters a calculation, and nothing is sent anywhere.
+     */
+    private fun renderStatistics() {
+        if (glucoseStats.chart == null) loadGlucoseStats()
+        fun repaint() { rememberScroll(); render() }
+        org.bolusai.next.ui.GlucoseStatsScreen(this, findViewById(R.id.screen_content), glucoseStats,
+            java.time.ZoneId.systemDefault(),
+            choose = { window ->
+                glucoseStats.window = window
+                loadGlucoseStats()
+                repaint()
+            },
+            save = { glucoseStats.save(); repaint() },
+        ).render()
+    }
+
+    /** The readings of the chosen period from the local Dexcom log, as the charts present them, and the stored limits. */
+    private fun loadGlucoseStats() = glucoseStats.load(clock(),
+        glucoseStatsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart })
+
+    /**
      * ADR 0024: the test calculation reads the profile state already loaded for Bolo, the meal selection and the
      * reading shown on screen, and runs the single engine. Nothing is recorded, confirmed or sent. ADR 0025: the limits
      * shown and used are those of the same profile version.
@@ -1219,8 +1317,10 @@ class MainActivity : ComponentActivity() {
                 org.bolusai.meals.MealSelection.Missing -> false
                 else -> true
             })
-        testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
-            dexcomReading.state, testCalculation.form, doseHistory.state))
+        // Owner decision 2026-12-05: a result whose reading, meal, doses or settings changed is not left discarded for
+        // the user to ask again; Bolo calculates again with what is current, and the result says so.
+        if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
+                dexcomReading.state, testCalculation.form, doseHistory.state))) calculateBolus(recalculated = true)
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT, TestCalculation.profile(profile.gate),
@@ -1229,24 +1329,32 @@ class MainActivity : ComponentActivity() {
             delivery = delivery(),
             now = clock,
             calculate = {
-                val now = clock()
-                // ADR 0028: read the ledger at calculation time, so the IOB uses what is stored now.
-                doseHistory.load()
-                val doses = doseHistory.state
-                val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
-                    testCalculation.form, doses)
-                val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
-                    TestCalculation.iobRequest(now, profile.gate, doses)
-                } else null
-                testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
-                    profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
-                    iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest)
+                calculateBolus(recalculated = false)
                 rememberScroll()
                 render()
             },
             changed = { rememberScroll(); render() },
         ).render()
         renderDoseRegister()
+    }
+
+    /**
+     * Runs the single engine with the inputs of this instant and keeps the result in memory (ADR 0024). Nothing is
+     * recorded or sent. [recalculated] marks a result Bolo computed again by itself after an input changed.
+     */
+    private fun calculateBolus(recalculated: Boolean) {
+        val now = clock()
+        // ADR 0028: read the ledger at calculation time, so the IOB uses what is stored now.
+        doseHistory.load()
+        val doses = doseHistory.state
+        val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
+            testCalculation.form, doses)
+        val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
+            TestCalculation.iobRequest(now, profile.gate, doses)
+        } else null
+        testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
+            profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
+            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated)
     }
 
     /**
@@ -1586,11 +1694,16 @@ class MainActivity : ComponentActivity() {
             sites.reset()
             supplies.reset()
             reminder.reset()
+            morning.reset()
             if (destination == Destination.BASAL) { basal.load(); reminder.load() }
+            if (destination == Destination.MORNING) morning.load()
             if (destination == Destination.BASAL || destination == Destination.BOLUS || destination == Destination.BODY_MAP) {
                 sites.load()
             }
             if (destination == Destination.SUPPLIES) supplies.load()
+            // ADR 0060: each entry into «Estadísticas» reads the readings and the limits afresh, for 24 h.
+            glucoseStats.reset()
+            if (destination == Destination.STATISTICS) loadGlucoseStats()
             alerts.reset()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
@@ -1726,6 +1839,16 @@ class MainActivity : ComponentActivity() {
             supplyStoreFactory?.invoke(context) ?: if (SupplyStorageGuard.active) UnavailableSupplyStore
             else SqliteSupplyStore(context)
 
+        /** Process-local test seams of «Estadísticas» (ADR 0060): the readings of a period (now, window) and the limits. */
+        var glucoseStatsReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+        var statsRangeFactory: ((Context) -> org.bolusai.next.stats.StatsRangeStore)? = null
+
+        /** The stored limits; during instrumentation a missing synthetic store forgets, so no test reads the app's own. */
+        internal fun statsRangeStore(context: Context): org.bolusai.next.stats.StatsRangeStore =
+            statsRangeFactory?.invoke(context) ?: if (org.bolusai.next.stats.StatsRangeGuard.active) {
+                org.bolusai.next.stats.VolatileStatsRange()
+            } else org.bolusai.next.stats.StoredStatsRange(context)
+
         /** Process-local test seam for the basal reminder settings (ADR 0051); production uses the app database. */
         var reminderStoreFactory: ((Context) -> BasalReminderStore)? = null
 
@@ -1733,6 +1856,16 @@ class MainActivity : ComponentActivity() {
         internal fun reminderStore(context: Context): BasalReminderStore =
             reminderStoreFactory?.invoke(context) ?: if (BasalReminderGuard.active) UnavailableBasalReminderStore
             else SqliteBasalReminderStore(context)
+
+        /** Process-local test seams for the morning summary (ADR 0061); production uses the app database and log. */
+        var morningStoreFactory: ((Context) -> MorningSummaryStore)? = null
+        /** The readings of the night: (now, window), as [basalNightsReader]. */
+        var morningReadingsReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+
+        /** The summary store the activity and the alarm use; during instrumentation a missing synthetic one is unavailable. */
+        internal fun morningStore(context: Context): MorningSummaryStore =
+            morningStoreFactory?.invoke(context) ?: if (MorningSummaryGuard.active) UnavailableMorningSummaryStore
+            else SqliteMorningSummaryStore(context)
 
         /** Process-local test seam for the dual plan record (ADR 0038); production uses the app database. */
         var dualPlanFactory: ((Context) -> ClosableDualPlans)? = null

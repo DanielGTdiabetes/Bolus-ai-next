@@ -152,7 +152,9 @@ internal object LocalBackupText {
         "glucose-alerts" to "Alertas de glucosa",
         "forecast-seed" to "Histórico importado para la predicción",
         "dexcom-observations" to "Lecturas de Dexcom",
+        "morning-summary" to "Resumen de la noche",
         "appearance" to "Apariencia",
+        "glucose-stats" to "Límites de Estadísticas",
     )
 
     fun store(id: String): String = stores[id] ?: id

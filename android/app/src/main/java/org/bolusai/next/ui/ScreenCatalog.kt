@@ -30,6 +30,8 @@ internal val Destination.title: Int
         Destination.DIAGNOSTICS -> R.string.diagnostics
         Destination.MOBILE_SETTINGS -> R.string.mobile_settings
         Destination.OFFLINE_BOLUS -> R.string.offline_bolus
+        Destination.STATISTICS -> R.string.statistics
+        Destination.MORNING -> R.string.morning_summary
     }
 
 internal data class MenuLink(val destination: Destination, val label: Int = destination.title)
@@ -40,8 +42,10 @@ internal data class MenuSection(val title: Int, val tone: Int, val links: List<M
 /**
  * Groups observed in Legacy MenuPage at the audited SHA, keeping only the entries that «Más» is the only way, or the
  * natural way, to reach (ADR 0058). Entries that a tab or a tab's screen already opens are left out: Compañero,
- * Escanear and Bolo are tabs; Predicción, Báscula, Alimentos, Favoritos and Historial are on Inicio; Basal,
- * Sugerencias, Perfil and Suministros are on Compañero. «Comprobar ISF» only opened Ajustes and has no counterpart
+ * Escanear and Bolo are tabs; Báscula, Alimentos, Favoritos and Historial are on Inicio. Owner decision 2026-12-05
+ * (ADR 0058, «Compañero solo con avisos»): Compañero holds the pending alerts only, so Predicción (Inicio already
+ * draws it), Sugerencias, Basal, Suministros and Perfil are opened from here, the last three next to Ajustes.
+ * «Comprobar ISF» only opened Ajustes and has no counterpart
  * in Next yet (LF-017). Every destination stays reachable: NavigationDeviceTest walks them all from Inicio.
  */
 internal val menuSections = listOf(
@@ -49,10 +53,15 @@ internal val menuSections = listOf(
         MenuLink(Destination.MOBILE), MenuLink(Destination.MOBILE_SETTINGS), MenuLink(Destination.DIAGNOSTICS),
     )),
     MenuSection(R.string.group_history, R.color.tone_violet, listOf(
-        MenuLink(Destination.LEARNING), MenuLink(Destination.BODY_MAP),
+        // ADR 0060: «Estadísticas» (bolus_ai's `/stats`) is reached only from here.
+        // ADR 0061: «Resumen de la noche» was linked from Compañero, which now holds the alerts only.
+        MenuLink(Destination.FORECAST), MenuLink(Destination.MORNING), MenuLink(Destination.LEARNING),
+        MenuLink(Destination.SUGGESTIONS),
+        MenuLink(Destination.BODY_MAP), MenuLink(Destination.STATISTICS),
     )),
     MenuSection(R.string.group_account, R.color.tone_amber, listOf(
-        MenuLink(Destination.SETTINGS), MenuLink(Destination.STATUS), MenuLink(Destination.MANUAL),
+        MenuLink(Destination.SETTINGS), MenuLink(Destination.BASAL), MenuLink(Destination.SUPPLIES),
+        MenuLink(Destination.PROFILE), MenuLink(Destination.STATUS), MenuLink(Destination.MANUAL),
     )),
 )
 
@@ -62,4 +71,6 @@ internal enum class SettingsSection(val title: Int) {
     LEARNING(R.string.learning_ml), DATA(R.string.data), BOT(R.string.bot), LOGS(R.string.logs),
     /** ADR 0058: «Sistema / Claro / Oscuro», a plain form with one «Guardar». */
     APPEARANCE(R.string.appearance),
+    /** Owner decision 2026-12-05: the preferences of the glucose alerts (ADR 0053), out of Compañero. */
+    ALERTS(R.string.alert_settings),
 }

@@ -73,7 +73,9 @@ página y obligaría a confiar en un archivo binario ajeno antes de validarlo.
 | `glucose-alerts` | `glucose-alerts.db` | sí |
 | `forecast-seed` | `forecast-seed.db` | sí |
 | `dexcom-observations` | `dexcom-observations.db` | sí: lecturas recibidas, bloques y conflictos |
+| `morning-summary` | `morning-summary.db` | sí: hora y reglas de eventos de «Resumen de la noche» (ADR 0061) y días mostrados |
 | `appearance` | preferencias `appearance` | sí: el tema |
+| `glucose-stats` | preferencias `glucose-stats` | sí: límites de «Estadísticas» declarados por el usuario (ADR 0060) |
 
 Fuera de la copia, con su motivo (`BackupRegistry.excluded`):
 
@@ -98,9 +100,16 @@ Fuera de la copia, con su motivo (`BackupRegistry.excluded`):
 nueva conocida y cómo la abre el código del propio almacén), cada archivo de
 preferencias con sus claves y tipos, y las exclusiones con su motivo. Añadir un
 almacén es una línea y su caso en la prueba de ida y vuelta.
-`BackupRegistryCoverageTest` falla si el código declara un `*.db`, unas
-preferencias o un archivo privado que no esté ni registrado ni excluido, y la
-exportación falla si unas preferencias contienen una clave no declarada.
+`BackupRegistryCoverageTest` falla si el código declara un `*.db` (o un
+`SQLiteOpenHelper` sin nombre declarado), unas preferencias (por nombre literal o
+constante sin resolver), un archivo privado, DataStore, Room o Keystore que no
+estén ni registrados ni excluidos; una prueba con fuentes sintéticas demuestra
+que lo detecta. La exportación falla si unas preferencias contienen una clave no
+declarada.
+
+Entradas previstas: `diagnostic-log.db` (registro técnico) quedará excluido, y
+los ajustes de la foto del plato, con claves cifradas por Keystore, también
+(credencial); se añadirán a `excluded` cuando lleguen a `main`.
 
 ### 4. Exportación
 
@@ -145,7 +154,8 @@ de almacenamiento ni sube nada.
 7. Tras restaurar, Next se reinicia en un proceso nuevo, porque las pantallas
    tienen abiertos los almacenes anteriores. En el primer arranque se programan de
    nuevo los recordatorios de segunda dosis; el de la basal y las alertas de
-   glucosa se programan en `onResume`, como tras reiniciar el teléfono.
+   glucosa y el aviso del resumen de la noche se programan en `onResume`, como tras
+  reiniciar el teléfono.
 
 Ajustes → Datos muestra la fecha de la última copia hecha y, antes de restaurar,
 el resumen de la copia elegida (fecha, versión de Next y filas de cada almacén),
@@ -166,18 +176,32 @@ contenedor de la app, que también es atómico en APFS. Las preferencias serían
 `UserDefaults` con el mismo registro de claves y tipos. Pendiente hasta que
 exista el cliente iOS.
 
+### 7. Decisiones del coordinador y decisiones pendientes
+
+Decididas (2026-12-05, no clínicas): tras restaurar Next se reinicia solo; el
+enlace con MyFitnessPal queda fuera y se vuelve a enlazar a mano; no hay
+recordatorio de hacer copia.
+
+**Pendientes del propietario**, que se mantienen como están mientras tanto:
+
+1. Vacío estricto: un teléfono con cualquier dato (incluidas lecturas de Dexcom o
+   un tema elegido) no admite restaurar. Alternativas: tratar como datos solo los
+   almacenes clínicos, o añadir «Borrar datos de este teléfono» antes de restaurar.
+2. Sin cifrar: la copia es JSON legible con historial clínico. Alternativa:
+   cifrarla con una contraseña elegida al exportar.
+
 ## Riesgos y límites conocidos
 
 - La copia no está cifrada: contiene historial clínico personal. El usuario
-  decide dónde la guarda. Cifrarla exigiría gestionar una contraseña o clave
-  (pregunta abierta).
+  decide dónde la guarda (decisión pendiente 2 del apartado 7).
 - Mientras se exporta, un almacén que escribe espera al final de la lectura
   (transacción de lectura; en Android anterior a 15, no exclusiva). Una espera
   larga podría hacer fallar esa escritura por tiempo de bloqueo; es improbable
   con los tamaños actuales.
 - La comprobación de vacío es estricta: un teléfono en el que ya se recibieron
   lecturas de Dexcom o se eligió un tema no admite restaurar. Es la decisión
-  fijada (nada de mezclar); la causa se muestra con los almacenes afectados.
+  fijada (nada de mezclar), pendiente de confirmar (apartado 7); la causa se
+  muestra con los almacenes afectados.
 - Entre el intercambio y el reinicio, una escritura de una pantalla abierta iría
   al archivo apartado y se perdería; en una instalación vacía no hay nada que
   escribir y el reinicio es inmediato.

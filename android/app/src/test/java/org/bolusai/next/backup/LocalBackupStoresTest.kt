@@ -17,6 +17,7 @@ import org.bolusai.next.forecast.OutcomeSeedSchema
 import org.bolusai.next.glucose.dexcom.storage.DexcomObservationSchema
 import org.bolusai.next.injection.InjectionSiteSchema
 import org.bolusai.next.meallog.MealLogSchema
+import org.bolusai.next.morning.MorningSummarySchema
 import org.bolusai.next.profile.ClinicalProfileSchema
 import org.bolusai.next.supplies.SupplySchema
 import org.junit.After
@@ -64,6 +65,7 @@ class LocalBackupStoresTest {
         "forecast-seed" to ("forecast-seed.db" to JvmStore(mapOf(1 to OutcomeSeedSchema.V1))),
         "dexcom-observations" to ("dexcom-observations.db" to JvmStore(mapOf(1 to emptyList<String>(),
             2 to DexcomObservationSchema.SCHEMA_V2))),
+        "morning-summary" to ("morning-summary.db" to JvmStore(mapOf(1 to MorningSummarySchema.V1))),
     )
 
     /** Synthetic rows that satisfy every check and trigger of their store; ids out of order where order matters. */
@@ -100,6 +102,11 @@ class LocalBackupStoresTest {
             "INSERT INTO reminder_settings (id, minute_of_day) VALUES (1, 1290)",
             "INSERT INTO reminder_days (day, status, at_ms) VALUES ('2026-12-05', 'asked', 1000)",
             "INSERT INTO reminder_days (day, status, at_ms) VALUES ('2026-12-04', 'dismissed', NULL)",
+        ),
+        "morning-summary" to listOf(
+            "INSERT INTO summary_settings (id, minute_of_day, hypo_mg_dl, hypo_readings, hyper_mg_dl, hyper_readings) " +
+                "VALUES (1, 480, 70, 3, NULL, NULL)",
+            "INSERT INTO summary_days (day, shown_at_ms) VALUES ('2026-12-05', 1000)",
         ),
         "glucose-alerts" to listOf(
             "INSERT INTO alert_preferences VALUES (1, 1, 'balanced', 1380, 420, 15, 60)",

@@ -10,6 +10,7 @@ import org.bolusai.backup.RestoreOutcome
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.next.doses.DoseLedgerSchema
 import org.bolusai.next.doses.SqliteDoseLedger
+import org.bolusai.next.stats.StoredStatsRange
 import org.bolusai.next.supplies.SqliteSupplyStore
 import org.bolusai.supplies.SupplyAppendOutcome
 import org.bolusai.supplies.SupplyClock
@@ -77,6 +78,8 @@ class LocalBackupDeviceTest {
             assertEquals(SupplyAppendOutcome.Appended, outcome)
         }
         SharedPreferencesFile(context, source + "appearance").write(mapOf("theme" to "DARK"))
+        val limits = mapOf(StoredStatsRange.LOW to 70, StoredStatsRange.HIGH to 180)
+        SharedPreferencesFile(context, source + StoredStatsRange.FILE).write(limits)
         val bytes = export(LocalBackups(context, source))
 
         val restoring = LocalBackups(context, target)
@@ -84,7 +87,7 @@ class LocalBackupDeviceTest {
         BackupRegistry.databases.forEach { it.open(context, target + it.fileName) }
         assertEquals(emptyList<String>(), restoring.occupied())
         val summary = (restoring.inspect { ByteArrayInputStream(bytes) } as BackupInspection.Valid).summary
-        assertEquals(setOf("supplies", "appearance"), summary.stores.map { it.id }.toSet())
+        assertEquals(setOf("supplies", "appearance", "glucose-stats"), summary.stores.map { it.id }.toSet())
         assertTrue(restoring.restore { ByteArrayInputStream(bytes) } is RestoreOutcome.Restored)
 
         supplies(target).use { store ->
@@ -93,9 +96,10 @@ class LocalBackupDeviceTest {
             assertEquals(3, stock.threshold)
         }
         assertEquals(mapOf("theme" to "DARK"), SharedPreferencesFile(context, target + "appearance").read())
+        assertEquals(limits, SharedPreferencesFile(context, target + StoredStatsRange.FILE).read())
         assertEquals(1_765_000_000_000, restoring.restoredFromEpochMs())
         assertTrue(restoring.takeReschedule())
-        assertEquals(listOf("supplies", "appearance"), restoring.occupied())
+        assertEquals(listOf("supplies", "appearance", "glucose-stats"), restoring.occupied())
         assertEquals(BackupCodes.NOT_EMPTY, (restoring.restore { ByteArrayInputStream(bytes) } as RestoreOutcome.Rejected).code)
     }
 

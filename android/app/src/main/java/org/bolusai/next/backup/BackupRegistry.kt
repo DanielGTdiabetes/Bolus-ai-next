@@ -36,7 +36,11 @@ import org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStore
 import org.bolusai.next.injection.SqliteInjectionSiteLog
 import org.bolusai.next.meallog.SqliteMealLog
 import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.morning.MorningSummaryRead
+import org.bolusai.next.morning.MorningSummarySchema
+import org.bolusai.next.morning.SqliteMorningSummaryStore
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.stats.StoredStatsRange
 import org.bolusai.next.supplies.SqliteSupplyStore
 import org.bolusai.next.ui.ThemePreference
 import org.bolusai.profile.ProfileRecordRead
@@ -104,10 +108,17 @@ internal object BackupRegistry {
             SqliteDexcomObservationStore(context, name, ObservationIds { error("backup.read_only") }, AndroidTransmitterHasher)
                 .use { if (it.summary() is ObservationSummaryRead.Failed) refuse("dexcom-observations") }
         },
+        // ADR 0061: the time and the event rules of «Resumen de la noche» declared by the user, and the days shown.
+        DatabaseSpec("morning-summary", SqliteMorningSummaryStore.DATABASE_NAME, MorningSummarySchema.VERSION) { context, name ->
+            SqliteMorningSummaryStore(context, name).use { if (it.read() is MorningSummaryRead.Failed) refuse("morning-summary") }
+        },
     )
 
     val preferences: List<PreferencesSpec> = listOf(
         PreferencesSpec("appearance", ThemePreference.FILE, mapOf(ThemePreference.KEY to "string")),
+        // ADR 0060: the limits of «Estadísticas» declared by the user, as typed in mg/dL.
+        PreferencesSpec("glucose-stats", StoredStatsRange.FILE, mapOf(StoredStatsRange.LOW to "int",
+            StoredStatsRange.HIGH to "int", StoredStatsRange.VERY_HIGH to "int")),
     )
 
     /**

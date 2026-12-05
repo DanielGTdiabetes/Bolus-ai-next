@@ -7,64 +7,94 @@ import java.io.File
 
 /**
  * Every local file of the app is either in the backup or expressly left out with its reason (ADR 0063). A new
- * database, preferences file or private file fails here until it is added to [BackupRegistry]: one line and the store
- * round trip of its test.
+ * database, preferences file, private file or key store fails here until it is added to [BackupRegistry]: one line
+ * and its case in the store round trip.
  */
 class BackupRegistryCoverageTest {
+    private val root = listOf(File("src/main/java"), File("android/app/src/main/java")).first { it.isDirectory }
+
     private val sources: List<Pair<String, String>> by lazy {
-        val root = listOf(File("src/main/java"), File("android/app/src/main/java")).first { it.isDirectory }
         root.walkTopDown().filter { it.isFile && it.extension == "kt" }
             .map { it.relativeTo(root).invariantSeparatorsPath to it.readText() }.toList()
     }
 
-    private val registered: Set<String> =
-        BackupRegistry.databases.map { it.fileName }.toSet() + BackupRegistry.preferences.map { it.fileName }
+    private val covered: Set<String> = BackupRegistry.databases.map { it.fileName }.toSet() +
+        BackupRegistry.preferences.map { it.fileName } + BackupRegistry.excluded.keys
 
-    private val covered: Set<String> = registered + BackupRegistry.excluded.keys
+    /** Preferences named by a constant, resolved per file; the backup's own adapter passes any name through. */
+    private val namedByConstant: Map<String, Map<String, String?>> = mapOf(
+        "org/bolusai/next/ui/AppearanceBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.ThemePreference.FILE),
+        "org/bolusai/next/stats/GlucoseStatsRange.kt" to mapOf("FILE" to org.bolusai.next.stats.StoredStatsRange.FILE),
+        "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
+        "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
+    )
 
-    @Test fun everyDatabaseFileIsRegisteredOrExcluded() {
-        val names = sources.flatMap { (_, text) -> Regex("\"([A-Za-z0-9_.-]+\\.db)\"").findAll(text).map { it.groupValues[1] } }
-            .filterNot { it.startsWith("test-") }
-            .toSet()
-        assertTrue(names.isNotEmpty())
-        assertEquals("databases neither in the backup nor excluded", emptySet<String>(), names - covered)
-    }
+    /** Uses of storage other than databases and preferences, each with the excluded name it writes. */
+    private val otherStorage: Map<String, String> =
+        mapOf("org/bolusai/next/forecast/SqliteOutcomeSeedStore.kt" to org.bolusai.next.forecast.OutcomeSeedFile.NAME)
 
-    @Test fun everyPreferencesFileIsRegisteredOrExcluded() {
-        val calls = sources.flatMap { (path, text) ->
-            Regex("getSharedPreferences\\(\\s*([^,]+),").findAll(text).map { path to it.groupValues[1].trim() }
-        }
-        assertTrue(calls.isNotEmpty())
-        // A name given by a constant is resolved here; the backup's own files pass their name through.
-        val known = mapOf(
-            "org/bolusai/next/ui/AppearanceBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.ThemePreference.FILE),
-            "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
-            "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
-        )
-        for ((path, argument) in calls) {
-            val name = if (argument.startsWith("\"")) argument.trim('"') else {
-                assertTrue("$path: preferences named by $argument; resolve it here", known[path]?.containsKey(argument) == true)
-                known.getValue(path).getValue(argument) ?: continue
+    private val otherStoragePattern = Regex("\\bfilesDir\\b|openFileOutput|noBackupFilesDir|getDir\\(|cacheDir|dataStore|" +
+        "DataStore|Room\\.databaseBuilder|openOrCreateDatabase|getDefaultSharedPreferences|EncryptedSharedPreferences|" +
+        "KeyStore|AndroidKeyStore")
+
+    /** Every file name or use of storage in [files] that the registry does not account for. */
+    private fun uncovered(files: List<Pair<String, String>>): List<String> {
+        val problems = ArrayList<String>()
+        for ((path, text) in files) {
+            Regex("\"([A-Za-z0-9_.-]+\\.db)\"").findAll(text).map { it.groupValues[1] }
+                .filterNot { it in covered }.forEach { problems += "$path: database $it" }
+            // A helper is a database even if its name is not a literal in the same file.
+            if ("SQLiteOpenHelper(" in text && Regex("\"[A-Za-z0-9_.-]+\\.db\"").find(text) == null &&
+                "DATABASE_NAME" !in text) problems += "$path: database without a declared name"
+            Regex("getSharedPreferences\\(\\s*([^,]+),").findAll(text).map { it.groupValues[1].trim() }.forEach { argument ->
+                if (argument.startsWith("\"")) {
+                    val name = argument.trim('"')
+                    if (name !in covered) problems += "$path: preferences $name"
+                } else {
+                    val known = namedByConstant[path]
+                    if (known == null || !known.containsKey(argument)) problems += "$path: preferences named by $argument"
+                    else known.getValue(argument)?.let { if (it !in covered) problems += "$path: preferences $it" }
+                }
             }
-            assertTrue("$path: preferences file $name neither in the backup nor excluded", name in covered)
+            if (otherStoragePattern.containsMatchIn(text) && path !in otherStorage) problems += "$path: other storage"
         }
+        return problems
     }
 
-    @Test fun privateFilesAndOtherStorageAreAccountedFor() {
-        // Files of the app outside its databases and preferences. Each use is listed with the excluded name it writes.
-        val allowed = mapOf("org/bolusai/next/forecast/SqliteOutcomeSeedStore.kt" to org.bolusai.next.forecast.OutcomeSeedFile.NAME)
-        val uses = sources.filter { (_, text) ->
-            Regex("\\bfilesDir\\b|openFileOutput|noBackupFilesDir|getDir\\(|dataStore|Room\\.databaseBuilder").containsMatchIn(text)
-        }.map { it.first }
-        assertEquals(allowed.keys, uses.toSet())
-        assertTrue(allowed.values.all { it in BackupRegistry.excluded })
+    @Test fun everyLocalFileOfTheAppIsRegisteredOrExcluded() {
+        assertTrue(sources.size > 50)
+        assertEquals(emptyList<String>(), uncovered(sources))
+        assertTrue(otherStorage.values.all { it in BackupRegistry.excluded })
+        // The registered names are really used by the app.
+        val text = sources.joinToString("\n") { it.second }
+        assertTrue(BackupRegistry.databases.all { "\"${it.fileName}\"" in text })
+    }
+
+    @Test fun aNewStoreThatIsNotRegisteredFails() {
+        val synthetic = listOf(
+            "org/bolusai/next/diagnostics/DiagnosticLog.kt" to "const val DATABASE_NAME = \"diagnostic-log.db\"",
+            "org/bolusai/next/photo/PhotoSettings.kt" to "context.getSharedPreferences(\"plate-photo\", Context.MODE_PRIVATE)",
+            "org/bolusai/next/photo/PhotoKeys.kt" to "context.getSharedPreferences(FILE, Context.MODE_PRIVATE)",
+            "org/bolusai/next/photo/PhotoCipher.kt" to "KeyStore.getInstance(\"AndroidKeyStore\")",
+            "org/bolusai/next/cache/Notes.kt" to "File(context.filesDir, \"notes.txt\")",
+            "org/bolusai/next/x/Helper.kt" to "object : SQLiteOpenHelper(context, name, null, 1) {}",
+        )
+        assertEquals(listOf(
+            "org/bolusai/next/diagnostics/DiagnosticLog.kt: database diagnostic-log.db",
+            "org/bolusai/next/photo/PhotoSettings.kt: preferences plate-photo",
+            "org/bolusai/next/photo/PhotoKeys.kt: preferences named by FILE",
+            "org/bolusai/next/photo/PhotoCipher.kt: other storage",
+            "org/bolusai/next/cache/Notes.kt: other storage",
+            "org/bolusai/next/x/Helper.kt: database without a declared name",
+        ), uncovered(synthetic))
     }
 
     @Test fun idsAreUniqueAndEveryExclusionHasAReason() {
         val ids = BackupRegistry.databases.map { it.id } + BackupRegistry.preferences.map { it.id }
         assertEquals(ids.size, ids.toSet().size)
-        assertEquals(registered.size, BackupRegistry.databases.size + BackupRegistry.preferences.size)
+        val names = BackupRegistry.databases.map { it.fileName } + BackupRegistry.preferences.map { it.fileName }
+        assertEquals(names.size, names.toSet().size)
         assertTrue(BackupRegistry.excluded.values.all { it.length > 20 })
-        assertTrue((registered intersect BackupRegistry.excluded.keys).isEmpty())
+        assertTrue((names.toSet() intersect BackupRegistry.excluded.keys).isEmpty())
     }
 }

@@ -22,6 +22,7 @@
     <string name="test_calc_diagnostics_none">Sin cálculo en esta sesión</string>
     <string name="test_calc_run">Calcular bolo</string>
     <string name="test_calc_invalidated">Los datos cambiaron: el resultado anterior se ha descartado</string>
+    <string name="test_calc_recalculated">Los datos o los ajustes cambiaron: se ha vuelto a calcular con los actuales</string>
     <string name="test_calc_total">Total: %1$s U</string>
     <string name="test_calc_total_blocked">Falta algún dato</string>
     <string name="test_calc_step_computed">%1$s: %2$s U</string>
