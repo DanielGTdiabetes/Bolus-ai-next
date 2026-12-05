@@ -49,7 +49,7 @@ internal class BackupStores(
     openWithStore: (BackupRegistry.DatabaseSpec, String) -> Unit,
     preferenceFile: (String) -> PreferenceFile,
     private val ops: FileOps = FileOps.Default,
-    prefix: String = "",
+    private val prefix: String = "",
 ) {
     val databaseParticipants = databases.map { spec ->
         DatabaseParticipant(spec.id, databaseDir, prefix + spec.fileName, spec.schemaVersion, driver,
@@ -59,7 +59,7 @@ internal class BackupStores(
         PreferencesParticipant(spec.id, prefix + spec.fileName, spec.keys, preferenceFile(prefix + spec.fileName))
     }
     private val backup = LocalBackup(databaseParticipants + preferenceParticipants)
-    private val swap get() = FileSwapCommit(File(databaseDir, FileSwapCommit.JOURNAL), preferenceParticipants.associateBy { it.id }, ops)
+    private val swap get() = FileSwapCommit(File(databaseDir, prefix + FileSwapCommit.JOURNAL), preferenceParticipants.associateBy { it.id }, ops)
 
     /** Finishes a restore a dead process left halfway. Run before any store is opened. */
     fun recover() {

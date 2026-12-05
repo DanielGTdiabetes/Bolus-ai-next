@@ -12,6 +12,11 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import org.bolusai.next.backup.LocalBackups
+import org.bolusai.next.ui.LocalBackupModel
+import org.bolusai.next.ui.LocalBackupOperations
+import org.bolusai.next.ui.LocalBackupScreen
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -281,6 +286,16 @@ class MainActivity : ComponentActivity() {
     /** ADR 0035: Android shows its permission dialog once; after that the button opens the notification settings. */
     private var mfpNoticesAsked = false
     private val overview = ReadOverview(ReadLocalGlucoseStatus(PendingDexcomSource))
+    /** ADR 0063: the local backup of Ajustes → Datos. The files are chosen by the user through the system picker. */
+    private lateinit var backup: LocalBackupModel
+    private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
+        if (uri != null) {
+            backup.export({ contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("backup.no_stream") }, clock())
+        }
+    }
+    private val backupChoose = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) backup.choose { contentResolver.openInputStream(uri) ?: throw java.io.IOException("backup.no_stream") }
+    }
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = goBack()
     }
@@ -294,6 +309,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // ADR 0063: a restore a dead process left halfway is finished or undone before any store is opened.
+        LocalBackups.recoverApp(applicationContext)
         navigation = AppNavigation(savedInstanceState?.getStringArrayList("routes").orEmpty())
         settingsSection = SettingsSection.entries.find { it.name == savedInstanceState?.getString("settings") }
             ?: SettingsSection.NIGHTSCOUT
@@ -426,10 +443,23 @@ class MainActivity : ComponentActivity() {
                     java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()) as T
         })[MfpLinkModel::class.java]
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
+        backup = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                LocalBackupModel(localBackupFactory?.invoke(applicationContext) ?: LocalBackups.forApp(applicationContext)) as T
+        })[LocalBackupModel::class.java]
+        backup.changed = {
+            runOnUiThread {
+                if (!isFinishing && navigation.current == Destination.SETTINGS && settingsSection == SettingsSection.DATA) {
+                    rememberScroll(); render()
+                }
+            }
+        }
+        backup.restored = { runOnUiThread(::restartAfterRestore) }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance)
+            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance, ::renderData)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -447,6 +477,9 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, backCallback)
         render()
         if (savedInstanceState == null) openFromNotice(intent)
+        // ADR 0063: after a restore the second-dose reminders are set again from the restored plans; the basal
+        // reminder and the glucose alerts are set again by onResume, as after every restart of the phone.
+        if (LocalBackups.takeRescheduleApp(applicationContext)) loadDualPlans()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1124,6 +1157,30 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
+    /** ADR 0063: Ajustes → Datos; the copy and the file to restore are chosen in the system picker, never uploaded. */
+    private fun renderData() {
+        if (!backup.view.busy && backup.view.lastExportEpochMs == null && backup.view.restoredFromEpochMs == null) backup.load()
+        LocalBackupScreen(this, findViewById(R.id.screen_content), backup.view, java.time.ZoneId.systemDefault(),
+            export = {
+                val day = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+                backupExport.launch("bolus-ai-next-copia-.json")
+            },
+            choose = { backupChoose.launch(arrayOf("*/*")) },
+            restore = backup::restore,
+            cancel = backup::cancel,
+        ).render()
+    }
+
+    /**
+     * ADR 0063: the restored files are in place but the open stores of this process still point at the ones moved
+     * aside, so Next starts again in a new process before anything else is read or written.
+     */
+    private fun restartAfterRestore() {
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        Runtime.getRuntime().exit(0)
+    }
+
     /** ADR 0052: «Suministros» as a form; «Guardar» stores the counts and thresholds that changed, all together. */
     private fun renderSupplies() {
         if (supplies.state == null) supplies.load()
@@ -1597,6 +1654,9 @@ class MainActivity : ComponentActivity() {
     }
 
     internal companion object {
+        private const val BACKUP_MIME = "application/json"
+        /** Process-local test seam for Ajustes → Datos (ADR 0063); production uses the backup of the app's own files. */
+        var localBackupFactory: ((Context) -> LocalBackupOperations)? = null
         /** Process-local test seam. No Intent or external caller can select volatile storage. */
         var mealRepositoryFactory: ((Context) -> SqliteMealRepository)? = null
         /** Process-local test seams for the clinical profile; production always uses the app database and clock. */

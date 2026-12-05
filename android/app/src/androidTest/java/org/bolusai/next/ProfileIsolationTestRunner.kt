@@ -35,6 +35,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.forecast.OutcomeSeedGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
+        // ADR 0063: the backup is built only over prefixed synthetic files, never over the app's own stores.
+        org.bolusai.next.backup.LocalBackupGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }
