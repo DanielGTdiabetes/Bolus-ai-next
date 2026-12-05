@@ -143,7 +143,7 @@ class ForecastBandDeviceTest {
             text(activity, "forecast_band_line_0"))
         assertEquals("El margen es el de las situaciones en un tramo tranquilo, sin dosis ni comidas en 3 h.",
             text(activity, "forecast_band_line_1"))
-        assertTrue(requireNotNull(text(activity, "forecast_band_line_2")).startsWith("Ajustada con 2370 situaciones de tus lecturas ("))
+        assertTrue(requireNotNull(text(activity, "forecast_band_line_2")).startsWith("Ajustada con 2970 situaciones de tus lecturas ("))
         assertEquals(ForecastBandBlock.TREND_LIMITS, text(activity, "forecast_band_line_3"))
         assertNull(view(activity, "forecast_band_line_4"))
         val all = (0..3).mapNotNull { text(activity, "forecast_band_line_$it") }.joinToString(" ").lowercase()
@@ -155,7 +155,8 @@ class ForecastBandDeviceTest {
             LatestReadingPresentation.Reading(117, at, 0, at, ApprovedPermissionSet("adr0023-i2b-2026-10-12", "c".repeat(64)),
                 "ab12cd34", "SYNTHETIC_TREND")
         }
-        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(waves(2400), SeedIntake(SeedRead.None)) }
+        // 3000 readings: the three quarters the bench fits apart are still more than the week a fit needs.
+        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(waves(3000), SeedIntake(SeedRead.None)) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "trend line on Inicio") { activity ->
                 text(activity, "forecast_band_line_0")?.startsWith("Hacia dónde va") == true &&
@@ -179,7 +180,7 @@ class ForecastBandDeviceTest {
                 val lines = (0..60).mapNotNull { text(activity, "forecast_bench_line_$it") }
                 val first = lines.indexOfFirst { it.startsWith("Línea de tendencia: ") }
                 assertTrue(first > 0)
-                assertEquals("Tendencia · 30 min: 2388 casos · constante +240,0 · a −2,000 · b 0,000 · c +1,000 · margen 0,0…0,0",
+                assertEquals("Tendencia · 30 min: 2988 casos · constante +240,0 · a −2,000 · b 0,000 · c +1,000 · margen 0,0…0,0",
                     lines[first + 2])
                 assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 6])
                 assertTrue(lines[first + 9].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 9])
