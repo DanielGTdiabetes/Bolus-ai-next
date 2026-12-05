@@ -112,12 +112,13 @@ internal object BackupRegistry {
 
     /**
      * Files of the app the backup leaves out on purpose, by name, with the reason (ADR 0063, «Fuera de la copia»).
-     * Nothing here is clinical history: it is a session, a transient input or the backup's own record.
+     * Nothing here is clinical history: it is a session, a transient input or the backup's own record. The
+     * MyFitnessPal browser session (cookies and storage kept by the system for the link screen) is a credential and is
+     * never read by the backup; it is not listed because the app's code does not name its files.
      */
     val excluded: Map<String, String> = mapOf(
         "mfp-link" to "MyFitnessPal link switch and the text of the last exit read: the session is never exported, so " +
             "the link starts off on the restored phone and the user links again.",
-        "app_webview" to "MyFitnessPal session of the WebView (cookies, storage): a credential, never exported.",
         OutcomeSeedFile.NAME to "Input file of the forecast seed, deleted once imported into forecast-seed.db (which is " +
             "in the copy); a file not imported is an input waiting on the old phone, not stored data.",
         LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",

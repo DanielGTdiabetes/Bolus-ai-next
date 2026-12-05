@@ -6,6 +6,7 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.os.Build
+import androidx.core.content.edit
 import org.bolusai.backup.BackupValue
 import org.bolusai.backup.SqlConnection
 import java.io.File
@@ -93,20 +94,28 @@ internal class SharedPreferencesFile(context: Context, name: String) : Preferenc
 
     override fun read(): Map<String, Any?> = preferences.all.toMap()
 
+    /** Written with commit; true only when the file then holds exactly [values]. */
     override fun write(values: Map<String, Any>): Boolean {
-        val editor = preferences.edit().clear()
-        values.forEach { (key, value) ->
-            when (value) {
-                is String -> editor.putString(key, value)
-                is Boolean -> editor.putBoolean(key, value)
-                is Int -> editor.putInt(key, value)
-                is Long -> editor.putLong(key, value)
-                is Float -> editor.putFloat(key, value)
-                else -> throw IllegalArgumentException("backup.preference_type")
+        require(values.values.all { it is String || it is Boolean || it is Int || it is Long || it is Float }) {
+            "backup.preference_type"
+        }
+        preferences.edit(commit = true) {
+            clear()
+            values.forEach { (key, value) ->
+                when (value) {
+                    is String -> putString(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is Int -> putInt(key, value)
+                    is Long -> putLong(key, value)
+                    is Float -> putFloat(key, value)
+                }
             }
         }
-        return editor.commit()
+        return preferences.all == values
     }
 
-    override fun clear(): Boolean = preferences.edit().clear().commit()
+    override fun clear(): Boolean {
+        preferences.edit(commit = true) { clear() }
+        return preferences.all.isEmpty()
+    }
 }

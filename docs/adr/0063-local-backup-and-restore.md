@@ -80,8 +80,11 @@ Fuera de la copia, con su motivo (`BackupRegistry.excluded`):
 - `mfp-link` (preferencias): interruptor del enlace con MyFitnessPal y el texto de
   la última lectura. La sesión no se exporta, así que el enlace nace apagado y la
   pantalla avisa de que **hay que volver a enlazar MyFitnessPal**.
-- `app_webview`: cookies y almacenamiento de la sesión de MyFitnessPal. Es una
-  credencial.
+- Cookies y almacenamiento de la sesión web de MyFitnessPal (`app_webview`, lo
+  gestiona el sistema): es una credencial y la copia no lo lee nunca. No figura en
+  `BackupRegistry.excluded` porque el código de la app no nombra esos archivos y
+  ningún archivo de `main` fuera de la sesión puede mencionar el componente web
+  (ADR 0032, `verify.ps1`).
 - `forecast-seed.txt`: archivo de entrada de la semilla, que se borra al
   importarse en `forecast-seed.db` (que sí entra).
 - `local-backup` (preferencias): fecha de la última copia y nota tras restaurar.
