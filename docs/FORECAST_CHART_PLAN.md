@@ -3,8 +3,10 @@
 Fecha: 2026-12-03. Pedido por el propietario tras la medición del pronóstico de
 bolus_ai. Estado: el 2026-12-04 el propietario pidió prepararla «nueva»
 (decisiones 1 y 2 del §5); **fase 1 implementada** en el
-[ADR 0040](adr/0040-forecast-chart-activity-lane.md). Las fases 2 a 5 siguen
-como propuesta.
+[ADR 0040](adr/0040-forecast-chart-activity-lane.md). El 2026-12-05 aceptó las
+decisiones 3 a 6 y se implementaron las **fases 2 y 3** en el
+[ADR 0057](adr/0057-forecast-band-what-usually-happens.md). Las fases 4 y 5
+siguen como propuesta.
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
 (Legacy `e48c4ab896751091f323379b17c6211aff793487`).
@@ -80,6 +82,10 @@ Inicio y en Predicción, y marcas de dosis y comidas en la gráfica.
 
 ### Fase 2 — Banco de medida dentro de Next
 
+**Hecha el 2026-12-05** ([ADR 0057](adr/0057-forecast-band-what-usually-happens.md)):
+`engine.forecast.GlucoseOutcomes.bench` y la tarjeta «Banco de medida de la
+glucosa futura» de Diagnóstico. Mide «se queda igual» y la mediana de la banda.
+
 - Motor: caso de uso que recorre los registros locales (lecturas, dosis,
   comidas) y calcula, para cualquier modelo candidato, el error frente a lo que
   pasó a 30, 60 y 120 min, por contexto, junto al de «se queda igual». Es la
@@ -90,14 +96,20 @@ Inicio y en Predicción, y marcas de dosis y comidas en la gráfica.
 
 ### Fase 3 — Banda «lo que suele pasar»
 
+**Hecha el 2026-12-05** ([ADR 0057](adr/0057-forecast-band-what-usually-happens.md)):
+`engine.forecast.GlucoseOutcomes.collect` y `band`, tarjeta «Glucosa futura» en
+Inicio y en Predicción, y siembra única desde bolus_ai (solo agregados, con su
+origen y periodo). El primer contexto quedó como en la medición: una dosis o
+una comida en los últimos 15 min.
+
 - Motor: a partir de los registros locales, percentiles 10, 50 y 90 del cambio
   de glucosa a +30, +60, +90 y +120 min, por contexto. Contextos iniciales, los
   mismos de la medición: tras un bolo con comida, con evento en las últimas 3 h,
   y tramo tranquilo. Cada resultado lleva su número de casos y el periodo.
 - Sin casos suficientes no hay banda y se dice cuántos faltan.
 - Android: zona sombreada y texto con el número de casos.
-- Arranque: Next necesita acumular historia propia. Decisión pendiente (§5):
-  esperar, o sembrar una vez con el historial de bolus_ai en solo lectura.
+- Arranque: sembrado una vez con el historial de bolus_ai en solo lectura
+  (decisión 6, 2026-12-05); desde ahí, solo datos de Next.
 
 ### Fase 4 — Modelos de fórmula, solo como candidatos
 
@@ -126,10 +138,10 @@ Inicio y en Predicción, y marcas de dosis y comidas en la gráfica.
 |---:|---|---|---|
 | 1 | Aceptar que Next no dibuja una línea de fórmula hasta que supere a «se queda igual» | **Sí** — aceptada el 2026-12-04 («se decidió hacerla nueva») | Es lo que dicen sus datos; dibujarla hoy sería enseñar algo peor que nada |
 | 2 | Empezar por la fase 1 (carril de insulina e hidratos, marcas) | **Sí, ya** — aceptada el 2026-12-04 («prepara la gráfica de pronóstico») | No necesita decisiones clínicas nuevas y es útil desde el primer día |
-| 3 | Percentiles de la banda | **10–90, con mediana** | Es el margen de 8 de cada 10 veces; un 5–95 sería demasiado ancho para informar |
-| 4 | Casos mínimos para dibujar la banda | **A fijar por el propietario**; propuesta de partida: 20 por contexto | Con menos, los percentiles 10 y 90 bailan. Es un umbral estadístico, no clínico, pero lo decide él |
-| 5 | Horizonte | **2 h** | A 4 h el margen real tras un bolo va de −44 a +69 mg/dL |
-| 6 | Arranque de la banda | **Sembrar una vez desde bolus_ai**, en solo lectura y con su autorización, marcando el origen; después solo datos de Next | Sin siembra la banda tardaría semanas en aparecer. Alternativa: esperar |
+| 3 | Percentiles de la banda | **10–90, con mediana** — aceptada el 2026-12-05 («10–90 con mediana (Recomendado)») | Es el margen de 8 de cada 10 veces; un 5–95 sería demasiado ancho para informar |
+| 4 | Casos mínimos para dibujar la banda | **20 por contexto** — fijada por el propietario el 2026-12-05 («20 casos y siembra desde bolus_ai») | Con menos, los percentiles 10 y 90 bailan. Es un umbral estadístico, no clínico, pero lo decide él |
+| 5 | Horizonte | **2 h** — aceptada el 2026-12-05 («2 horas (Recomendado)») | A 4 h el margen real tras un bolo va de −44 a +69 mg/dL |
+| 6 | Arranque de la banda | **Sembrar una vez desde bolus_ai**, en solo lectura y con su autorización, marcando el origen; después solo datos de Next — aceptada el 2026-12-05 («20 casos y siembra desde bolus_ai»); siembra hecha ese día | Sin siembra la banda tardaría semanas en aparecer. Alternativa: esperar |
 | 7 | Criterio para promover una fórmula a línea dibujada | **Error medio menor que «se queda igual» a 30, 60 y 120 min en los tres contextos, y menos de un 5 % de hipos anunciadas que no ocurren**, medido sobre al menos 60 días | Evita repetir el caso de bolus_ai. Las cifras las fija el propietario |
 | 8 | Paridad con la gráfica de bolus_ai | **No se reproduce** | El inventario exige cubrir el caso de uso (ver adónde va la glucosa), no copiar una curva que falla. Requiere su visto bueno expreso porque es una diferencia funcional con Legacy |
 

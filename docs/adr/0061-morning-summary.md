@@ -23,7 +23,7 @@
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
 `git ls-remote` el 2026-12-05; copia temporal fuera del repositorio, separada,
-con el push deshabilitado). Fuentes en `docs/LEGACY_SOURCE_MAP.md` §23.
+con el push deshabilitado). Fuentes en `docs/LEGACY_SOURCE_MAP.md` §25.
 
 1. **Qué hace `/morning`.** `bot/service.py::morning_command` llama a
    `proactive.morning_summary(mode="full")` o, con `/morning alerts`,

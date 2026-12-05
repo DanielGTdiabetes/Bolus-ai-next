@@ -706,12 +706,28 @@ reproduce `scripts/legacy-vectors/capture_basal_status_vectors.py`.
 | `frontend/src/pages/BasalPage.jsx` | `calculateLateDose`: `diff <= 0.5`, `diff > 12`, `usualDose * ((24 − diff) / 24)`, `Math.round(x * 2) / 2`, iniciales `22:00` y `16`; `applyCalc` | segunda regla de retraso, distinta de la del bot, no portada; «Usar esta dosis» rellena el formulario |
 | `frontend/src/pages/BasalPage.jsx` | `BasalAdviceSection` (`getBasalAdvice(3)`, `includes("alza")`), `BasalTimelineSection` (`getBasalTimeline(14)`, columnas Fecha, Basal, Despertar, Noche), `handleCheckinWake` (descarta la respuesta) | 3 y 14 días; presentación; la web no muestra el aviso matinal |
 
-## 23. Fuentes del resumen matutino de la noche (`/morning`) — lote 2026-12-05
+## 23. Fuentes de la siembra de la banda «Glucosa futura» — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0057](adr/0057-forecast-band-what-usually-happens.md). La lectura fue de la
+base de datos de producción (contenedor `bolus_db` del NAS), con la transacción
+forzada a solo lectura; solo salieron agregados y ninguno está en el
+repositorio.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| tabla `glucose_readings` | `measured_at` (con zona), `glucose_mgdl`, `validation_status` | lecturas de los casos sembrados: las aceptadas, una por tramo de cinco minutos |
+| tabla `treatments` | `created_at` (sin zona, leído como UTC igual que en la medición del 2026-12-03), `insulin`, `carbs` | eventos que fijan el contexto de cada caso: tratamientos con insulina o hidratos mayores que cero |
+| `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.1 y `scripts/shadow/forecast_backtest.sql` | contexto por último evento (15 min, 3 h), `percentile_cont` | contextos y percentiles de la banda; observado, no regla clínica |
+
+## 25. Fuentes del resumen matutino de la noche (`/morning`) — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
 `git ls-remote` el 2026-12-05). Sustentan el
 [ADR 0061](adr/0061-morning-summary.md). No hay vectores: el recuento nunca se
-ejecuta en Legacy.
+ejecuta en Legacy. Los umbrales 70/2 y 250/4 son literales observados de
+Legacy: Next no los usa por defecto; los eventos de hipo e hiper se calculan
+solo con los pares que declare el usuario.
 
 | Fuente | Símbolo o contrato | Afirmación que sustenta |
 | --- | --- | --- |
