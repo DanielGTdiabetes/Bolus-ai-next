@@ -837,7 +837,21 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/components/bolus/PreBolusTimer.jsx`, `ResultView.jsx` | `pre_bolus_min > 0` → «Espera {min} min» | variante web incondicional (no portada) |
 | `frontend/src/pages/SettingsPage.jsx` | 5 min para Fiasp, 15 para el resto al elegir insulina | sugerencias de la web; no portadas |
 
-## 31. Fuentes de Autosens y del ISF dinámico — lote 2026-12-05
+## 31. Fuentes de la báscula Prozis — lote 2026-12-05
+
+SHA de `bolus_ai/main` resuelto antes de leer: `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el ADR 0075.
+
+| Ruta | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `android-companion/src/main/java/org/bolusai/companion/scale/ProzisScaleManager.kt` | `connect`, `markReady`, `handlePayload`, constantes | Búsqueda por nombre `PROZIS`, 15 s, servicio Nordic UART, órdenes `st` y `gwc`, tara al conectar, peso estable (más de 5 pesos en 1 s, 3 g). |
+| `android-companion/src/main/java/org/bolusai/companion/scale/ScalePayloadParser.kt` | `parse` | Dos últimos bytes, entero con signo big-endian, 0 a 2000 g, mínimo 4 bytes. |
+| `android-companion/src/test/java/org/bolusai/companion/scale/ScalePayloadParserTest.kt` | tres casos | Vectores de `ProzisScaleTest`; uno capturado de la báscula real. |
+| `frontend/src/lib/bleScale.js` | `connectScale`, `handleNotifications` | Mismo protocolo en la web; lee el segundo byte como batería (no portado). |
+| `frontend/src/components/scale/ScaleSection.jsx` | `handleUseWeight`, botones | «Conectar», «Tarar», «Usar Peso» (gramos a hidratos de Bolo; apagado sin conexión o con 0). |
+| `frontend/src/pages/ScalePage.jsx`, `ScanPage.jsx` | `ScalePage`, `CameraSection` | Pantalla propia y báscula dentro de Escanear; el peso neto va con la foto (`plate_weight_grams`). |
+| `backend/app/services/vision.py` | `_build_user_prompt` (269-285), `estimate_meal_from_image` (146-147) | Frases del peso en la petición y referencia «báscula» con confianza alta. |
+
+## 32. Fuentes de Autosens y del ISF dinámico — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`; el núcleo del
 bolo en `bcac891d85e6fb3e84398c118061e6aeae3f73f1` (`bolus_engine.py` idéntico).
@@ -862,7 +876,7 @@ vectores los reproducen `capture_activity_curve_vectors.py`,
 | `frontend/src/components/bolus/ResultView.jsx` | línea 57 busca «Autosens (Consejo)», que el backend no escribe | hecho de auditoría |
 | `backend/app/api/forecast.py` | ~583-609: Autosens local propio que divide ICR e ISF | el pronóstico no usa el híbrido (ADR 0074) |
 
-## 32. Fuentes del disparo del asesor y de la integración en el bolo — lote 2026-12-05
+## 33. Fuentes del disparo del asesor y de la integración en el bolo — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0074](adr/0074-autosens-in-the-app.md), «Auditoría de Legacy» 1, 4 y 5.
@@ -876,7 +890,7 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/pages/BolusPage.jsx` | `onApplyAutosens` (1019-1022) | único emisor de `enable_autosens`, alcanzable solo desde la sugerencia muerta de `ResultView.jsx` |
 | `backend/app/services/dynamic_isf_service.py` | `_get_real_basal_doses`: última fila por `effective_from`, días por `date.today()` | basal real del TDD; Next la lee del registro de basal (excepción al ADR 0046) |
 
-## 33. Fuentes de la presentación y la consulta de Autosens — lote 2026-12-05
+## 34. Fuentes de la presentación y la consulta de Autosens — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0074](adr/0074-autosens-in-the-app.md), «Auditoría de Legacy» 2 y 3.

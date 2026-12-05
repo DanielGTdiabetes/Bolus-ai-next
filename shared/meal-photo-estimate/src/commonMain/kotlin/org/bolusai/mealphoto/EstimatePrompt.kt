@@ -19,9 +19,13 @@ package org.bolusai.mealphoto
  *
  * A change of any text or of the schema is a new [VERSION], never a silent change: the version is part of the
  * provenance of every draft.
+ *
+ * v2 (ADR 0075): a weight given by the scale goes with the request, in the words of
+ * `vision.py::_build_user_prompt` (lines 269-285) for `plate_weight_grams` without `existing_items`, and "scale" as a
+ * reference also means that weight.
  */
 object EstimatePrompt {
-    const val VERSION = "meal-photo-prompt-v1"
+    const val VERSION = "meal-photo-prompt-v2"
 
     /** The literal of Legacy's fiducial marker block, kept together so a test can hold it. */
     const val PEN_REFERENCE =
@@ -42,8 +46,8 @@ object EstimatePrompt {
             "for a value you do not know.",
         "Do not ignore hidden fats (oils, sauces, cheese).",
         "Size reference:\n$PEN_REFERENCE",
-        "In \"reference\" say what you used to judge sizes: \"insulin_pen\", \"plate\", \"scale\" (only a weight " +
-            "shown in the photo) or \"none\"; how confident you are of it; and whether the whole pen is visible " +
+        "In \"reference\" say what you used to judge sizes: \"insulin_pen\", \"plate\", \"scale\" (a weight shown " +
+            "in the photo or given in the request) or \"none\"; how confident you are of it; and whether the whole pen is visible " +
             "(null when there is no pen).",
         "Be conservative. Answer only with the JSON object of the schema, with no text before or after it.",
     ).joinToString("\n\n")
@@ -52,6 +56,18 @@ object EstimatePrompt {
         "Estimate this meal. First look for an explicit weight, a fully visible 16.5 cm red insulin pen, or a " +
             "clearly known plate. If none is reliable, use visual estimation and lower confidence. The user may not " +
             "have a scale, so weight is never required."
+
+    /** Legacy's sentences for a weighed portion; `%d` is the weight in whole grams, twice. */
+    private const val WEIGHED: String =
+        " I am adding a SPECIFIC ingredient or items to a plate. The NET weight of the NEW item(s) I am adding is " +
+            "exactly %d grams.  Ignore other items on the plate that might be visible in the background. Focus on " +
+            "identifying the food item(s) corresponding to this %dg portion. If there are multiple distinct items " +
+            "(e.g. mixed tapas, sushi, fruit chunks, or different pastries/cocas), list them separately and " +
+            "distribute the total weight proportionally among them based on their visual size."
+
+    /** The user text of a request: [USER], and the weight of the food when a scale gave one. */
+    fun user(weightGrams: Int?): String =
+        if (weightGrams == null) USER else USER + WEIGHED.replace("%d", weightGrams.toString())
 
     /** Field names of the contract, shared by the schema and the response reader. */
     internal object Field {

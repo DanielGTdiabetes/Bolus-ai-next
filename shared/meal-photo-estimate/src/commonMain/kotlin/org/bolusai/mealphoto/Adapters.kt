@@ -77,7 +77,7 @@ class AnthropicEstimator(
                             "data" to jsonString(base64(photo)),
                         ),
                     ),
-                    jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.USER)),
+                    jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.user(photo.weightGrams))),
                 ),
             )),
             "output_config" to jsonObject(
@@ -104,6 +104,7 @@ class AnthropicEstimator(
         val text = texts.joinToString("") { it.string("text") ?: "" }
         return EstimateResponse.read(text,
             EstimateProvenance(EstimateProvider.ANTHROPIC, model, envelope.string("model"), EstimatePrompt.VERSION))
+            .weighed(photo)
     }
 
     private fun errorType(body: String): String? =
@@ -152,7 +153,7 @@ class ChatCompletionsEstimator(
                 jsonObject(
                     "role" to jsonString("user"),
                     "content" to jsonArray(
-                        jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.USER)),
+                        jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.user(photo.weightGrams))),
                         jsonObject(
                             "type" to jsonString("image_url"),
                             "image_url" to jsonObject(
@@ -198,6 +199,7 @@ class ChatCompletionsEstimator(
         }
         val text = message.string("content") ?: return rejected(EstimateFailure.MALFORMED_ENVELOPE, 200, "content")
         return EstimateResponse.read(text, EstimateProvenance(provider, model, envelope.string("model"), EstimatePrompt.VERSION))
+            .weighed(photo)
     }
 
     companion object {
