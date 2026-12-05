@@ -609,9 +609,9 @@ class MainActivity : ComponentActivity() {
             testCalculation.mealPicked()
             focusCalculationUntil = android.os.SystemClock.uptimeMillis() + FOCUS_CALCULATION_MS
             open(Destination.BOLUS)
-        }, {
+        }, coverage = { MealCoverageText.lines(MealCoverage.of(it, doseHistory.state)) }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
-        }, coverage = { MealCoverageText.lines(MealCoverage.of(it, doseHistory.state)) }).render(kind)
+        }.render(kind)
     }
 
     /** ADR 0044: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */

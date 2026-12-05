@@ -26,9 +26,9 @@ internal class MealDraftScreen(
     private val content: LinearLayout,
     private val model: MealDraftModel,
     private val openBolus: () -> Unit = {},
-    private val openDrafts: () -> Unit,
     /** ADR 0064: «Total / Ya cubiertos / Nuevos» of an imported meal, from the doses noted for it. */
     private val coverage: (MealRecord) -> List<String> = { emptyList() },
+    private val openDrafts: () -> Unit,
 ) {
     private val ui = ProfileViews(context)
     private fun dp(value: Int) = ui.dp(value)
