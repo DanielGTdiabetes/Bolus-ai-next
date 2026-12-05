@@ -129,7 +129,11 @@ class TestCalculationDeviceTest {
         }
     }
 
-    @Test fun aChangedSyntheticDexcomReadingDiscardsTheDisplayedDose() {
+    /**
+     * Owner decision 2026-12-05: a dose whose reading changed is not left on screen nor merely discarded; Bolo
+     * calculates again with the current reading and says so.
+     */
+    @Test fun aChangedSyntheticDexcomReadingRecalculatesTheDisplayedDose() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             openAndFill(scenario)
             enter(scenario, "iob", "0")
@@ -143,8 +147,13 @@ class TestCalculationDeviceTest {
             }
             reading = reading.copy(valueMgDl = 191, measuredAtEpochMs = at - 60_000, ageMs = 60_000, receivedAtEpochMs = at - 57_000)
             scenario.onActivity { ViewModelProvider(it)[DexcomReadingModel::class.java].load() }
-            await(scenario, "old result discarded") { view(it, "test_calc:invalidated") != null }
-            scenario.onActivity { assertNull(view(it, "test_calc:total")) }
+            await(scenario, "recalculated") { view(it, "test_calc:recalculated") != null }
+            scenario.onActivity {
+                assertNull(view(it, "test_calc:invalidated"))
+                val model = ViewModelProvider(it)[org.bolusai.next.ui.TestCalculationModel::class.java]
+                assertEquals("191", (model.request?.glucose as? org.bolusai.engine.candidate.Input.Provided)?.value?.value?.text)
+                assertNotNull(view(it, "test_calc:total"))
+            }
         }
     }
 }

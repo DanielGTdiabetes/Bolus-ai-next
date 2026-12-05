@@ -453,8 +453,8 @@ class MainActivity : ComponentActivity() {
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance,
-            ::renderStatistics, renderMorning = ::renderMorning)
+            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
+            ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) })
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -876,14 +876,15 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0053: the glucose alerts in Compañero: their state, the active episodes with the buttons of the notice and
-     * the form of the preferences with one «Guardar». Nothing is sent; the evaluation runs in the background.
+     * ADR 0053: the glucose alerts. Compañero shows their state and the active episodes with the buttons of the notice;
+     * Ajustes → Avisos ([form]) the preferences with one «Guardar» (owner decision 2026-12-05). Nothing is sent; the
+     * evaluation runs in the background.
      */
-    private fun renderAlerts() {
+    private fun renderAlerts(form: Boolean) {
         if (alerts.read == null) alerts.load()
         fun repaint() { rememberScroll(); render() }
         val manager = getSystemService(android.app.NotificationManager::class.java)
-        org.bolusai.next.ui.GlucoseAlertScreen(this, findViewById(R.id.screen_content), alerts, clock(),
+        val screen = org.bolusai.next.ui.GlucoseAlertScreen(this, findViewById(R.id.screen_content), alerts, clock(),
             java.time.ZoneId.systemDefault(), manager.areNotificationsEnabled(),
             allowNotices = {
                 if (Build.VERSION.SDK_INT >= 33 && !alertNoticesAsked &&
@@ -901,6 +902,7 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             open = ::open,
+            openSettings = { settingsSection = SettingsSection.ALERTS; open(Destination.SETTINGS) },
             save = save@{
                 val form = alerts.form ?: return@save
                 when (val change = org.bolusai.next.ui.GlucoseAlertEditing.read(form)) {
@@ -917,7 +919,8 @@ class MainActivity : ComponentActivity() {
                             org.bolusai.next.alerts.GlucoseAlerts.schedule(applicationContext, change.preferences.enabled)
                             org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
                                 runOnUiThread {
-                                    if (!isFinishing && navigation.current == Destination.COMPANION) {
+                                    if (!isFinishing && (navigation.current == Destination.COMPANION ||
+                                            navigation.current == Destination.SETTINGS)) {
                                         alerts.applied(alerts.service.read()); repaint()
                                     }
                                 }
@@ -928,7 +931,8 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             refresh = ::repaint,
-        ).render()
+        )
+        if (form) screen.renderForm() else screen.render()
     }
 
     /**
@@ -1255,8 +1259,10 @@ class MainActivity : ComponentActivity() {
                 org.bolusai.meals.MealSelection.Missing -> false
                 else -> true
             })
-        testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
-            dexcomReading.state, testCalculation.form, doseHistory.state))
+        // Owner decision 2026-12-05: a result whose reading, meal, doses or settings changed is not left discarded for
+        // the user to ask again; Bolo calculates again with what is current, and the result says so.
+        if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
+                dexcomReading.state, testCalculation.form, doseHistory.state))) calculateBolus(recalculated = true)
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT, TestCalculation.profile(profile.gate),
@@ -1265,24 +1271,32 @@ class MainActivity : ComponentActivity() {
             delivery = delivery(),
             now = clock,
             calculate = {
-                val now = clock()
-                // ADR 0028: read the ledger at calculation time, so the IOB uses what is stored now.
-                doseHistory.load()
-                val doses = doseHistory.state
-                val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
-                    testCalculation.form, doses)
-                val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
-                    TestCalculation.iobRequest(now, profile.gate, doses)
-                } else null
-                testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
-                    profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
-                    iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest)
+                calculateBolus(recalculated = false)
                 rememberScroll()
                 render()
             },
             changed = { rememberScroll(); render() },
         ).render()
         renderDoseRegister()
+    }
+
+    /**
+     * Runs the single engine with the inputs of this instant and keeps the result in memory (ADR 0024). Nothing is
+     * recorded or sent. [recalculated] marks a result Bolo computed again by itself after an input changed.
+     */
+    private fun calculateBolus(recalculated: Boolean) {
+        val now = clock()
+        // ADR 0028: read the ledger at calculation time, so the IOB uses what is stored now.
+        doseHistory.load()
+        val doses = doseHistory.state
+        val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
+            testCalculation.form, doses)
+        val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
+            TestCalculation.iobRequest(now, profile.gate, doses)
+        } else null
+        testCalculation.store(TestCalculation.calculate(request), now, TestCalculation.dependencies(
+            profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses),
+            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated)
     }
 
     /**
