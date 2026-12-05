@@ -245,7 +245,8 @@ internal class ScreenRenderer(
             Destination.MEALS -> renderMeals?.invoke(MealKind.DRAFT)
                 ?: info(R.string.meals, R.string.meals_detail)
             Destination.DIAGNOSTICS -> {
-                glucose(state, technical = true)
+                // Owner decision 2026-12-04: no «Glucosa actual» card here. It only carried the standing policy line,
+                // in error ink, above a reading that is current; the state of the reading is the card below.
                 dexcomReadingState(dexcomReading)
                 info(R.string.diagnostics, R.string.sync_detail)
                 details(blocking)
@@ -275,29 +276,28 @@ internal class ScreenRenderer(
     }
 
     /**
-     * Owner decision 2026-11-28: the pending validation policy is not a notice of the screens. Its line stays in
-     * Diagnóstico ([technical]); every other glucose state is a real cause and is always shown.
+     * Owner decisions 2026-11-28 and 2026-12-04: the pending validation policy is not a notice of any screen. Every
+     * other glucose state is a real cause and is always shown. The policy code stays in «Detalles del bloqueo».
      */
-    private fun showsStatus(key: GlucoseStatusMessageKey, technical: Boolean) =
-        technical || key != GlucoseStatusMessageKey.POLICY_NOT_APPROVED
+    private fun showsStatus(key: GlucoseStatusMessageKey) = key != GlucoseStatusMessageKey.POLICY_NOT_APPROVED
 
     /**
      * "Glucosa actual". With [current] (Inicio and Bolo) it shows the Dexcom reading while it is current, or why there
-     * is none. Without it (Ajustes, Diagnóstico) it shows the overview status, which never carries a value.
+     * is none. Without it (Ajustes) it shows the overview status, which never carries a value.
      */
-    private fun glucose(state: UnavailableOverview, technical: Boolean = false, current: CurrentGlucoseView? = null) {
-        card().also { currentGlucose(it, state, current, technical, 17f, 22f, R.color.primary_text, R.color.error_text,
+    private fun glucose(state: UnavailableOverview, current: CurrentGlucoseView? = null) {
+        card().also { currentGlucose(it, state, current, 17f, 22f, R.color.primary_text, R.color.error_text,
             R.color.secondary_text) }
     }
 
-    private fun currentGlucose(box: LinearLayout, state: UnavailableOverview, current: CurrentGlucoseView?, technical: Boolean,
+    private fun currentGlucose(box: LinearLayout, state: UnavailableOverview, current: CurrentGlucoseView?,
                                titleSize: Float, valueSize: Float, ink: Int, statusInk: Int, detailInk: Int) {
         text(box, R.string.glucose_current, titleSize, true, ink)
         fun resolve(line: UiText) = context.getString(line.id, *line.args.toTypedArray())
         when {
             current == null -> {
                 val key = GlucoseStatusPresenter.present(state.glucose).messageKey
-                if (showsStatus(key, technical)) text(box, glucoseTitle(key), ink = statusInk).tag = "glucose_status"
+                if (showsStatus(key)) text(box, glucoseTitle(key), ink = statusInk).tag = "glucose_status"
             }
             current.value != null -> {
                 text(box, resolve(current.value), valueSize, true, ink).tag = "glucose_value"
@@ -394,7 +394,7 @@ internal class ScreenRenderer(
         card().also {
             it.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(color(R.color.hero_start), color(R.color.hero_end))).apply { cornerRadius = dp(22).toFloat() }
-            currentGlucose(it, state, reading?.current, false, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
+            currentGlucose(it, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
             link(Destination.FORECAST, parent = it)
         }
         glucoseChart(chart)
