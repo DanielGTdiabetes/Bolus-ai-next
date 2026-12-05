@@ -60,8 +60,9 @@ dibujar solo hechos calculados con reglas ya trazadas.
 ## Alternativas descartadas
 
 - **Reproducir la curva de `bolus_ai`.** Descartada por la medición (§7 de la
-  revisión). La paridad visual (decisión 8 del plan) queda pendiente del
-  propietario solo como diferencia funcional registrada.
+  revisión). La paridad visual (decisión 8 del plan) quedó pendiente del
+  propietario como diferencia funcional registrada; la aceptó el 2026-12-05
+  ([ADR 0068](0068-forecast-what-if-lane.md)).
 - **Una función nueva que evalúe la curva directamente.** Duplicaría el bucle
   del IOB; llamar al calculador canónico garantiza la igualdad bit a bit.
 - **Añadir la segunda dosis prevista del bolo dual al carril.** No es insulina
