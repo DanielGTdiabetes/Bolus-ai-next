@@ -229,18 +229,25 @@ class ForecastBandBlockTest {
         assertTrue(drawn is BandOutcome.Blocked)
     }
 
-    private fun formulaInputs(curve: org.bolusai.engine.iob.InsulinCurve, doses: LedgerRead?, meals: MealLogRead?): org.bolusai.engine.forecast.FormulaInputs {
-        fun whole(value: String) = listOf(org.bolusai.engine.candidate.SegmentValue(0, 1440,
-            Input.Provided(org.bolusai.engine.candidate.Quantity(value))))
-        val absent = Input.Unavailable("profile.limit.not_configured")
-        return org.bolusai.engine.forecast.FormulaInputs(
-            Input.Provided(org.bolusai.engine.iob.InsulinAction(1, "a".repeat(64), true, curve,
-                org.bolusai.engine.candidate.Quantity("4"), Input.Unavailable("profile.insulin_peak.not_configured"))),
-            org.bolusai.next.application.TestCalculation.doseHistory(at, doses),
-            org.bolusai.next.application.MealActivity.carbHistory(at, meals),
-            Input.Provided(org.bolusai.engine.candidate.ProfileSnapshot(1, "a".repeat(64), true,
-                Input.Provided(org.bolusai.engine.candidate.GlucoseUnitCode.MG_DL), Input.Provided("Europe/Madrid"), whole("10"),
-                whole("48"), whole("100"), absent, absent, absent))) { Input.Provided(720) }
+    /** Confirmed synthetic settings: linear curve, DIA 4 h, no peak, sensitivity 48 mg/dL per U, ratio 10 g per U. */
+    private fun settings(): org.bolusai.profile.ProfileGateState {
+        fun entered(text: String) = org.bolusai.profile.ProfileValue.Entered(org.bolusai.profile.CanonicalDecimal(text))
+        val content = org.bolusai.profile.ProfileContent(2, org.bolusai.profile.Setting.Declared(org.bolusai.profile.GlucoseUnit.MG_DL),
+            org.bolusai.profile.Setting.Declared(org.bolusai.profile.ProfileTimeZone("Europe/Madrid")),
+            listOf(org.bolusai.profile.ParameterSchedule.allDay(org.bolusai.profile.ProfileParameter.CARB_RATIO, entered("10")),
+                org.bolusai.profile.ParameterSchedule.allDay(org.bolusai.profile.ProfileParameter.INSULIN_SENSITIVITY, entered("48")),
+                org.bolusai.profile.ParameterSchedule.allDay(org.bolusai.profile.ProfileParameter.GLUCOSE_TARGET, entered("110"))),
+            mapOf(org.bolusai.profile.ProfileLimit.ROUND_STEP to entered("0.1"), org.bolusai.profile.ProfileLimit.MAX_BOLUS to entered("15"),
+                org.bolusai.profile.ProfileLimit.MAX_CORRECTION to entered("5")))
+            .withLimit(org.bolusai.profile.ProfileLimit.INSULIN_DIA, entered("4"))
+            .withInsulinCurve(org.bolusai.profile.Setting.Declared(org.bolusai.profile.InsulinCurveCode.LINEAR))
+        val version = org.bolusai.profile.ProfileVersion(1, content, org.bolusai.profile.ProfileCodec.sha256(content),
+            org.bolusai.profile.ProfileOrigin.MANUAL, null, 1L, "test/synthetic")
+        val events = listOf(org.bolusai.profile.ConfirmationEvent(1, org.bolusai.profile.OperationId("00000000-0000-4000-8000-000000000001"),
+            org.bolusai.profile.ConfirmationEventKind.CONFIRM, org.bolusai.profile.ConfirmationContract.CURRENT, 1, version.contentSha256,
+            null, 0, 2L, "test/synthetic"))
+        return org.bolusai.profile.ProfileGateState.of((org.bolusai.profile.ProfileRecord.validate(listOf(version), events)
+            as org.bolusai.profile.ProfileRecordRead.Loaded).record, org.bolusai.profile.TimeZoneRules { true })
     }
 
     @Test fun theBenchListsEveryFormulaCandidateMeasuredAndNeverDrawn() {
@@ -251,7 +258,7 @@ class ForecastBandBlockTest {
         val read = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.None))
         val records = OutcomeInputs.records(read, at, doses, meals)
         val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
-        val set = OutcomeInputs.benches(records, statistics, formulaInputs(org.bolusai.engine.iob.InsulinCurve.LINEAR, doses, meals))
+        val set = OutcomeInputs.benches(records, statistics, OutcomeInputs.formula(settings(), at, doses, meals))
         val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, doses, meals, zone, set.formulas)
         val first = lines.indexOfFirst { it.startsWith("Fórmulas candidatas") }
         assertEquals("Fórmulas candidatas: se miden y no se dibujan. Usan la sensibilidad, el ratio y la acción de la insulina de los " +
