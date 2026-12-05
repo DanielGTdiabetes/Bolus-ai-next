@@ -76,7 +76,7 @@ class BackupRegistryCoverageTest {
 
     @Test fun aNewStoreThatIsNotRegisteredFails() {
         val synthetic = listOf(
-            "org/bolusai/next/diagnostics/DiagnosticLog.kt" to "const val DATABASE_NAME = \"diagnostic-log.db\"",
+            "org/bolusai/next/diagnostics/DiagnosticLog.kt" to "const val DATABASE_NAME = \"not-registered-example.db\"",
             "org/bolusai/next/photo/PhotoSettings.kt" to "context.getSharedPreferences(\"plate-photo\", Context.MODE_PRIVATE)",
             "org/bolusai/next/photo/PhotoKeys.kt" to "context.getSharedPreferences(FILE, Context.MODE_PRIVATE)",
             "org/bolusai/next/photo/PhotoCipher.kt" to "KeyStore.getInstance(\"AndroidKeyStore\")",
@@ -84,7 +84,7 @@ class BackupRegistryCoverageTest {
             "org/bolusai/next/x/Helper.kt" to "object : SQLiteOpenHelper(context, name, null, 1) {}",
         )
         assertEquals(listOf(
-            "org/bolusai/next/diagnostics/DiagnosticLog.kt: database diagnostic-log.db",
+            "org/bolusai/next/diagnostics/DiagnosticLog.kt: database not-registered-example.db",
             "org/bolusai/next/photo/PhotoSettings.kt: preferences plate-photo",
             "org/bolusai/next/photo/PhotoKeys.kt: preferences named by FILE",
             "org/bolusai/next/photo/PhotoCipher.kt: other storage",

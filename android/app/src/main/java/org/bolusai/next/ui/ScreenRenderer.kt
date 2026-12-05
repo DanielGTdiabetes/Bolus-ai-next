@@ -56,6 +56,8 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
+    /** ADR 0065: the local status of «Estado» with its export, composed elsewhere. */
+    private val renderStatus: (() -> Unit)? = null,
 
     /** ADR 0060: «Estadísticas», composed elsewhere. */
     private val renderStatistics: (() -> Unit)? = null,
@@ -265,9 +267,12 @@ internal class ScreenRenderer(
             Destination.STATISTICS -> renderStatistics?.invoke() ?: info(R.string.statistics, R.string.screen_pending)
             // ADR 0061: the last ended night from the local Dexcom readings, and the time of its notice.
             Destination.MORNING -> renderMorning?.invoke() ?: info(R.string.morning_summary, R.string.morning_summary_detail)
+            // ADR 0065: one line per element of this phone with its real state, then the technical detail.
             Destination.STATUS -> {
-                info(R.string.local_operation, R.string.local_detail)
-                info(R.string.authority_title, R.string.authority_detail)
+                if (renderStatus != null) renderStatus.invoke() else {
+                    info(R.string.local_operation, R.string.local_detail)
+                    info(R.string.authority_title, R.string.authority_detail)
+                }
                 link(Destination.DIAGNOSTICS)
             }
             Destination.SETTINGS -> settings(state, settings)
@@ -310,10 +315,12 @@ internal class ScreenRenderer(
             !(destination == Destination.STATISTICS && renderStatistics != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null) &&
             !(destination == Destination.MORNING && renderMorning != null) &&
+            !(destination == Destination.SCAN && renderPhoto != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.VISION && renderPhotoSettings != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.DATA && renderData != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
@@ -596,6 +603,7 @@ internal class ScreenRenderer(
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&
             (selected != SettingsSection.ALERTS || renderAlertSettings == null) &&
+            (selected != SettingsSection.VISION || renderPhotoSettings == null) &&
             (selected != SettingsSection.DATA || renderData == null)) {
             text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
         }

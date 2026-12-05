@@ -135,6 +135,8 @@ internal object BackupRegistry {
         org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE to "Plate photo settings (ADR 0062): the API keys are " +
             "encrypted under a key of this phone's Android Keystore that never leaves it, so they could not be read " +
             "elsewhere and are never exported; the user types provider, model and key again.",
+        org.bolusai.next.status.SqliteDiagnosticLog.DATABASE_NAME to "Technical log of «Estado» (ADR 0065): when the " +
+            "background jobs of this phone ran and how they ended. It describes this installation, not the user's data.",
         LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",
     )
 }

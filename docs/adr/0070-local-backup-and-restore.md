@@ -107,9 +107,11 @@ estén ni registrados ni excluidos; una prueba con fuentes sintéticas demuestra
 que lo detecta. La exportación falla si unas preferencias contienen una clave no
 declarada.
 
-Entradas previstas: `diagnostic-log.db` (registro técnico) quedará excluido, y
-los ajustes de la foto del plato, con claves cifradas por Keystore, también
-(credencial); se añadirán a `excluded` cuando lleguen a `main`.
+También quedan fuera, con su motivo en `excluded`: `diagnostic-log.db`, el
+registro técnico de «Estado» (ADR 0065), que describe esta instalación y no
+datos del usuario; y los ajustes de la foto del plato (`meal-photo`, ADR 0062),
+cuyas claves de API están cifradas con una clave del Keystore de este teléfono
+y no se pueden leer en otro: proveedor, modelo y clave se escriben de nuevo.
 
 ### 4. Exportación
 
