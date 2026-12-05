@@ -12,6 +12,12 @@ se dibujan; la decisión 7 la fijó el propietario el 2026-12-05) y de la **fase
 necesita fórmula ([ADR 0068](adr/0068-forecast-what-if-lane.md)); su línea de
 glucosa sigue como propuesta. El 2026-12-05 el propietario aceptó también la
 **decisión 8**: Next no reproduce la simulación de glucosa de `bolus_ai`.
+Ese mismo día preguntó si hay un cálculo fiable para la curva, porque la banda
+«no es muy útil», y autorizó medir dos candidatos más contra el historial de
+`bolus_ai` con la decisión 7 revisada (§5, **decisión 9**):
+[medición](audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md). Un modelo
+ajustado con sus lecturas supera a «se queda igual» en todos los plazos y
+contextos; dibujarlo queda pendiente de su ADR.
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
 (Legacy `e48c4ab896751091f323379b17c6211aff793487`).
@@ -181,6 +187,30 @@ candidata mejora a «se queda igual» en el conjunto y ninguna hipo anunciada
 ocurrió, así que no se dibuja ninguna. El banco se vuelve a leer cuando haya 60
 días de registros (hacia febrero de 2027).
 
+**Decisión 9, del propietario, 2026-12-05 (revisa la 7):** se acepta el
+historial de `bolus_ai` como base de medida, sin esperar a 60 días de Next, y
+una línea se dibuja solo hasta el plazo en el que gane a «se queda igual».
+Preguntado «¿Lanzo esa medición contra el NAS con esos dos cambios en el
+criterio?», respondió: «Sí, lánzala». Sigue siendo un criterio de presentación
+y no aprueba ninguna regla clínica.
+
+[Medición del 2026-12-05](audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md),
+ajustando con los tres primeros meses y midiendo con el último:
+
+- **Fórmula corregida con lo observado** (la idea de la corrección
+  retrospectiva de Loop): descartada. A 2 h falla 37 mg/dL frente a 21 de «se
+  queda igual» y anuncia un 17 % de hipos que no ocurren.
+- **Modelo ajustado con sus lecturas** (nivel de ahora y cambio de los últimos
+  15 y 30 min): gana en los tres plazos y los tres contextos. Error medio de
+  8,2 frente a 8,7 mg/dL a 30 min, 12,6 frente a 13,9 a 1 h y 17,2 frente a
+  20,7 a 2 h; el margen de 8 de cada 10 veces a 2 h pasa de 66 a 50 mg/dL de
+  ancho. Añadir el registro de dosis y comidas apenas mejora.
+- No predice hipoglucemias ni sirve para simular un bolo: la decisión 8 no
+  cambia.
+
+Con la decisión 9 ese modelo cumple el criterio. Dibujarlo exige su ADR: de
+dónde salen los coeficientes en el teléfono y cómo se reajustan.
+
 ## 5. Decisiones del propietario
 
 | N.º | Decisión | Recomendación | Motivo |
@@ -193,6 +223,7 @@ días de registros (hacia febrero de 2027).
 | 6 | Arranque de la banda | **Sembrar una vez desde bolus_ai**, en solo lectura y con su autorización, marcando el origen; después solo datos de Next — aceptada el 2026-12-05 («20 casos y siembra desde bolus_ai»); siembra hecha ese día | Sin siembra la banda tardaría semanas en aparecer. Alternativa: esperar |
 | 7 | Criterio para promover una fórmula a línea dibujada | **Error medio menor que «se queda igual» a 30, 60 y 120 min en los tres contextos, y menos de un 5 % de hipos anunciadas que no ocurren**, medido sobre al menos 60 días — fijada por el propietario el 2026-12-05: «Sí, probaremos de momento así y en un futuro veremos si encontramos una mejor forma» | Evita repetir el caso de bolus_ai. Revisable por el propietario |
 | 8 | Paridad con la gráfica de bolus_ai | **No se reproduce** — aceptada por el propietario el 2026-12-05: «Si la diferencia soporta más que una curva errónea y no fiable, adelante» | El inventario exige cubrir el caso de uso (ver adónde va la glucosa), no copiar una curva que falla. Era una diferencia funcional con Legacy y requería su visto bueno expreso |
+| 9 | Base de medida y alcance de la línea (revisa la 7) | **Historial de bolus_ai como base de medida y línea solo hasta el plazo en el que gane** — aceptada el 2026-12-05 («Sí, lánzala») | Con 60 días de Next la respuesta llegaba en febrero de 2027; los cuatro meses de bolus_ai la dan ya, con un mes de medida que el ajuste no ve |
 
 ## 6. Qué no se hace
 

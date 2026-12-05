@@ -319,6 +319,19 @@ IOB y el COB candidatos hacia delante hasta cero; Inicio y Predicción muestran
 «Lo que queda por actuar» y marcas de dosis y comidas. Siguen pendientes las
 decisiones 3 a 8 (banda, casos mínimos, siembra desde bolus_ai, criterio de
 fórmula, paridad) para las fases 2 a 5.
+MEDICIÓN DE DOS CANDIDATOS MÁS (2026-12-05, autorizada: «Sí, lánzala»):
+docs/audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md. Las fases 2 a 5
+y las decisiones 3 a 8 están en docs/FORECAST_CHART_PLAN.md. El propietario
+dijo que la banda «no es muy útil» y aceptó revisar la decisión 7 (decisión 9:
+el historial de bolus_ai vale como base de medida y la línea se dibuja solo
+hasta el plazo en el que gane). Cuatro meses de bolus_ai, ajuste con tres y
+medida con el último, solo agregados (`scripts/shadow/forecast_personal_model.sql`
+y `forecast_personal_fit.py`). La fórmula corregida con lo observado (idea de
+Loop) se descarta: 37 frente a 21 mg/dL a 2 h. Un modelo ajustado con sus
+lecturas (nivel de ahora y cambio de 15 y 30 min) gana a «se queda igual» en
+los tres plazos y contextos (2 h: 17,2 frente a 20,7). No predice hipos ni
+simula un bolo. NO está en el motor ni se dibuja: hace falta su ADR (origen y
+reajuste de los coeficientes en el teléfono).
 Lectura del NAS por Portainer: exec en `bolus_db` SIN terminal (`Tty:false`),
 `psql -X -A -t -P pager=off ... </dev/null` y `PGOPTIONS` de solo lectura; con
 terminal se queda colgado en el paginador (pasó dos veces).

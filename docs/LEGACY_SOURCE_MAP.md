@@ -924,3 +924,19 @@ reproduce `scripts/legacy-vectors/capture_isf_suggestion_vectors.py`.
 | `backend/app/bot/service.py` | `send_autosens_alert`: texto, «✅ Aceptar (valor)» y «❌ Descartar» | aviso local con las dos acciones |
 | `backend/app/bot/service.py` | `autosens_confirm\|…` escribe `cf[slot]` y marca aceptada; `autosens_cancel\|…` marca rechazada sin `resolved_at` | aceptar escribe el ISF del tramo en los ajustes locales; descartar no escribe |
 | `backend/app/bot/proactive.py` | `check_isf_suggestions` (línea 1314) no tiene ningún llamador | Next no añade tarea diaria |
+
+## 36. Fuentes de la medición de candidatos de «Glucosa futura» — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan la
+[medición del 2026-12-05](audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md).
+La lectura fue de la base de datos de producción (contenedor `bolus_db` del
+NAS), con la transacción forzada a solo lectura; solo salieron agregados y
+ninguno de los momentos ni de los coeficientes está en el repositorio.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| tabla `glucose_readings` | `measured_at` (con zona), `glucose_mgdl`, `validation_status` | puntos de la medición: lecturas aceptadas, una por tramo de cinco minutos |
+| tabla `treatments` | `created_at` (sin zona, leído como UTC), `insulin`, `carbs`; `event_type` solo para comprobar que no hay dosis de basal en la tabla | eventos conocidos en cada punto y contexto del punto |
+| tabla `ml_training_data_v2` | `feature_time` (sin zona, UTC), `active_params` (`isf`, `icr`, `dia_hours`) | sensibilidad y ratio de cada momento para la fórmula corregida (desde el 2026-11-14); duración de la insulina de los últimos ajustes, usada dentro de la base sin sacarla |
+| `backend/app/services/math/curves.py` | tabla de actividad «Fiasp» (0–300 min) | reparto en el tiempo de la insulina, estirado a la duración de los ajustes como en `scripts/shadow/forecast_backtest.sql`; observado, no aprobado |
+| `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.1 y §7.3 | contextos por último evento, hidratos lineales a 4 h, corte de 70 mg/dL | mismos contextos, misma absorción y mismo corte de medida que la medición anterior |

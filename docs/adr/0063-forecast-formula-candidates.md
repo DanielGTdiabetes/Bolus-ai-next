@@ -110,6 +110,21 @@ propietario lo fijó el 2026-12-05 al ver la primera lectura del banco:
 - El banco se vuelve a leer cuando los registros de Next cubran 60 días (hacia
   febrero de 2027). Dibujar una fórmula que pase exigiría su propio ADR.
 
+### Revisión del criterio (2026-12-05)
+
+El mismo día el propietario preguntó si hay un cálculo fiable para la curva y
+aceptó revisar el criterio (decisión 9 del plan): el historial de `bolus_ai`
+vale como base de medida, sin esperar a 60 días de Next, y una línea se dibuja
+solo hasta el plazo en el que gane. Preguntado «¿Lanzo esa medición contra el
+NAS con esos dos cambios en el criterio?», respondió: «Sí, lánzala».
+
+La [medición](../audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md)
+descarta la fórmula corregida con lo observado y encuentra que un modelo
+ajustado con sus lecturas (nivel de ahora y cambio reciente) gana a «se queda
+igual» en los tres plazos y los tres contextos. Ese modelo no es ninguno de
+los candidatos de este ADR y no está en el motor: dibujarlo exige su propio
+ADR. Las reglas `forecast-formula-candidates-v1` no cambian.
+
 ## Alternativa iOS
 
 Todo el cálculo está en el motor compartido. iOS solo necesita resolver el
