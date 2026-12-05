@@ -68,6 +68,7 @@ class ForecastBandDeviceTest {
             SqliteMealLog(context, null).also { it.append(MealEvent.TrackingStarted("t1", at - 30 * day, writer)) }
         }
         MainActivity.dexcomPresentationReader = { reading }
+        MainActivity.dexcomLogReader = { emptyDexcomLog }
         MainActivity.clock = { at }
     }
 
@@ -77,6 +78,7 @@ class ForecastBandDeviceTest {
         MainActivity.doseLedgerFactory = null
         MainActivity.mealLogFactory = null
         MainActivity.dexcomPresentationReader = null
+        MainActivity.dexcomLogReader = null
         MainActivity.outcomeHistoryReader = null
         MainActivity.clock = { System.currentTimeMillis() }
     }
