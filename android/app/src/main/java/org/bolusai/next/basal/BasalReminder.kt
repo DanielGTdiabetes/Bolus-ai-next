@@ -20,7 +20,10 @@ import org.bolusai.basal.BasalReminderStep
 import org.bolusai.basal.BasalReminderTime
 import org.bolusai.next.MainActivity
 import org.bolusai.next.R
+import org.bolusai.next.status.TechnicalLog
 import org.bolusai.next.ui.ReminderText
+import org.bolusai.status.DiagnosticOutcome
+import org.bolusai.status.DiagnosticSources
 import java.io.Closeable
 import java.time.Instant
 import java.time.LocalDate
@@ -308,14 +311,20 @@ class BasalReminderReceiver : BroadcastReceiver() {
                                 val latest = (basal as? BasalLogRead.Available)?.state?.latest
                                 BasalReminder.notify(context, ReminderText.notice(latest?.unitsText))
                                 store.setStatus(day, BasalReminderStatus.Asked(now))
-                            }
+                                note(context, DiagnosticOutcome.OK, "basal_reminder.notified", now)
+                            } else note(context, DiagnosticOutcome.SKIPPED, "basal_reminder.not_due", now)
                         }
                     }
                     BasalReminder.sync(context, now, store, basal)
                 }
             }
         } catch (_: RuntimeException) {
-            // A store that cannot be opened says nothing; opening Next shows why in Basal.
+            // A store that cannot be opened says nothing; opening Next shows why in Basal. ADR 0065: Estado shows it ran.
+            note(context, DiagnosticOutcome.FAILED, "basal_reminder.run_failed", now)
         }
+    }
+
+    private fun note(context: Context, outcome: DiagnosticOutcome, code: String, now: Long) {
+        TechnicalLog.record(context, DiagnosticSources.BASAL_REMINDER, outcome, code, now)
     }
 }

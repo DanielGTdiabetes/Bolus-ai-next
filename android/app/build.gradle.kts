@@ -61,6 +61,8 @@ dependencies {
     implementation(project(":shared:mfp-import"))
     // ADR 0062: plate photo estimate; port, prompt, adapters and settings. No engine or calculation reads it.
     implementation(project(":shared:meal-photo-estimate"))
+    // ADR 0065: the local status of «Estado», the technical log and the sanitized diagnostic export.
+    implementation(project(":shared:local-status"))
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.7.0")

@@ -10,7 +10,8 @@ las fases 4 y 5: la **fase 4** está hecha en el
 [ADR 0063](adr/0063-forecast-formula-candidates.md) (las fórmulas se miden y no
 se dibujan; la decisión 7 sigue pendiente) y de la **fase 5**, la parte que no
 necesita fórmula ([ADR 0068](adr/0068-forecast-what-if-lane.md)); su línea de
-glucosa sigue como propuesta.
+glucosa sigue como propuesta. El 2026-12-05 el propietario aceptó también la
+**decisión 8**: Next no reproduce la simulación de glucosa de `bolus_ai`.
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
 (Legacy `e48c4ab896751091f323379b17c6211aff793487`).
@@ -161,9 +162,12 @@ el carril:
 - La línea de glucosa «con este bolo» y la respuesta «a cuánto llegará» de
   `/whatif`: dependen de que un modelo de la fase 4 pase el criterio de la
   decisión 7, que el propietario aún no ha fijado.
-- La decisión 8: no reproducir esa simulación es una diferencia funcional con
-  `bolus_ai` y necesita el visto bueno expreso del propietario. Hasta
-  entonces `/whatif` queda cubierto en parte.
+
+**Decisión 8, aceptada por el propietario el 2026-12-05:** no reproducir esa
+simulación es una diferencia funcional con `bolus_ai`. Preguntado por ella,
+respondió: «Si la diferencia soporta más que una curva errónea y no fiable, adelante». `/whatif` queda cubierto
+por «¿Y si…?» con esa diferencia aceptada. La aceptación no aprueba ninguna
+regla clínica ni cambia la decisión 7.
 
 ## 5. Decisiones del propietario
 
@@ -176,7 +180,7 @@ el carril:
 | 5 | Horizonte | **2 h** — aceptada el 2026-12-05 («2 horas (Recomendado)») | A 4 h el margen real tras un bolo va de −44 a +69 mg/dL |
 | 6 | Arranque de la banda | **Sembrar una vez desde bolus_ai**, en solo lectura y con su autorización, marcando el origen; después solo datos de Next — aceptada el 2026-12-05 («20 casos y siembra desde bolus_ai»); siembra hecha ese día | Sin siembra la banda tardaría semanas en aparecer. Alternativa: esperar |
 | 7 | Criterio para promover una fórmula a línea dibujada | **Error medio menor que «se queda igual» a 30, 60 y 120 min en los tres contextos, y menos de un 5 % de hipos anunciadas que no ocurren**, medido sobre al menos 60 días | Evita repetir el caso de bolus_ai. Las cifras las fija el propietario |
-| 8 | Paridad con la gráfica de bolus_ai | **No se reproduce** | El inventario exige cubrir el caso de uso (ver adónde va la glucosa), no copiar una curva que falla. Requiere su visto bueno expreso porque es una diferencia funcional con Legacy |
+| 8 | Paridad con la gráfica de bolus_ai | **No se reproduce** — aceptada por el propietario el 2026-12-05: «Si la diferencia soporta más que una curva errónea y no fiable, adelante» | El inventario exige cubrir el caso de uso (ver adónde va la glucosa), no copiar una curva que falla. Era una diferencia funcional con Legacy y requería su visto bueno expreso |
 
 ## 6. Qué no se hace
 
