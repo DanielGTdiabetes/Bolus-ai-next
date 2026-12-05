@@ -753,6 +753,17 @@ solo con los pares que declare el usuario.
 | `backend/app/jobs.py` | `_run_morning` definido (líneas 469–472) y nunca pasado a `schedule_task` | el resumen nunca se programó |
 | `backend/app/bot/capabilities/registry.py`, `bot/proactive_rules.py` | `JobDef(id="morning_summary")`, `"morning_summary": 1200` | ejecución manual por `/run` y silencio de 20 h; sin efecto en Next (un aviso al día) |
 
+### Selector de franja del cálculo — 2026-12-05 (`e48c4ab896751091f323379b17c6211aff793487`)
+
+Sustenta el [ADR 0066](adr/0066-bolus-meal-time.md). Lectura en el clon local de solo lectura, sin escrituras.
+
+| Ruta | Símbolo / contrato | Qué afirma |
+| --- | --- | --- |
+| `frontend/src/pages/BolusPage.jsx` | estado `slot` (líneas 34–40) y `<select value={slot}>` (línea 712) | la franja se preselecciona por la hora (cortes en 6, 12, 16 y 19 h, literales no copiados) y la persona puede cambiarla; se bloquea con una sesión de comida abierta |
+| `frontend/src/hooks/useBolusCalculator.js` | `mealSlot: slot` | la franja elegida viaja en la petición de cálculo |
+| `backend/app/models/bolus_v2.py` | `meal_slot: Literal["breakfast", "lunch", "dinner", "snack"] = "lunch"` | campo de la petición; el defecto `lunch` no se copia |
+| `backend/app/services/bolus_calc_service.py` | `slot_profile = getattr(payload.settings, payload.meal_slot)` | ratio y objetivo salen de la franja declarada, no del reloj del servidor |
+
 ## 26. Fuentes de la estimación de hidratos desde una foto — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
@@ -769,3 +780,14 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/bot/ai.py`, `backend/app/bot/service.py` | `analyze_image` (dos esquemas en una petición, Gemini, 25 s); `handle_photo` (línea 1785: `alimentos`, `total_carbs` por defecto 0, texto crudo, «Calcular para Xg») | el bot ignora la pluma y ofrece calcular (divergencias bot/web) |
 | `frontend/src/pages/ScanPage.jsx` | líneas 100-118, `visionReference = reference_type` | la web enseña la referencia junto al plato |
 | historia de `backend/app/services/vision.py` | `aa506a7` (2026-08-07), `e8da41a`, `7c11f29` (2026-11-03) | origen de la pluma y del objeto `reference`; dulces; paso a Gemini |
+
+## 27. Fuentes de las fórmulas candidatas de «Glucosa futura» — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0063](adr/0063-forecast-formula-candidates.md). No se leyó la base de
+datos de producción.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/forecast_engine.py` | `ForecastEngine.calculate_forecast`, términos de insulina e hidratos | núcleo de los candidatos: glucosa menos sensibilidad por insulina que actúa, más sensibilidad entre ratio por hidratos absorbidos; observado, no aprobado. El resto del simulador no se porta |
+| `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.2 y §7.3 | «núcleo lineal 4 h», corte de 70 mg/dL | qué se mide y el corte de las hipos anunciadas del banco; corte de medida, no regla clínica |

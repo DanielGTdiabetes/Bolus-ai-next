@@ -432,6 +432,66 @@ class TestCalculationTest {
         assertNull(model.result)
     }
 
+    /** Ratio 20 g/U until 11:00 and 10 g/U from then on; `at` is 10:30 in the zone of the profile. */
+    private fun twoRatios(): ProfileGateState = content().let { base ->
+        state(content = base.copy(schedules = base.schedules.map {
+            if (it.parameter != ProfileParameter.CARB_RATIO) it else ParameterSchedule(it.parameter, listOf(
+                org.bolusai.profile.TimeSegment(0, 660, value("20")), org.bolusai.profile.TimeSegment(660, 1440, value("10"))))
+        }))
+    }
+
+    /**
+     * ADR 0066, owner report 2026-12-05: a bolus calculated before the hour of the meal's ratio segment. Declaring the
+     * hour of the meal chooses the segments of that hour; the IOB, the glucose and the instant stay those of now.
+     */
+    @Test fun aDeclaredMealHourChoosesTheSegmentsOfThatHour() {
+        val profile = twoRatios()
+        val now = TestCalculation.request(at, profile, null, null, form)
+        assertEquals(Input.Provided(630), now.localMinuteOfDay)
+        // 60 g at 20 g/U = 3 U, plus the correction (190 - 110) / 40 = 2 U.
+        assertEquals(5.0, (TestCalculation.calculate(now).total as StepOutcome.Computed).units, 0.0)
+        val declared = form.copy(mealTimeDeclared = true, mealTime = "11:00")
+        val later = TestCalculation.request(at, profile, null, null, declared)
+        assertEquals(Input.Provided(660), later.localMinuteOfDay)
+        assertEquals(at, later.calculationAtEpochMs)
+        assertEquals(now.glucose, later.glucose)
+        assertEquals(now.iob, later.iob)
+        // 60 g at 10 g/U = 6 U, plus the same correction.
+        val result = TestCalculation.calculate(later)
+        assertEquals(8.0, (result.total as StepOutcome.Computed).units, 0.0)
+        assertFalse(result.usableForTreatment)
+        assertTrue(TestCalculation.calculate(now).inputFingerprintSha256 != result.inputFingerprintSha256)
+        // The text typed while «Ahora» is chosen is not used.
+        assertEquals(Input.Provided(630),
+            TestCalculation.request(at, profile, null, null, form.copy(mealTime = "11:00")).localMinuteOfDay)
+        assertEquals(0 to 660, TestCalculation.ratioSegment(TestCalculation.profile(profile), now.localMinuteOfDay))
+        assertEquals(660 to 1440, TestCalculation.ratioSegment(TestCalculation.profile(profile), later.localMinuteOfDay))
+        assertEquals("Franja del ratio: 11:00–24:00", org.bolusai.next.ui.BolusLayout.ratioSegmentLine(660 to 1440))
+        assertEquals("11:00", org.bolusai.next.ui.BolusLayout.mealTimeSummary(declared))
+        assertEquals("Ahora", org.bolusai.next.ui.BolusLayout.mealTimeSummary(form))
+    }
+
+    /** ADR 0066: a declared hour that is blank or not an hour blocks the segments; it never becomes the current hour. */
+    @Test fun aBlankOrUnreadableDeclaredHourBlocksAndNeverFallsBackToNow() {
+        val profile = twoRatios()
+        mapOf("" to "meal_time.missing", "  " to "meal_time.missing", "24:00" to "meal_time.invalid",
+            "9" to "meal_time.invalid", "09:60" to "meal_time.invalid", "nueve" to "meal_time.invalid",
+            "9.30" to "meal_time.invalid").forEach { (typed, cause) ->
+            val request = TestCalculation.request(at, profile, null, null, form.copy(mealTimeDeclared = true, mealTime = typed))
+            assertEquals(typed, Input.Unavailable(cause), request.localMinuteOfDay)
+            val result = TestCalculation.calculate(request)
+            assertTrue(typed, result.total is StepOutcome.Blocked)
+            assertTrue(typed, TestCalculationText.blockedCauses(result).any { "hora de la comida" in it.lowercase() })
+        }
+        assertEquals(0, TestCalculation.declaredMinute("0:00"))
+        assertEquals(545, TestCalculation.declaredMinute(" 9:05 "))
+        assertEquals(1439, TestCalculation.declaredMinute("23:59"))
+        assertNull(TestCalculation.ratioSegment(TestCalculation.profile(profile), Input.Unavailable("meal_time.missing")))
+        // A declared hour needs no zone: it is a wall-clock hour typed by the person.
+        assertEquals(Input.Provided(660), TestCalculation.segmentMinute(null, at,
+            form.copy(mealTimeDeclared = true, mealTime = "11:00")))
+    }
+
     /**
      * Owner report 2026-12-05: a bolus calculated before the hour of its ratio segment, and the segment then moved in
      * Ajustes. The stored result is discarded and the model says so, so Bolo calculates again; the result it then
