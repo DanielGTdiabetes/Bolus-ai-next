@@ -56,8 +56,10 @@ class MealPhotoDeviceTest {
 
     private fun launch(): ActivityScenario<MainActivity> = ActivityScenario.launch(MainActivity::class.java)
 
+    /** The screen first; the tabs live in the navigation bar, outside the screen content. */
     private fun viewOrNull(activity: MainActivity, tag: String): View? =
         activity.findViewById<View>(R.id.screen_content).findViewWithTag(tag)
+            ?: activity.findViewById<View>(R.id.bottom_navigation).findViewWithTag(tag)
     private fun view(activity: MainActivity, tag: String): View = requireNotNull(viewOrNull(activity, tag)) { tag }
     private fun text(activity: MainActivity, tag: String) = (view(activity, tag) as TextView).text.toString()
 
