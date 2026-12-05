@@ -60,6 +60,15 @@ internal class ScreenRenderer(
     private val renderStatistics: (() -> Unit)? = null,
     /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis, composed elsewhere. */
     private val renderIsfCheck: (() -> Unit)? = null,
+    /** ADR 0061: «Resumen de la noche», composed elsewhere. */
+    private val renderMorning: (() -> Unit)? = null,
+    /** Owner decision 2026-12-05: the preferences of the glucose alerts in Ajustes → Avisos, composed elsewhere. */
+    private val renderAlertSettings: (() -> Unit)? = null,
+    /** ADR 0062: the plate photo estimate of Escanear and its form in Ajustes → IA / Visión, composed elsewhere. */
+    private val renderPhoto: (() -> Unit)? = null,
+    private val renderPhotoSettings: (() -> Unit)? = null,
+    /** ADR 0068: «¿Y si…?» of Predicción, composed elsewhere. */
+    private val renderWhatIf: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -197,18 +206,12 @@ internal class ScreenRenderer(
             Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand)
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, dexcomReading)
-            Destination.COMPANION -> {
-                renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
-                link(Destination.FORECAST)
-                link(Destination.BASAL)
-                link(Destination.SUGGESTIONS)
-                link(Destination.PROFILE)
-                link(Destination.SUPPLIES)
-            }
+            // Owner decision 2026-12-05: Compañero is the pending alerts and nothing else. Their preferences are in
+            // Ajustes → Avisos and the screens it used to link are in «Más».
+            Destination.COMPANION -> renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
             Destination.SCAN -> {
                 info(R.string.scan_title, R.string.scan_detail)
-                disabled(R.string.camera_disabled, "camera")
-                disabled(R.string.gallery_disabled, "gallery")
+                renderPhoto?.invoke()
                 link(Destination.SCALE)
                 info(R.string.plate_title, R.string.plate_detail)
                 link(Destination.BOLUS)
@@ -230,6 +233,7 @@ internal class ScreenRenderer(
                 glucoseChart(glucoseChart)
                 forecastBand(forecastBand)
                 activityLane(activityLane)
+                renderWhatIf?.invoke()
             }
             // ADR 0046: the local basal log and bolus_ai's chart of the last 24 h of readings, without target lines.
             Destination.BASAL -> if (renderBasal != null) {
@@ -258,6 +262,8 @@ internal class ScreenRenderer(
             Destination.SUPPLIES -> renderSupplies?.invoke() ?: info(R.string.supplies, R.string.supplies_detail)
             // ADR 0060: bolus_ai's `/stats` over the local Dexcom readings, composed elsewhere.
             Destination.STATISTICS -> renderStatistics?.invoke() ?: info(R.string.statistics, R.string.screen_pending)
+            // ADR 0061: the last ended night from the local Dexcom readings, and the time of its notice.
+            Destination.MORNING -> renderMorning?.invoke() ?: info(R.string.morning_summary, R.string.morning_summary_detail)
             Destination.STATUS -> {
                 info(R.string.local_operation, R.string.local_detail)
                 info(R.string.authority_title, R.string.authority_detail)
@@ -302,10 +308,12 @@ internal class ScreenRenderer(
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
             !(destination == Destination.STATISTICS && renderStatistics != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null) &&
+            !(destination == Destination.MORNING && renderMorning != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
-            !(destination == Destination.SETTINGS && settings == SettingsSection.ANALYSIS && renderIsfCheck != null)) {
+            !(destination == Destination.SETTINGS && settings == SettingsSection.ANALYSIS && renderIsfCheck != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -430,18 +438,19 @@ internal class ScreenRenderer(
 
     /**
      * The lane «Lo que queda por actuar» (ADR 0040): the insulin and carbohydrate series of the single engine as
-     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve.
+     * [ActivityLaneBlock] composed them. The first two lines name each series in the colour of its curve. ADR 0068
+     * draws its two lanes with the same card, under their own [tag] and, for «¿Y si…?», inside [parent].
      */
-    private fun activityLane(lane: ActivityLaneData?) {
+    fun activityLane(lane: ActivityLaneData?, tag: String = "activity_lane", parent: LinearLayout = content) {
         if (lane == null) return
-        card().also { box ->
-            box.tag = "activity_lane"
+        card(parent).also { box ->
+            box.tag = tag
             text(box, lane.title, 15f, true)
             lane.plot?.let { plot ->
                 box.addView(ActivityLaneCanvas(context).apply {
                     show(plot, color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.status_border),
                         color(R.color.secondary_text))
-                    tag = "activity_lane_plot"
+                    this.tag = "${tag}_plot"
                     contentDescription = lane.lines.joinToString(". ")
                     layoutParams = LinearLayout.LayoutParams(-1, dp(96)).apply { bottomMargin = dp(8) }
                 })
@@ -452,7 +461,7 @@ internal class ScreenRenderer(
                     1 -> R.color.lane_carbs
                     else -> R.color.secondary_text
                 }
-                text(box, line, 13f, ink = ink).tag = "activity_lane_line_$index"
+                text(box, line, 13f, ink = ink).tag = "${tag}_line_$index"
             }
         }
     }
@@ -468,8 +477,8 @@ internal class ScreenRenderer(
         card().also {
             it.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(color(R.color.hero_start), color(R.color.hero_end))).apply { cornerRadius = dp(22).toFloat() }
+            // Owner decision 2026-12-05: no link to Predicción here; Inicio draws the same chart, lane and band below.
             currentGlucose(it, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
-            link(Destination.FORECAST, parent = it)
         }
         glucoseChart(chart)
         forecastBand(band)
@@ -585,7 +594,8 @@ internal class ScreenRenderer(
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&
-            (selected != SettingsSection.ANALYSIS || renderIsfCheck == null)) {
+            (selected != SettingsSection.ANALYSIS || renderIsfCheck == null) &&
+            (selected != SettingsSection.ALERTS || renderAlertSettings == null)) {
             text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
         }
         when (selected) {
@@ -610,8 +620,10 @@ internal class ScreenRenderer(
                 info(R.string.diagnostics, R.string.sync_detail)
                 link(Destination.DIAGNOSTICS)
             }
-            SettingsSection.VISION, SettingsSection.BOT -> info(selected.title, R.string.external_detail)
+            SettingsSection.VISION -> renderPhotoSettings?.invoke() ?: info(selected.title, R.string.external_detail)
+            SettingsSection.BOT -> info(selected.title, R.string.external_detail)
             SettingsSection.APPEARANCE -> renderAppearance?.invoke() ?: info(R.string.appearance, R.string.appearance_detail)
+            SettingsSection.ALERTS -> renderAlertSettings?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
         }
     }
 

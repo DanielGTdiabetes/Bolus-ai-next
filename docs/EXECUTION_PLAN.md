@@ -1024,6 +1024,26 @@ muestra el banco de medida. Siembra única con agregados de bolus_ai
 (`e48c4ab`), leída en solo lectura y llevada al móvil fuera del repositorio.
 Informativa: no entra en ninguna dosis; versión del motor sin cambios.
 
+### Gráfica de pronóstico, fase 4 — 2026-12-05
+
+[ADR 0063](adr/0063-forecast-formula-candidates.md). `engine.forecast.FormulaCandidates`
+mide en el banco de Diagnóstico el núcleo de la fórmula observada en bolus_ai
+(`e48c4ab`), el término de insulina solo y el núcleo con cada curva, a partir
+del IOB y del COB candidatos y de los ajustes de ahora; el banco cuenta además
+las hipos anunciadas que no ocurren. Ninguna fórmula se dibuja: eso espera a
+la decisión 7 del plan. Informativa; versión del motor sin cambios.
+
+### Gráfica de pronóstico, fase 5 (solo el carril) — 2026-12-05
+
+[ADR 0068](adr/0068-forecast-what-if-lane.md). `CandidateActivityLane` admite
+una dosis y unos hidratos hipotéticos en el instante del cálculo y los pasa por
+los mismos calculadores de IOB y COB. Bolo enseña «Con este bolo» bajo el
+resultado (del bolo dual, solo la parte de ahora) y Predicción el formulario
+«¿Y si…?», que no guarda ni anota nada. No se dibuja glucosa futura: la
+simulación de `/whatif` no se reproduce y esa diferencia funcional sigue
+pendiente del propietario (decisión 8 del plan). Sin reglas nuevas ni cambio de
+versión del motor.
+
 ### Bolo solo con el cálculo — 2026-12-04
 
 [ADR 0047](adr/0047-bolus-screen-only-the-calculation.md). A petición del

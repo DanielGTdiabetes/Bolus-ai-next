@@ -30,6 +30,8 @@
     <string name="mobile_settings">Ajustes del móvil</string>
     <string name="offline_bolus">Sin conexión</string>
     <string name="statistics">Estadísticas</string>
+    <string name="morning_summary">Resumen de la noche</string>
+    <string name="morning_summary_detail">Resumen de la noche no disponible en esta vista.</string>
     <string name="tab_label">%1$s\n%2$s</string>
     <string name="open_destination">%1$s  ›</string>
     <string name="screen_pending">Función local pendiente</string>
@@ -56,9 +58,7 @@
     <string name="manual_detail">El cálculo manual de contingencia aún no está disponible en Next.</string>
     <string name="alerts_title">Avisos y alertas</string>
     <string name="alerts_detail">El compañero aún no evalúa alertas ni genera avisos en Next. Este estado no significa que no existan alertas clínicas.</string>
-    <string name="scan_detail">Foto, báscula y composición de Mi plato. Estas herramientas aún no obtienen ni analizan alimentos en Next.</string>
-    <string name="camera_disabled">Cámara · pendiente</string>
-    <string name="gallery_disabled">Galería · pendiente</string>
+    <string name="scan_detail">Foto del plato, báscula y composición de Mi plato. La báscula y Mi plato aún no obtienen alimentos en Next.</string>
     <string name="plate_title">Mi plato</string>
     <string name="plate_detail">Sin alimentos incorporados. No hay un total nutricional calculado.</string>
     <string name="scale_detail">Peso no disponible. La conexión Bluetooth y la tara todavía no están implementadas.</string>
@@ -68,7 +68,7 @@
     <string name="menu_detail">Lo que no está en las pestañas ni en sus pantallas.</string>
     <string name="group_android">Integraciones Android</string>
     <string name="group_history">Aprendizaje y registro</string>
-    <string name="group_account">Cuenta y sistema</string>
+    <string name="group_account">Configuración y sistema</string>
     <string name="check_isf">Comprobar ISF</string>
     <string name="forecast_band_title">Glucosa futura</string>
     <string name="basal_detail">Registro local de basal no disponible en esta vista.</string>
@@ -77,6 +77,7 @@
     <string name="learning_detail">Patrones y absorción no disponibles todavía.</string>
     <string name="isf_check_detail">Compara tu sensibilidad (ISF) con lo que bajó la glucosa tras las correcciones de los últimos días.</string>
     <string name="appearance">Apariencia</string>
+    <string name="alert_settings">Avisos</string>
     <string name="appearance_title">Tema</string>
     <string name="appearance_detail">«Sistema» sigue el tema claro u oscuro del móvil.</string>
     <string name="theme_system">Sistema</string>

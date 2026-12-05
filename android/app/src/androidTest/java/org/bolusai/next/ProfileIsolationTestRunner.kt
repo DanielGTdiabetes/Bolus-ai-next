@@ -31,6 +31,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.basal.BasalReminderGuard.activateForInstrumentation()
         // ADR 0053: no test opens the app's own glucose-alerts.db, evaluates in the background, sets the alarm or shows a notice.
         org.bolusai.next.alerts.GlucoseAlertStorageGuard.activateForInstrumentation()
+        // ADR 0061: no test opens the app's own morning-summary.db, sets the real alarm or shows the notice.
+        org.bolusai.next.morning.MorningSummaryGuard.activateForInstrumentation()
         // ADR 0057: no test opens the app's own forecast-seed.db or imports a seed file waiting in the app's files.
         org.bolusai.next.forecast.OutcomeSeedGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
@@ -39,6 +41,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.stats.StatsRangeGuard.activateForInstrumentation()
         // ADR 0059: the last runs of «Comprobar ISF» of the installed app are never read or written by a test.
         org.bolusai.next.ui.IsfRunGuard.activateForInstrumentation()
+        // ADR 0062: no test reaches a photo provider or reads the app's own photo settings and keys.
+        org.bolusai.next.mealphoto.MealPhotoGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }

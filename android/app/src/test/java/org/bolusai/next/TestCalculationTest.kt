@@ -27,6 +27,7 @@ import org.bolusai.meals.NutritionBasis
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
 import org.bolusai.next.application.TestCalculation
+import org.bolusai.next.application.TestCalculationDependencies
 import org.bolusai.next.application.TestCalculationForm
 import org.bolusai.next.ui.TestCalculationModel
 import org.bolusai.next.ui.TestCalculationText
@@ -429,6 +430,33 @@ class TestCalculationTest {
             TestCalculation.dependencies(state(), null, reading(), dexcomForm))
         model.invalidateIfChanged(TestCalculation.dependencies(state(confirmed = false), null, reading(), dexcomForm))
         assertNull(model.result)
+    }
+
+    /**
+     * Owner report 2026-12-05: a bolus calculated before the hour of its ratio segment, and the segment then moved in
+     * Ajustes. The stored result is discarded and the model says so, so Bolo calculates again; the result it then
+     * stores is marked as recalculated until the user changes the form.
+     */
+    @Test fun aChangedRatioScheduleDiscardsTheResultAndTheRecalculationIsMarked() {
+        val before = state()
+        val snapshot = (TestCalculation.profile(before) as Input.Provided).value
+        val ratio = snapshot.carbRatio
+        val model = TestCalculationModel()
+        model.update(form)
+        val first = TestCalculation.calculate(TestCalculation.request(at, before, null, null, form))
+        model.store(first, at, TestCalculation.dependencies(before, null, null, form))
+        assertFalse(model.invalidateIfChanged(TestCalculation.dependencies(before, null, null, form)))
+        val moved = TestCalculationDependencies(Input.Provided(snapshot.copy(version = snapshot.version + 1,
+            carbRatio = ratio.map { it.copy(value = Input.Provided(Quantity("5"))) })), null, null, null,
+            TestCalculation.dependencies(before, null, null, form).doses)
+        assertTrue(model.invalidateIfChanged(moved))
+        assertNull(model.result)
+        assertFalse(model.recalculated)
+        model.store(first, at, moved, recalculated = true)
+        assertTrue(model.recalculated)
+        // Typing in the form is the user's own change: the notice of an automatic recalculation goes away.
+        model.update(form.copy(iobUnits = "1"))
+        assertFalse(model.recalculated)
     }
 
     /**

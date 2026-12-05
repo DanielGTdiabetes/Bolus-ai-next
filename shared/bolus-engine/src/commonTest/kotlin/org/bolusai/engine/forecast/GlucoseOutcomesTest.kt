@@ -13,6 +13,7 @@ private const val T0 = 1791799200000L
 private const val MIN = 60_000L
 private const val HOUR = 60 * MIN
 private const val STEP = 5 * MIN
+private val NO_LOWS = BenchLows(0, 0, 0, 0)
 
 /** Synthetic records only (ADR 0057): every expected figure follows from the series written in the test. */
 class GlucoseOutcomesTest {
@@ -217,13 +218,31 @@ class GlucoseOutcomesTest {
         assertFalse(bench.usableForTreatment)
         assertEquals(12, rows(bench).size)
         fun row(horizon: Int, context: OutcomeContext? = null) = rows(bench).first { it.horizonMinutes == horizon && it.context == context }
-        assertEquals(BenchRow(null, 30, 38, 0, BenchErrors(0.0, 6.0, 0.0)), row(30))
-        assertEquals(BenchRow(null, 60, 32, 0, BenchErrors(6.0, 12.0, -6.0)), row(60))
-        assertEquals(BenchRow(null, 120, 20, 0, BenchErrors(18.0, 24.0, -18.0)), row(120))
+        assertEquals(BenchRow(null, 30, 38, 0, BenchErrors(0.0, 6.0, 0.0, NO_LOWS)), row(30))
+        assertEquals(BenchRow(null, 60, 32, 0, BenchErrors(6.0, 12.0, -6.0, NO_LOWS)), row(60))
+        assertEquals(BenchRow(null, 120, 20, 0, BenchErrors(18.0, 24.0, -18.0, NO_LOWS)), row(120))
         assertEquals(4, row(30, OutcomeContext.JUST_AFTER_EVENT).cases)
         assertEquals(10, row(30, OutcomeContext.QUIET).cases)
         assertEquals(24, row(30, OutcomeContext.EVENT_WITHIN_3H).cases)
         assertEquals(OutcomePeriod(T0, T0 + 37 * STEP), (bench.outcome as BenchOutcome.Measured).period)
+    }
+
+    @Test fun theBenchCountsTheLowsACandidateAnnouncedAndTheOnesThatHappened() {
+        // Readings alternate 60 and 80; thirty minutes later the value is the same one. The cut is «below 70».
+        val data = records(series(44) { if (it % 2 == 0) 60 else 80 })
+        fun lows(candidate: ForecastCandidate) =
+            rows(GlucoseOutcomes.bench(data, candidate)).first { it.horizonMinutes == 30 && it.context == null }.errors!!.lows
+        assertEquals(BenchLows(38, 19, 19, 0), lows(ForecastCandidate("always_low") { _, _ -> 69.9 }))
+        assertEquals(BenchLows(0, 0, 19, 19), lows(ForecastCandidate("never_low") { _, _ -> 70.0 }))
+        assertEquals(BenchLows(19, 0, 19, 0), lows(GlucoseOutcomes.PERSISTENCE))
+        assertEquals(70, GlucoseOutcomeRules.BENCH_LOW_BELOW_MG_DL)
+    }
+
+    @Test fun theBenchAsksTheCandidateOncePerCase() {
+        var asked = 0
+        val counting = ForecastCandidate("counting") { anchor, _ -> asked++; anchor.sample.mgDl.toDouble() }
+        val bench = GlucoseOutcomes.bench(records(series(44)), counting)
+        assertEquals(rows(bench).filter { it.context == null }.sumOf { it.cases }, asked)
     }
 
     @Test fun unreadableReadingsBlockTheStatisticsAndTheBench() {
@@ -241,14 +260,14 @@ class GlucoseOutcomesTest {
         assertNull(rows(bench).first { it.horizonMinutes == 30 && it.context == OutcomeContext.JUST_AFTER_EVENT }.errors)
         // Persistence measured against itself has the same error on both sides.
         val same = rows(GlucoseOutcomes.bench(records(series(44)), GlucoseOutcomes.PERSISTENCE)).first { it.horizonMinutes == 60 && it.context == null }
-        assertEquals(BenchErrors(12.0, 12.0, -12.0), same.errors)
+        assertEquals(BenchErrors(12.0, 12.0, -12.0, NO_LOWS), same.errors)
     }
 
     @Test fun theMedianOfTheBandIsACandidateOnlyWhereTheBandHasEnoughCases() {
         val data = records(series(44))
         val median = GlucoseOutcomes.bandMedian(computed(data))
         val bench = GlucoseOutcomes.bench(data, median)
-        assertEquals(BenchErrors(0.0, 24.0, 0.0), rows(bench).first { it.horizonMinutes == 120 && it.context == null }.errors)
+        assertEquals(BenchErrors(0.0, 24.0, 0.0, NO_LOWS), rows(bench).first { it.horizonMinutes == 120 && it.context == null }.errors)
         val few = GlucoseOutcomes.bench(records(series(30)), GlucoseOutcomes.bandMedian(computed(records(series(30)))))
         // 30 readings: 6 anchors reach +120 min, fewer than twenty, so the candidate states nothing there.
         assertEquals(BenchRow(null, 120, 0, 6, null), rows(few).first { it.horizonMinutes == 120 && it.context == null })

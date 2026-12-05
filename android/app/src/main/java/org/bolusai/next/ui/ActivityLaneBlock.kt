@@ -42,19 +42,26 @@ internal object ActivityLaneBlock {
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
 
     fun view(lane: ActivityLane, doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId): ActivityLaneData {
+        val (plot, lines) = compose(lane, zone, { HomeSummaryText.cause(it, doses) }, { HomeSummaryText.cobCause(it, meals) })
+        return ActivityLaneData(TITLE, plot, if (plot == null) lines else lines + ASSUMPTION)
+    }
+
+    /**
+     * The drawing of [lane] and its two lines, insulin first and carbohydrates second, each blocked series with the
+     * words [insulinCause] and [carbsCause] give its first cause. Shared with the lanes of ADR 0068.
+     */
+    fun compose(lane: ActivityLane, zone: ZoneId, insulinCause: (String) -> String, carbsCause: (String) -> String):
+        Pair<ActivityLanePlot?, List<String>> {
         val now = lane.calculationAtEpochMs
         val insulin = lane.iob as? LaneSeries.Computed
         val carbs = lane.cob as? LaneSeries.Computed
         val lines = listOf(
-            line(INSULIN, lane.iob, zone, "${TestCalculationText.units(insulin?.points?.first()?.value ?: 0.0)} U", "se acaba") {
-                HomeSummaryText.cause(it, doses)
-            },
-            line(CARBS, lane.cob, zone, "${grams(carbs?.points?.first()?.value ?: 0.0)} g", "se acaban") {
-                HomeSummaryText.cobCause(it, meals)
-            },
+            line(INSULIN, lane.iob, zone, "${TestCalculationText.units(insulin?.points?.first()?.value ?: 0.0)} U", "se acaba",
+                insulinCause),
+            line(CARBS, lane.cob, zone, "${grams(carbs?.points?.first()?.value ?: 0.0)} g", "se acaban", carbsCause),
         )
         val drawn = listOfNotNull(insulin, carbs).filter { it.points.size > 1 }
-        if (drawn.isEmpty()) return ActivityLaneData(TITLE, null, lines)
+        if (drawn.isEmpty()) return null to lines
         val end = maxOf(drawn.maxOf { it.exhaustedAtEpochMs }, now + MIN_SPAN_MS)
         val span = (end - now).toFloat()
         fun curve(series: LaneSeries.Computed?): List<ChartDot>? {
@@ -68,8 +75,7 @@ internal object ActivityLaneBlock {
             .takeWhile { it <= end }
             .map { ChartTick((it - now) / span, time(it, zone)) }
             .toList()
-        return ActivityLaneData(TITLE, ActivityLanePlot(curve(insulin), curve(carbs), listOf(ChartTick(0f, "Ahora")) + ticks),
-            lines + ASSUMPTION)
+        return ActivityLanePlot(curve(insulin), curve(carbs), listOf(ChartTick(0f, "Ahora")) + ticks) to lines
     }
 
     private fun line(label: String, series: LaneSeries, zone: ZoneId, amount: String, ends: String,

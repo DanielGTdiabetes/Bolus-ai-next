@@ -735,7 +735,53 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/bot/capabilities/registry.py`, `bot/tools.py` (declaración de la herramienta), `bot/llm/prompt.py` | descripción «TIR, promedio, alertas», ventana «24/168», `range_hours=9` para la noche | periodos de 24 h y 7 días; la noche es el resumen matutino |
 | `backend/app/services/nightscout_client.py` | `get_sgv_range`: `find[date][$gte]`, `$lte`, `count` | ventana inclusiva y límite de entradas (lo más antiguo se pierde si hay más) |
 
-## 25. Fuentes de «Comprobar ISF» — lote 2026-12-05
+## 25. Fuentes del resumen matutino de la noche (`/morning`) — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-05). Sustentan el
+[ADR 0061](adr/0061-morning-summary.md). No hay vectores: el recuento nunca se
+ejecuta en Legacy. Los umbrales 70/2 y 250/4 son literales observados de
+Legacy: Next no los usa por defecto; los eventos de hipo e hiper se calculan
+solo con los pares que declare el usuario.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/proactive.py` | `morning_summary` (líneas 795–862): `conf_hypo_mgdl = 70`, `conf_hyper_mgdl = 250`, `conf_hyper_min = 20`, `range_hours = 8`, `get_sgv_range(now − 8 h, now)`, `min_bg`, `max_bg`, `last_bg`; la función acaba en `hypo_events = 0` | literales y ventana de Legacy; la función termina sin enviar nada (defecto) |
+| `backend/app/bot/proactive.py` | final de `post_meal_feedback` (líneas 959–1043): `min_readings_low = 2`, `max(1, int(conf_hyper_min / 5))`, `v < conf_hypo_mgdl`, `v > conf_hyper_mgdl`, `in_hypo`/`in_hyper`, textos «Hipo detectada (…) a las HH:MM», «Hiper persistente (> 250) a las HH:MM», «Noche tranquila», `router.handle_event("morning_summary")`, `_send` | recuento de eventos y envío, pegados tras el último `store.save_events` de otra función: usan `values_chrono`, que allí no existe |
+| `backend/app/bot/llm/router.py` | `handle_event`, rama `morning_summary`: «Resumen Matutino (8h)», «Glucosa actual», «Rango: min - max», «Hipos: N \| Hipers: N», `highlights[:3]`, «... y N más.»; modo `alerts` | forma del mensaje y tope de 3 eventos |
+| `backend/app/bot/service.py` | `morning_command` (`/morning`, `/morning alerts`), `CommandHandler("morning", …)` | el caso de uso es a petición; dos modos |
+| `backend/app/jobs.py` | `_run_morning` definido (líneas 469–472) y nunca pasado a `schedule_task` | el resumen nunca se programó |
+| `backend/app/bot/capabilities/registry.py`, `bot/proactive_rules.py` | `JobDef(id="morning_summary")`, `"morning_summary": 1200` | ejecución manual por `/run` y silencio de 20 h; sin efecto en Next (un aviso al día) |
+
+## 26. Fuentes de la estimación de hidratos desde una foto — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0062](adr/0062-meal-photo-estimate-providers.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/vision.py` | `PROMPT_SYSTEM`, líneas 27-33 (marcador fiducial: pluma roja estilo NovoPen Echo Plus, «exactly 16.5 cm (165 mm)», entera y en el mismo plano, baja confianza, no suponer peso) | instrucción de la pluma copiada literalmente en `EstimatePrompt.PEN_REFERENCE`; 16,5 cm es literal de Legacy |
+| `backend/app/services/vision.py` | `PROMPT_SYSTEM`, líneas 20-25, 35-36 y esquema (`carbs_range_g`, `fat_score`, `slow_absorption_score`, `needs_user_input`); «Be conservative» (línea 53) | lo que Next no copia (Warsaw, densidad de dulces, intervalos) y la frase que sí |
+| `backend/app/services/vision.py` | `_build_user_prompt`, línea 259 («a fully visible 16.5 cm red insulin pen») | texto de usuario del prompt común |
+| `backend/app/services/vision.py` | `_safe_json_load`, `_parse_estimation_data`, `_estimate_with_openai` (`json_object`, `temperature 0`, `gpt-4o`) | lectura tolerante y referencia normalizada en Legacy; Next es estricto |
+| `backend/app/models/vision.py` | `FoodItemEstimate.fat_g/protein_g/fiber_g = 0.0`; `VisionEstimateResponse.reference_type` `scale\|insulin_pen\|plate\|none` | ausente es cero en Legacy (divergencia); los cuatro tipos de referencia |
+| `backend/app/api/vision.py` | `estimate_from_image`: 501 sin clave, 413, 415 (jpeg/png/webp), `calculate_bolus_v2` | la web calcula el bolo con la estimación; Next no |
+| `backend/app/bot/ai.py`, `backend/app/bot/service.py` | `analyze_image` (dos esquemas en una petición, Gemini, 25 s); `handle_photo` (línea 1785: `alimentos`, `total_carbs` por defecto 0, texto crudo, «Calcular para Xg») | el bot ignora la pluma y ofrece calcular (divergencias bot/web) |
+| `frontend/src/pages/ScanPage.jsx` | líneas 100-118, `visionReference = reference_type` | la web enseña la referencia junto al plato |
+| historia de `backend/app/services/vision.py` | `aa506a7` (2026-08-07), `e8da41a`, `7c11f29` (2026-11-03) | origen de la pluma y del objeto `reference`; dulces; paso a Gemini |
+
+## 27. Fuentes de las fórmulas candidatas de «Glucosa futura» — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0063](adr/0063-forecast-formula-candidates.md). No se leyó la base de
+datos de producción.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/forecast_engine.py` | `ForecastEngine.calculate_forecast`, términos de insulina e hidratos | núcleo de los candidatos: glucosa menos sensibilidad por insulina que actúa, más sensibilidad entre ratio por hidratos absorbidos; observado, no aprobado. El resto del simulador no se porta |
+| `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.2 y §7.3 | «núcleo lineal 4 h», corte de 70 mg/dL | qué se mide y el corte de las hipos anunciadas del banco; corte de medida, no regla clínica |
+
+## 28. Fuentes de «Comprobar ISF» — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0059](adr/0059-isf-check.md); los vectores los reproduce
