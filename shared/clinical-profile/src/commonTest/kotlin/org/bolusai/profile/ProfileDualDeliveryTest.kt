@@ -1,4 +1,4 @@
-package org.bolusai.profile
+﻿package org.bolusai.profile
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,7 +23,7 @@ class ProfileDualDeliveryTest {
 
     @Test fun newProfilesStartWithNothingDeclaredAndEarlierSchemasKeepThemUnknown() {
         val empty = ProfileContent.empty()
-        assertEquals(8, empty.schemaVersion)
+        assertEquals(9, empty.schemaVersion)
         assertEquals(ProfileCatalog.CURRENT_SCHEMA, empty.schemaVersion)
         // Legacy would read these as off, 70 % and 120 minutes; here they are not configured.
         fields.forEach { assertEquals(ProfileValue.NotConfigured, empty.limit(it), it.code) }

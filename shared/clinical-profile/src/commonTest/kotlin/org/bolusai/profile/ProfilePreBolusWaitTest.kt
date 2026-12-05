@@ -1,4 +1,4 @@
-package org.bolusai.profile
+﻿package org.bolusai.profile
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -29,7 +29,7 @@ class ProfilePreBolusWaitTest {
 
     @Test fun newProfilesStartWithNothingDeclaredAndEverySchemaBeforeEightKeepsThemUnknown() {
         val empty = ProfileContent.empty()
-        assertEquals(8, ProfileCatalog.CURRENT_SCHEMA)
+        assertEquals(8, ProfileCatalog.firstSchemaWith(ProfileLimit.PRE_BOLUS_WAIT, 1))
         // Legacy would use 15 min, 90 mg/dL and 20 min; here they are not configured.
         fields.forEach { assertEquals(ProfileValue.NotConfigured, empty.limit(it), it.code) }
         (1..7).forEach { version ->

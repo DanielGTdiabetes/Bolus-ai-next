@@ -147,6 +147,16 @@ data class ProfileEditor(
         else -> null
     }
 
+    /**
+     * Fills the Autosens fields that hold no entered value with the starting values of [AutosensFormStart] (ADR 0070),
+     * as typed values of this session: nothing is stored until the user saves, and an entered value always wins.
+     */
+    fun withAutosensStartingValues(): ProfileEditor = AutosensFormStart.proposals(content).entries
+        .fold(this) { editor, (limit, value) -> editor.withLimit(limit, ProfileValue.Entered(value)) }
+
+    /** Why the Autosens settings of [content] cannot be saved, per field (ADR 0070); empty when they can. */
+    val autosensProblems: Map<ProfileLimit, ProfileFailure> get() = AutosensSettings.problems(content)
+
     /** Declares the insulin curve (ADR 0027), with the same schema rule as [withLimit]. */
     fun withInsulinCurve(curve: Setting<InsulinCurveCode>): ProfileEditor =
         copy(content = content.withInsulinCurve(curve).compactedTo(start.schemaVersion))
@@ -246,6 +256,8 @@ class ClinicalProfiles(
         if (editor.glucoseDependentValuesLocked && editor.content.hasGlucoseDependentValues) {
             return ProfileSave.Failed(ProfileFailure.UNIT_CHANGE_WITH_VALUES)
         }
+        // ADR 0070: incoherent Autosens settings are never stored; the form shows each cause on its field.
+        editor.autosensProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         return repository.save(editor.toWrite(), clock.nowEpochMs(), writer)
     }
 }

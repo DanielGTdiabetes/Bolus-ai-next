@@ -23,6 +23,14 @@ enum class ProfileFailure(val code: String) {
     SCHEMA_DOWNGRADE("profile.edit.schema_downgrade"),
     /** A whole-number field (the insulin peak, in minutes) received a fractional value (ADR 0027). */
     NOT_WHOLE_NUMBER("profile.edit.not_whole_number"),
+    /** Autosens (ADR 0070): the switch is only `0` or `1`. */
+    AUTOSENS_SWITCH_INVALID("profile.edit.autosens_switch_invalid"),
+    /** Autosens on (ADR 0070): the minimum and maximum ratio and the carbohydrate absorption must be entered. */
+    AUTOSENS_REQUIRED("profile.edit.autosens_required"),
+    /** Autosens on (ADR 0070): a ratio, the absorption or an entered daily dose of `0` (Legacy `<= 0` is invalid). */
+    AUTOSENS_NOT_POSITIVE("profile.edit.autosens_not_positive"),
+    /** Autosens on (ADR 0070): the minimum ratio above the maximum (Legacy `min_ratio > max_ratio` is invalid). */
+    AUTOSENS_MIN_ABOVE_MAX("profile.edit.autosens_min_above_max"),
     /** Reserved (ADR 0012 P5, superseded by ADR 0013). Never produced again and never reused. */
     SEGMENTS_UI_UNAVAILABLE("profile.edit.segments_ui_unavailable"),
     SPLIT_OUT_OF_RANGE("profile.edit.split_out_of_range"),
