@@ -1,0 +1,194 @@
+package org.bolusai.next
+
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.View
+import android.widget.TextView
+import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.bolusai.dexcomg7.ApprovedPermissionSet
+import org.bolusai.dexcomg7.GlucoseChartPoint
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.engine.forecast.OutcomeContext
+import org.bolusai.engine.forecast.OutcomeSeed
+import org.bolusai.engine.forecast.SeedBucket
+import org.bolusai.insulin.DoseEvent
+import org.bolusai.meallog.MealEvent
+import org.bolusai.next.doses.SqliteDoseLedger
+import org.bolusai.next.forecast.SeedIntake
+import org.bolusai.next.forecast.SeedRead
+import org.bolusai.next.meallog.SqliteMealLog
+import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.ui.ForecastBandBlock
+import org.bolusai.next.ui.ForecastBenchBlock
+import org.bolusai.next.ui.OutcomeHistoryRead
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * ADR 0057 on the device: the band «lo que suele pasar» on Inicio and Predicción and its bench in Diagnóstico. Injected
+ * synthetic readings, seed and in-memory logs only: the app's own readings, seed and logs are never opened.
+ */
+@RunWith(AndroidJUnit4::class)
+class ForecastBandDeviceTest {
+    private val at = 1_791_793_800_000L
+    private val minute = 60_000L
+    private val day = 24 * 60 * minute
+    private val writer = "test/synthetic"
+
+    private val reading = LatestReadingPresentation.Reading(120, at - 2 * minute, 2 * minute, at - 2 * minute,
+        ApprovedPermissionSet("adr0023-i2b-2026-10-12", "c".repeat(64)), "ab12cd34", "SYNTHETIC_TREND")
+
+    private fun seed(cases: Int) = OutcomeSeed("bolus_ai", "0123456789ab", at - 20 * day, at - day,
+        listOf(30, 60, 90, 120).flatMap { h -> (1..cases).map { SeedBucket(OutcomeContext.QUIET, h, it, 1) } })
+
+    /** Readings every five minutes that end now, rising 1 mg/dL each. */
+    private fun series(count: Int) = GlucoseChartPresentation.Series(0, at,
+        List(count) { GlucoseChartPoint(at - (count - 1 - it) * 5 * minute, 100 + it) }, emptyList(), 0)
+
+    @Before fun isolate() {
+        MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
+        MainActivity.profileRepositoryFactory = { SqliteClinicalProfileRepository(it, null) }
+        // Both logs open for a month and empty: a quiet stretch, known as such.
+        MainActivity.doseLedgerFactory = { context ->
+            SqliteDoseLedger(context, null).also { it.append(DoseEvent.TrackingStarted("t1", at - 30 * day, writer)) }
+        }
+        MainActivity.mealLogFactory = { context ->
+            SqliteMealLog(context, null).also { it.append(MealEvent.TrackingStarted("t1", at - 30 * day, writer)) }
+        }
+        MainActivity.dexcomPresentationReader = { reading }
+        MainActivity.clock = { at }
+    }
+
+    @After fun clear() {
+        MainActivity.mealRepositoryFactory = null
+        MainActivity.profileRepositoryFactory = null
+        MainActivity.doseLedgerFactory = null
+        MainActivity.mealLogFactory = null
+        MainActivity.dexcomPresentationReader = null
+        MainActivity.outcomeHistoryReader = null
+        MainActivity.clock = { System.currentTimeMillis() }
+    }
+
+    private fun view(activity: MainActivity, tag: String): View? =
+        activity.findViewById<View>(R.id.app_shell).findViewWithTag(tag)
+
+    private fun text(activity: MainActivity, tag: String): String? = (view(activity, tag) as? TextView)?.text?.toString()
+
+    private fun await(scenario: ActivityScenario<MainActivity>, what: String, check: (MainActivity) -> Boolean) {
+        val until = SystemClock.uptimeMillis() + 8_000
+        while (SystemClock.uptimeMillis() < until) {
+            var done = false
+            scenario.onActivity { done = check(it) }
+            if (done) return
+            SystemClock.sleep(25)
+        }
+        fail("Missing band state: $what")
+    }
+
+    private fun click(scenario: ActivityScenario<MainActivity>, tag: String) {
+        await(scenario, tag) { view(it, tag) != null }
+        scenario.onActivity { assertTrue(requireNotNull(view(it, tag)).performClick()) }
+    }
+
+    private fun assertDrawnBand(activity: MainActivity) {
+        val plot = requireNotNull(view(activity, "forecast_band_plot"))
+        val bitmap = createBitmap(plot.width, plot.height)
+        plot.draw(Canvas(bitmap))
+        val pixels = IntArray(plot.width * plot.height).also { bitmap.getPixels(it, 0, plot.width, 0, 0, plot.width, plot.height) }
+        assertTrue(pixels.any { it != 0 })
+        assertTrue(plot.contentDescription.isNotBlank())
+        // Changes 1..21 from 120 mg/dL: percentiles 10, 50 and 90 are +3, +11 and +19.
+        assertEquals("Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 123 y 139 mg/dL " +
+            "(mediana 131).", text(activity, "forecast_band_line_0"))
+        assertTrue(requireNotNull(text(activity, "forecast_band_line_1"))
+            .startsWith("Basado en 21 situaciones parecidas, todas de bolus_ai ("))
+        assertEquals(ForecastBandBlock.EXPLANATION, text(activity, "forecast_band_line_2"))
+        assertNull(view(activity, "forecast_band_line_3"))
+    }
+
+    @Test fun inicioAndPrediccionDrawTheBandWithItsCases() {
+        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(1), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "laid out band on Inicio") { activity ->
+                view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
+            }
+            scenario.onActivity { activity ->
+                assertDrawnBand(activity)
+                // The band sits between the chart of readings and the lane of what is left to act.
+                val content = activity.findViewById<android.widget.LinearLayout>(R.id.screen_content)
+                val band = content.indexOfChild(requireNotNull(view(activity, "forecast_band")))
+                assertEquals(content.indexOfChild(requireNotNull(view(activity, "glucose_chart"))) + 1, band)
+                assertEquals(band + 1, content.indexOfChild(requireNotNull(view(activity, "activity_lane"))))
+            }
+            click(scenario, "tab:/menu")
+            click(scenario, "link:/forecast")
+            // The menu has left the screen and Predicción has no link to itself.
+            await(scenario, "laid out band on Predicción") { activity ->
+                view(activity, "link:/forecast") == null &&
+                    view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
+            }
+            scenario.onActivity { activity ->
+                assertDrawnBand(activity)
+                val all = (0..2).mapNotNull { text(activity, "forecast_band_line_$it") }.joinToString(" ").lowercase()
+                assertFalse("confianza" in all || "predicción ia" in all || "tratamiento" in all)
+            }
+        }
+    }
+
+    @Test fun withTooFewCasesThereIsNoBandAndItSaysHowManyAreMissing() {
+        // One reading has no later one, so the only cases are the 7 seeded: 13 are missing.
+        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(1), SeedIntake(SeedRead.Loaded(seed(7), at - day))) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "missing cases") { text(it, "forecast_band_line_1") != null }
+            scenario.onActivity { activity ->
+                assertNull(view(activity, "forecast_band_plot"))
+                assertEquals("Sin banda: faltan 13 situaciones parecidas en un tramo tranquilo, sin dosis ni comidas en 3 h.",
+                    text(activity, "forecast_band_line_0"))
+                assertEquals("Hay 7 de 20, todas de bolus_ai.", text(activity, "forecast_band_line_1"))
+            }
+        }
+    }
+
+    @Test fun withoutInjectedHistoryTheRealLogAndSeedAreNeverReadAndTheCardSaysWhy() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            await(scenario, "blocked band") { text(it, "forecast_band_line_0")?.startsWith("Sin banda: no se pudieron") == true }
+            scenario.onActivity { activity ->
+                assertNull(view(activity, "forecast_band_plot"))
+                assertEquals("Sin banda: no se pudieron leer las lecturas guardadas.", text(activity, "forecast_band_line_0"))
+            }
+        }
+    }
+
+    @Test fun diagnosticoShowsTheBenchAndTheSeed() {
+        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(44), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click(scenario, "tab:/menu")
+            click(scenario, "link:native/diagnostics")
+            await(scenario, "bench") { text(it, "forecast_bench_line_18") != null }
+            scenario.onActivity { activity ->
+                assertNotNull(view(activity, "forecast_bench"))
+                val lines = (0..18).map { requireNotNull(text(activity, "forecast_bench_line_$it")) }
+                assertTrue(lines[0].startsWith("Siembra: bolus_ai (0123456789ab), "))
+                assertEquals("Banda · tranquilo: 41 casos (21 de la siembra, 20 de Next)", lines[3])
+                assertTrue(lines[4].startsWith("Banco de medida con los registros de Next ("))
+                // Rising 1 mg/dL every five minutes: «stays as it is» misses by 6 at 30 minutes, in every one of the 38 cases.
+                assertTrue(lines[5].startsWith("30 min · todo: 38 casos · se queda igual 6,0 · mediana de la banda "))
+                assertTrue(lines[18].contains("glucose-outcomes-v1"))
+                assertNull(view(activity, "forecast_bench_line_19"))
+                assertTrue(lines.none { ForecastBenchBlock.TITLE in it })
+            }
+        }
+    }
+}

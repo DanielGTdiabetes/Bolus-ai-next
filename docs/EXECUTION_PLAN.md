@@ -1011,6 +1011,19 @@ sus vectores de Legacy; sin reglas nuevas ni cambio de versión del motor).
 Inicio y Predicción muestran «Lo que queda por actuar» y la gráfica marca las
 dosis y comidas anotadas. No se dibuja glucosa futura: la banda es la fase 3.
 
+### Gráfica de pronóstico, fases 2 y 3 — 2026-12-05
+
+[ADR 0057](adr/0057-forecast-band-what-usually-happens.md). El propietario
+aceptó las decisiones 3 a 6 del plan (percentiles 10–90 con mediana, 20 casos,
+2 horas, siembra desde bolus_ai). `engine.forecast.GlucoseOutcomes` cuenta lo
+que hizo de verdad la glucosa tras situaciones parecidas (lectura guardada y
+lectura guardada un horizonte después), por contexto, y mide candidatos contra
+ello. Inicio y Predicción dibujan la banda «Glucosa futura» desde la glucosa
+actual con su número de casos y su origen, o dicen cuántos faltan; Diagnóstico
+muestra el banco de medida. Siembra única con agregados de bolus_ai
+(`e48c4ab`), leída en solo lectura y llevada al móvil fuera del repositorio.
+Informativa: no entra en ninguna dosis; versión del motor sin cambios.
+
 ### Bolo solo con el cálculo — 2026-12-04
 
 [ADR 0047](adr/0047-bolus-screen-only-the-calculation.md). A petición del
