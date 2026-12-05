@@ -58,6 +58,8 @@ internal class ScreenRenderer(
     private val renderAppearance: (() -> Unit)? = null,
     /** ADR 0065: the local status of «Estado» with its export, composed elsewhere. */
     private val renderStatus: (() -> Unit)? = null,
+    /** ADR 0060: «Estadísticas», composed elsewhere. */
+    private val renderStatistics: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -254,6 +256,8 @@ internal class ScreenRenderer(
             }
             // ADR 0052: the local stock of needles and sensors, composed elsewhere.
             Destination.SUPPLIES -> renderSupplies?.invoke() ?: info(R.string.supplies, R.string.supplies_detail)
+            // ADR 0060: bolus_ai's `/stats` over the local Dexcom readings, composed elsewhere.
+            Destination.STATISTICS -> renderStatistics?.invoke() ?: info(R.string.statistics, R.string.screen_pending)
             // ADR 0065: one line per element of this phone with its real state, then the technical detail.
             Destination.STATUS -> {
                 if (renderStatus != null) renderStatus.invoke() else {
@@ -299,6 +303,7 @@ internal class ScreenRenderer(
             !(destination == Destination.BASAL && renderBasal != null) &&
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
+            !(destination == Destination.STATISTICS && renderStatistics != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
