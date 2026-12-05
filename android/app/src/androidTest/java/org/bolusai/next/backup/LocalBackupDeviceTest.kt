@@ -73,8 +73,10 @@ class LocalBackupDeviceTest {
     @Test fun storesRoundTripThroughTheirOwnCode() {
         supplies(source).use { store ->
             val state = (store.read() as SupplyRead.Available).state
+            // One id per event: the count and the threshold of the needles are two events.
+            var next = 0
             val outcome = SupplyLog(store, SupplyClock { 5_000L }, "test/synthetic").save(state,
-                listOf(SupplyEntry(SupplyItem.NEEDLES, 12, 3), SupplyEntry(SupplyItem.SENSORS, null, null))) { "s1" }
+                listOf(SupplyEntry(SupplyItem.NEEDLES, 12, 3), SupplyEntry(SupplyItem.SENSORS, null, null))) { "s${++next}" }
             assertEquals(SupplyAppendOutcome.Appended, outcome)
         }
         SharedPreferencesFile(context, source + "appearance").write(mapOf("theme" to "DARK"))
