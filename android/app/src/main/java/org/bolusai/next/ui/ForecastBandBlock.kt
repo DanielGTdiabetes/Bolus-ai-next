@@ -24,11 +24,16 @@ import org.bolusai.engine.forecast.FormulaCandidateRules
 import org.bolusai.engine.forecast.FormulaCandidates
 import org.bolusai.engine.forecast.FormulaInputs
 import org.bolusai.engine.forecast.FormulaTerms
+import org.bolusai.engine.forecast.BandPoint
 import org.bolusai.engine.forecast.GlucoseBand
 import org.bolusai.engine.forecast.GlucoseOutcomeCauses
 import org.bolusai.engine.forecast.GlucoseOutcomeRules
 import org.bolusai.engine.forecast.GlucoseOutcomes
 import org.bolusai.engine.forecast.GlucoseSample
+import org.bolusai.engine.forecast.GlucoseTrend
+import org.bolusai.engine.forecast.GlucoseTrendCauses
+import org.bolusai.engine.forecast.GlucoseTrendLine
+import org.bolusai.engine.forecast.GlucoseTrendRules
 import org.bolusai.engine.forecast.OutcomeContext
 import org.bolusai.engine.forecast.OutcomePercentiles
 import org.bolusai.engine.forecast.OutcomePeriod
@@ -36,6 +41,10 @@ import org.bolusai.engine.forecast.OutcomeRecords
 import org.bolusai.engine.forecast.OutcomeSeed
 import org.bolusai.engine.forecast.OutcomeStatistics
 import org.bolusai.engine.forecast.SeedInput
+import org.bolusai.engine.forecast.TrendFit
+import org.bolusai.engine.forecast.TrendHorizon
+import org.bolusai.engine.forecast.TrendOutcome
+import org.bolusai.engine.forecast.TrendRequest
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.next.application.MealActivity
@@ -62,8 +71,15 @@ internal data class OutcomeHistoryRead(val series: GlucoseChartPresentation, val
 internal class FormulaBenches(val measured: List<Pair<FormulaCandidate, ForecastBench>>, val unavailable: String?,
                               val profileCause: String?)
 
+/**
+ * The trend line as Diagnóstico shows it (ADR 0076): its fit over every reading of the window and the bench of the
+ * same line fitted without the last quarter, measured on that quarter.
+ */
+internal class TrendBench(val fit: TrendFit, val holdout: ForecastBench)
+
 /** Everything the bench of Diagnóstico shows, computed once off the main thread. */
-internal class BenchSet(val persistence: ForecastBench, val median: ForecastBench?, val formulas: FormulaBenches)
+internal class BenchSet(val persistence: ForecastBench, val median: ForecastBench?, val formulas: FormulaBenches,
+                        val trend: TrendBench)
 
 /**
  * The local records as the inputs of the single engine (ADR 0057). It only translates: an unread or unreadable source
@@ -78,6 +94,8 @@ internal object OutcomeInputs {
     const val CURRENT_EXPIRED = "glucose.expired"
     const val CURRENT_WITHHELD = "glucose.withheld"
     const val CURRENT_MISSING = "glucose.no_reading"
+    /** The fit of the trend line is computed off the main thread; until the first one lands there is none. */
+    const val TREND_PENDING = "trend.fit.read_pending"
 
     fun samples(series: GlucoseChartPresentation?): Input<List<GlucoseSample>> = when (series) {
         null -> Input.Unavailable(READINGS_PENDING)
@@ -125,6 +143,11 @@ internal object OutcomeInputs {
     fun bandRequest(latest: LatestReadingPresentation?, nowEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?): BandRequest =
         BandRequest(nowEpochMs, current(latest, nowEpochMs), doseEvents(doses), mealEvents(meals))
 
+    /** What the trend line reads at its instant (ADR 0076): the current glucose, the stored readings and the two logs. */
+    fun trendRequest(latest: LatestReadingPresentation?, read: OutcomeHistoryRead?, nowEpochMs: Long, doses: LedgerRead?,
+                     meals: MealLogRead?): TrendRequest =
+        TrendRequest(nowEpochMs, current(latest, nowEpochMs), samples(read?.series), doseEvents(doses), mealEvents(meals))
+
     fun records(read: OutcomeHistoryRead?, atEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?): OutcomeRecords =
         OutcomeRecords(atEpochMs, samples(read?.series), doseEvents(doses), mealEvents(meals))
 
@@ -141,7 +164,8 @@ internal object OutcomeInputs {
         GlucoseOutcomes.bench(records, GlucoseOutcomes.PERSISTENCE),
         (statistics as? OutcomeStatistics.Computed)?.let { GlucoseOutcomes.bench(records, GlucoseOutcomes.bandMedian(it)) },
         FormulaBenches(FormulaCandidates.build(formula).map { it to GlucoseOutcomes.bench(records, it.candidate) },
-            FormulaCandidates.unavailable(formula), FormulaCandidates.profileCause(formula, records.nowEpochMs)))
+            FormulaCandidates.unavailable(formula), FormulaCandidates.profileCause(formula, records.nowEpochMs)),
+        TrendBench(GlucoseTrend.fit(records), GlucoseOutcomes.bench(records, GlucoseTrend.holdout(records))))
 }
 
 /**
@@ -193,6 +217,31 @@ internal class GlucoseOutcomeModel(private val reader: (Long) -> OutcomeHistoryR
     }
 
     fun statistics(doses: LedgerRead?, meals: MealLogRead?): OutcomeStatistics = cached(doses, meals).statistics
+
+    private var trendRunning: Cached? = null
+    private var trendDone: Pair<Cached, TrendFit>? = null
+
+    /**
+     * The fit of the trend line (ADR 0076). Going through up to ninety days of readings takes too long for the main
+     * thread: it runs once per read and per state of the two logs and [changed] is called when it lands. Until then
+     * the previous fit stays, since one more reading barely moves it; before the first one there is none.
+     */
+    fun trend(doses: LedgerRead?, meals: MealLogRead?): TrendFit {
+        val key = cached(doses, meals)
+        trendDone?.let { if (it.first === key) return it.second }
+        if (trendRunning !== key && !disposed.get()) {
+            trendRunning = key
+            worker.execute {
+                val fit = GlucoseTrend.fit(key.records)
+                main.post {
+                    if (disposed.get() || trendRunning !== key) return@post
+                    trendDone = key to fit
+                    changed?.invoke()
+                }
+            }
+        }
+        return trendDone?.second ?: TrendFit.Blocked(listOf(OutcomeInputs.TREND_PENDING))
+    }
 
     private class BenchKey(val cached: Cached, val profile: ProfileGateState?) {
         fun same(other: BenchKey?) = other != null && other.cached === cached && other.profile == profile
@@ -297,6 +346,43 @@ internal object ForecastBandBlock {
             }
         }
 
+    /**
+     * The card with the trend line (ADR 0076) when there is one; otherwise the band «lo que suele pasar» as before, with
+     * the real cause there is no line. While the first fit is being computed, or when the band already names the same
+     * cause, nothing is added.
+     */
+    fun view(trend: GlucoseTrendLine, band: GlucoseBand, glucoseCause: String?, doses: LedgerRead?, meals: MealLogRead?,
+             zone: ZoneId): ForecastBandData {
+        val fallback = view(band, glucoseCause, doses, meals, zone)
+        return when (val outcome = trend.outcome) {
+            is TrendOutcome.Drawn -> trendView(outcome, zone)
+            is TrendOutcome.TooFewCases -> fallback.copy(lines = fallback.lines +
+                ("Sin línea de tendencia: se ajusta con ${GlucoseTrendRules.MIN_CASES / 288} días de lecturas de este teléfono " +
+                    "y hay ${days(outcome.cases)}."))
+            is TrendOutcome.Blocked -> {
+                val code = outcome.causes.first()
+                val named = (band.outcome as? BandOutcome.Blocked)?.causes?.first() == code
+                if (named || code.endsWith("read_pending")) fallback
+                else fallback.copy(lines = fallback.lines + "Sin línea de tendencia: ${cause(code, glucoseCause, doses, meals)}.")
+            }
+        }
+    }
+
+    /**
+     * Owner decision of 2026-12-05: under the plot the card says the estimate and nothing else. Which margin it is, the
+     * readings it was fitted with and what the line does not do are in Diagnóstico; a cut is marked on the plot itself.
+     */
+    private fun trendView(line: TrendOutcome.Drawn, zone: ZoneId): ForecastBandData {
+        val last = line.points.last()
+        return ForecastBandData(plot(line.start, line.points, zone, clock.format(Instant.ofEpochMilli(line.start.atEpochMs).atZone(zone))),
+            listOf("Hacia dónde va: a las 2 h, alrededor de ${mgDl(last.medianMgDl)} mg/dL; 8 de cada 10 veces ha quedado entre " +
+                "${mgDl(last.lowMgDl)} y ${mgDl(last.highMgDl)}."))
+    }
+
+    /** Cases as days of readings every five minutes, one decimal with a comma, cut so it never reads as reached. Display only. */
+    private fun days(cases: Int): String =
+        BigDecimal(cases).divide(BigDecimal(288), 1, RoundingMode.DOWN).toPlainString().replace('.', ',')
+
     /** «basado en N situaciones parecidas», with the cases of the seed and those of Next told apart. */
     fun basedOn(own: Int, seeded: Int, seed: OutcomeSeed?, ownPeriod: OutcomePeriod?, zone: ZoneId): String {
         val total = "Basado en ${own + seeded} situaciones parecidas"
@@ -324,6 +410,8 @@ internal object ForecastBandBlock {
         code.endsWith("read_pending") -> "leyendo los datos"
         code.startsWith("glucose.") -> "no hay glucosa actual" + (glucoseCause?.let { " ($it)" } ?: " ($code)")
         code == OutcomeInputs.READINGS_UNREADABLE -> "no se pudieron leer las lecturas guardadas"
+        code == GlucoseTrendCauses.EARLIER_READING_MISSING -> "falta la lectura de hace 15 o de hace 30 min"
+        code == GlucoseTrendCauses.FIT_DEGENERATE -> "las lecturas guardadas no varían lo bastante para ajustarla"
         code == GlucoseOutcomeCauses.CONTEXT_HISTORY_SHORT ->
             "el registro de dosis o el de comidas lleva abierto menos de 3 h y aún no se sabe si es un tramo tranquilo"
         code.startsWith("iob.history") -> "no se sabe si hay dosis recientes, ${HomeSummaryText.cause(code, doses)}"
@@ -347,13 +435,16 @@ internal object ForecastBandBlock {
 
     private data class P(val x: Double, val v: Double)
 
-    private fun plot(band: BandOutcome.Drawn, zone: ZoneId): ForecastBandPlot {
-        val span = (band.points.last().atEpochMs - band.start.atEpochMs).toDouble()
-        fun across(epochMs: Long) = (epochMs - band.start.atEpochMs) / span
-        val origin = P(0.0, band.start.mgDl.toDouble())
-        val upper = listOf(origin) + band.points.map { P(across(it.atEpochMs), it.highMgDl) }
-        val lower = listOf(origin) + band.points.map { P(across(it.atEpochMs), it.lowMgDl) }
-        val median = listOf(origin) + band.points.map { P(across(it.atEpochMs), it.medianMgDl) }
+    private fun plot(band: BandOutcome.Drawn, zone: ZoneId): ForecastBandPlot = plot(band.start, band.points, zone, "Ahora")
+
+    /** [startLabel] goes under [start]: «Ahora» for the band, the time of the reading for the trend line that starts at it. */
+    private fun plot(start: GlucoseSample, points: List<BandPoint>, zone: ZoneId, startLabel: String): ForecastBandPlot {
+        val span = (points.last().atEpochMs - start.atEpochMs).toDouble()
+        fun across(epochMs: Long) = (epochMs - start.atEpochMs) / span
+        val origin = P(0.0, start.mgDl.toDouble())
+        val upper = listOf(origin) + points.map { P(across(it.atEpochMs), it.highMgDl) }
+        val lower = listOf(origin) + points.map { P(across(it.atEpochMs), it.lowMgDl) }
+        val median = listOf(origin) + points.map { P(across(it.atEpochMs), it.medianMgDl) }
         val all = (upper + lower).map { it.v }
         val floor = (kotlin.math.floor(all.min().coerceIn(LOW, HIGH) / VALUE_STEP) * VALUE_STEP).toInt()
         // The axis never goes above the scale: a narrow band near its top widens downwards instead.
@@ -368,7 +459,7 @@ internal object ForecastBandBlock {
             median = inside(withCrossings(median)).map { piece -> piece.map(::dot) },
             start = if (origin.v in LOW..HIGH) dot(origin) else null,
             valueTicks = (bottom..top step VALUE_STEP).map { ChartTick(up(it.toDouble()), it.toString()) },
-            timeTicks = listOf(ChartTick(0f, "Ahora")) + band.points.map {
+            timeTicks = listOf(ChartTick(0f, startLabel)) + points.map {
                 // The clock time under the whole hours; the half hours keep their mark without a label.
                 val whole = it.horizonMinutes % 60 == 0
                 ChartTick(across(it.atEpochMs).toFloat(), if (whole) clock.format(Instant.ofEpochMilli(it.atEpochMs).atZone(zone)) else "")
@@ -420,7 +511,8 @@ internal object ForecastBenchBlock {
     }
 
     fun lines(read: OutcomeHistoryRead?, statistics: OutcomeStatistics, persistence: ForecastBench, median: ForecastBench?,
-              doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId, formulas: FormulaBenches? = null): List<String> = buildList {
+              doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId, formulas: FormulaBenches? = null,
+              trend: TrendBench? = null): List<String> = buildList {
         addAll(seed(read?.seed, zone))
         when (statistics) {
             is OutcomeStatistics.Blocked ->
@@ -452,7 +544,51 @@ internal object ForecastBenchBlock {
         val fingerprint = (statistics as? OutcomeStatistics.Computed)?.inputFingerprintSha256?.take(12)
         add("Motor ${persistence.engineVersion} · reglas ${persistence.ruleSetId}" + (fingerprint?.let { " · huella $it" } ?: ""))
         if (formulas != null) addAll(formulas(formulas, doses, meals))
+        if (trend != null) addAll(trend(trend, doses, meals, zone))
     }
+
+    /**
+     * ADR 0076: the trend line. Its fit over the window, term by term, and the same line fitted without the last quarter
+     * of the window and measured on that quarter, next to «stays as it is».
+     */
+    private fun trend(trend: TrendBench, doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId): List<String> = buildList {
+        add("Línea de tendencia: se ajusta con las lecturas de los últimos 90 días de este teléfono. No usa dosis, comidas ni " +
+            "ajustes y no anuncia hipoglucemias.")
+        when (val fit = trend.fit) {
+            is TrendFit.Blocked -> add("Tendencia: sin ajustar — ${ForecastBandBlock.cause(fit.causes.first(), null, doses, meals)}.")
+            is TrendFit.TooFewCases ->
+                add("Tendencia: sin ajustar — hay ${fit.cases} situaciones de ${GlucoseTrendRules.MIN_CASES}, faltan ${fit.missing}.")
+            is TrendFit.Fitted -> {
+                add("Tendencia · ajuste del ${ForecastBandBlock.period(fit.period.fromEpochMs, fit.period.toEpochMs, zone)}. " +
+                    "Cambio en mg/dL = constante + a × glucosa + b × cambio de 15 min + c × cambio de 30 min.")
+                fit.horizons.forEach { add("Tendencia · ${term(it)}") }
+                // The margin the card draws is the one of the situation of now when it has cases enough at every horizon.
+                val last = fit.horizons.last()
+                add("Tendencia · margen a ${last.horizonMinutes} min por situación: " + OutcomeContext.entries.joinToString(" · ") { context ->
+                    val own = last.marginByContext[context]?.takeIf { fit.horizons.all { h -> context in h.marginByContext } }
+                    "${short(context)} " + (own?.let { "${signed(it.lowMgDl)}…${signed(it.highMgDl)} (${it.cases} casos)" }
+                        ?: "pocos casos, se usa el de todas")
+                })
+                // Without a fit there is nothing to measure: the line of above already says why.
+                when (val outcome = trend.holdout.outcome) {
+                    is BenchOutcome.Blocked ->
+                        add("Tendencia: sin medir — ${ForecastBandBlock.cause(outcome.causes.first(), null, doses, meals)}.")
+                    is BenchOutcome.Measured -> {
+                        add("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:")
+                        GlucoseOutcomeRules.BENCH_HORIZONS_MINUTES.forEach { horizon ->
+                            add("Tendencia · " + formulaRow(outcome.rows.filter { it.horizonMinutes == horizon }))
+                        }
+                    }
+                }
+            }
+        }
+        add("Reglas ${GlucoseTrendRules.ID}" +
+            ((trend.fit as? TrendFit.Fitted)?.let { " · huella ${it.inputFingerprintSha256.take(12)}" } ?: ""))
+    }
+
+    private fun term(fit: TrendHorizon): String = "${fit.horizonMinutes} min: ${fit.cases} casos · constante ${signed(fit.intercept)} · " +
+        "a ${signed3(fit.level)} · b ${signed3(fit.shortChange)} · c ${signed3(fit.longChange)} · margen " +
+        "${signed(fit.margin.lowMgDl)}…${signed(fit.margin.highMgDl)}"
 
     /** What Diagnóstico shows while the bench is being measured: the seed, which is already read, and that it is measuring. */
     fun measuring(read: OutcomeHistoryRead?, zone: ZoneId): List<String> = seed(read?.seed, zone) + "Banco de medida: midiendo."
@@ -537,6 +673,12 @@ internal object ForecastBenchBlock {
     private fun decimal(value: Double): String = BigDecimal(value).setScale(1, RoundingMode.HALF_EVEN).toPlainString().replace('.', ',')
 
     private fun signed(value: Double): String = decimal(value).let { if (value > 0 && it != "0,0") "+$it" else it.replace('-', '−') }
+
+    /** Three decimals for a coefficient, comma, half to even, with its sign. Display only. */
+    private fun signed3(value: Double): String =
+        BigDecimal(value).setScale(3, RoundingMode.HALF_EVEN).toPlainString().replace('.', ',').let {
+            if (value > 0 && it != "0,000") "+$it" else it.replace('-', '−')
+        }
 }
 
 /** Draws the band as composed: scale lines, the shaded zone, the thin median, the current glucose and where it was cut. */

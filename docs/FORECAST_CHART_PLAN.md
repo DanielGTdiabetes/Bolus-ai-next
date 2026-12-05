@@ -17,7 +17,8 @@ Ese mismo día preguntó si hay un cálculo fiable para la curva, porque la band
 `bolus_ai` con la decisión 7 revisada (§5, **decisión 9**):
 [medición](audit/legacy-forecast-candidates-2026-12-05-e48c4ab8.md). Un modelo
 ajustado con sus lecturas supera a «se queda igual» en todos los plazos y
-contextos; dibujarlo queda pendiente de su ADR.
+contextos. Pidió aplicarlo («Apliquemos lo en la app») y se dibuja desde el
+2026-12-05: [ADR 0076](adr/0076-glucose-trend-line.md).
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
 (Legacy `e48c4ab896751091f323379b17c6211aff793487`).
@@ -208,8 +209,21 @@ ajustando con los tres primeros meses y midiendo con el último:
 - No predice hipoglucemias ni sirve para simular un bolo: la decisión 8 no
   cambia.
 
-Con la decisión 9 ese modelo cumple el criterio. Dibujarlo exige su ADR: de
-dónde salen los coeficientes en el teléfono y cómo se reajustan.
+Con la decisión 9 ese modelo cumple el criterio.
+
+**Hecho el 2026-12-05** ([ADR 0076](adr/0076-glucose-trend-line.md)), a
+petición del propietario («Apliquemos lo en la app»):
+
+- Motor: `GlucoseTrend` ajusta la recta de cada plazo en el teléfono, con las
+  lecturas guardadas de los últimos 90 días y un mínimo de una semana. No se
+  copia ningún coeficiente de `bolus_ai`.
+- Inicio y Predicción: la tarjeta «Glucosa futura» dibuja la línea desde la
+  lectura actual con el margen de 8 de cada 10 veces y debajo dice solo la
+  estimación (el propietario, al verla: «con que diga la estimación el resto
+  sobra»). Sin línea, la banda de la fase 3 y la causa.
+- Diagnóstico: el ajuste de cada plazo y la línea medida en el último cuarto
+  del periodo, que su ajuste no ve, junto a «se queda igual».
+- No anuncia hipoglucemias ni simula un bolo: la decisión 8 no cambia.
 
 ## 5. Decisiones del propietario
 

@@ -54,6 +54,7 @@ import org.bolusai.next.ui.WhatIfModel
 import org.bolusai.next.ui.WhatIfScreen
 import org.bolusai.next.ui.WhatIfText
 import org.bolusai.engine.forecast.GlucoseOutcomes
+import org.bolusai.engine.forecast.GlucoseTrend
 import org.bolusai.next.forecast.OutcomeSeeds
 import org.bolusai.next.forecast.SeedIntake
 import org.bolusai.next.forecast.UnavailableOutcomeSeedStore
@@ -933,8 +934,9 @@ class MainActivity : ComponentActivity() {
         destination == Destination.HOME || destination == Destination.FORECAST || destination == Destination.DIAGNOSTICS
 
     /**
-     * ADR 0057: the band «lo que suele pasar» from the current glucose, by the single engine, from the stored readings,
-     * the two local logs and the seed. Informative: it enters no dose and nothing is stored or sent.
+     * ADR 0057 and 0076: the trend line from the current glucose, or the band «lo que suele pasar» when there is none, by
+     * the single engine, from the stored readings, the two local logs and the seed. Informative: it enters no dose and
+     * nothing is stored or sent.
      */
     private fun forecastBand(reading: org.bolusai.next.ui.DexcomReadingView?): ForecastBandData {
         val now = clock()
@@ -946,7 +948,10 @@ class MainActivity : ComponentActivity() {
         val glucoseCause = reading?.current?.takeIf { it.value == null }?.let { current ->
             listOfNotNull(current.status, current.detail).joinToString(", ") { getString(it.id, *it.args.toTypedArray()) }
         }
-        return ForecastBandBlock.view(band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
+        // ADR 0076: the trend line fitted to the stored readings, when there is one; otherwise the band and why not.
+        val trend = GlucoseTrend.line(outcomes.trend(doses, meals),
+            OutcomeInputs.trendRequest(dexcomReading.state, outcomes.state, now, doses, meals))
+        return ForecastBandBlock.view(trend, band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
     }
 
     /** ADR 0057, phase 2, and ADR 0063: the bench with its formula candidates and the state of the seed, for Diagnóstico only. */
@@ -957,7 +962,7 @@ class MainActivity : ComponentActivity() {
         // ADR 0063: the formula candidates are measured off the main thread; until they land the card says so.
         val set = outcomes.benches(doses, meals, insulinProfile()) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
         return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), set.persistence, set.median, doses, meals,
-            zone, set.formulas)
+            zone, set.formulas, set.trend)
     }
 
     /**

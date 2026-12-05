@@ -458,13 +458,13 @@ public object GlucoseOutcomes {
     private fun period(cases: List<Case>): OutcomePeriod? =
         if (cases.isEmpty()) null else OutcomePeriod(cases.minOf { it.anchor.atEpochMs }, cases.maxOf { it.anchor.atEpochMs })
 
-    private sealed interface ContextAt {
+    internal sealed interface ContextAt {
         data class Known(val context: OutcomeContext) : ContextAt
         data class Unknown(val cause: String) : ContextAt
     }
 
     /** A log as the context needs it: sorted instants and since when it vouches, or why it is unknown. */
-    private class Events(log: Input<EventLog>) {
+    internal class Events(log: Input<EventLog>) {
         private val provided = (log as? Input.Provided)?.value
         private val sorted: LongArray = provided?.eventsAtEpochMs.orEmpty().sorted().toLongArray()
         private val unavailable: String? = (log as? Input.Unavailable)?.cause
@@ -484,7 +484,7 @@ public object GlucoseOutcomes {
      * An event seen in the last 15 minutes settles the context whatever else is unknown. The other two need both logs
      * to vouch for the stretch they rule out: an unknown stretch is never read as «no events».
      */
-    private fun contextAt(at: Long, doses: Events, meals: Events): ContextAt {
+    internal fun contextAt(at: Long, doses: Events, meals: Events): ContextAt {
         val recent = at - GlucoseOutcomeRules.JUST_AFTER_EVENT_MS
         val window = at - GlucoseOutcomeRules.EVENT_WINDOW_MS
         if (doses.any(recent, at) || meals.any(recent, at)) return ContextAt.Known(OutcomeContext.JUST_AFTER_EVENT)
@@ -532,7 +532,7 @@ public object GlucoseOutcomes {
     }
 
     /** Index of the reading nearest to [target] within the tolerance, the earlier one on a tie; -1 when there is none. */
-    private fun nearest(times: LongArray, target: Long): Int {
+    internal fun nearest(times: LongArray, target: Long): Int {
         val after = lowerBound(times, target)
         val before = after - 1
         val afterGap = if (after < times.size) times[after] - target else Long.MAX_VALUE

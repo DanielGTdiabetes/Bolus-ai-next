@@ -223,3 +223,7 @@ Dibujar la línea de un modelo como B exige su propio ADR (decisión 7 del plan)
 y resolver, entre otras cosas, de dónde salen los coeficientes en el teléfono
 (sembrados desde `bolus_ai` una vez, o ajustados con los registros de Next) y
 cómo se reajustan. Esta medición no dibuja nada ni cambia el motor.
+
+Resuelto el mismo día en el [ADR 0076](../adr/0076-glucose-trend-line.md): se
+ajustan en el teléfono con los registros de Next y se reajustan con cada
+lectura del historial; de esta medición no se copió ningún coeficiente.
