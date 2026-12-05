@@ -30,6 +30,7 @@ internal val Destination.title: Int
         Destination.DIAGNOSTICS -> R.string.diagnostics
         Destination.MOBILE_SETTINGS -> R.string.mobile_settings
         Destination.OFFLINE_BOLUS -> R.string.offline_bolus
+        Destination.STATISTICS -> R.string.statistics
     }
 
 internal data class MenuLink(val destination: Destination, val label: Int = destination.title)
@@ -49,7 +50,8 @@ internal val menuSections = listOf(
         MenuLink(Destination.MOBILE), MenuLink(Destination.MOBILE_SETTINGS), MenuLink(Destination.DIAGNOSTICS),
     )),
     MenuSection(R.string.group_history, R.color.tone_violet, listOf(
-        MenuLink(Destination.LEARNING), MenuLink(Destination.BODY_MAP),
+        // ADR 0060: «Estadísticas» (bolus_ai's `/stats`) is reached only from here.
+        MenuLink(Destination.LEARNING), MenuLink(Destination.BODY_MAP), MenuLink(Destination.STATISTICS),
     )),
     MenuSection(R.string.group_account, R.color.tone_amber, listOf(
         MenuLink(Destination.SETTINGS), MenuLink(Destination.STATUS), MenuLink(Destination.MANUAL),

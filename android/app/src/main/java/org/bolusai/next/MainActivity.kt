@@ -267,6 +267,8 @@ class MainActivity : ComponentActivity() {
     private val siteFolds = mutableMapOf<String, Boolean>()
     /** ADR 0052: the stock of supplies and its form. */
     private lateinit var supplies: SupplyModel
+    /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
+    private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
     private lateinit var mfp: MfpLinkModel
@@ -426,10 +428,12 @@ class MainActivity : ComponentActivity() {
                     java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()) as T
         })[MfpLinkModel::class.java]
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
+        glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance)
+            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance,
+            ::renderStatistics)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -1145,6 +1149,28 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * ADR 0060: «Estadísticas». A period button reads the readings of that period; «Guardar» stores the limits. Nothing
+     * here enters a calculation, and nothing is sent anywhere.
+     */
+    private fun renderStatistics() {
+        if (glucoseStats.chart == null) loadGlucoseStats()
+        fun repaint() { rememberScroll(); render() }
+        org.bolusai.next.ui.GlucoseStatsScreen(this, findViewById(R.id.screen_content), glucoseStats,
+            java.time.ZoneId.systemDefault(),
+            choose = { window ->
+                glucoseStats.window = window
+                loadGlucoseStats()
+                repaint()
+            },
+            save = { glucoseStats.save(); repaint() },
+        ).render()
+    }
+
+    /** The readings of the chosen period from the local Dexcom log, as the charts present them, and the stored limits. */
+    private fun loadGlucoseStats() = glucoseStats.load(clock(),
+        glucoseStatsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart })
+
+    /**
      * ADR 0024: the test calculation reads the profile state already loaded for Bolo, the meal selection and the
      * reading shown on screen, and runs the single engine. Nothing is recorded, confirmed or sent. ADR 0025: the limits
      * shown and used are those of the same profile version.
@@ -1534,6 +1560,9 @@ class MainActivity : ComponentActivity() {
                 sites.load()
             }
             if (destination == Destination.SUPPLIES) supplies.load()
+            // ADR 0060: each entry into «Estadísticas» reads the readings and the limits afresh, for 24 h.
+            glucoseStats.reset()
+            if (destination == Destination.STATISTICS) loadGlucoseStats()
             alerts.reset()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
@@ -1665,6 +1694,16 @@ class MainActivity : ComponentActivity() {
         internal fun supplyStore(context: Context): ClosableSupplyStore =
             supplyStoreFactory?.invoke(context) ?: if (SupplyStorageGuard.active) UnavailableSupplyStore
             else SqliteSupplyStore(context)
+
+        /** Process-local test seams of «Estadísticas» (ADR 0060): the readings of a period (now, window) and the limits. */
+        var glucoseStatsReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+        var statsRangeFactory: ((Context) -> org.bolusai.next.stats.StatsRangeStore)? = null
+
+        /** The stored limits; during instrumentation a missing synthetic store forgets, so no test reads the app's own. */
+        internal fun statsRangeStore(context: Context): org.bolusai.next.stats.StatsRangeStore =
+            statsRangeFactory?.invoke(context) ?: if (org.bolusai.next.stats.StatsRangeGuard.active) {
+                org.bolusai.next.stats.VolatileStatsRange()
+            } else org.bolusai.next.stats.StoredStatsRange(context)
 
         /** Process-local test seam for the basal reminder settings (ADR 0051); production uses the app database. */
         var reminderStoreFactory: ((Context) -> BasalReminderStore)? = null
