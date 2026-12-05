@@ -1,4 +1,4 @@
-# ADR 0063: copia de seguridad local y restauración
+# ADR 0070: copia de seguridad local y restauración
 
 - Estado: **aceptado e implementado el 2026-12-05** (pruebas JVM en verde; la prueba
   de dispositivo está escrita y pendiente de ejecutar en el Pixel)

@@ -10,7 +10,7 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Puts the restored stores in place all at once or not at all (ADR 0063). A journal is written before the first file
+ * Puts the restored stores in place all at once or not at all (ADR 0070). A journal is written before the first file
  * moves; every original file (empty, since restore only runs on a phone without data) is moved aside, each staging
  * file takes its name, the originals are checked again for writes that raced the swap, and the preferences are
  * written. Any failure moves everything back. A process that dies halfway leaves the journal, and [recover] undoes or

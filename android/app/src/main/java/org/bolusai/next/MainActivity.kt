@@ -304,7 +304,7 @@ class MainActivity : ComponentActivity() {
     /** ADR 0035: Android shows its permission dialog once; after that the button opens the notification settings. */
     private var mfpNoticesAsked = false
     private val overview = ReadOverview(ReadLocalGlucoseStatus(PendingDexcomSource))
-    /** ADR 0063: the local backup of Ajustes → Datos. The files are chosen by the user through the system picker. */
+    /** ADR 0070: the local backup of Ajustes → Datos. The files are chosen by the user through the system picker. */
     private lateinit var backup: LocalBackupModel
     private val backupExport = registerForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
         if (uri != null) {
@@ -327,7 +327,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // ADR 0063: a restore a dead process left halfway is finished or undone before any store is opened.
+        // ADR 0070: a restore a dead process left halfway is finished or undone before any store is opened.
         LocalBackups.recoverApp(applicationContext)
         navigation = AppNavigation(savedInstanceState?.getStringArrayList("routes").orEmpty())
         settingsSection = SettingsSection.entries.find { it.name == savedInstanceState?.getString("settings") }
@@ -503,7 +503,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, backCallback)
         render()
         if (savedInstanceState == null) openFromNotice(intent)
-        // ADR 0063: after a restore the second-dose reminders are set again from the restored plans; the basal
+        // ADR 0070: after a restore the second-dose reminders are set again from the restored plans; the basal
         // reminder and the glucose alerts are set again by onResume, as after every restart of the phone.
         if (LocalBackups.takeRescheduleApp(applicationContext)) loadDualPlans()
     }
@@ -1233,7 +1233,7 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    /** ADR 0063: Ajustes → Datos; the copy and the file to restore are chosen in the system picker, never uploaded. */
+    /** ADR 0070: Ajustes → Datos; the copy and the file to restore are chosen in the system picker, never uploaded. */
     private fun renderData() {
         if (!backup.view.busy && backup.view.lastExportEpochMs == null && backup.view.restoredFromEpochMs == null) backup.load()
         LocalBackupScreen(this, findViewById(R.id.screen_content), backup.view, java.time.ZoneId.systemDefault(),
@@ -1248,7 +1248,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0063: the restored files are in place but the open stores of this process still point at the ones moved
+     * ADR 0070: the restored files are in place but the open stores of this process still point at the ones moved
      * aside, so Next starts again in a new process before anything else is read or written.
      */
     private fun restartAfterRestore() {
@@ -1768,7 +1768,7 @@ class MainActivity : ComponentActivity() {
 
     internal companion object {
         private const val BACKUP_MIME = "application/json"
-        /** Process-local test seam for Ajustes → Datos (ADR 0063); production uses the backup of the app's own files. */
+        /** Process-local test seam for Ajustes → Datos (ADR 0070); production uses the backup of the app's own files. */
         var localBackupFactory: ((Context) -> LocalBackupOperations)? = null
         /** Process-local test seam. No Intent or external caller can select volatile storage. */
         var mealRepositoryFactory: ((Context) -> SqliteMealRepository)? = null

@@ -33,7 +33,7 @@ import java.io.IOException
 import java.nio.file.Files
 
 /**
- * The backup over real SQLite files with the real schema statements of the stores (ADR 0063), all data synthetic.
+ * The backup over real SQLite files with the real schema statements of the stores (ADR 0070), all data synthetic.
  * Each store is opened as its own code does on the phone (create, migrate an earlier version, refuse a later one,
  * read every table: [JvmStore]); the device test runs the same flows with the stores' own Android code.
  */

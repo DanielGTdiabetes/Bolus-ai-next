@@ -17,7 +17,7 @@ import org.bolusai.backup.StoreSummary
 import java.io.File
 
 /**
- * A local SQLite store in the backup (ADR 0063). Export copies the file as it is; restore builds a staging file next
+ * A local SQLite store in the backup (ADR 0070). Export copies the file as it is; restore builds a staging file next
  * to it, lets the store itself open that file ([openWithStore]: its own migrations, schema verification and a read)
  * and compares its schema with a file the store creates from nothing. Only [FileSwapCommit] puts it in place.
  */
@@ -139,7 +139,7 @@ internal interface PreferenceFile {
 }
 
 /**
- * A preferences file in the backup (ADR 0063): only the [keys] declared here, each with its type. A key the file holds
+ * A preferences file in the backup (ADR 0070): only the [keys] declared here, each with its type. A key the file holds
  * and the declaration lacks fails the export, so a new preference is never dropped silently.
  */
 internal class PreferencesParticipant(

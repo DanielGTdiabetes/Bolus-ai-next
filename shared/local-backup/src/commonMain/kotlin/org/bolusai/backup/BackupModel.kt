@@ -1,6 +1,6 @@
 package org.bolusai.backup
 
-/** One stored value, typed as SQLite stores it (ADR 0063). Nothing is converted, rounded or reinterpreted. */
+/** One stored value, typed as SQLite stores it (ADR 0070). Nothing is converted, rounded or reinterpreted. */
 sealed interface BackupValue {
     data object Null : BackupValue
     data class Integer(val value: Long) : BackupValue
@@ -41,14 +41,14 @@ data class BackupHeader(val formatVersion: Int, val appVersion: String, val crea
 /** What a validated store section holds: its identity, its schema version, its row count and its content hash. */
 data class StoreSummary(val id: String, val kind: StoreKind, val schemaVersion: Int, val rows: Long, val sha256: String)
 
-/** Everything validated in a backup file: shown to the user before restoring (ADR 0063). */
+/** Everything validated in a backup file: shown to the user before restoring (ADR 0070). */
 data class BackupSummary(val header: BackupHeader, val stores: List<StoreSummary>)
 
 /** A backup file or a restore refused with a stable code; [store] names the store concerned when there is one. */
 class BackupRejected(val code: String, val store: String? = null, detail: String? = null) :
     RuntimeException(listOfNotNull(code, store, detail).joinToString(": "))
 
-/** Stable codes of ADR 0063. They are shown as causes and kept in tests; never renamed. */
+/** Stable codes of ADR 0070. They are shown as causes and kept in tests; never renamed. */
 object BackupCodes {
     const val TRUNCATED = "backup.file.truncated"
     const val MALFORMED = "backup.file.malformed"
@@ -71,7 +71,7 @@ object BackupCodes {
     const val WRITTEN_DURING_RESTORE = "backup.restore.written_during_restore"
 }
 
-/** Constants of the file format (ADR 0063). Technical, not clinical. */
+/** Constants of the file format (ADR 0070). Technical, not clinical. */
 object BackupFormat {
     const val FORMAT = "bolus-ai-next-local-backup"
     const val VERSION = 1

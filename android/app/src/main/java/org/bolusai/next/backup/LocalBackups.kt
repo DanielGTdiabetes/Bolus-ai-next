@@ -38,7 +38,7 @@ internal object LocalBackupGuard {
 }
 
 /**
- * The stores of the app as backup participants, over the files in [databaseDir] (ADR 0063). Independent of Android
+ * The stores of the app as backup participants, over the files in [databaseDir] (ADR 0070). Independent of Android
  * except for what [driver], [openWithStore] and [preferenceFile] provide, so the JVM tests run it over real SQLite files.
  */
 internal class BackupStores(

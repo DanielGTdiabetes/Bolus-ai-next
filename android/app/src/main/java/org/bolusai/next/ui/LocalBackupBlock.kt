@@ -17,7 +17,7 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/** What Ajustes → Datos shows of the local backup (ADR 0063). */
+/** What Ajustes → Datos shows of the local backup (ADR 0070). */
 internal data class LocalBackupView(
     val lastExportEpochMs: Long?,
     val restoredFromEpochMs: Long?,
@@ -191,7 +191,7 @@ internal object LocalBackupText {
 }
 
 /**
- * Ajustes → Datos (ADR 0063): the date of the last copy, «Hacer copia», «Restaurar copia» and, for a copy chosen, its
+ * Ajustes → Datos (ADR 0070): the date of the last copy, «Hacer copia», «Restaurar copia» and, for a copy chosen, its
  * summary (date, version, rows of each store) before anything is written.
  */
 internal class LocalBackupScreen(

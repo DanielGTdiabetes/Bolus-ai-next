@@ -17,7 +17,7 @@ interface SqlConnection {
 }
 
 /**
- * Store-independent copy of a SQLite file (ADR 0063): every object with its exact SQL text and every row of every table
+ * Store-independent copy of a SQLite file (ADR 0070): every object with its exact SQL text and every row of every table
  * with its rowid, so identifiers, order, links and the stored text of every calculation are kept as they are.
  */
 object SqlStores {

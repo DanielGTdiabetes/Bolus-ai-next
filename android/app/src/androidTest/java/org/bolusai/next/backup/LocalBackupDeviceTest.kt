@@ -29,7 +29,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 
 /**
- * ADR 0063 with the stores' own Android code, over prefixed synthetic files only: the app's real stores are never
+ * ADR 0070 with the stores' own Android code, over prefixed synthetic files only: the app's real stores are never
  * opened (LocalBackupGuard and every store guard are active). Written for the device; not run by the JVM build.
  */
 @RunWith(AndroidJUnit4::class)

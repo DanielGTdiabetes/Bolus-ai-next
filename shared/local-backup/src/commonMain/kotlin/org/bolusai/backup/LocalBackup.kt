@@ -4,7 +4,7 @@ package org.bolusai.backup
 enum class Occupancy { EMPTY, HAS_DATA }
 
 /**
- * One store that takes part in the backup (ADR 0063). The platform registers each local store once; a store that is
+ * One store that takes part in the backup (ADR 0070). The platform registers each local store once; a store that is
  * neither registered nor expressly excluded fails the registry test of the app.
  */
 interface BackupParticipant {
@@ -53,7 +53,7 @@ sealed interface RestoreOutcome {
 }
 
 /**
- * The backup of the app's local state (ADR 0063), independent of the platform. Export writes every registered store;
+ * The backup of the app's local state (ADR 0070), independent of the platform. Export writes every registered store;
  * restore works only on a phone without data, validates the whole file before writing anything and then puts every
  * store in place at once or not at all. Nothing is merged, recalculated or reinterpreted.
  */

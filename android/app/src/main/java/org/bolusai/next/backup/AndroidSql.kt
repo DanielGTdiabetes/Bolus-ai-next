@@ -12,7 +12,7 @@ import org.bolusai.backup.SqlConnection
 import java.io.File
 
 /**
- * Android's SQLite for the backup (ADR 0063). A file is never repaired or deleted on corruption: the error stops the
+ * Android's SQLite for the backup (ADR 0070). A file is never repaired or deleted on corruption: the error stops the
  * export or the restore with its cause, unlike Android's default handler, which would delete the file.
  */
 internal object AndroidSqlDriver : SqlDriver {

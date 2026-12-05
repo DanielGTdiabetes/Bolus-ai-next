@@ -63,7 +63,7 @@ internal class ScreenRenderer(
     private val renderMorning: (() -> Unit)? = null,
     /** Owner decision 2026-12-05: the preferences of the glucose alerts in Ajustes → Avisos, composed elsewhere. */
     private val renderAlertSettings: (() -> Unit)? = null,
-    /** ADR 0063: the local backup of Ajustes → Datos, composed elsewhere. */
+    /** ADR 0070: the local backup of Ajustes → Datos, composed elsewhere. */
     private val renderData: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
@@ -610,7 +610,7 @@ internal class ScreenRenderer(
             SettingsSection.ANALYSIS -> info(R.string.check_isf, R.string.isf_check_detail)
             SettingsSection.LEARNING -> info(R.string.learning, R.string.learning_detail)
             // ADR 0036: the doses stored in this phone are listed in Historial.
-            // ADR 0063: the local backup; the link to Historial stays below it.
+            // ADR 0070: the local backup; the link to Historial stays below it.
             SettingsSection.DATA -> {
                 renderData?.invoke()
                 link(Destination.HISTORY)

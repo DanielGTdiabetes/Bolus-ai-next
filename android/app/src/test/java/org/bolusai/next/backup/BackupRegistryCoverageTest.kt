@@ -6,7 +6,7 @@ import org.junit.Test
 import java.io.File
 
 /**
- * Every local file of the app is either in the backup or expressly left out with its reason (ADR 0063). A new
+ * Every local file of the app is either in the backup or expressly left out with its reason (ADR 0070). A new
  * database, preferences file, private file or key store fails here until it is added to [BackupRegistry]: one line
  * and its case in the store round trip.
  */

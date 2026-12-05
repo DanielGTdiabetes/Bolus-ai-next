@@ -39,7 +39,7 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
         // ADR 0060: no test reads or changes the limits of «Estadísticas» stored by the installed app.
         org.bolusai.next.stats.StatsRangeGuard.activateForInstrumentation()
-        // ADR 0063: the backup is built only over prefixed synthetic files, never over the app's own stores.
+        // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.
         org.bolusai.next.backup.LocalBackupGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }

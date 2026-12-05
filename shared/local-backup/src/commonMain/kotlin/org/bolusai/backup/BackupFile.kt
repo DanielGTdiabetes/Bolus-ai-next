@@ -12,7 +12,7 @@ interface BackupVisitor {
     fun endStore(summary: StoreSummary) {}
 }
 
-/** Structural rules of a store section, applied identically when writing and when reading (ADR 0063). */
+/** Structural rules of a store section, applied identically when writing and when reading (ADR 0070). */
 internal object StoreRules {
     private fun bad(store: String, detail: String): Nothing = throw BackupRejected(BackupCodes.INVALID_STRUCTURE, store, detail)
 
@@ -124,7 +124,7 @@ internal class StoreDigest(private val out: (String) -> Unit) {
 }
 
 /**
- * Writes a backup file as a stream (ADR 0063). The file is one JSON document: a header, one section per store with its
+ * Writes a backup file as a stream (ADR 0070). The file is one JSON document: a header, one section per store with its
  * schema, its tables and its rows, its row count and its SHA-256, and the number of stores at the end. Rows go one per
  * line so the file stays readable; the whitespace is not hashed.
  */
@@ -210,7 +210,7 @@ class BackupWriter(private val sink: ByteSink, header: BackupHeader) {
 }
 
 /**
- * Reads and validates a whole backup file as a stream (ADR 0063): format and its version, the structure of every
+ * Reads and validates a whole backup file as a stream (ADR 0070): format and its version, the structure of every
  * store, its row count and its SHA-256, the store count and the end of the document. A file that ends early is
  * [BackupCodes.TRUNCATED]. Rows reach [BackupVisitor.row] as they are read, before the hash of their store is proven;
  * [BackupVisitor.endStore] comes only after it is.

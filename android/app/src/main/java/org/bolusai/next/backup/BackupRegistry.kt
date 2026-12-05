@@ -47,7 +47,7 @@ import org.bolusai.profile.ProfileRecordRead
 import org.bolusai.supplies.SupplyRead
 
 /**
- * Every local store of the app and what the backup does with it (ADR 0063). A new store is one line here: in
+ * Every local store of the app and what the backup does with it (ADR 0070). A new store is one line here: in
  * [databases] or [preferences] with the store's own code to open a file, or in [excluded] with the reason. The JVM test
  * `BackupRegistryCoverageTest` fails while a database or preferences file of the app is in neither list.
  */
@@ -122,7 +122,7 @@ internal object BackupRegistry {
     )
 
     /**
-     * Files of the app the backup leaves out on purpose, by name, with the reason (ADR 0063, «Fuera de la copia»).
+     * Files of the app the backup leaves out on purpose, by name, with the reason (ADR 0070, «Fuera de la copia»).
      * Nothing here is clinical history: it is a session, a transient input or the backup's own record. The
      * MyFitnessPal browser session (cookies and storage kept by the system for the link screen) is a credential and is
      * never read by the backup; it is not listed because the app's code does not name its files.

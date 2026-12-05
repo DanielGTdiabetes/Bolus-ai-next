@@ -307,7 +307,7 @@ try {
         "android\app\src\main\java\org\bolusai\next\ui\GlucoseStatsBlock.kt",
         "android\app\src\test\java\org\bolusai\next\GlucoseStatsScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\GlucoseStatsDeviceTest.kt",
-        # ADR 0063: the local backup copies dexcom-observations.db as a file, opening it read-only with its own store;
+        # ADR 0070: the local backup copies dexcom-observations.db as a file, opening it read-only with its own store;
         # the tests use its schema statements with synthetic rows only.
         "android\app\src\main\java\org\bolusai\next\backup\BackupRegistry.kt",
         "android\app\src\main\java\org\bolusai\next\ui\LocalBackupBlock.kt",
