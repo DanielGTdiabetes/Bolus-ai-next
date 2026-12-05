@@ -31,7 +31,7 @@ class PresentationTest {
         // Basal and Suministros sit with Ajustes, in the configuration group.
         val configuration = menuSections.single { Destination.SETTINGS in it.links.map { link -> link.destination } }
         assertTrue(configuration.links.map { it.destination }.containsAll(listOf(Destination.BASAL, Destination.SUPPLIES)))
-        // «Comprobar ISF» only opened Ajustes; it is not listed until Next has the analysis (LF-017).
+        // «Comprobar ISF» only opened Ajustes; Next has it in Ajustes → Análisis (ADR 0059), not as a second entry.
         assertTrue(menuSections.flatMap { it.links }.none { it.label == R.string.check_isf })
     }
 
