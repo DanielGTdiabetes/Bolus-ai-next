@@ -75,7 +75,7 @@
     <string name="foods_detail">Catálogo de alimentos de bolus_ai, local y sin conexión.</string>
     <string name="favorites_detail">Platos guardados en el móvil.</string>
     <string name="learning_detail">Patrones y absorción no disponibles todavía.</string>
-    <string name="isf_check_detail">En bolus_ai, «Comprobar ISF» revisa cómo bajó la glucosa tras las correcciones de los últimos días. Next todavía no lo tiene.</string>
+    <string name="isf_check_detail">Compara tu sensibilidad (ISF) con lo que bajó la glucosa tras las correcciones de los últimos días.</string>
     <string name="appearance">Apariencia</string>
     <string name="alert_settings">Avisos</string>
     <string name="appearance_title">Tema</string>

@@ -792,7 +792,23 @@ datos de producción.
 | `backend/app/services/forecast_engine.py` | `ForecastEngine.calculate_forecast`, términos de insulina e hidratos | núcleo de los candidatos: glucosa menos sensibilidad por insulina que actúa, más sensibilidad entre ratio por hidratos absorbidos; observado, no aprobado. El resto del simulador no se porta |
 | `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.2 y §7.3 | «núcleo lineal 4 h», corte de 70 mg/dL | qué se mide y el corte de las hipos anunciadas del banco; corte de medida, no regla clínica |
 
-## 28. Fuentes de la cobertura de la comida y de la cantidad puesta — lote 2026-12-05
+## 28. Fuentes de «Comprobar ISF» — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0059](adr/0059-isf-check.md); los vectores los reproduce
+`scripts/legacy-vectors/capture_isf_check_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `frontend/src/pages/MenuPage.jsx`, `frontend/src/components/settings/IsfAnalyzer.jsx` | entrada «Comprobar ISF» → `#/settings`; selector 7, 14 y 30 días; tarjetas por franja; «Últimos análisis» | entrada, ventanas ofrecidas y presentación |
+| `backend/app/api/isf.py` | `GET /isf/analysis` (`days` de 7 a 90, 14 por defecto), lectura de las 5 últimas `isf_runs` | contrato y límite del historial |
+| `backend/app/services/isf_analysis_service.py` | `IsfAnalysisService.run_analysis`: `cutoff_time = now - 4h`, `insulin < 0.5`, `carbs > 0`, palabras de `context_interference`, solape (`insulin > 0.1`, hidratos 3 h antes), `iob_curr > 0.5`, `window_minutes=10`, `bg_start < 120`, `CGM_GAP_MINUTES = 25`, `MAX_SLOPE_MGDL_PER_MIN = 5`, `sgv < 70`, `isf_obs > 200`, franjas 00–06/06–12/12–18/18–24, `count >= 5`, `0.15`, `0.30`, pasos `1.05`/`1.10`/`0.95`/`0.90`, `RECENT_HYPO_HOURS = 12`, confianza `>= 10` | regla candidata y sus literales |
+| `backend/app/services/isf_analysis_service.py` | rellenos del perfil: DIA 4, curva `walsh`, pico 75, ISF 30, zona `Europe/Madrid`; ISF de la cena para 00–06 | valores de relleno que Next no porta |
+| `backend/app/models/isf.py`, `backend/app/models/isf_run.py` | `IsfAnalysisResponse`, `IsfBucketStat`, `IsfEvent`; tabla `isf_runs` (días, eventos limpios, recomendación, diferencia) | campos del resultado y de cada ejecución guardada |
+| `backend/tests/test_isf_analysis_service.py` | casos del servicio | evidencia de lo que existe, no aprobación |
+| `backend/app/bot/proactive.py` (`isf_check` diario), `backend/app/services/suggestion_engine.py` | `generate_isf_suggestions`, botones de aceptar | otra capacidad (sugerencias de ISF), no portada |
+
+## 29. Fuentes de la cobertura de la comida y de la cantidad puesta — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0064](adr/0064-meal-coverage-and-entered-dose.md); los vectores los

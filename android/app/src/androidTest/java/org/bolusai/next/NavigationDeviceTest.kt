@@ -145,7 +145,7 @@ class NavigationDeviceTest {
             // the settings form of Settings → Cálculo, the meal forms of Mis platos and Comidas and the search and grams
             // of Base de alimentos (ADR 0044) and the basal form of Basal (ADR 0046).
             val fields = views(root).filter { it is android.widget.EditText }
-            assertTrue(fields.all {
+            assertTrue("Unexpected editable field in ${destination.route}: ${fields.map { it.tag }}", fields.all {
                 val tag = it.tag?.toString().orEmpty()
                 (destination == Destination.BOLUS && tag.startsWith("test_calc:")) ||
                     (destination == Destination.SETTINGS && tag.startsWith("profile:")) ||
@@ -156,6 +156,8 @@ class NavigationDeviceTest {
                     (destination == Destination.SUPPLIES && tag.startsWith("supplies:")) ||
                     // ADR 0053: the preferences of the glucose alerts, in Ajustes → Avisos since 2026-12-05.
                     (destination == Destination.SETTINGS && tag.startsWith("alerts:form:")) ||
+                    // ADR 0068: the carbs and the insulin of «¿Y si…?» in Predicción.
+                    (destination == Destination.FORECAST && tag.startsWith("what_if:")) ||
                     // ADR 0060: the limits of «Estadísticas».
                     (destination == Destination.STATISTICS && tag.startsWith("stats:form:")) ||
                     // ADR 0061: the time of the notice and the declared rules of the events of the morning summary.
@@ -281,6 +283,11 @@ class NavigationDeviceTest {
                         assertFalse(generic)
                         assertTrue(root.findViewWithTag<View>("appearance:${org.bolusai.next.ui.ThemePreference.read(activity).name}").isSelected)
                         assertFalse(root.findViewWithTag<View>("appearance:save").isEnabled)
+                    } else if (section == SettingsSection.ANALYSIS) {
+                        // ADR 0059: «Comprobar ISF» works there; nothing is run until its button is pressed.
+                        assertFalse(generic)
+                        assertTrue(root.findViewWithTag<View>("isf_check:run").isEnabled)
+                        assertNull(root.findViewWithTag<View>("isf_check:result"))
                     } else if (section == SettingsSection.ALERTS) {
                         // Owner decision 2026-12-05: the form of the glucose alerts lives here, not in Compañero.
                         assertFalse(generic)

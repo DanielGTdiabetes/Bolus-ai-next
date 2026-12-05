@@ -249,6 +249,8 @@ class MainActivity : ComponentActivity() {
     private var settingsSection = SettingsSection.NIGHTSCOUT
     /** ADR 0058: the theme being edited in Ajustes → Apariencia before «Guardar»; null shows the saved one. */
     private var themeDraft: ThemeChoice? = null
+    /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis; the result lives while the activity does. */
+    private val isfCheck = org.bolusai.next.ui.IsfCheckState()
     /** Technical block of the profile screen; deliberately not saved, so it opens folded after recreation (ADR 0016, A3). */
     private var profileDetailsOpen = false
     /**
@@ -514,7 +516,7 @@ class MainActivity : ComponentActivity() {
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
             renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
-            renderWhatIf = ::renderWhatIf, renderStatus = ::renderStatus)
+            renderWhatIf = ::renderWhatIf, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -855,7 +857,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * The insulin action Inicio (ADR 0036) and the lane (ADR 0040) read: the read-only `ensureLoaded` of Bolo, the
+     * The insulin action Inicio (ADR 0036), the lane (ADR 0040) and «Comprobar ISF» (ADR 0059) read: the read-only `ensureLoaded` of Bolo, the
      * second and last place that starts a profile read (ADR 0017, section 14).
      */
     private fun insulinProfile(): org.bolusai.profile.ProfileGateState? {
@@ -1298,6 +1300,41 @@ class MainActivity : ComponentActivity() {
                     recreate()
                 }
             },
+        ).render()
+    }
+
+    /**
+     * ADR 0059: bolus_ai's «Comprobar ISF». «Ejecutar análisis» reads the dose ledger, the meal log, the readings of the
+     * Dexcom log and the calculation settings again, runs the candidate rule of the single engine and keeps the run in
+     * «Últimos análisis». It shows a check: nothing here writes a setting, a dose or anything outside this phone.
+     */
+    private fun renderIsfCheck() {
+        fun repaint() { rememberScroll(); render() }
+        // The read-only profile read of Inicio (ADR 0036): by the time «Ejecutar análisis» is pressed it has answered.
+        insulinProfile()
+        val runs = isfRunStore(applicationContext)
+        // Days and hours are shown where the profile's schedules are written; the phone's zone only without one.
+        val zone = (org.bolusai.next.application.IsfCheckInputs.zone(profile.gate)
+            as? org.bolusai.engine.candidate.Input.Provided)?.value ?: java.time.ZoneId.systemDefault()
+        org.bolusai.next.ui.IsfCheckScreen(this, findViewById(R.id.screen_content), isfCheck,
+            org.bolusai.next.ui.IsfCheckText.view(isfCheck.result, zone),
+            runs.read().map { org.bolusai.next.ui.IsfCheckText.run(it, zone) },
+            choose = { isfCheck.days = it; repaint() },
+            run = {
+                val now = clock()
+                doseHistory.load()
+                mealLog.load()
+                val window = org.bolusai.next.application.IsfCheckInputs.glucoseWindowMs(isfCheck.days)
+                val chart = isfCheckReader?.invoke(now, window) ?: readDexcomScreen(applicationContext, now, windowMs = window).chart
+                val result = org.bolusai.next.application.IsfCheckInputs.run(now, isfCheck.days, profile.gate,
+                    doseHistory.state, mealLog.state, chart)
+                isfCheck.result = result
+                isfCheck.eventsOpen = false
+                isfCheck.runStored = org.bolusai.next.ui.IsfRun.of(result)?.let(runs::add) ?: true
+                repaint()
+            },
+            close = { isfCheck.result = null; isfCheck.runStored = true; repaint() },
+            toggledEvents = { isfCheck.eventsOpen = it },
         ).render()
     }
 
@@ -1963,6 +2000,16 @@ class MainActivity : ComponentActivity() {
         internal fun basalLog(context: Context): ClosableBasalLog =
             basalLogFactory?.invoke(context) ?: if (BasalStorageGuard.active) UnavailableBasalLog
             else SqliteBasalLog(context)
+
+        /** Process-local test seams of «Comprobar ISF» (ADR 0059): the readings (now, window) and the last runs. */
+        var isfCheckReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+        var isfRunStoreFactory: ((Context) -> org.bolusai.next.ui.IsfRunStore)? = null
+        private val volatileIsfRuns = org.bolusai.next.ui.VolatileIsfRuns()
+
+        /** The runs the activity lists; during instrumentation a missing synthetic store keeps them in memory only. */
+        internal fun isfRunStore(context: Context): org.bolusai.next.ui.IsfRunStore =
+            isfRunStoreFactory?.invoke(context) ?: if (org.bolusai.next.ui.IsfRunGuard.active) volatileIsfRuns
+            else org.bolusai.next.ui.StoredIsfRuns(context)
 
         /** Process-local test seams for the injection sites (ADR 0050); production uses the app database. */
         var siteLogFactory: ((Context) -> ClosableSiteLog)? = null
