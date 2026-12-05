@@ -134,6 +134,19 @@ data class ProfileEditor(
     fun withLimit(limit: ProfileLimit, value: ProfileValue): ProfileEditor =
         copy(content = content.withLimit(limit, value).compactedTo(start.schemaVersion))
 
+    /**
+     * Why [value] cannot be entered in [limit] now, or null. Clearing is always allowed. A fraction in a whole-number
+     * field is rejected, never rounded; a glucose-dependent field (ADR 0066) needs a declared unit and, like the
+     * glucose-dependent schedules, stays locked while a unit change is pending.
+     */
+    fun limitRejection(limit: ProfileLimit, value: ProfileValue): ProfileFailure? = when {
+        value !is ProfileValue.Entered -> null
+        !limit.accepts(value) -> ProfileFailure.NOT_WHOLE_NUMBER
+        limit.glucoseDependent && content.glucoseUnit !is Setting.Declared -> ProfileFailure.UNIT_REQUIRED
+        limit.glucoseDependent && glucoseDependentValuesLocked -> ProfileFailure.UNIT_CHANGE_WITH_VALUES
+        else -> null
+    }
+
     /** Declares the insulin curve (ADR 0027), with the same schema rule as [withLimit]. */
     fun withInsulinCurve(curve: Setting<InsulinCurveCode>): ProfileEditor =
         copy(content = content.withInsulinCurve(curve).compactedTo(start.schemaVersion))
