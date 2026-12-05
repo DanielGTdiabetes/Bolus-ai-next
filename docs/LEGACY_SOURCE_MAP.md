@@ -902,3 +902,25 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `frontend/src/pages/SettingsPage.jsx` | ~1165-1182: «Consultar Estado Actual (Live)», «Ratio Actual: X.XXx», solo con Autosens activado | consulta manual; Next la sustituye por la tarjeta de Análisis |
 | `frontend/src/pages/StatusPage.jsx` | ~73-90: tarjeta «Autosens (Sensibilidad)» | consulta en el estado; Next no añade línea a «Estado» |
 | `backend/app/api/autosens.py` | `GET /autosens/calculate` (línea 32): Autosens **local**, no el híbrido | Next muestra híbrido, local y TDD |
+
+## 35. Fuentes de los ajustes de Autosens y de las sugerencias de ISF — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0072](adr/0072-profile-schema-9-autosens-settings.md) y el
+[ADR 0073](adr/0073-isf-suggestions.md); los vectores de las sugerencias los
+reproduce `scripts/legacy-vectors/capture_isf_suggestion_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/models/settings.py` | `UserSettings.tdd_u` (`Optional[float]`, `ge=1.0`, sin valor) | `tdd_typical` del esquema 9; nunca se propone un valor |
+| `backend/app/models/settings.py` | `MealDuration.lunch = 180`, leído como `settings.absorption.lunch` en `autosens_service.py` | `carb_absorption`; 180 min es valor de partida del formulario, en uso y confirmado por el propietario |
+| `backend/app/services/autosens_hybrid.py` | `min_ratio <= 0 or max_ratio <= 0 or min_ratio > max_ratio` es inválido | regla de coherencia al guardar en Ajustes → Cálculo |
+| `backend/app/services/dynamic_isf_service.py` | `baseline_tdd = settings.tdd_u`; ausente o `<= 0`, `week_tdd_avg` | significado de la dosis diaria en blanco |
+| `frontend/src/pages/SettingsPage.jsx` | ~680-735 (`defaults.autosens`: 0,7 y 1,2) y ~1125-1185 (casilla, ratios y texto de los límites) | tarjeta «Autosens» de Ajustes y sus valores de partida |
+| `backend/app/services/suggestion_engine.py` | `generate_isf_suggestions`: `strong_drop`/`weak_drop` con confianza `high`, cambio trivial `< 1.0` antes de mirar la pendiente, textos y evidencia | `IsfSuggestions.propose` y sus 21 vectores |
+| `backend/app/services/suggestion_engine.py` | `generate_isf_suggestions` lee `item.bucket_name`; el campo de `IsfBucketStat` es `bucket` y el `AttributeError` se captura dentro | en este SHA `bolus_ai` no guarda ninguna sugerencia de ISF del análisis; Next implementa la regla prevista (discrepancia conocida) |
+| `backend/app/services/suggestion_engine.py` | `generate_suggestions_service`, llamado por `api/suggestions.py` (`/suggestions/generate`), `bot/tools.py` y `bot/proactive.py` | la generación es a demanda |
+| `backend/app/models/suggestion.py` | índice `uq_pending_suggestion`: una pendiente por usuario, franja y parámetro | una sola sugerencia pendiente por tramo |
+| `backend/app/bot/service.py` | `send_autosens_alert`: texto, «✅ Aceptar (valor)» y «❌ Descartar» | aviso local con las dos acciones |
+| `backend/app/bot/service.py` | `autosens_confirm\|…` escribe `cf[slot]` y marca aceptada; `autosens_cancel\|…` marca rechazada sin `resolved_at` | aceptar escribe el ISF del tramo en los ajustes locales; descartar no escribe |
+| `backend/app/bot/proactive.py` | `check_isf_suggestions` (línea 1314) no tiene ningún llamador | Next no añade tarea diaria |

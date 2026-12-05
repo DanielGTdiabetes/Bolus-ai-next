@@ -30,7 +30,7 @@ guardarlo con la dosis, dejar consultarlo en Análisis y disparar el asesor.
 ## Auditoría de Legacy
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`, copia local
-con el push deshabilitado. Detalle en `LEGACY_SOURCE_MAP.md` §32 y §33.
+con el push deshabilitado. Detalle en `LEGACY_SOURCE_MAP.md` §33 y §34.
 
 1. **Bolo.** `bolus_calc_service.py::calculate_bolus_stateless_service`
    (~307-377) solo ejecuta Autosens con `user_settings.autosens.enabled`
