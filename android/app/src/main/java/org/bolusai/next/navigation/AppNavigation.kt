@@ -8,12 +8,16 @@ internal enum class Destination(val route: String) {
     PROFILE("/profile"), SUPPLIES("/supplies"), STATUS("/status"), SETTINGS("/settings"),
     MANUAL("/manual"), SCALE("/scale"), NIGHTSCOUT("/nightscout-settings"),
     MOBILE("native/mobile"), MEALS("native/meals"), DIAGNOSTICS("native/diagnostics"),
-    MOBILE_SETTINGS("native/settings"), OFFLINE_BOLUS("native/bolus");
+    MOBILE_SETTINGS("native/settings"), OFFLINE_BOLUS("native/bolus"),
+    /** ADR 0060: bolus_ai's `/stats` over the local Dexcom readings. */
+    STATISTICS("native/stats"),
+    /** ADR 0061: the summary of the night, bolus_ai's `/morning`, which has no page in Legacy's web. */
+    MORNING("native/morning");
 
     val tab: Destination
         get() = when (this) {
             HOME -> HOME
-            COMPANION, FORECAST, BASAL, SUGGESTIONS -> COMPANION
+            COMPANION, FORECAST, BASAL, SUGGESTIONS, MORNING -> COMPANION
             SCAN, SCALE -> SCAN
             BOLUS -> BOLUS
             else -> MORE

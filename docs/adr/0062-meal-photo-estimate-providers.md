@@ -11,7 +11,7 @@
 - Evidencia clínica requerida: ninguna regla de dosis. La estimación es un dato
   de un tercero que rellena un borrador revisable; `usableForTreatment = false`
 - Legacy: `main` `e48c4ab896751091f323379b17c6211aff793487`, solo lectura
-  ([fuentes](../LEGACY_SOURCE_MAP.md), §24)
+  ([fuentes](../LEGACY_SOURCE_MAP.md), §26)
 
 ## Contexto
 

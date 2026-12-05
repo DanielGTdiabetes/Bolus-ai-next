@@ -720,7 +720,40 @@ repositorio.
 | tabla `treatments` | `created_at` (sin zona, leído como UTC igual que en la medición del 2026-12-03), `insulin`, `carbs` | eventos que fijan el contexto de cada caso: tratamientos con insulina o hidratos mayores que cero |
 | `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.1 y `scripts/shadow/forecast_backtest.sql` | contexto por último evento (15 min, 3 h), `percentile_cont` | contextos y percentiles de la banda; observado, no regla clínica |
 
-## 24. Fuentes de la estimación de hidratos desde una foto — lote 2026-12-05
+## 24. Fuentes de las estadísticas de glucosa (`/stats`) — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0060](adr/0060-glucose-statistics.md); los vectores los reproduce
+`scripts/legacy-vectors/capture_glucose_stats_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/service.py` | `tool_wrapper_stats`, `CommandHandler("stats", ...)` | `/stats` sin argumento son 24 h; un argumento no entero vuelve a 24 h; `0` y negativos se aceptan |
+| `backend/app/bot/tools.py` | `get_nightscout_stats`: `start = now − range_hours`, `count = range_hours * 12 + 60`, `v < 70`, `v > 250`, `70 <= v <= 180`, `round(tir, 1)`, `round(avg, 0)`, `quality = "empty"` | fórmulas, redondeo y vacío; límites literales sin procedencia (no portados) |
+| `backend/app/bot/tools.py` | `NightscoutStats` (`avg_bg`, `tir_pct`, `lows`, `highs`, `min_bg_val`, `max_bg_val`, `sample_size`, `quality`) | cifras que devuelve la herramienta |
+| `backend/app/bot/service.py` | `_exec_tool`, rama `get_nightscout_stats`: `Avg: {avg_bg} \| TIR: {tir_pct}%` | la respuesta del bot solo muestra media y tiempo en rango; vacío, `None` |
+| `backend/app/bot/capabilities/registry.py`, `bot/tools.py` (declaración de la herramienta), `bot/llm/prompt.py` | descripción «TIR, promedio, alertas», ventana «24/168», `range_hours=9` para la noche | periodos de 24 h y 7 días; la noche es el resumen matutino |
+| `backend/app/services/nightscout_client.py` | `get_sgv_range`: `find[date][$gte]`, `$lte`, `count` | ventana inclusiva y límite de entradas (lo más antiguo se pierde si hay más) |
+
+## 25. Fuentes del resumen matutino de la noche (`/morning`) — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-05). Sustentan el
+[ADR 0061](adr/0061-morning-summary.md). No hay vectores: el recuento nunca se
+ejecuta en Legacy. Los umbrales 70/2 y 250/4 son literales observados de
+Legacy: Next no los usa por defecto; los eventos de hipo e hiper se calculan
+solo con los pares que declare el usuario.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/proactive.py` | `morning_summary` (líneas 795–862): `conf_hypo_mgdl = 70`, `conf_hyper_mgdl = 250`, `conf_hyper_min = 20`, `range_hours = 8`, `get_sgv_range(now − 8 h, now)`, `min_bg`, `max_bg`, `last_bg`; la función acaba en `hypo_events = 0` | literales y ventana de Legacy; la función termina sin enviar nada (defecto) |
+| `backend/app/bot/proactive.py` | final de `post_meal_feedback` (líneas 959–1043): `min_readings_low = 2`, `max(1, int(conf_hyper_min / 5))`, `v < conf_hypo_mgdl`, `v > conf_hyper_mgdl`, `in_hypo`/`in_hyper`, textos «Hipo detectada (…) a las HH:MM», «Hiper persistente (> 250) a las HH:MM», «Noche tranquila», `router.handle_event("morning_summary")`, `_send` | recuento de eventos y envío, pegados tras el último `store.save_events` de otra función: usan `values_chrono`, que allí no existe |
+| `backend/app/bot/llm/router.py` | `handle_event`, rama `morning_summary`: «Resumen Matutino (8h)», «Glucosa actual», «Rango: min - max», «Hipos: N \| Hipers: N», `highlights[:3]`, «... y N más.»; modo `alerts` | forma del mensaje y tope de 3 eventos |
+| `backend/app/bot/service.py` | `morning_command` (`/morning`, `/morning alerts`), `CommandHandler("morning", …)` | el caso de uso es a petición; dos modos |
+| `backend/app/jobs.py` | `_run_morning` definido (líneas 469–472) y nunca pasado a `schedule_task` | el resumen nunca se programó |
+| `backend/app/bot/capabilities/registry.py`, `bot/proactive_rules.py` | `JobDef(id="morning_summary")`, `"morning_summary": 1200` | ejecución manual por `/run` y silencio de 20 h; sin efecto en Next (un aviso al día) |
+
+## 26. Fuentes de la estimación de hidratos desde una foto — lote 2026-12-05
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 [ADR 0062](adr/0062-meal-photo-estimate-providers.md).
