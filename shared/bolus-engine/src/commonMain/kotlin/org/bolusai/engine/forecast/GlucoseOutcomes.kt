@@ -30,6 +30,13 @@ public object GlucoseOutcomeRules {
     public const val MATCH_TOLERANCE_MS: Long = 150_000L
 
     public const val MIN_CASES: Int = 20
+
+    /**
+     * Below this a stated or real glucose counts as a low in the bench (ADR 0059). It is the cut of the measurement of
+     * Legacy's forecast (`docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md`, §7), kept so that the figures can
+     * be compared; it is a cut of a measurement, never a treatment threshold or an alert.
+     */
+    public const val BENCH_LOW_BELOW_MG_DL: Int = 70
     public const val LOW_PERCENTILE: Int = 10
     public const val MEDIAN_PERCENTILE: Int = 50
     public const val HIGH_PERCENTILE: Int = 90
@@ -252,11 +259,24 @@ public class ForecastCandidate(public val id: String, private val predict: (Benc
     public fun predictMgDl(anchor: BenchAnchor, horizonMinutes: Int): Double? = predict(anchor, horizonMinutes)
 }
 
-/** Mean absolute error and mean signed error (predicted minus real), in mg/dL, over the same cases. */
+/**
+ * Lows of the cases a candidate stated: how many it announced (stated below [GlucoseOutcomeRules.BENCH_LOW_BELOW_MG_DL]),
+ * how many of those did not happen, how many happened and how many of those it did not announce. Counts, never a rate
+ * over no cases.
+ */
+public data class BenchLows(
+    public val announced: Int,
+    public val announcedNotHappened: Int,
+    public val happened: Int,
+    public val happenedNotAnnounced: Int,
+)
+
+/** Mean absolute error and mean signed error (predicted minus real), in mg/dL, over the same cases, and their lows. */
 public data class BenchErrors(
     public val candidateMae: Double,
     public val persistenceMae: Double,
     public val candidateBias: Double,
+    public val lows: BenchLows,
 )
 
 /**
@@ -405,18 +425,26 @@ public object GlucoseOutcomes {
             is Input.Provided -> s.value
         }
         val extraction = extract(records, samples, GlucoseOutcomeRules.BENCH_HORIZONS_MINUTES, null)
+        // Each case is asked once, in the order of the anchors, whatever rows it counts in.
+        val stated = extraction.cases.map { case -> candidate.predictMgDl(BenchAnchor(case.anchor, case.context), case.horizonMinutes) }
+        val low = GlucoseOutcomeRules.BENCH_LOW_BELOW_MG_DL
         val rows = GlucoseOutcomeRules.BENCH_HORIZONS_MINUTES.flatMap { horizon ->
-            val atHorizon = extraction.cases.filter { it.horizonMinutes == horizon }
             (listOf<OutcomeContext?>(null) + OutcomeContext.entries).map { context ->
-                val cases = atHorizon.filter { context == null || it.context == context }
-                val predicted = cases.mapNotNull { case ->
-                    candidate.predictMgDl(BenchAnchor(case.anchor, case.context), horizon)?.let { case to it }
+                val cases = extraction.cases.indices.filter {
+                    extraction.cases[it].horizonMinutes == horizon && (context == null || extraction.cases[it].context == context)
                 }
+                val predicted = cases.mapNotNull { index -> stated[index]?.let { extraction.cases[index] to it } }
                 BenchRow(context, horizon, predicted.size, cases.size - predicted.size, if (predicted.isEmpty()) null else BenchErrors(
                     candidateMae = predicted.sumOf { (case, p) -> kotlin.math.abs(p - case.actualMgDl) } / predicted.size,
                     persistenceMae = predicted.sumOf { (case, _) -> kotlin.math.abs(case.anchor.mgDl - case.actualMgDl).toDouble() } /
                         predicted.size,
                     candidateBias = predicted.sumOf { (case, p) -> p - case.actualMgDl } / predicted.size,
+                    lows = BenchLows(
+                        announced = predicted.count { (_, p) -> p < low },
+                        announcedNotHappened = predicted.count { (case, p) -> p < low && case.actualMgDl >= low },
+                        happened = predicted.count { (case, _) -> case.actualMgDl < low },
+                        happenedNotAnnounced = predicted.count { (case, p) -> case.actualMgDl < low && p >= low },
+                    ),
                 ))
             }
         }
