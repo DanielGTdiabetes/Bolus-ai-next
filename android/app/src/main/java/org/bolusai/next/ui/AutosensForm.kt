@@ -10,7 +10,7 @@ import org.bolusai.profile.ProfileLimit
 import org.bolusai.profile.SettingRead
 
 /**
- * Pure rules of the Autosens section of Ajustes → Cálculo (ADR 0072), apart from [ClinicalProfileModel] so they run on
+ * Pure rules of the Autosens section of Ajustes → Cálculo (ADR 0072), apart from the profile model so they run on
  * the JVM. The shared module owns the coherence rule and the starting values; this only maps them to field keys and
  * texts.
  */
@@ -22,7 +22,7 @@ internal object AutosensForm {
     /** The numeric fields under the switch, in screen order. */
     val VALUE_FIELDS: List<ProfileLimit> = AutosensSettings.FIELDS - ProfileLimit.AUTOSENS_ENABLED
 
-    fun isAutosensKey(key: String): Boolean = ClinicalProfileModel.parseLimitKey(key) in AutosensSettings.FIELDS
+    fun isAutosensKey(key: String): Boolean = ProfileFieldKeys.parseLimitKey(key) in AutosensSettings.FIELDS
 
     /** Shown as on only when the version declares `1`; unknown and `0` show it off. */
     fun isOn(content: ProfileContent): Boolean = AutosensSettings.enabled(content) == SettingRead.Provided(true)
@@ -33,13 +33,13 @@ internal object AutosensForm {
      */
     fun startingTexts(content: ProfileContent, input: (String) -> String): Map<String, String> =
         AutosensFormStart.proposals(content).entries
-            .map { (limit, value) -> ClinicalProfileModel.limitKey(limit) to value.text }
+            .map { (limit, value) -> ProfileFieldKeys.limitKey(limit) to value.text }
             .filter { (key, _) -> input(key).isBlank() }
             .toMap()
 
     /** Field errors that refuse «Guardar», by field key; empty when the section can be saved. */
     fun saveErrors(editor: ProfileEditor): Map<String, ProfileFailure> =
-        editor.autosensProblems.mapKeys { ClinicalProfileModel.limitKey(it.key) }
+        editor.autosensProblems.mapKeys { ProfileFieldKeys.limitKey(it.key) }
 
     /** Readable text of a refusal of this section, or null for any other failure. */
     fun message(failure: ProfileFailure): Int? = when (failure) {

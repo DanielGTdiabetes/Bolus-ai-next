@@ -821,10 +821,9 @@ internal class ClinicalProfileModel(
         fun valueKey(parameter: ProfileParameter, segment: SegmentRef) = "${parameter.code}@${segment.key}"
 
         /** Field key `limit:<code>` of a profile-wide limit (ADR 0025). */
-        fun limitKey(limit: ProfileLimit) = "limit:${limit.code}"
+        fun limitKey(limit: ProfileLimit) = ProfileFieldKeys.limitKey(limit)
 
-        fun parseLimitKey(key: String): ProfileLimit? =
-            key.takeIf { it.startsWith("limit:") }?.let { ProfileLimit.fromCode(it.removePrefix("limit:")) }
+        fun parseLimitKey(key: String): ProfileLimit? = ProfileFieldKeys.parseLimitKey(key)
 
         fun canonicalText(value: ProfileValue): String = (value as? ProfileValue.Entered)?.decimal?.text.orEmpty()
 
