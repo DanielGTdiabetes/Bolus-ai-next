@@ -65,7 +65,8 @@ Compañero:
   ofrece «Ajustes de avisos», que abre Ajustes → Avisos.
 - **Ajustes → Avisos** (sección nueva) es el formulario de preferencias de los
   avisos de glucosa (ADR 0053), el mismo, con su único «Guardar».
-- **«Más»**: Predicción y Sugerencias pasan a «Aprendizaje y registro»;
+- **«Más»**: Predicción, «Resumen de la noche» (ADR 0061) y Sugerencias pasan a
+  «Aprendizaje y registro»;
   Asistente basal, Suministros y Mi perfil, junto a Ajustes, en el grupo
   «Configuración y sistema» (antes «Cuenta y sistema»). Esas pantallas marcan
   la pestaña «Más».

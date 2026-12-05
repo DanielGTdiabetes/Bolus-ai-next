@@ -31,6 +31,7 @@ internal val Destination.title: Int
         Destination.MOBILE_SETTINGS -> R.string.mobile_settings
         Destination.OFFLINE_BOLUS -> R.string.offline_bolus
         Destination.STATISTICS -> R.string.statistics
+        Destination.MORNING -> R.string.morning_summary
     }
 
 internal data class MenuLink(val destination: Destination, val label: Int = destination.title)
@@ -53,7 +54,9 @@ internal val menuSections = listOf(
     )),
     MenuSection(R.string.group_history, R.color.tone_violet, listOf(
         // ADR 0060: «Estadísticas» (bolus_ai's `/stats`) is reached only from here.
-        MenuLink(Destination.FORECAST), MenuLink(Destination.LEARNING), MenuLink(Destination.SUGGESTIONS),
+        // ADR 0061: «Resumen de la noche» was linked from Compañero, which now holds the alerts only.
+        MenuLink(Destination.FORECAST), MenuLink(Destination.MORNING), MenuLink(Destination.LEARNING),
+        MenuLink(Destination.SUGGESTIONS),
         MenuLink(Destination.BODY_MAP), MenuLink(Destination.STATISTICS),
     )),
     MenuSection(R.string.group_account, R.color.tone_amber, listOf(

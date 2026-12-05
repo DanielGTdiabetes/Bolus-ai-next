@@ -25,7 +25,9 @@ class PresentationTest {
             Destination.LEARNING, Destination.SUGGESTIONS, Destination.BODY_MAP, Destination.SETTINGS, Destination.BASAL,
             Destination.SUPPLIES, Destination.PROFILE, Destination.STATUS, Destination.MANUAL,
             // ADR 0060: «Estadísticas» has no other entry.
-            Destination.STATISTICS), listed.toSet())
+            Destination.STATISTICS,
+            // ADR 0061: «Resumen de la noche», out of Compañero by the owner decision of 2026-12-05.
+            Destination.MORNING), listed.toSet())
         // Basal and Suministros sit with Ajustes, in the configuration group.
         val configuration = menuSections.single { Destination.SETTINGS in it.links.map { link -> link.destination } }
         assertTrue(configuration.links.map { it.destination }.containsAll(listOf(Destination.BASAL, Destination.SUPPLIES)))
