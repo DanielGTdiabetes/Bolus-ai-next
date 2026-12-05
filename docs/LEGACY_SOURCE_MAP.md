@@ -719,3 +719,14 @@ repositorio.
 | tabla `glucose_readings` | `measured_at` (con zona), `glucose_mgdl`, `validation_status` | lecturas de los casos sembrados: las aceptadas, una por tramo de cinco minutos |
 | tabla `treatments` | `created_at` (sin zona, leído como UTC igual que en la medición del 2026-12-03), `insulin`, `carbs` | eventos que fijan el contexto de cada caso: tratamientos con insulina o hidratos mayores que cero |
 | `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.1 y `scripts/shadow/forecast_backtest.sql` | contexto por último evento (15 min, 3 h), `percentile_cont` | contextos y percentiles de la banda; observado, no regla clínica |
+
+## 24. Fuentes de las fórmulas candidatas de «Glucosa futura» — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0059](adr/0059-forecast-formula-candidates.md). No se leyó la base de
+datos de producción.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/forecast_engine.py` | `ForecastEngine.calculate_forecast`, términos de insulina e hidratos | núcleo de los candidatos: glucosa menos sensibilidad por insulina que actúa, más sensibilidad entre ratio por hidratos absorbidos; observado, no aprobado. El resto del simulador no se porta |
+| `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.2 y §7.3 | «núcleo lineal 4 h», corte de 70 mg/dL | qué se mide y el corte de las hipos anunciadas del banco; corte de medida, no regla clínica |

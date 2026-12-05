@@ -712,13 +712,15 @@ class MainActivity : ComponentActivity() {
         return ForecastBandBlock.view(band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
     }
 
-    /** ADR 0057, phase 2: the bench and the state of the seed, for Diagnóstico only. */
+    /** ADR 0057, phase 2, and ADR 0059: the bench with its formula candidates and the state of the seed, for Diagnóstico only. */
     private fun forecastBench(): List<String> {
         val doses = doseHistory.state
         val meals = mealLog.state
-        val (persistence, median) = outcomes.bench(doses, meals)
-        return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), persistence, median, doses, meals,
-            java.time.ZoneId.systemDefault())
+        val zone = java.time.ZoneId.systemDefault()
+        // ADR 0059: the formula candidates are measured off the main thread; until they land the card says so.
+        val set = outcomes.benches(doses, meals, insulinProfile()) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
+        return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), set.persistence, set.median, doses, meals,
+            zone, set.formulas)
     }
 
     /**

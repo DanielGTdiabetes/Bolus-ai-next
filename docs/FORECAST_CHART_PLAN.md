@@ -5,8 +5,10 @@ bolus_ai. Estado: el 2026-12-04 el propietario pidió prepararla «nueva»
 (decisiones 1 y 2 del §5); **fase 1 implementada** en el
 [ADR 0040](adr/0040-forecast-chart-activity-lane.md). El 2026-12-05 aceptó las
 decisiones 3 a 6 y se implementaron las **fases 2 y 3** en el
-[ADR 0057](adr/0057-forecast-band-what-usually-happens.md). Las fases 4 y 5
-siguen como propuesta.
+[ADR 0057](adr/0057-forecast-band-what-usually-happens.md). El mismo día pidió
+la **fase 4**, hecha en el
+[ADR 0059](adr/0059-forecast-formula-candidates.md): las fórmulas se miden y no
+se dibujan; la decisión 7 sigue pendiente.
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
 (Legacy `e48c4ab896751091f323379b17c6211aff793487`).
@@ -112,6 +114,15 @@ una comida en los últimos 15 min.
   (decisión 6, 2026-12-05); desde ahí, solo datos de Next.
 
 ### Fase 4 — Modelos de fórmula, solo como candidatos
+
+**Hecha el 2026-12-05** ([ADR 0059](adr/0059-forecast-formula-candidates.md)):
+`engine.forecast.FormulaCandidates` y sus filas en el banco de Diagnóstico. Se
+miden el núcleo con hidratos lineales, el término de insulina solo y el núcleo
+con cada curva de insulina, y el banco cuenta las hipos anunciadas que no
+ocurren. Quedan fuera el tratamiento de grasa y proteína (no hay regla trazada
+y la medición no vio que cambiara nada) y el «bolo neutro» (Next no enlaza una
+dosis con su comida). El porqué de las bajadas que no llegan se podrá leer en
+el banco cuando Next tenga semanas de registros; hoy tiene días.
 
 - Se implementan en el motor como candidatos **no dibujados** y se evalúan en
   el banco de medida: el núcleo con hidratos lineales, variantes de la curva de

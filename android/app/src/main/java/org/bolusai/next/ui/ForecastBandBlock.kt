@@ -19,6 +19,11 @@ import org.bolusai.engine.forecast.BenchOutcome
 import org.bolusai.engine.forecast.BenchRow
 import org.bolusai.engine.forecast.EventLog
 import org.bolusai.engine.forecast.ForecastBench
+import org.bolusai.engine.forecast.FormulaCandidate
+import org.bolusai.engine.forecast.FormulaCandidateRules
+import org.bolusai.engine.forecast.FormulaCandidates
+import org.bolusai.engine.forecast.FormulaInputs
+import org.bolusai.engine.forecast.FormulaTerms
 import org.bolusai.engine.forecast.GlucoseBand
 import org.bolusai.engine.forecast.GlucoseOutcomeCauses
 import org.bolusai.engine.forecast.GlucoseOutcomeRules
@@ -33,7 +38,10 @@ import org.bolusai.engine.forecast.OutcomeStatistics
 import org.bolusai.engine.forecast.SeedInput
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.meallog.MealLogRead
+import org.bolusai.next.application.MealActivity
+import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.forecast.OutcomeSeedCodes
+import org.bolusai.profile.ProfileGateState
 import org.bolusai.next.forecast.SeedIntake
 import org.bolusai.next.forecast.SeedRead
 import java.math.BigDecimal
@@ -46,6 +54,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /** One read of what the band needs (ADR 0057): every stored reading that the chart would draw, and the seed. */
 internal data class OutcomeHistoryRead(val series: GlucoseChartPresentation, val seed: SeedIntake)
+
+/**
+ * The formula candidates as the bench measured them (ADR 0059). [unavailable] is why there is none; [profileCause] why
+ * the settings of now give them no sensitivity or ratio, or null.
+ */
+internal class FormulaBenches(val measured: List<Pair<FormulaCandidate, ForecastBench>>, val unavailable: String?,
+                              val profileCause: String?)
+
+/** Everything the bench of Diagnóstico shows, computed once off the main thread. */
+internal class BenchSet(val persistence: ForecastBench, val median: ForecastBench?, val formulas: FormulaBenches)
 
 /**
  * The local records as the inputs of the single engine (ADR 0057). It only translates: an unread or unreadable source
@@ -109,6 +127,21 @@ internal object OutcomeInputs {
 
     fun records(read: OutcomeHistoryRead?, atEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?): OutcomeRecords =
         OutcomeRecords(atEpochMs, samples(read?.series), doseEvents(doses), mealEvents(meals))
+
+    /**
+     * What the formula candidates read (ADR 0059): the insulin action, sensitivity and ratio of the settings of now and
+     * the two local logs, as the IOB and the COB of Inicio get them. Nothing is filled in.
+     */
+    fun formula(profile: ProfileGateState?, atEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?): FormulaInputs =
+        FormulaInputs(TestCalculation.insulinAction(profile), TestCalculation.doseHistory(atEpochMs, doses),
+            MealActivity.carbHistory(atEpochMs, meals), TestCalculation.profile(profile)) { TestCalculation.localMinute(profile, it) }
+
+    /** «Stays as it is», the median of the band where there is one, and every formula candidate, over the same records. */
+    fun benches(records: OutcomeRecords, statistics: OutcomeStatistics, formula: FormulaInputs): BenchSet = BenchSet(
+        GlucoseOutcomes.bench(records, GlucoseOutcomes.PERSISTENCE),
+        (statistics as? OutcomeStatistics.Computed)?.let { GlucoseOutcomes.bench(records, GlucoseOutcomes.bandMedian(it)) },
+        FormulaBenches(FormulaCandidates.build(formula).map { it to GlucoseOutcomes.bench(records, it.candidate) },
+            FormulaCandidates.unavailable(formula), FormulaCandidates.profileCause(formula, records.nowEpochMs)))
 }
 
 /**
@@ -161,11 +194,33 @@ internal class GlucoseOutcomeModel(private val reader: (Long) -> OutcomeHistoryR
 
     fun statistics(doses: LedgerRead?, meals: MealLogRead?): OutcomeStatistics = cached(doses, meals).statistics
 
-    /** «Stays as it is» over every local case, and the median of the band where there is one (ADR 0057, phase 2). */
-    fun bench(doses: LedgerRead?, meals: MealLogRead?): Pair<ForecastBench, ForecastBench?> {
-        val now = cached(doses, meals)
-        return GlucoseOutcomes.bench(now.records, GlucoseOutcomes.PERSISTENCE) to
-            (now.statistics as? OutcomeStatistics.Computed)?.let { GlucoseOutcomes.bench(now.records, GlucoseOutcomes.bandMedian(it)) }
+    private class BenchKey(val cached: Cached, val profile: ProfileGateState?) {
+        fun same(other: BenchKey?) = other != null && other.cached === cached && other.profile == profile
+    }
+
+    private var benchRunning: BenchKey? = null
+    private var benchDone: Pair<BenchKey, BenchSet>? = null
+
+    /**
+     * The bench of Diagnóstico (ADR 0057, phase 2; ADR 0059). Measuring every formula candidate over every stored
+     * reading takes too long for the main thread: it runs once per read, per state of the two logs and per settings, and
+     * this is null until it lands, when [changed] is called.
+     */
+    fun benches(doses: LedgerRead?, meals: MealLogRead?, profile: ProfileGateState?): BenchSet? {
+        val key = BenchKey(cached(doses, meals), profile)
+        benchDone?.let { if (key.same(it.first)) return it.second }
+        if (key.same(benchRunning) || disposed.get()) return null
+        benchRunning = key
+        val at = readAtEpochMs
+        worker.execute {
+            val set = OutcomeInputs.benches(key.cached.records, key.cached.statistics, OutcomeInputs.formula(profile, at, doses, meals))
+            main.post {
+                if (disposed.get() || benchRunning !== key) return@post
+                benchDone = key to set
+                changed?.invoke()
+            }
+        }
+        return null
     }
 
     override fun onCleared() {
@@ -365,7 +420,7 @@ internal object ForecastBenchBlock {
     }
 
     fun lines(read: OutcomeHistoryRead?, statistics: OutcomeStatistics, persistence: ForecastBench, median: ForecastBench?,
-              doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId): List<String> = buildList {
+              doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId, formulas: FormulaBenches? = null): List<String> = buildList {
         addAll(seed(read?.seed, zone))
         when (statistics) {
             is OutcomeStatistics.Blocked ->
@@ -396,6 +451,59 @@ internal object ForecastBenchBlock {
         }
         val fingerprint = (statistics as? OutcomeStatistics.Computed)?.inputFingerprintSha256?.take(12)
         add("Motor ${persistence.engineVersion} · reglas ${persistence.ruleSetId}" + (fingerprint?.let { " · huella $it" } ?: ""))
+        if (formulas != null) addAll(formulas(formulas, doses, meals))
+    }
+
+    /** What Diagnóstico shows while the bench is being measured: the seed, which is already read, and that it is measuring. */
+    fun measuring(read: OutcomeHistoryRead?, zone: ZoneId): List<String> = seed(read?.seed, zone) + "Banco de medida: midiendo."
+
+    /**
+     * ADR 0059: the formula candidates, measured and never drawn. One line per candidate and horizon: the error over
+     * every case next to «stays as it is», then each context, then the lows it announced.
+     */
+    private fun formulas(formulas: FormulaBenches, doses: LedgerRead?, meals: MealLogRead?): List<String> = buildList {
+        add("Fórmulas candidatas: se miden y no se dibujan. Usan la sensibilidad, el ratio y la acción de la insulina de los " +
+            "ajustes de ahora, también para los días pasados.")
+        formulas.unavailable?.let { add("Fórmulas: sin medir — ${formulaCause(it, doses, meals)}.") }
+        formulas.profileCause?.let { add("Con los ajustes de ahora las fórmulas no dicen nada — ${formulaCause(it, doses, meals)}.") }
+        formulas.measured.forEach { (candidate, bench) ->
+            val name = (if (candidate.terms == FormulaTerms.INSULIN_ONLY) "Solo insulina" else "Fórmula completa") +
+                " · curva ${candidate.curve.code}" + (if (candidate.profileCurve) " (la de los ajustes)" else "")
+            val measured = bench.outcome as? BenchOutcome.Measured
+            when {
+                candidate.blocked.isNotEmpty() -> add("$name: sin medir — ${formulaCause(candidate.blocked.first(), doses, meals)}.")
+                measured == null -> add("$name: sin medir — " +
+                    "${ForecastBandBlock.cause((bench.outcome as BenchOutcome.Blocked).causes.first(), null, doses, meals)}.")
+                else -> GlucoseOutcomeRules.BENCH_HORIZONS_MINUTES.forEach { horizon ->
+                    add("$name · " + formulaRow(measured.rows.filter { it.horizonMinutes == horizon }))
+                }
+            }
+        }
+        if (formulas.measured.isNotEmpty()) {
+            add("Entre paréntesis, «se queda igual» en los mismos casos. Hipo: menos de " +
+                "${GlucoseOutcomeRules.BENCH_LOW_BELOW_MG_DL} mg/dL. Reglas ${FormulaCandidateRules.ID}.")
+        }
+    }
+
+    private fun formulaRow(rows: List<BenchRow>): String {
+        val all = rows.first { it.context == null }
+        val head = "${all.horizonMinutes} min"
+        val errors = all.errors ?: return "$head: sin casos" + (if (all.unpredicted > 0) " (${all.unpredicted} sin predecir)" else "")
+        val contexts = rows.filter { it.context != null }.joinToString("") { row ->
+            " · ${short(row.context)} " + (row.errors?.let { "${decimal(it.candidateMae)} (${decimal(it.persistenceMae)})" } ?: "sin casos")
+        }
+        return "$head: ${all.cases} casos · error ${decimal(errors.candidateMae)} (${decimal(errors.persistenceMae)}), sesgo " +
+            "${signed(errors.candidateBias)}$contexts · hipos anunciadas ${errors.lows.announced}, sin ocurrir " +
+            "${errors.lows.announcedNotHappened}, ocurridas ${errors.lows.happened}, sin anunciar ${errors.lows.happenedNotAnnounced}" +
+            (if (all.unpredicted > 0) " · ${all.unpredicted} sin predecir" else "")
+    }
+
+    private fun formulaCause(code: String, doses: LedgerRead?, meals: MealLogRead?): String = when {
+        code.endsWith("read_pending") || code == "profile.read.pending" -> "leyendo los datos"
+        code.startsWith("iob.history") -> HomeSummaryText.cause(code, doses)
+        code.startsWith("cob.history") -> HomeSummaryText.cobCause(code, meals)
+        code == FormulaCandidateRules.UNIT_NOT_TRACED -> "los ajustes no están en mg/dL ($code)"
+        else -> "falta o no vale un dato de los ajustes ($code)"
     }
 
     private fun row(row: BenchRow, median: BenchRow?): String {

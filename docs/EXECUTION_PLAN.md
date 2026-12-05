@@ -1024,6 +1024,15 @@ muestra el banco de medida. Siembra única con agregados de bolus_ai
 (`e48c4ab`), leída en solo lectura y llevada al móvil fuera del repositorio.
 Informativa: no entra en ninguna dosis; versión del motor sin cambios.
 
+### Gráfica de pronóstico, fase 4 — 2026-12-05
+
+[ADR 0059](adr/0059-forecast-formula-candidates.md). `engine.forecast.FormulaCandidates`
+mide en el banco de Diagnóstico el núcleo de la fórmula observada en bolus_ai
+(`e48c4ab`), el término de insulina solo y el núcleo con cada curva, a partir
+del IOB y del COB candidatos y de los ajustes de ahora; el banco cuenta además
+las hipos anunciadas que no ocurren. Ninguna fórmula se dibuja: eso espera a
+la decisión 7 del plan. Informativa; versión del motor sin cambios.
+
 ### Bolo solo con el cálculo — 2026-12-04
 
 [ADR 0047](adr/0047-bolus-screen-only-the-calculation.md). A petición del

@@ -228,4 +228,59 @@ class ForecastBandBlockTest {
         val drawn = GlucoseOutcomes.band(statistics, OutcomeInputs.bandRequest(reading(120), at, ledger(), mealLog())).outcome
         assertTrue(drawn is BandOutcome.Blocked)
     }
+
+    private fun formulaInputs(curve: org.bolusai.engine.iob.InsulinCurve, doses: LedgerRead?, meals: MealLogRead?): org.bolusai.engine.forecast.FormulaInputs {
+        fun whole(value: String) = listOf(org.bolusai.engine.candidate.SegmentValue(0, 1440,
+            Input.Provided(org.bolusai.engine.candidate.Quantity(value))))
+        val absent = Input.Unavailable("profile.limit.not_configured")
+        return org.bolusai.engine.forecast.FormulaInputs(
+            Input.Provided(org.bolusai.engine.iob.InsulinAction(1, "a".repeat(64), true, curve,
+                org.bolusai.engine.candidate.Quantity("4"), Input.Unavailable("profile.insulin_peak.not_configured"))),
+            org.bolusai.next.application.TestCalculation.doseHistory(at, doses),
+            org.bolusai.next.application.MealActivity.carbHistory(at, meals),
+            Input.Provided(org.bolusai.engine.candidate.ProfileSnapshot(1, "a".repeat(64), true,
+                Input.Provided(org.bolusai.engine.candidate.GlucoseUnitCode.MG_DL), Input.Provided("Europe/Madrid"), whole("10"),
+                whole("48"), whole("100"), absent, absent, absent))) { Input.Provided(720) }
+    }
+
+    @Test fun theBenchListsEveryFormulaCandidateMeasuredAndNeverDrawn() {
+        // One dose of 2 U when the 44 readings start; glucose rises 1 mg/dL every five minutes. With the linear curve
+        // and a DIA of 4 h, 0.25 U act every half hour: at 48 mg/dL per U the formula says 12 less, and 6 more happened.
+        val doses = ledger(at - 30 * 24 * hour, at - 43 * step)
+        val meals = mealLog()
+        val read = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.None))
+        val records = OutcomeInputs.records(read, at, doses, meals)
+        val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
+        val set = OutcomeInputs.benches(records, statistics, formulaInputs(org.bolusai.engine.iob.InsulinCurve.LINEAR, doses, meals))
+        val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, doses, meals, zone, set.formulas)
+        val first = lines.indexOfFirst { it.startsWith("Fórmulas candidatas") }
+        assertEquals("Fórmulas candidatas: se miden y no se dibujan. Usan la sensibilidad, el ratio y la acción de la insulina de los " +
+            "ajustes de ahora, también para los días pasados.", lines[first])
+        assertEquals("Fórmula completa · curva linear (la de los ajustes) · 30 min: 38 casos · error 18,0 (6,0), sesgo −18,0 · " +
+            "tras dosis o comida 18,0 (6,0) · con evento en 3 h 18,0 (6,0) · tranquilo 18,0 (6,0) · hipos anunciadas 0, sin ocurrir 0, " +
+            "ocurridas 0, sin anunciar 0", lines[first + 1])
+        assertTrue(lines[first + 4].startsWith("Solo insulina · curva linear (la de los ajustes) · 30 min: 38 casos · error 18,0 (6,0)"))
+        assertEquals("Fórmula completa · curva walsh: sin medir — falta o no vale un dato de los ajustes " +
+            "(profile.insulin_peak.not_configured).", lines[first + 7])
+        assertTrue(lines[first + 9].startsWith("Fórmula completa · curva fiasp · 30 min: 38 casos · error "))
+        assertEquals("Entre paréntesis, «se queda igual» en los mismos casos. Hipo: menos de 70 mg/dL. Reglas " +
+            "forecast-formula-candidates-v1.", lines.last())
+        assertTrue(set.formulas.measured.none { it.first.usableForTreatment || it.second.usableForTreatment })
+        // While it is being measured Diagnóstico says so, with the seed it already read.
+        assertEquals(listOf("Siembra: no hay. La banda usa solo los registros de Next.", "Banco de medida: midiendo."),
+            ForecastBenchBlock.measuring(read, zone))
+    }
+
+    @Test fun withoutSettingsThereIsNoFormulaAndTheBenchSaysWhy() {
+        val doses = ledger()
+        val meals = mealLog()
+        val read = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.None))
+        val records = OutcomeInputs.records(read, at, doses, meals)
+        val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
+        val set = OutcomeInputs.benches(records, statistics, OutcomeInputs.formula(null, at, doses, meals))
+        assertTrue(set.formulas.measured.isEmpty())
+        val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, doses, meals, zone, set.formulas)
+        assertEquals(listOf("Fórmulas: sin medir — leyendo los datos.", "Con los ajustes de ahora las fórmulas no dicen nada — leyendo los datos."),
+            lines.takeLast(2))
+    }
 }
