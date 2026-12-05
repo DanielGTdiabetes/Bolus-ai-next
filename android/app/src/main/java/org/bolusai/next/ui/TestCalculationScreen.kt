@@ -308,6 +308,11 @@ internal class TestCalculationScreen(
     private val now: () -> Long,
     private val calculate: () -> Unit,
     private val changed: () -> Unit,
+    /**
+     * ADR 0060: draws «Con este bolo» under the result, inside the same container, so editing a field removes it with
+     * the result it was drawn for.
+     */
+    private val afterResult: ((LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -490,5 +495,6 @@ internal class TestCalculationScreen(
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
+        afterResult?.invoke(parent)
     }
 }

@@ -1033,6 +1033,17 @@ del IOB y del COB candidatos y de los ajustes de ahora; el banco cuenta además
 las hipos anunciadas que no ocurren. Ninguna fórmula se dibuja: eso espera a
 la decisión 7 del plan. Informativa; versión del motor sin cambios.
 
+### Gráfica de pronóstico, fase 5 (solo el carril) — 2026-12-05
+
+[ADR 0060](adr/0060-forecast-what-if-lane.md). `CandidateActivityLane` admite
+una dosis y unos hidratos hipotéticos en el instante del cálculo y los pasa por
+los mismos calculadores de IOB y COB. Bolo enseña «Con este bolo» bajo el
+resultado (del bolo dual, solo la parte de ahora) y Predicción el formulario
+«¿Y si…?», que no guarda ni anota nada. No se dibuja glucosa futura: la
+simulación de `/whatif` no se reproduce y esa diferencia funcional sigue
+pendiente del propietario (decisión 8 del plan). Sin reglas nuevas ni cambio de
+versión del motor.
+
 ### Bolo solo con el cálculo — 2026-12-04
 
 [ADR 0047](adr/0047-bolus-screen-only-the-calculation.md). A petición del

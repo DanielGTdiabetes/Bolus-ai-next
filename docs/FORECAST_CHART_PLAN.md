@@ -6,9 +6,11 @@ bolus_ai. Estado: el 2026-12-04 el propietario pidió prepararla «nueva»
 [ADR 0040](adr/0040-forecast-chart-activity-lane.md). El 2026-12-05 aceptó las
 decisiones 3 a 6 y se implementaron las **fases 2 y 3** en el
 [ADR 0057](adr/0057-forecast-band-what-usually-happens.md). El mismo día pidió
-la **fase 4**, hecha en el
-[ADR 0059](adr/0059-forecast-formula-candidates.md): las fórmulas se miden y no
-se dibujan; la decisión 7 sigue pendiente.
+las fases 4 y 5: la **fase 4** está hecha en el
+[ADR 0059](adr/0059-forecast-formula-candidates.md) (las fórmulas se miden y no
+se dibujan; la decisión 7 sigue pendiente) y de la **fase 5**, la parte que no
+necesita fórmula ([ADR 0060](adr/0060-forecast-what-if-lane.md)); su línea de
+glucosa sigue como propuesta.
 
 Base: [revisión crítica y medición](audit/legacy-forecast-review-2026-12-03-e48c4ab8.md)
 (Legacy `e48c4ab896751091f323379b17c6211aff793487`).
@@ -142,6 +144,26 @@ el banco cuando Next tenga semanas de registros; hoy tiene días.
   hoy se sabe que falla más que no poner nada.
 - Mientras tanto, junto al bolo se puede enseñar el carril de la fase 1 con la
   dosis propuesta añadida: es un hecho, no una predicción.
+
+**Hecho el 2026-12-05** ([ADR 0060](adr/0060-forecast-what-if-lane.md)), solo
+el carril:
+
+- Motor: `CandidateActivityLane.calculate(iob, cob, hypothetical)` añade un
+  bolo y unos hidratos en el instante del cálculo y pregunta a los mismos
+  calculadores de IOB y COB. Ninguna fórmula nueva.
+- Bolo: tarjeta «Con este bolo» bajo el resultado, con lo ya anotado, la dosis
+  propuesta y los hidratos de la comida. Del bolo dual, solo la parte de ahora.
+- Predicción: formulario «¿Y si…?» (hidratos e insulina) que dibuja «Lo que
+  quedaría por actuar». No guarda ni anota nada.
+
+**Sigue pendiente:**
+
+- La línea de glucosa «con este bolo» y la respuesta «a cuánto llegará» de
+  `/whatif`: dependen de que un modelo de la fase 4 pase el criterio de la
+  decisión 7, que el propietario aún no ha fijado.
+- La decisión 8: no reproducir esa simulación es una diferencia funcional con
+  `bolus_ai` y necesita el visto bueno expreso del propietario. Hasta
+  entonces `/whatif` queda cubierto en parte.
 
 ## 5. Decisiones del propietario
 

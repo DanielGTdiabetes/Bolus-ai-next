@@ -5,7 +5,10 @@ import org.bolusai.engine.cob.CandidateCob
 import org.bolusai.engine.cob.CobOutcome
 import org.bolusai.engine.cob.CobRequest
 import org.bolusai.engine.candidate.Input
+import org.bolusai.engine.candidate.Quantity
+import org.bolusai.engine.cob.CarbEntry
 import org.bolusai.engine.iob.CandidateIob
+import org.bolusai.engine.iob.InsulinDose
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
 
@@ -26,12 +29,39 @@ public object ActivityLaneRules {
      * series that does not reach zero within it blocks with [ActivityLaneCauses.HORIZON_EXCEEDED].
      */
     public const val MAX_POINTS: Int = 24 * 60 / STEP_MINUTES + 1
+
+    /**
+     * Identities of the hypothetical entries of a "what if" lane (ADR 0060). They are in the input fingerprint, so a
+     * lane with something added never shares a fingerprint with the IOB or the COB of what is really logged.
+     */
+    public const val HYPOTHETICAL_DOSE_ID: String = "hypothetical-dose"
+    public const val HYPOTHETICAL_CARBS_ID: String = "hypothetical-carbs"
 }
 
 /** Stable causes of the lane itself. Causes of the IOB and the COB pass through unchanged. */
 public object ActivityLaneCauses {
     public const val HORIZON_EXCEEDED: String = "lane.horizon_exceeded"
 }
+
+/**
+ * One amount the caller asks to see added at the calculation instant (ADR 0060): units of insulin or grams of
+ * carbohydrate. It is a question, never a fact of the history: nothing is stored and it enters no dose.
+ */
+public sealed interface Hypothetical {
+    /** Nothing is added. */
+    public data object None : Hypothetical
+
+    /** [quantity] is added at the calculation instant. Zero is a stated "none" and adds no entry. */
+    public data class Amount(public val quantity: Quantity) : Hypothetical
+
+    /** The amount that would be added is not known: that series blocks with [cause], never as if nothing were added. */
+    public data class Unknown(public val cause: String) : Hypothetical {
+        init { require(cause.isNotBlank() && '\n' !in cause) { "engine.lane.hypothetical_without_cause" } }
+    }
+}
+
+/** What a "what if" lane adds to the logged history: an ordinary bolus given now and carbohydrates eaten now. */
+public data class HypotheticalActivity(public val insulin: Hypothetical, public val carbs: Hypothetical)
 
 /** The value of a series at [atEpochMs]: units of insulin or grams of carbohydrate, as the engine computed it. */
 public data class LanePoint(public val atEpochMs: Long, public val value: Double)
@@ -66,6 +96,8 @@ public data class ActivityLane(
     public val iobFingerprintSha256: String,
     public val cob: LaneSeries,
     public val cobFingerprintSha256: String,
+    /** What was added to the logged history for this lane (ADR 0060); null when it is the lane of the history alone. */
+    public val hypothetical: HypotheticalActivity? = null,
 ) {
     public val usableForTreatment: Boolean get() = false
 }
@@ -78,12 +110,27 @@ public data class ActivityLane(
  * instant: that is the stated assumption of the lane ("if nothing more is logged"), never a claim about the future.
  */
 public object CandidateActivityLane {
-    public fun calculate(iob: IobRequest, cob: CobRequest): ActivityLane {
-        require(iob.calculationAtEpochMs == cob.calculationAtEpochMs) { "engine.lane.instants_differ" }
-        val now = iob.calculationAtEpochMs
+    public fun calculate(iob: IobRequest, cob: CobRequest): ActivityLane = lane(iob, cob, null)
+
+    /**
+     * The lane as it would be if [hypothetical] were given and eaten at the calculation instant (ADR 0060): the same
+     * requests with one more ordinary bolus and one more carbohydrate entry at that instant, asked to the same
+     * calculators. It is therefore, bit for bit, the lane of a history where they are logged. A history that is
+     * unavailable stays unavailable: the hypothetical amount never stands alone as if nothing else were active.
+     */
+    public fun calculate(iob: IobRequest, cob: CobRequest, hypothetical: HypotheticalActivity): ActivityLane =
+        lane(iob, cob, hypothetical)
+
+    private fun lane(baseIob: IobRequest, baseCob: CobRequest, hypothetical: HypotheticalActivity?): ActivityLane {
+        require(baseIob.calculationAtEpochMs == baseCob.calculationAtEpochMs) { "engine.lane.instants_differ" }
+        val now = baseIob.calculationAtEpochMs
+        val iob = withDose(baseIob, hypothetical?.insulin)
+        val cob = withCarbs(baseCob, hypothetical?.carbs)
         val iobNow = CandidateIob.calculate(iob)
         val cobNow = CandidateCob.calculate(cob)
-        val iobSeries = when (val o = iobNow.outcome) {
+        // An amount that is not known blocks its own series: it is never drawn as if nothing were added.
+        fun unknown(added: Hypothetical?) = (added as? Hypothetical.Unknown)?.let { LaneSeries.Blocked(listOf(it.cause)) }
+        val iobSeries = unknown(hypothetical?.insulin) ?: when (val o = iobNow.outcome) {
             is IobOutcome.Blocked -> LaneSeries.Blocked(o.causes)
             is IobOutcome.Computed -> series(now, o.units) { at ->
                 when (val later = CandidateIob.calculate(iobAt(iob, at)).outcome) {
@@ -92,7 +139,7 @@ public object CandidateActivityLane {
                 }
             }
         }
-        val cobSeries = when (val o = cobNow.outcome) {
+        val cobSeries = unknown(hypothetical?.carbs) ?: when (val o = cobNow.outcome) {
             is CobOutcome.Blocked -> LaneSeries.Blocked(o.causes)
             is CobOutcome.Computed -> series(now, o.grams) { at ->
                 when (val later = CandidateCob.calculate(cobAt(cob, at)).outcome) {
@@ -109,7 +156,24 @@ public object CandidateActivityLane {
             iobFingerprintSha256 = iobNow.inputFingerprintSha256,
             cob = cobSeries,
             cobFingerprintSha256 = cobNow.inputFingerprintSha256,
+            hypothetical = hypothetical,
         )
+    }
+
+    /** The request with one more ordinary bolus at its instant, last in the list as a dose noted now would be. */
+    private fun withDose(request: IobRequest, added: Hypothetical?): IobRequest {
+        val quantity = (added as? Hypothetical.Amount)?.quantity?.takeIf { it.value != 0.0 } ?: return request
+        val history = (request.history as? Input.Provided)?.value ?: return request
+        return request.copy(history = Input.Provided(history.copy(doses = history.doses +
+            InsulinDose(ActivityLaneRules.HYPOTHETICAL_DOSE_ID, request.calculationAtEpochMs, quantity, 0))))
+    }
+
+    /** The request with one more carbohydrate entry at its instant, last in the list as a meal noted now would be. */
+    private fun withCarbs(request: CobRequest, added: Hypothetical?): CobRequest {
+        val quantity = (added as? Hypothetical.Amount)?.quantity?.takeIf { it.value != 0.0 } ?: return request
+        val history = (request.history as? Input.Provided)?.value ?: return request
+        return request.copy(history = Input.Provided(history.copy(entries = history.entries +
+            CarbEntry(ActivityLaneRules.HYPOTHETICAL_CARBS_ID, request.calculationAtEpochMs, quantity))))
     }
 
     private fun series(now: Long, first: Double, valueAt: (Long) -> Double): LaneSeries {
