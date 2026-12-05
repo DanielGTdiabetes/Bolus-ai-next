@@ -309,10 +309,12 @@ internal class ScreenRenderer(
             !(destination == Destination.STATISTICS && renderStatistics != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null) &&
             !(destination == Destination.MORNING && renderMorning != null) &&
+            !(destination == Destination.SCAN && renderPhoto != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
-            !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null)) {
+            !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.VISION && renderPhotoSettings != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -592,7 +594,8 @@ internal class ScreenRenderer(
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&
-            (selected != SettingsSection.ALERTS || renderAlertSettings == null)) {
+            (selected != SettingsSection.ALERTS || renderAlertSettings == null) &&
+            (selected != SettingsSection.VISION || renderPhotoSettings == null)) {
             text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
         }
         when (selected) {

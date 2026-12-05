@@ -501,7 +501,7 @@ class MainActivity : ComponentActivity() {
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; photo.closeForm(); render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
-            ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
+            renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderStatus = ::renderStatus)
         meals.changed = { render() }
