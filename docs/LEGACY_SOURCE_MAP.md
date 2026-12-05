@@ -734,3 +734,18 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/bot/service.py` | `_exec_tool`, rama `get_nightscout_stats`: `Avg: {avg_bg} \| TIR: {tir_pct}%` | la respuesta del bot solo muestra media y tiempo en rango; vacío, `None` |
 | `backend/app/bot/capabilities/registry.py`, `bot/tools.py` (declaración de la herramienta), `bot/llm/prompt.py` | descripción «TIR, promedio, alertas», ventana «24/168», `range_hours=9` para la noche | periodos de 24 h y 7 días; la noche es el resumen matutino |
 | `backend/app/services/nightscout_client.py` | `get_sgv_range`: `find[date][$gte]`, `$lte`, `count` | ventana inclusiva y límite de entradas (lo más antiguo se pierde si hay más) |
+
+## 26. Fuentes de la espera previa al comer — lote 2026-12-05
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
+[ADR 0066](adr/0066-pre-bolus-wait-notice.md); los vectores los reproduce
+`scripts/legacy-vectors/capture_pre_bolus_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/bot/service.py` | `on_new_meal_received`, bloque de `wait_message`: `bg_age > 20`, `bg_val < 90`, tendencias `DoubleDown`/`SingleDown`/`FortyFiveDown`/`down`/`falling`, `rec_u <= 0` | orden y casos del aviso del bot; literales sin procedencia (no portados) |
+| `backend/app/bot/service.py` | `_resolve_bolus_delivery` | dosis inmediata: total, o la parte de ahora de un bolo dividido |
+| `backend/app/models/settings.py` | `InsulinSettings.pre_bolus_min = 15` | minutos de espera del usuario; el default no se porta |
+| `backend/app/api/integrations.py` | `_nightscout_direction`, `DEXCOM_TO_NIGHTSCOUT_TREND` | normalización de la tendencia del G7 que recibe el bot |
+| `frontend/src/components/bolus/PreBolusTimer.jsx`, `ResultView.jsx` | `pre_bolus_min > 0` → «Espera {min} min» | variante web incondicional (no portada) |
+| `frontend/src/pages/SettingsPage.jsx` | 5 min para Fiasp, 15 para el resto al elegir insulina | sugerencias de la web; no portadas |
