@@ -56,6 +56,8 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
+    /** ADR 0061: «Resumen de la noche», composed elsewhere. */
+    private val renderMorning: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -196,6 +198,8 @@ internal class ScreenRenderer(
                 renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
                 link(Destination.FORECAST)
                 link(Destination.BASAL)
+                // ADR 0061: the summary of the night and its daily notice.
+                link(Destination.MORNING)
                 link(Destination.SUGGESTIONS)
                 link(Destination.PROFILE)
                 link(Destination.SUPPLIES)
@@ -250,6 +254,8 @@ internal class ScreenRenderer(
             }
             // ADR 0052: the local stock of needles and sensors, composed elsewhere.
             Destination.SUPPLIES -> renderSupplies?.invoke() ?: info(R.string.supplies, R.string.supplies_detail)
+            // ADR 0061: the last ended night from the local Dexcom readings, and the time of its notice.
+            Destination.MORNING -> renderMorning?.invoke() ?: info(R.string.morning_summary, R.string.morning_summary_detail)
             Destination.STATUS -> {
                 info(R.string.local_operation, R.string.local_detail)
                 info(R.string.authority_title, R.string.authority_detail)
@@ -292,6 +298,7 @@ internal class ScreenRenderer(
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null) &&
+            !(destination == Destination.MORNING && renderMorning != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null)) {

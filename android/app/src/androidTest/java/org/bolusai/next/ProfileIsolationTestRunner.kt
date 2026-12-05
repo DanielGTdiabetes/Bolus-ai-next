@@ -31,6 +31,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.basal.BasalReminderGuard.activateForInstrumentation()
         // ADR 0053: no test opens the app's own glucose-alerts.db, evaluates in the background, sets the alarm or shows a notice.
         org.bolusai.next.alerts.GlucoseAlertStorageGuard.activateForInstrumentation()
+        // ADR 0061: no test opens the app's own morning-summary.db, sets the real alarm or shows the notice.
+        org.bolusai.next.morning.MorningSummaryGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
         super.onCreate(arguments)

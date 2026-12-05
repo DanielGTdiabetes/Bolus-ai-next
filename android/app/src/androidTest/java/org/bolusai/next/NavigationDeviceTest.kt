@@ -155,7 +155,9 @@ class NavigationDeviceTest {
                     (destination == Destination.BASAL && (tag.startsWith("basal:") || tag.startsWith("reminder:"))) ||
                     (destination == Destination.SUPPLIES && tag.startsWith("supplies:")) ||
                     // ADR 0053: the preferences of the glucose alerts in Compañero.
-                    (destination == Destination.COMPANION && tag.startsWith("alerts:form:"))
+                    (destination == Destination.COMPANION && tag.startsWith("alerts:form:")) ||
+                    // ADR 0061: the time of the notice of the morning summary.
+                    (destination == Destination.MORNING && tag == "morning:time")
             })
         }
     }
