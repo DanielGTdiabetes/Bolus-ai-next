@@ -54,6 +54,8 @@ internal class ScreenRenderer(
     private val renderSupplies: (() -> Unit)? = null,
     /** ADR 0053: the glucose alerts of Compañero, composed elsewhere. */
     private val renderAlerts: (() -> Unit)? = null,
+    /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
+    private val renderAppearance: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -77,8 +79,27 @@ internal class ScreenRenderer(
         parent.addView(this)
     }
 
-    private fun heading(label: Int) {
-        text(content, label, 20f, true).apply {
+    /** ADR 0058: screen headings carry the accent colour; the groups of «Más» carry their own [tone]. */
+    private fun heading(label: Int, tone: Int = R.color.accent) {
+        text(content, label, 20f, true, tone).apply {
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }
+    }
+
+    /** A group heading of «Más»: a short bar and the title, both in the group's tone. */
+    private fun groupHeading(label: Int, tone: Int) {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(8) })
+        }
+        row.addView(android.view.View(context).apply {
+            background = GradientDrawable().apply { setColor(color(tone)); cornerRadius = dp(2).toFloat() }
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(4), dp(22)).apply { marginEnd = dp(10) })
+        text(row, label, 18f, true, tone).apply {
+            tag = "menu_group"
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
     }
@@ -148,6 +169,8 @@ internal class ScreenRenderer(
             minWidth = 0
             minimumWidth = 0
             isSelected = selected
+            // ADR 0058: the open tab in accent, the others quiet, so the colour says where you are.
+            setTextColor(color(if (selected) R.color.accent else R.color.secondary_text))
             background = RippleDrawable(ColorStateList.valueOf(color(R.color.accent_surface)),
                 shape(if (selected) R.color.accent_surface else R.color.status_background), null)
             if (selected) {
@@ -273,7 +296,8 @@ internal class ScreenRenderer(
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
             !(destination == Destination.COMPANION && renderAlerts != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
-            !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null)) {
+            !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -495,7 +519,7 @@ internal class ScreenRenderer(
         heading(R.string.menu_intro)
         text(content, R.string.menu_detail, ink = R.color.secondary_text)
         menuSections.forEach { section ->
-            heading(section.title)
+            groupHeading(section.title, section.tone)
             section.links.forEach { link(it.destination, it.label) }
         }
     }
@@ -551,7 +575,8 @@ internal class ScreenRenderer(
             }
         }
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
-        if (selected != SettingsSection.CALCULATION || renderProfile == null) {
+        if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
+            (selected != SettingsSection.APPEARANCE || renderAppearance == null)) {
             text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
         }
         when (selected) {
@@ -567,7 +592,8 @@ internal class ScreenRenderer(
                 info(R.string.nightscout, R.string.external_detail)
                 link(Destination.NIGHTSCOUT)
             }
-            SettingsSection.ANALYSIS -> info(R.string.check_isf, R.string.learning_detail)
+            // bolus_ai's ISF analyser (LF-017) has no counterpart yet; this says so instead of a generic line.
+            SettingsSection.ANALYSIS -> info(R.string.check_isf, R.string.isf_check_detail)
             SettingsSection.LEARNING -> info(R.string.learning, R.string.learning_detail)
             // ADR 0036: the doses stored in this phone are listed in Historial.
             SettingsSection.DATA -> link(Destination.HISTORY)
@@ -576,6 +602,7 @@ internal class ScreenRenderer(
                 link(Destination.DIAGNOSTICS)
             }
             SettingsSection.VISION, SettingsSection.BOT -> info(selected.title, R.string.external_detail)
+            SettingsSection.APPEARANCE -> renderAppearance?.invoke() ?: info(R.string.appearance, R.string.appearance_detail)
         }
     }
 

@@ -271,6 +271,11 @@ class NavigationDeviceTest {
                     if (section == SettingsSection.CALCULATION) {
                         assertFalse(generic)
                         assertNotNull(root.findViewWithTag<View>("profile:title"))
+                    } else if (section == SettingsSection.APPEARANCE) {
+                        // ADR 0058: the theme form works; «Guardar» waits for a change.
+                        assertFalse(generic)
+                        assertTrue(root.findViewWithTag<View>("appearance:${org.bolusai.next.ui.ThemePreference.read(activity).name}").isSelected)
+                        assertFalse(root.findViewWithTag<View>("appearance:save").isEnabled)
                     } else {
                         assertTrue(generic)
                     }

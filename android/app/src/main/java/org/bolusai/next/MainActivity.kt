@@ -186,6 +186,9 @@ import org.bolusai.next.ui.ReminderText
 import org.bolusai.next.ui.SiteText
 import org.bolusai.next.ui.SitePicker
 import org.bolusai.next.ui.SuppliesScreen
+import org.bolusai.next.ui.AppearanceScreen
+import org.bolusai.next.ui.ThemeChoice
+import org.bolusai.next.ui.ThemePreference
 import org.bolusai.next.ui.SupplyChange
 import org.bolusai.next.ui.SupplyModel
 import org.bolusai.next.ui.SupplyText
@@ -210,6 +213,8 @@ class MainActivity : ComponentActivity() {
      */
     private var focusCalculationUntil = 0L
     private var settingsSection = SettingsSection.NIGHTSCOUT
+    /** ADR 0058: the theme being edited in Ajustes → Apariencia before «Guardar»; null shows the saved one. */
+    private var themeDraft: ThemeChoice? = null
     /** Technical block of the profile screen; deliberately not saved, so it opens folded after recreation (ADR 0016, A3). */
     private var profileDetailsOpen = false
     /**
@@ -278,6 +283,13 @@ class MainActivity : ComponentActivity() {
     private val overview = ReadOverview(ReadLocalGlucoseStatus(PendingDexcomSource))
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = goBack()
+    }
+
+    /** ADR 0058: «Claro» or «Oscuro» chosen in Ajustes replaces the night bits of the system configuration. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        ThemePreference.override(newBase.resources.configuration, ThemePreference.read(newBase))
+            ?.let(::applyOverrideConfiguration)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -415,9 +427,9 @@ class MainActivity : ComponentActivity() {
         })[MfpLinkModel::class.java]
         mfp.changed = { if (navigation.current == Destination.MOBILE_SETTINGS) { rememberScroll(); render() } }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
-            { settingsSection = it; profileDetailsOpen = false; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
+            { settingsSection = it; profileDetailsOpen = false; themeDraft = null; render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts)
+            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, ::renderAlerts, ::renderAppearance)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -1095,6 +1107,20 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             repaint = ::repaint,
+        ).render()
+    }
+
+    /** ADR 0058: Ajustes → Apariencia; «Guardar» stores the theme and recreates the activity in it, on Ajustes. */
+    private fun renderAppearance() {
+        val saved = ThemePreference.read(this)
+        AppearanceScreen(this, findViewById(R.id.screen_content), saved, themeDraft ?: saved,
+            choose = { themeDraft = it; rememberScroll(); render() },
+            save = { choice ->
+                if (ThemePreference.save(this, choice)) {
+                    themeDraft = null
+                    recreate()
+                }
+            },
         ).render()
     }
 
