@@ -8,7 +8,10 @@ import android.content.Context
 import android.content.Intent
 import org.bolusai.next.MainActivity
 import org.bolusai.next.R
+import org.bolusai.next.status.TechnicalLog
 import org.bolusai.next.ui.SupplyText
+import org.bolusai.status.DiagnosticOutcome
+import org.bolusai.status.DiagnosticSources
 import org.bolusai.supplies.SupplyItem
 import org.bolusai.supplies.SupplyLog
 import org.bolusai.supplies.SupplyRead
@@ -46,5 +49,7 @@ internal object SupplyNotifier {
             .setAutoCancel(true)
             .build())
         log.noticed(item, day, quantity)
+        // ADR 0065: «Estado» shows when the notice was last shown; the code names the item, never its quantity.
+        TechnicalLog.record(context, DiagnosticSources.SUPPLIES_NOTICE, DiagnosticOutcome.OK, "supplies_notice.notified.${item.key}")
     }
 }
