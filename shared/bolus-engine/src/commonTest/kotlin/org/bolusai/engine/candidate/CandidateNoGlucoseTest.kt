@@ -51,4 +51,36 @@ class CandidateNoGlucoseTest {
         assertTrue(mmol.total is StepOutcome.Blocked)
         assertFalse(Warnings.NO_GLUCOSE_NO_CORRECTION in mmol.warnings)
     }
+
+    /**
+     * ADR 0082: a typed glucose that is not a number, or whose entry instant is unknown, was meant to be given. It is not
+     * the absence of ADR 0039: the meal is not dosed behind a glucose nobody could read, and the cause is the typed one.
+     */
+    @Test
+    fun aTypedGlucoseThatCannotBeReadBlocksInsteadOfDosingTheMealUnchecked() {
+        val v = NO_GLUCOSE_VECTORS.first()
+        for (cause in GlucoseCauses.BLOCKING) {
+            val result = run(v, cause)
+            assertEquals(StepOutcome.Blocked(listOf(cause)), result.step(CandidateStep.CORRECTION), cause)
+            assertTrue(result.total is StepOutcome.Blocked, cause)
+            assertTrue(result.delivery is DeliveryOutcome.Blocked, cause)
+            assertFalse(Warnings.NO_GLUCOSE_NO_CORRECTION in result.warnings, cause)
+            // The meal component is still worked out and shown; only what needs the glucose is blocked.
+            assertEquals(v.mealU, units(result.step(CandidateStep.MEAL)), cause)
+        }
+        assertEquals(setOf("glucose.manual.invalid", "glucose.manual.entry_time_unknown"), GlucoseCauses.BLOCKING)
+    }
+
+    @Test
+    fun aTypedGlucoseThatCannotBeReadBlocksInSickModeToo() {
+        val v = NO_GLUCOSE_VECTORS.first()
+        val base = run(v, GlucoseCauses.MANUAL_INVALID)
+        val sick = CandidateEngine.calculate(request(carbs = v.carbs, glucose = Input.Unavailable(GlucoseCauses.MANUAL_INVALID),
+            iob = v.iob).copy(modes = TemporaryModes(sick = SickDayMode.On(0L,
+            Input.Provided(KetoneReading(KetoneMeasure.Blood(q("2")), 1_000L)),
+            Input.Provided(SickDayTdd(40.0, SickDayTdd.USUAL, 0)), Input.Provided(LastSupplement.NoneInLast(600))))))
+        assertTrue(base.total is StepOutcome.Blocked)
+        assertEquals(StepOutcome.Blocked(listOf(GlucoseCauses.MANUAL_INVALID)), sick.step(CandidateStep.CORRECTION))
+        assertTrue(sick.total is StepOutcome.Blocked)
+    }
 }

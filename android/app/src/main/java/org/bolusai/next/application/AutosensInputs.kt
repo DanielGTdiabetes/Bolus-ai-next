@@ -152,7 +152,8 @@ internal object AutosensInputs {
     /**
      * The dynamic ISF request: the doses of the ledger of the last seven days; the basal doses of the basal log by day,
      * where day `d` is the date `d` days before today in the profile's zone and, when a day has several doses in force,
-     * the latest noted wins (Legacy «latest entry per date wins»); a day without a noted dose is absent. Next has no
+     * all of them are added (ADR 0082; Legacy keeps one entry per date, Next's basal log holds every dose of a split
+     * basal); a day without a noted dose is absent. Next has no
      * basal schedule in units (the basal reminder of ADR 0051 keeps only a time), so the schedule is a declared `0`.
      * The typical daily dose left blank is a declared «none»: the engine then takes the week's average, as Legacy.
      */
@@ -194,6 +195,9 @@ internal object AutosensInputs {
         is LedgerRead.Failed -> Input.Unavailable("$CAUSE_PREFIX.doses.unreadable")
         is LedgerRead.Available -> if (doses.state.trackingSinceEpochMs == null) {
             Input.Unavailable("$CAUSE_PREFIX.doses.tracking_not_started")
+        } else if (doses.state.doses.any { it.takenAtEpochMs > nowEpochMs }) {
+            // ADR 0082: a dose dated after now would count in today's insulin; the IOB blocks on it too.
+            Input.Unavailable("$CAUSE_PREFIX.doses.future_dose")
         } else Input.Provided(doses.state.doses.filter { it.takenAtEpochMs >= nowEpochMs - BOLUS_WINDOW_MS }
             .sortedBy { it.takenAtEpochMs }.map { TddBolus(it.takenAtEpochMs, it.unitsText.toDouble()) })
     }
@@ -216,8 +220,9 @@ internal object AutosensInputs {
         return Input.Provided(buildMap {
             for (daysAgo in 0 until DynamicIsfRules.HISTORY_DAYS) {
                 val date = today.minusDays(daysAgo.toLong()).toString()
-                state.doses.filter { it.effectiveDate == date }.maxByOrNull { it.atEpochMs }
-                    ?.let { put(daysAgo, it.unitsText.toDouble()) }
+                // ADR 0082: the basal of a day is every dose in force noted for it, not only the latest one.
+                state.doses.filter { it.effectiveDate == date }.takeIf { it.isNotEmpty() }
+                    ?.let { doses -> put(daysAgo, doses.sumOf { it.unitsText.toDouble() }) }
             }
         })
     }

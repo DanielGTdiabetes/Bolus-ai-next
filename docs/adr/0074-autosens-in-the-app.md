@@ -78,7 +78,7 @@ peticiones del motor con lo que hay en el teléfono:
 | Lecturas | las que muestra la gráfica de Dexcom, 24 h y 15 min, con su minuto en la zona del perfil | Nightscout |
 | Tratamientos | registro de dosis y de comidas, como «Comprobar ISF» (ADR 0059), desde 32 h antes | tratamientos de Nightscout |
 | Bolos del TDD | todas las dosis del registro de los últimos 7 días | `insulin or 0` de cada tratamiento |
-| Basal real | registro de basal por fecha en la zona del perfil; de varias del mismo día, la anotada la última | tabla `basal_dose` |
+| Basal real | registro de basal por fecha en la zona del perfil; de varias del mismo día, la suma (ADR 0082; antes, la anotada la última) | tabla `basal_dose` |
 | Horario basal | `0` declarado: Next no guarda un horario en unidades (el recordatorio del ADR 0051 solo guarda la hora) | horario de los ajustes |
 | Dosis diaria habitual | la de Ajustes; vacía es «ninguna» declarada y el motor usa la media de 7 días | `tdd_u` |
 | Acción, ISF, ratio, absorción, límites | Ajustes → Cálculo; el ISF solo en mg/dL | ajustes |

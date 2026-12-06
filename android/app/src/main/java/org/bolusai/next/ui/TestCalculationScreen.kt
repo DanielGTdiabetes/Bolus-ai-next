@@ -156,6 +156,23 @@ internal class TestCalculationModel : ViewModel() {
         recalculated = false
     }
 
+    /**
+     * The dose of this calculation was noted (ADR 0082). What was typed for it belonged to that meal and that instant:
+     * the next calculation starts from an empty form, and Bolo preselects Dexcom, the dose ledger and the chosen meal
+     * again. A typed glucose or a typed IOB left here would be used hours later as if it had just been measured, and
+     * the typed IOB would not even hold the dose just noted.
+     */
+    fun startOver() {
+        discard()
+        form = TestCalculationForm()
+        glucoseChosen = false
+        iobChosen = false
+        carbsChosen = false
+        invalidated = false
+        detailsOpen = false
+        folds.clear()
+    }
+
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
               request: CandidateRequest? = null, iobRequest: IobRequest? = null, recalculated: Boolean = false,
               preBolus: PreBolusResult? = null, autosens: AutosensRun? = null) {
@@ -333,6 +350,8 @@ internal object TestCalculationText {
         code.startsWith("meal.selection.") || code == "meal.basis.not_total_grams" -> "La comida elegida no se puede usar ($code)"
         code.startsWith("meal_coverage.") -> MealCoverageText.cause(code)
         code == "glucose.manual.invalid" -> "La glucosa no es un número válido"
+        code == "glucose.manual.expired" -> "La glucosa escrita a mano tiene más de 10 minutos"
+        code == "glucose.manual.entry_time_unknown" -> "No se sabe cuándo se escribió la glucosa: escríbela otra vez"
         code == "glucose.dexcom_presentation.expired" -> "La lectura de Dexcom tiene más de 10 minutos"
         code.startsWith("glucose.") -> "No hay una lectura de Dexcom utilizable ($code)"
         code == "iob.unknown" -> "Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"
@@ -473,7 +492,7 @@ internal class TestCalculationScreen(
             }
         }
 
-        val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form), BolusLayout.GLUCOSE,
+        val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form, now()), BolusLayout.GLUCOSE,
             BolusLayout.glucoseOpen(form))
         kit.choices(glucose, listOf(
             option(s(R.string.test_calc_glucose_manual), "test_calc:glucose:manual", form.glucoseChoice == GlucoseChoice.MANUAL) {
@@ -487,6 +506,8 @@ internal class TestCalculationScreen(
             field(glucose, R.string.test_calc_glucose, "test_calc:glucose", form.glucoseMgDl, result) {
                 model.form.copy(glucoseMgDl = it, glucoseEnteredAtEpochMs = now())
             }
+            // ADR 0082: an expired typed glucose is never left looking usable.
+            BolusLayout.glucoseExpiredHelp(form, now())?.let { kit.views.help(glucose, it, "test_calc:glucose_expired") }
         }
 
         val iob = fold("Insulina activa (IOB)", BolusLayout.iobSummary(form), BolusLayout.IOB, BolusLayout.iobOpen(form))

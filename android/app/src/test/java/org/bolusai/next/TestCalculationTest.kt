@@ -26,9 +26,11 @@ import org.bolusai.meals.MealSelection
 import org.bolusai.meals.NutritionBasis
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
+import org.bolusai.next.application.IobChoice
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationDependencies
 import org.bolusai.next.application.TestCalculationForm
+import org.bolusai.next.ui.BolusLayout
 import org.bolusai.next.ui.TestCalculationModel
 import org.bolusai.next.ui.TestCalculationText
 import org.bolusai.profile.CanonicalDecimal
@@ -393,11 +395,109 @@ class TestCalculationTest {
 
     @Test fun manualGlucoseKeepsItsEntryInstantNotTheCalculationTime() {
         val first = TestCalculation.request(at, state(), null, null, form)
-        val later = TestCalculation.request(at + 600_000, state(), null, null, form)
+        val later = TestCalculation.request(at + 300_000, state(), null, null, form)
         assertEquals(at - 60_000, (first.glucose as Input.Provided).value.recordedAtEpochMs)
         assertEquals(first.glucose, later.glucose)
         assertEquals(Input.Unavailable("glucose.manual.entry_time_unknown"),
             TestCalculation.request(at, state(), null, null, form.copy(glucoseEnteredAtEpochMs = null)).glucose)
+    }
+
+    /**
+     * ADR 0082: a typed glucose that is not a number was meant to be given, so the meal is not dosed behind it. Only a
+     * blank glucose is the absence of ADR 0039, which doses the meal with its visible notice.
+     */
+    @Test fun aTypedGlucoseThatIsNotANumberBlocksAndABlankOneStillDosesTheMeal() {
+        for (typed in listOf("5O", "1.234,5", "abc")) {
+            val result = TestCalculation.calculate(TestCalculation.request(at, state(), null, null, form.copy(glucoseMgDl = typed)))
+            assertTrue(typed, result.total is StepOutcome.Blocked)
+            assertEquals(typed, listOf("La glucosa no es un número válido"), TestCalculationText.blockedCauses(result))
+            assertFalse(typed, Warnings.NO_GLUCOSE_NO_CORRECTION in result.warnings)
+        }
+        val blank = TestCalculation.calculate(TestCalculation.request(at, state(), null, null, form.copy(glucoseMgDl = " ")))
+        assertEquals(6.0, (blank.total as StepOutcome.Computed).units, 0.0)
+        assertTrue(Warnings.NO_GLUCOSE_NO_CORRECTION in blank.warnings)
+        val noInstant = TestCalculation.calculate(TestCalculation.request(at, state(), null, null,
+            form.copy(glucoseEnteredAtEpochMs = null)))
+        assertEquals(listOf("No se sabe cuándo se escribió la glucosa: escríbela otra vez"),
+            TestCalculationText.blockedCauses(noInstant))
+    }
+
+    /**
+     * ADR 0082, owner decision of 2026-12-06: a typed glucose is used up to 10 minutes after it was typed, as a Dexcom
+     * reading after its measurement. Later, or typed after the calculation instant, it is not a value: the meal is dosed
+     * without a correction, with the visible notice, and a result computed while it was usable is discarded.
+     */
+    @Test fun aTypedGlucoseIsUsedForTenMinutesAndThenTheMealIsDosedWithoutCorrection() {
+        val typedAt = at - 60_000
+        assertEquals(600_000L, TestCalculation.MANUAL_GLUCOSE_MAX_AGE_MS)
+        assertEquals(org.bolusai.dexcomg7.DexcomReadingValidity.MAX_AGE_MS, TestCalculation.MANUAL_GLUCOSE_MAX_AGE_MS)
+        val atLimit = TestCalculation.calculate(TestCalculation.request(typedAt + 600_000, state(), null, null, form))
+        assertEquals(8.0, (atLimit.total as StepOutcome.Computed).units, 0.0)
+        for (instant in listOf(typedAt + 600_001, typedAt + 4 * 3_600_000L, typedAt - 1)) {
+            val request = TestCalculation.request(instant, state(), null, null, form)
+            assertEquals(Input.Unavailable("glucose.manual.expired"), request.glucose)
+            val result = TestCalculation.calculate(request)
+            assertEquals(6.0, (result.total as StepOutcome.Computed).units, 0.0)
+            assertTrue(Warnings.NO_GLUCOSE_NO_CORRECTION in result.warnings)
+        }
+        // A low glucose typed long ago no longer stops the dose, and the result says the glucose was not checked.
+        val oldLow = TestCalculation.calculate(TestCalculation.request(typedAt + 660_000, state(), null, null,
+            form.copy(glucoseMgDl = "60")))
+        assertTrue(Warnings.NO_GLUCOSE_NO_CORRECTION in oldLow.warnings)
+
+        val model = TestCalculationModel()
+        model.update(form)
+        model.store(TestCalculation.calculate(TestCalculation.request(at, state(), null, null, form)), at,
+            TestCalculation.dependencies(state(), null, null, form, atEpochMs = at))
+        assertFalse(model.invalidateIfChanged(TestCalculation.dependencies(state(), null, null, form, atEpochMs = typedAt + 600_000)))
+        assertTrue(model.invalidateIfChanged(TestCalculation.dependencies(state(), null, null, form, atEpochMs = typedAt + 600_001)))
+        // A Dexcom glucose does not depend on what stayed typed.
+        val dexcomForm = form.copy(glucoseChoice = GlucoseChoice.DEXCOM)
+        assertNull(TestCalculation.dependencies(state(), null, reading(), dexcomForm, atEpochMs = at + 3_600_000).manualGlucoseUsable)
+    }
+
+    @Test fun aTypedGlucoseAlwaysShowsItsAgeAndSaysWhenItIsNoLongerUsed() {
+        val typedAt = at - 60_000
+        assertEquals("A mano · 190 mg/dL · hace 1 min", BolusLayout.glucoseSummary(form, at))
+        assertEquals("A mano · 190 mg/dL · ahora mismo", BolusLayout.glucoseSummary(form, typedAt + 59_000))
+        assertEquals("A mano · 190 mg/dL · hace 10 min", BolusLayout.glucoseSummary(form, typedAt + 600_000))
+        assertNull(BolusLayout.glucoseExpiredHelp(form, typedAt + 600_000))
+        assertEquals("A mano · 190 mg/dL · caducada · hace 11 min", BolusLayout.glucoseSummary(form, typedAt + 660_000))
+        assertEquals("A mano · 190 mg/dL · caducada · hace 3 h 5 min", BolusLayout.glucoseSummary(form, typedAt + 185 * 60_000L))
+        assertEquals("A mano · 190 mg/dL · caducada · hace 2 h", BolusLayout.glucoseSummary(form, typedAt + 120 * 60_000L))
+        assertEquals("Escrita hace 11 min: una glucosa escrita a mano vale 10 minutos y esta ya no se usa. Escríbela otra vez.",
+            BolusLayout.glucoseExpiredHelp(form, typedAt + 660_000))
+        assertEquals("A mano · 190 mg/dL · caducada · con hora posterior a la actual", BolusLayout.glucoseSummary(form, typedAt - 5))
+        assertEquals("A mano · en blanco", BolusLayout.glucoseSummary(form.copy(glucoseMgDl = ""), at))
+        assertNull(BolusLayout.glucoseExpiredHelp(form.copy(glucoseMgDl = ""), at + 3_600_000))
+        assertEquals("Dexcom", BolusLayout.glucoseSummary(form.copy(glucoseChoice = GlucoseChoice.DEXCOM), at + 3_600_000))
+    }
+
+    /**
+     * ADR 0082: once the dose is noted nothing typed for it stays. A glucose or an IOB typed for breakfast is not there
+     * at lunch, and Bolo goes back to the Dexcom reading and the dose ledger even if the person had typed them by hand.
+     */
+    @Test fun notingTheDoseEmptiesTheFormAndBoloPreselectsItsSourcesAgain() {
+        val model = TestCalculationModel()
+        model.update(form.copy(glucoseChoice = GlucoseChoice.MANUAL, iobChoice = IobChoice.MANUAL, exercisePlanned = true,
+            exerciseMinutes = "30", mealTimeDeclared = true, mealTime = "14:00", ketones = "1.8", dual = true))
+        model.store(TestCalculation.calculate(TestCalculation.request(at, state(), null, null, model.form)), at,
+            TestCalculation.dependencies(state(), null, null, model.form))
+        // While the typed values are there, Bolo keeps the person's manual choice.
+        model.preselect(dexcomCurrent = true, ledgerStarted = true, mealSelected = false)
+        assertEquals(GlucoseChoice.MANUAL, model.form.glucoseChoice)
+        assertEquals(IobChoice.MANUAL, model.form.iobChoice)
+
+        model.startOver()
+        assertEquals(TestCalculationForm(), model.form)
+        assertNull(model.result)
+        assertNull(model.request)
+        assertFalse(model.invalidated)
+        model.preselect(dexcomCurrent = true, ledgerStarted = true, mealSelected = false)
+        assertEquals(GlucoseChoice.DEXCOM, model.form.glucoseChoice)
+        assertEquals(IobChoice.DOSE_HISTORY, model.form.iobChoice)
+        assertEquals("", model.form.glucoseMgDl)
+        assertEquals("", model.form.iobUnits)
     }
 
     @Test fun dexcomProvenanceAndTransmitterEnterTheFingerprint() {

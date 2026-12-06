@@ -353,8 +353,8 @@ public object CandidateEngine {
         }
         // ADR 0039, as Legacy `bg_mgdl=None` and a stale reading: without a usable glucose there is no correction, the
         // meal is still dosed and the result says so. Only an absent glucose does this; a glucose in a unit this rule
-        // set does not trace still blocks.
-        val noGlucose = glucose is Input.Unavailable
+        // set does not trace still blocks, and so does a typed glucose that cannot be read (ADR 0082).
+        val noGlucose = glucose is Input.Unavailable && glucose.cause !in GlucoseCauses.BLOCKING
         if (noGlucose) warnings += Warnings.NO_GLUCOSE_NO_CORRECTION
         // ADR 0079: what the sick mode does with the correction. Null: the ordinary correction.
         val sickDay: SickDayOutcome? = sick?.let { sickDay(request, it, glucoseMgDl, profileUnit, alcohol != null, warnings) }
@@ -568,14 +568,16 @@ public object CandidateEngine {
             }
             if (value > limit) {
                 warnings += Warnings.MAX_BOLUS_LIMITED
-                // Legacy takes the excess from the upfront part first. When the upfront part is smaller than the
-                // excess, Legacy zeroes it and then subtracts the whole excess from the extended part (it reads the
-                // upfront part after zeroing it), so the parts add up to less than the total. Copied as observed.
+                // Legacy takes the excess from the upfront part first, and so does this. When the upfront part is
+                // smaller than the excess, Legacy zeroes it and then subtracts the whole excess from the extended part
+                // (it reads the upfront part after zeroing it), so its parts add up to less than the total. ADR 0082,
+                // owner decision of 2026-12-06: Next takes from the extended part only what the upfront part did not
+                // cover, so the parts always add up to the total. A declared divergence from Legacy.
                 val excess = value - limit
                 if (deliveryUpfront >= excess) deliveryUpfront -= excess
                 else {
+                    deliveryLater = max(0.0, deliveryLater - (excess - deliveryUpfront))
                     deliveryUpfront = 0.0
-                    deliveryLater = max(0.0, deliveryLater - excess)
                 }
             }
             StepOutcome.Computed(if (value > limit) limit else value, listOf(Fact("before_limit_u", value),
@@ -642,7 +644,8 @@ public object CandidateEngine {
 
     private val WITHHELD = setOf(TemporaryModeCodes.SUPPLEMENT_INTERVAL, TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN,
         TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL, TemporaryModeCodes.NO_METER_LAST_DOSE_TOO_RECENT,
-        TemporaryModeCodes.NO_METER_LAST_DOSE_UNKNOWN)
+        TemporaryModeCodes.NO_METER_LAST_DOSE_UNKNOWN, TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_TOO_RECENT,
+        TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_UNKNOWN)
 
     /** The ketone test as facts: the blood value in mmol/L or the urine strip level 0–4; nothing when not measured. */
     private fun ketoneFacts(ketones: KetoneMeasure?): List<Fact> = when (ketones) {
@@ -672,7 +675,8 @@ public object CandidateEngine {
     /**
      * ADR 0079: the sick-day rules of DAFNE and TREND-UK for one calculation. Ketones below 1.5 mmol/L, not measured or
      * too old: the ordinary calculation. 1.5 or more with glucose above 11 mmol/L: 10 % of the TDD (20 % above 3.0)
-     * replaces the ISF correction, at most every 2 hours. 1.5 or more otherwise: no supplement and the ISPAD advice.
+     * replaces the ISF correction, at most every 2 hours and never less than 2 hours after any quick-acting dose
+     * (ADR 0082). 1.5 or more otherwise: no supplement and the ISPAD advice.
      * The notices go to [warnings]; nothing here is ever filled in. With ketones left blank (no way to measure them),
      * the NHS Scotland STAT dose instead: see [noMeter].
      */
@@ -736,6 +740,23 @@ public object CandidateEngine {
                     warnings += TemporaryModeCodes.SUPPLEMENT_INTERVAL
                     return outcome(TemporaryModeCodes.SUPPLEMENT_INTERVAL, possibleAt = at +
                         (TemporaryModeRules.SUPPLEMENT_INTERVAL_MINUTES - known.minutes) * 60_000L)
+                }
+            }
+        }
+        // ADR 0082: the supplement is given on top of the insulin on board, so it also waits two hours after the last
+        // quick-acting dose of any kind (NHS Scotland). An unknown last dose withholds; it is never taken as none.
+        when (val last = request.lastBolus) {
+            is Input.Unavailable -> {
+                warnings += TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_UNKNOWN
+                return outcome(TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_UNKNOWN)
+            }
+            is Input.Provided -> when (val known = last.value) {
+                // A ledger younger than 2 hours holds no dose: it computes with what it has (ADR 0055).
+                is LastBolus.NoneInLast -> Unit
+                is LastBolus.MinutesAgo -> if (known.minutes < TemporaryModeRules.SUPPLEMENT_LAST_DOSE_MINUTES) {
+                    warnings += TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_TOO_RECENT
+                    return outcome(TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_TOO_RECENT, possibleAt = at +
+                        (TemporaryModeRules.SUPPLEMENT_LAST_DOSE_MINUTES - known.minutes) * 60_000L)
                 }
             }
         }

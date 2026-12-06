@@ -1613,7 +1613,7 @@ class MainActivity : ComponentActivity() {
         if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
                 dexcomReading.state, testCalculation.form, doseHistory.state,
                 AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState?.activeAt(clock()),
-                sickTdd(clock(), modeState)))) {
+                sickTdd(clock(), modeState), clock()))) {
             calculateBolus(recalculated = true)
         }
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
@@ -1677,7 +1677,7 @@ class MainActivity : ComponentActivity() {
         val result = TestCalculation.calculate(request)
         testCalculation.store(result, now, TestCalculation.dependencies(
             profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses,
-            AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState.activeAt(now), sickTdd),
+            AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState.activeAt(now), sickTdd, now),
             iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
             // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
             TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens)
@@ -2000,9 +2000,9 @@ class MainActivity : ComponentActivity() {
                         if (opened is AppendOutcome.Rejected) doseHistory.applied(opened)
                         loadDualPlans()
                     }
-                    testCalculation.discard()
-                    // ADR 0066: a declared hour belongs to the meal just noted; the next calculation starts from now.
-                    testCalculation.update(testCalculation.form.copy(mealTimeDeclared = false, mealTime = ""))
+                    // ADR 0082: everything typed for this dose (amounts, glucose, IOB, exercise, ketones and the hour
+                    // of the meal, ADR 0066) belonged to it; the next calculation starts from an empty form.
+                    testCalculation.startOver()
                     // ADR 0074: as bolus_ai after a bolus is saved; only with Autosens on, only to the technical log.
                     autosensAdvisorAfterDose()
                 }

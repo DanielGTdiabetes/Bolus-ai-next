@@ -105,15 +105,17 @@ class TemporaryModesIntegrationTest {
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
 
     @Test fun withTheModesOffTheRequestAndTheAuditAreByteIdenticalToBefore() {
-        // Captured on origin/main a652b80 before this change, from this very profile, form and instant.
+        // First captured on origin/main a652b80, before the modes existed, from this very profile, form and instant.
+        // Captured again for engine 0.12.0-candidate (ADR 0082): with the version left at 0.11.0-candidate the hashes
+        // of a652b80 still matched after the changes of ADR 0082, so the version is the only thing that moved them.
         val gate = profile()
         for (modes in listOf(TemporaryModes.OFF, TemporaryModeInputs.modes(now, TemporaryModeState.OFF, form,
                 { error("the TDD is never read with sick mode off") }, null),
             TemporaryModeInputs.modes(now, TemporaryModeState(null, now - 25 * hour), form, { error("never") }, null))) {
             val request = TestCalculation.request(now, gate, null, null, form, modes = modes)
             val record = CalculationAudit.record(request, TestCalculation.calculate(request), null, null)
-            assertEquals("1cf10c46c52b9b3185de34a73d45bf1d0388b4c039a2027703fd988678519ac7", sha256(record.requestText))
-            assertEquals("03432fa73619d40be785c99308dac4b6f412dd37fddf377f0c51a932be744309", sha256(record.resultText))
+            assertEquals("965a0b496b031598e5ec612490fbdd825338057cbbb61d575bafde71ef368c53", sha256(record.requestText))
+            assertEquals("bb1e8ff17853555257c859890f512adebdd2ed523291310c16f3af3e53f14935", sha256(record.resultText))
         }
         assertEquals(TestCalculation.dependencies(gate, null, null, form),
             TestCalculation.dependencies(gate, null, null, form, modes = TemporaryModeState.OFF.activeAt(now)))

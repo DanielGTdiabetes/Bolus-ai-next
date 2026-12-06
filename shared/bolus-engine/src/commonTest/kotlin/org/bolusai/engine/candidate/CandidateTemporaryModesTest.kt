@@ -41,26 +41,31 @@ class CandidateTemporaryModesTest {
 
     /** The default request of the other engine tests, at [at], with [modes]. Round step 0.1 unless told. */
     private fun run(modes: TemporaryModes, glucose: Input<GlucoseValue> = glucose("250"), carbs: String = "60",
-                    iob: String = "0", roundStep: String = "0.1", maxBolus: String = "15"): CandidateResult =
+                    iob: String = "0", roundStep: String = "0.1", maxBolus: String = "15",
+                    /** ADR 0082: the supplement reads the last bolus; these tests declare none in the last ten hours. */
+                    lastBolus: Input<LastBolus> = Input.Provided(LastBolus.NoneInLast(600))): CandidateResult =
         CandidateEngine.calculate(request(carbs = carbs, glucose = glucose, iob = iob, roundStep = roundStep,
-            maxBolus = maxBolus).copy(calculationAtEpochMs = at, modes = modes))
+            maxBolus = maxBolus, lastBolus = lastBolus).copy(calculationAtEpochMs = at, modes = modes))
 
     private fun sickOnly(mode: SickDayMode) = TemporaryModes(sick = mode)
 
     @Test
     fun withBothModesOffTheResultAndFingerprintAreByteIdenticalToBefore() {
-        // Captured on origin/main a652b80 before this change, from the same requests: input fingerprint (the SHA-256
-        // of the canonical request) and SHA-256 of engine, rules, steps, total, warnings, rules not applied, delivery
-        // and Autosens. Nothing of a request without a mode may change.
+        // First captured on origin/main a652b80, before the modes existed, from the same requests: input fingerprint
+        // (the SHA-256 of the canonical request) and SHA-256 of engine, rules, steps, total, warnings, rules not
+        // applied, delivery and Autosens. Nothing of a request without a mode may change.
+        // Captured again for engine 0.12.0-candidate (ADR 0082): the engine version is part of both texts. With the
+        // version left at 0.11.0-candidate the hashes of a652b80 still matched after the changes of ADR 0082, so the
+        // version is the only thing that moved them.
         val golden = listOf(
-            request() to ("4beea9e1495f58fae9e07782f12988ff92afb1e856e265b443ef85924388baf8" to
-                "247dbc20de995db818f51827ffe9133c9edf11b4125759088fdedf4aa41363b0"),
+            request() to ("d9994ada247047d963aa98f8a5cb4ca89822e17fee3635a521a8ebe7ec0d4879" to
+                "601ef412535c456571bbd8510f4dd03c5bbe571b575f0a1befc46baa1b59efa9"),
             request(carbs = "0", glucose = Input.Unavailable("glucose.missing")) to
-                ("b496eef9cdbb337624081dfb3f3310599e2455c1c63d3c0041ea6a5789ab05d4" to
-                    "bcb3a92898ed8d0be5152a4e507206dc28d7760d62459e51c874bd6dd5066924"),
+                ("67a5e1f71e028b76246cf7427286617b985da50cc9c6beae31baba52205670ee" to
+                    "ba8d177db141a14aaa5ad7ee17373baf0e53476179f68441f7749a24dd6098d0"),
             request(iob = "1.5", exercise = Input.Provided(ExercisePlan.Planned(45, ExerciseIntensity.HIGH))) to
-                ("5654e48de6f53f4516120f1fd432db5bfe378e39c8a40d2e4616e21ee89b609c" to
-                    "73e5a966b277e0653e3e639d1947e0b195b8fd2d057de824cffd5a0cfa628a7d"),
+                ("b1f1487d9574b21efb6b7825f68f2dfa1f5e3c1e6dc900a75fd6b3e243296381" to
+                    "d7bb92135f3af91262b47842033005b8074e266576e9933269ee074281197976"),
         )
         for ((r, expected) in golden) {
             for (request in listOf(r, r.copy(modes = TemporaryModes.OFF),
@@ -226,6 +231,45 @@ class CandidateTemporaryModesTest {
             run(sickOnly(sick(ketones("2"), last = Input.Provided(LastSupplement.NoneInLast(30))))).sickDay?.decision)
         assertEquals(TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN,
             run(sickOnly(sick(ketones("2"), last = Input.Unavailable("sick.last_supplement.unreadable")))).sickDay?.decision)
+    }
+
+    /**
+     * ADR 0082, owner decision of 2026-12-06 (NHS Scotland «Always wait 2 hours between insulin doses»): the supplement is
+     * not reduced by the IOB, so an ordinary bolus of less than two hours withholds it as a supplement would. An
+     * unknown last dose withholds too; a ledger without doses computes with what it has (ADR 0055).
+     */
+    @Test
+    fun aQuickActingDoseOfAnyKindLessThanTwoHoursAgoWithholdsTheKetoneSupplement() {
+        val mode = sickOnly(sick(ketones("2")))
+        val recent = run(mode, iob = "3", lastBolus = Input.Provided(LastBolus.MinutesAgo(30)))
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_TOO_RECENT, recent.sickDay?.decision)
+        assertTrue(TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_TOO_RECENT in recent.warnings)
+        assertNull(recent.sickDay?.supplementUnits)
+        assertEquals(at + 90 * minute, recent.sickDay?.supplementPossibleAtEpochMs)
+        assertEquals(0.0, units(recent.step(CandidateStep.CORRECTION)))
+        assertEquals(1.0, fact(recent, CandidateStep.CORRECTION, "sick_supplement_withheld"))
+        // The meal is still dosed: 60 g at 10 g/U.
+        assertEquals(6.0, units(recent.total))
+
+        val atTwoHours = run(mode, iob = "3", lastBolus = Input.Provided(LastBolus.MinutesAgo(120)))
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_APPLIED, atTwoHours.sickDay?.decision)
+        assertEquals(3.8, atTwoHours.sickDay?.supplementUnits!!, 1e-9)
+
+        val unknown = run(mode, lastBolus = Input.Unavailable("last_bolus.history.unreadable"))
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_UNKNOWN, unknown.sickDay?.decision)
+        assertTrue(TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_UNKNOWN in unknown.warnings)
+        assertEquals(6.0, units(unknown.total))
+
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_APPLIED,
+            run(mode, lastBolus = Input.Provided(LastBolus.NoneInLast(20))).sickDay?.decision)
+        // The interval between supplements is said first: it is the more specific cause.
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_INTERVAL, run(sickOnly(sick(ketones("2"),
+            last = Input.Provided(LastSupplement.MinutesAgo(30)))), lastBolus = Input.Provided(LastBolus.MinutesAgo(30)))
+            .sickDay?.decision)
+        // Below the supplement band nothing reads the last dose: the ordinary correction, with its IOB.
+        assertEquals(TemporaryModeCodes.KETONES_BELOW_SUPPLEMENT, run(sickOnly(sick(ketones("1"))),
+            lastBolus = Input.Unavailable("last_bolus.history.unreadable")).sickDay?.decision)
+        assertEquals("guideline-sick-day-alcohol-candidate-v2", TemporaryModeRules.ID)
     }
 
     @Test

@@ -40,10 +40,24 @@ class CandidateDualDeliveryTest {
             assertEquals(off.total, on.total, v.name)
             assertEquals(off.steps, on.steps, v.name)
             assertEquals(DeliveryOutcome.Split(v.offUpfrontU, v.offLaterU, v.offDurationMin), off.delivery, v.name)
-            assertEquals(DeliveryOutcome.Split(v.onUpfrontU, v.onLaterU, v.onDurationMin), on.delivery, v.name)
+            if (v.name in LEGACY_PARTS_BELOW_TOTAL) {
+                // ADR 0082: where the parts of Legacy add up to less than its own total, Next does not copy them.
+                assertTrue(v.onUpfrontU + v.onLaterU < v.totalU, v.name)
+                assertNotEquals(DeliveryOutcome.Split(v.onUpfrontU, v.onLaterU, v.onDurationMin), on.delivery, v.name)
+            } else {
+                assertEquals(DeliveryOutcome.Split(v.onUpfrontU, v.onLaterU, v.onDurationMin), on.delivery, v.name)
+            }
+            // In every vector the parts of Next add up to its total.
+            assertEquals(v.totalU, split(on).upfrontUnits + split(on).laterUnits, 1e-9, v.name)
             assertFalse(on.usableForTreatment, v.name)
         }
+        // The divergence is exactly the vectors where Legacy's own parts fall short of its total, and no other.
+        assertEquals(LEGACY_PARTS_BELOW_TOTAL, DUAL_DELIVERY_VECTORS.filter { it.onUpfrontU + it.onLaterU < it.totalU - 1e-9 }
+            .map { it.name }.toSet())
     }
+
+    /** The captured vectors where the parts Legacy returns add up to less than the total it returns (ADR 0082). */
+    private val LEGACY_PARTS_BELOW_TOTAL = setOf("maximum_bolus_larger_than_the_upfront_part")
 
     @Test
     fun withoutDualDeliveryEverythingIsGivenNow() {
@@ -64,13 +78,18 @@ class CandidateDualDeliveryTest {
         assertEquals(240, CandidateRuleSet.LEGACY_DUAL_WARSAW_DURATION_MINUTES)
     }
 
-    /** Observed in Legacy and copied: the parts can add up to less than the total after the maximum bolus. */
+    /**
+     * ADR 0082, owner decision of 2026-12-06: Legacy returns «now 0 U + later 0.5 U» for a total of 1 U, because it
+     * subtracts the whole excess from the extended part after zeroing the upfront one. Next takes the excess from the
+     * upfront part first, as Legacy, and from the extended part only the rest: the parts are the total.
+     */
     @Test
-    fun theMaximumBolusCanLeaveLessInThePartsThanInTheTotal() {
+    fun theMaximumBolusNeverLeavesLessInThePartsThanInTheTotal() {
         val v = DUAL_DELIVERY_VECTORS.first { it.name == "maximum_bolus_larger_than_the_upfront_part" }
         val result = CandidateEngine.calculate(request(v, dual = true))
         assertEquals(1.0, units(result.total))
-        assertEquals(DeliveryOutcome.Split(0.0, 0.5, 240), result.delivery)
+        assertEquals(DeliveryOutcome.Split(0.0, 0.5, 240), DeliveryOutcome.Split(v.onUpfrontU, v.onLaterU, v.onDurationMin))
+        assertEquals(DeliveryOutcome.Split(0.0, 1.0, 240), result.delivery)
         assertTrue(Warnings.MAX_BOLUS_LIMITED in result.warnings)
     }
 

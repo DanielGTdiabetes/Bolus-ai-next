@@ -12,6 +12,7 @@ import org.bolusai.engine.candidate.CarbsOrigin
 import org.bolusai.engine.candidate.CarbsValue
 import org.bolusai.engine.candidate.ExerciseIntensity
 import org.bolusai.engine.candidate.ExercisePlan
+import org.bolusai.engine.candidate.GlucoseCauses
 import org.bolusai.engine.candidate.GlucoseOrigin
 import org.bolusai.engine.candidate.GlucoseUnitCode
 import org.bolusai.engine.candidate.GlucoseValue
@@ -96,6 +97,12 @@ internal data class TestCalculationDependencies(
     val modes: TemporaryModeState? = null,
     /** ADR 0079: with sick mode on, the TDD of the supplement as resolved; a new dose or basal changes it. */
     val sickTdd: Input<SickDayTdd>? = null,
+    /**
+     * ADR 0082: whether the typed glucose is still usable at the instant the screen was painted; null when the form
+     * does not take a typed glucose or the caller gave no instant. A typed glucose that expires discards the result,
+     * as a Dexcom reading that expires does.
+     */
+    val manualGlucoseUsable: Boolean? = null,
 )
 
 /** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
@@ -197,7 +204,7 @@ internal object TestCalculation {
             CarbsChoice.CORRECTION -> Input.Provided(CarbsValue(Quantity("0"), CarbsOrigin.MANUAL_ENTRY))
         },
         glucose = when (form.glucoseChoice) {
-            GlucoseChoice.MANUAL -> manualGlucose(form)
+            GlucoseChoice.MANUAL -> manualGlucose(form, atEpochMs)
             GlucoseChoice.DEXCOM -> dexcomGlucose(dexcom, atEpochMs)
         },
         iob = when (form.iobChoice) {
@@ -405,6 +412,8 @@ internal object TestCalculation {
         /** ADR 0079: the modes on now ([TemporaryModeState.activeAt]), null with both off. */
         modes: TemporaryModeState? = null,
         sickTdd: Input<SickDayTdd>? = null,
+        /** ADR 0082: the instant of this paint or calculation, to know whether a typed glucose is still usable. */
+        atEpochMs: Long? = null,
     ) = TestCalculationDependencies(
         profile(profile),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
@@ -415,13 +424,43 @@ internal object TestCalculation {
         autosens,
         modes,
         sickTdd,
+        if (form.glucoseChoice == GlucoseChoice.MANUAL && atEpochMs != null) manualGlucoseAge(form, atEpochMs)?.usable else null,
     )
 
-    private fun manualGlucose(form: TestCalculationForm): Input<GlucoseValue> =
+    /**
+     * ADR 0082, owner decision of 2026-12-06 («10 min, como Dexcom»): a typed glucose is usable up to this long after
+     * it was typed, the validity the owner approved for a Dexcom reading (ADR 0023 C5). It is that very constant, so
+     * both follow the same policy.
+     */
+    const val MANUAL_GLUCOSE_MAX_AGE_MS: Long = DexcomReadingValidity.MAX_AGE_MS
+
+    /** The typed glucose has been there longer than [MANUAL_GLUCOSE_MAX_AGE_MS], or was typed after the calculation. */
+    const val MANUAL_GLUCOSE_EXPIRED: String = "glucose.manual.expired"
+
+    /** How old a typed glucose is at an instant and whether it can still be used. */
+    data class ManualGlucoseAge(val ageMs: Long, val usable: Boolean)
+
+    /** Null when no glucose is typed or its entry instant is unknown: there is nothing whose age to tell. */
+    fun manualGlucoseAge(form: TestCalculationForm, atEpochMs: Long): ManualGlucoseAge? {
+        if (form.glucoseMgDl.isBlank()) return null
+        val enteredAt = form.glucoseEnteredAtEpochMs ?: return null
+        // Both instants are wall-clock milliseconds of this device; their difference cannot overflow.
+        val age = atEpochMs - enteredAt
+        return ManualGlucoseAge(age, age in 0..MANUAL_GLUCOSE_MAX_AGE_MS)
+    }
+
+    /**
+     * The typed glucose at the calculation instant [atEpochMs]. An expired one is unavailable, never a value: the meal
+     * is dosed without a correction and the result says so (ADR 0039), as with an expired Dexcom reading. One that is not
+     * a number, or whose entry instant is unknown, blocks in the engine (ADR 0082).
+     */
+    private fun manualGlucose(form: TestCalculationForm, atEpochMs: Long): Input<GlucoseValue> =
         when (val value = quantity(form.glucoseMgDl, "glucose.manual")) {
             is Input.Unavailable -> value
             is Input.Provided -> {
-                val enteredAt = form.glucoseEnteredAtEpochMs ?: return Input.Unavailable("glucose.manual.entry_time_unknown")
+                val enteredAt = form.glucoseEnteredAtEpochMs
+                    ?: return Input.Unavailable(GlucoseCauses.MANUAL_ENTRY_TIME_UNKNOWN)
+                if (manualGlucoseAge(form, atEpochMs)?.usable != true) return Input.Unavailable(MANUAL_GLUCOSE_EXPIRED)
                 Input.Provided(GlucoseValue(value.value, GlucoseUnitCode.MG_DL, GlucoseOrigin.MANUAL_ENTRY, enteredAt,
                     measurementTimeVerified = false, sourceReference = "manual_entry"))
             }
