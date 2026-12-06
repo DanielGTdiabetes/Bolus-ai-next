@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    ADR 0083: updatePeriodMillis is the system's own minimum, 30 minutes. It is not what keeps the age true: the widget
+    redraws on every Dexcom message and with a one-minute non-waking alarm; this period only rearms that alarm, for
+    instance after a restart of the phone.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/widget_glucose"
+    android:minWidth="180dp"
+    android:minHeight="70dp"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />
