@@ -288,6 +288,22 @@ la máxima seguridad con el cálculo»):
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Recordatorio de bolo olvidado — 2026-12-06
+
+Decisión del propietario (ADR 0086): «30 min, desde 15 g». Una comida anotada
+de 15 g de hidratos o más sin dosis anotada da una notificación local 30
+minutos después de comer. Son las dos únicas cifras de la capacidad; no se
+añaden ventanas, márgenes ni caducidades.
+
+- El aviso es solo texto: dice la comida y su hora y pide comprobar si la
+  insulina ya se puso; nunca propone, calcula ni pide una dosis.
+- «Sin dosis anotada» exige que el registro de dosis se pueda leer y cubra la
+  hora de la comida; si no, no avisa. Unos hidratos ilegibles no avisan y no
+  cuentan como `0`.
+- Una vez por comida, también corregida. El prebolo anotado aparte y antes de
+  la comida no se tiene en cuenta (límite declarado en el aviso).
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
 ### Avisos de seguridad en Bolo — 2026-12-06
 
 Decisiones del propietario (ADR 0087), con fuentes publicadas: aviso de

@@ -172,10 +172,11 @@ try {
         # alarm and nothing else: not exported, no intent filter, no permission, never disabled by a test.
         # ADR 0051: the basal reminder is the same kind of receiver, for its own alarm and notice buttons.
         # ADR 0061: and the alarm of the morning summary. ADR 0073: and the buttons of an ISF suggestion notice.
-        # ADR 0079: and the alarm of the sick-mode reminder.
+        # ADR 0079: and the alarm of the sick-mode reminder. ADR 0086: and the alarm and dismissals of the reminder of
+        # a meal noted without a dose.
         $reminderNames = @("org.bolusai.next.doses.DualReminderReceiver", "org.bolusai.next.basal.BasalReminderReceiver",
             "org.bolusai.next.morning.MorningSummaryReceiver", "org.bolusai.next.suggestions.IsfSuggestionReceiver",
-            "org.bolusai.next.modes.SickReminderReceiver")
+            "org.bolusai.next.modes.SickReminderReceiver", "org.bolusai.next.missedbolus.MissedBolusReceiver")
         foreach ($reminderName in $reminderNames) {
             $reminders = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $reminderName })
             if ($reminders.Count -ne 1 -or $reminders[0].GetAttribute("exported", $androidNs) -cne "false" -or
@@ -635,6 +636,19 @@ try {
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'TemporaryModeGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the temporary modes barrier (ADR 0079)"
+    }
+    # ADR 0086: the reminder of a meal noted without a dose stays on the phone, uses an inexact alarm, never writes to
+    # the logs it reads, never names a dose amount in its notice and is closed to instrumentation.
+    $missedBolusSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\missedbolus"),
+            (Join-Path $repositoryRoot "shared\missed-bolus\src\commonMain") -Recurse -File)
+    $missedBolusNetwork = @($missedBolusSources |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast|setExact|USE_EXACT_ALARM|SCHEDULE_EXACT_ALARM|\.append\(|noteDose|noteMeal|unitsText' -List)
+    if ($missedBolusNetwork.Count -gt 0) {
+        throw "The missed-bolus reminder must use an inexact local alarm, send nothing, write to no log and name no dose (ADR 0086): $($missedBolusNetwork.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'MissedBolusGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the missed-bolus reminder barrier (ADR 0086)"
     }
     # ADR 0053: the glucose alerts stay on the phone and closed to instrumentation.
     $alertSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\alerts") -Recurse -File)

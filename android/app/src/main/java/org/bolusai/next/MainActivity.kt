@@ -482,14 +482,18 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val ledger = doseLedger(applicationContext)
-                return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) as T
+                return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) {
+                    org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                } as T
             }
         })[DoseHistoryModel::class.java]
         mealLog = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val store = mealLogStore(applicationContext)
-                return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) as T
+                return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) {
+                    org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                } as T
             }
         })[MealLogModel::class.java]
         basal = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -645,6 +649,8 @@ class MainActivity : ComponentActivity() {
             BasalReminder.ACTION_OPEN_BASAL -> open(Destination.BASAL)
             // ADR 0079: the reminder of sick mode opens Bolo, where the ketones are typed.
             org.bolusai.next.modes.SickReminder.ACTION_OPEN_BOLUS -> open(Destination.BOLUS)
+            // ADR 0086: the reminder of a meal without a dose opens Historial, where the meal and the doses are listed.
+            org.bolusai.next.missedbolus.MissedBolusNotices.ACTION_OPEN -> open(Destination.HISTORY)
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
@@ -734,6 +740,8 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.application.TemporaryModeStoreCodes.READ_PENDING))
         // ADR 0061: the same for the morning summary; a notice of today not shown yet is shown now.
         syncMorning()
+        // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
+        org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
