@@ -66,6 +66,17 @@ internal object GlucoseAlertText {
         AlertAction.DISMISS -> "Descartar"
     }
 
+    /**
+     * ADR 0091: the buttons an episode still offers, so a pressed one visibly answers. Acknowledged («entendido») the
+     * episode is being watched and offers none; postponed it no longer offers «30 min» again. Only what is shown
+     * changes: every action still goes through the same engine rule.
+     */
+    fun actions(status: AlertStatus): List<AlertAction> = when (status) {
+        AlertStatus.OPEN, AlertStatus.NOTIFIED -> AlertAction.entries
+        AlertStatus.SNOOZED -> listOf(AlertAction.ACKNOWLEDGE, AlertAction.DISMISS)
+        AlertStatus.MONITORING, AlertStatus.DISMISSED, AlertStatus.RESOLVED, AlertStatus.EXPIRED -> emptyList()
+    }
+
     fun icon(severity: AlertSeverity): String = when (severity) {
         AlertSeverity.CRITICAL -> "🚨"
         AlertSeverity.HIGH -> "⚠️"
@@ -320,7 +331,7 @@ internal class GlucoseAlertScreen(
                 ink = R.color.secondary_text)
             val (routeLabel, destination) = GlucoseAlertText.route(episode)
             kit.views.inline(item, routeLabel, "alerts:episode:${episode.id}:open", true) { open(destination) }
-            for (action in AlertAction.entries) {
+            for (action in GlucoseAlertText.actions(episode.status)) {
                 kit.views.secondary(item, GlucoseAlertText.action(action), "alerts:episode:${episode.id}:${action.code}",
                     true) { act(episode, action) }
             }
