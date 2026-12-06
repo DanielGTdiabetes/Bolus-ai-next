@@ -4,6 +4,7 @@ import org.bolusai.engine.candidate.ExerciseIntensity
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
 import org.bolusai.next.application.IobChoice
+import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
 
 /**
@@ -57,9 +58,35 @@ internal object BolusLayout {
         CarbsChoice.CORRECTION -> "Solo corrección · sin hidratos"
     }
 
-    fun glucoseSummary(form: TestCalculationForm): String = when (form.glucoseChoice) {
+    /**
+     * ADR 0082: a typed glucose always carries how long ago it was typed, and says so once it is no longer used.
+     * [nowEpochMs] null is a caller without a clock: only the value is named.
+     */
+    fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null): String = when (form.glucoseChoice) {
         GlucoseChoice.DEXCOM -> "Dexcom"
-        GlucoseChoice.MANUAL -> "A mano · ${typed(form.glucoseMgDl, "mg/dL")}"
+        GlucoseChoice.MANUAL -> listOfNotNull("A mano", typed(form.glucoseMgDl, "mg/dL"),
+            nowEpochMs?.let { TestCalculation.manualGlucoseAge(form, it) }?.let {
+                if (it.usable) age(it.ageMs) else "caducada · ${age(it.ageMs)}"
+            }).joinToString(" · ")
+    }
+
+    /** Under the typed glucose once it has expired: why it is not used and what to do. Null while it is usable. */
+    fun glucoseExpiredHelp(form: TestCalculationForm, nowEpochMs: Long): String? =
+        TestCalculation.manualGlucoseAge(form, nowEpochMs)?.takeIf { !it.usable }?.let {
+            "Escrita ${age(it.ageMs)}: una glucosa escrita a mano vale " +
+                "${TestCalculation.MANUAL_GLUCOSE_MAX_AGE_MS / 60_000} minutos y esta ya no se usa. Escríbela otra vez."
+        }
+
+    /** «ahora mismo», «hace 7 min», «hace 2 h 5 min»; a glucose dated after now says so instead of a negative age. */
+    fun age(ageMs: Long): String {
+        if (ageMs < 0) return "con hora posterior a la actual"
+        val minutes = ageMs / 60_000
+        return when {
+            minutes < 1 -> "ahora mismo"
+            minutes < 60 -> "hace $minutes min"
+            minutes % 60 == 0L -> "hace ${minutes / 60} h"
+            else -> "hace ${minutes / 60} h ${minutes % 60} min"
+        }
     }
 
     fun iobSummary(form: TestCalculationForm): String = when (form.iobChoice) {

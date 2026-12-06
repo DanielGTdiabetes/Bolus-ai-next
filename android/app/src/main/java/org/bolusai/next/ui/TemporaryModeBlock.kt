@@ -103,6 +103,9 @@ internal object TemporaryModeText {
         TemporaryModeCodes.SUPPLEMENT_INTERVAL to "Sin suplemento: el anterior fue hace menos de 2 horas",
         TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN to "Sin suplemento: no se sabe cuándo fue el anterior",
         TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL to "Sin suplemento por cetonas con el modo alcohol activado",
+        TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_TOO_RECENT to "Sin suplemento: la última insulina rápida fue hace menos " +
+            "de 2 horas",
+        TemporaryModeCodes.SUPPLEMENT_LAST_DOSE_UNKNOWN to "Sin suplemento: no se sabe cuándo fue la última insulina rápida",
         TemporaryModeCodes.ALCOHOL_CORRECTION_WITHHELD to "Modo alcohol: no se suma corrección por glucosa alta",
         TemporaryModeCodes.NO_METER_ADVICE to "Sin medir cetonas y glucosa por encima de 216 mg/dL: mide la glucosa " +
             "cada 2–4 horas y pide que te midan las cetonas. Urgencias si vomitas, tienes dolor fuerte de barriga o " +

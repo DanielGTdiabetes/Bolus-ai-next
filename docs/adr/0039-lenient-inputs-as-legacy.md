@@ -34,7 +34,9 @@ bloqueado.
    como `0`: es una declaración de quien escribe. Un valor no numérico sigue
    bloqueando. Una comida elegida conserva como desconocido lo que no tenga
    anotado (por ejemplo, una importación sin fibra) y Bolo lo pide.
-2. **Sin glucosa utilizable** (ausente, lectura caducada o retenida): el motor
+2. **Sin glucosa utilizable** (ausente, lectura caducada o retenida; una
+   glucosa escrita que no es un número no lo es y bloquea, y la escrita hace
+   más de 10 minutos cuenta como caducada, ADR 0082): el motor
    no calcula corrección, dosifica la comida y añade el aviso
    `glucose.unavailable_no_correction`, que la pantalla muestra con texto
    destacado: no se ha comprobado si la glucosa está baja. Una glucosa en una

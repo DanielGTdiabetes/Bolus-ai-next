@@ -9,10 +9,11 @@ package org.bolusai.engine
  * Since 0.3.0 the rounding step and both maximums come from the profile version used (ADR 0025). Since 0.4.0 the
  * engine also computes a candidate IOB from an explicit dose history (ADR 0026). Since 0.10.0 the Warsaw strategy is an
  * input that may be unavailable, and blocks only a meal that needs it (ADR 0048). Since 0.11.0 a dose or meal history younger than its window computes from
- * what it has instead of blocking (ADR 0055).
+ * what it has instead of blocking (ADR 0055). Since 0.12.0 a typed glucose that cannot be read blocks the correction
+ * and the total instead of counting as no glucose (ADR 0082).
  */
 public object EngineIdentity {
     public const val ARTIFACT_NAME: String = "bolus-engine"
-    public const val VERSION: String = "0.11.0-candidate"
+    public const val VERSION: String = "0.12.0-candidate"
     public const val IMPLEMENTS_APPROVED_CLINICAL_RULES: Boolean = false
 }

@@ -1094,6 +1094,21 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Auditoría de seguridad del cálculo — 2026-12-06
+
+[ADR 0082](adr/0082-safety-audit-typed-glucose-and-supplement-wait.md):
+auditoría del motor y de cómo Android monta sus entradas. Una prueba de
+invariantes con 80 000 peticiones generadas no encuentra ningún total negativo,
+por encima del bolo máximo ni con glucosa menor de 70. Corregido alrededor: la
+glucosa escrita que no es un número bloquea en lugar de dosificar la comida sin
+comprobar; la escrita a mano vale 10 minutos y enseña su antigüedad; anotar la
+dosis vacía el formulario de Bolo; el suplemento por cetonas espera 2 horas
+desde cualquier insulina rápida; las partes de un reparto suman siempre el
+total; la basal de un día es la suma de sus dosis y una dosis con fecha
+posterior deja la dosis diaria sin calcular. Motor `0.12.0-candidate`, reglas
+de los modos `v2`. Con modos y Autosens apagados y entradas válidas los
+resultados son los de antes.
+
 ### Modo enfermo y modo alcohol — 2026-12-06
 
 [ADR 0079](adr/0079-sick-and-alcohol-modes.md): Bolo tiene los interruptores

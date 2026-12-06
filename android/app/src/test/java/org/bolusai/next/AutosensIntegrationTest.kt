@@ -291,6 +291,8 @@ class AutosensIntegrationTest {
             (AutosensInputs.boluses(now, doses.read()) as Input.Provided).value.map { it.atEpochMs to it.units })
         assertEquals(Input.Unavailable("autosens.doses.read_pending"), AutosensInputs.boluses(now, null))
         assertEquals(Input.Unavailable("autosens.doses.unreadable"), AutosensInputs.boluses(now, LedgerRead.Failed("x")))
+        // ADR 0082: a dose dated after now is never counted in today's insulin; the registers are then unknown.
+        assertEquals(Input.Unavailable("autosens.doses.future_dose"), AutosensInputs.boluses(now - 2 * hour, doses.read()))
         val settings = AutosensInputs.settings(profile) as AutosensProfile.On
         val local = AutosensInputs.local(now, profile, settings, doses.read(), meals.read(), steady())
         assertEquals(listOf("today"), (local.treatments as Input.Provided).value.map { it.id })
@@ -302,13 +304,14 @@ class AutosensIntegrationTest {
         assertEquals(Input.Unavailable("autosens.meals.unreadable"),
             AutosensInputs.local(now, profile, settings, doses.read(), MealLogRead.Failed("x"), steady()).treatments)
 
-        // Basal by day in Madrid: of two doses for the same day, the one noted later wins; an empty day is absent.
+        // Basal by day in Madrid: two doses in force for the same day are both that day's basal (ADR 0082, a split
+        // basal); an empty day is absent.
         fun basal(id: String, notedAt: Long, units: String, date: String) =
             BasalEvent.Dose(id, notedAt, "test/synthetic", units, notedAt, date)
         val log = BasalLogRead.Available(BasalLogState(listOf(basal("a", now - 3 * hour, "20", "2026-12-04"),
             basal("b", now - 2 * hour, "22", "2026-12-04"), basal("c", now - 50 * hour, "18", "2026-12-02")),
             emptyList(), emptyList()))
-        assertEquals(Input.Provided(mapOf(0 to 22.0, 2 to 18.0)), AutosensInputs.basalByDaysAgo(now, Input.Provided(madrid), log))
+        assertEquals(Input.Provided(mapOf(0 to 42.0, 2 to 18.0)), AutosensInputs.basalByDaysAgo(now, Input.Provided(madrid), log))
         assertEquals(Input.Unavailable(AutosensInputs.BASAL_UNREADABLE),
             AutosensInputs.basalByDaysAgo(now, Input.Provided(madrid), BasalLogRead.Failed("x")))
         val dynamic = AutosensInputs.dynamic(now, profile, settings, doses.read(), log)

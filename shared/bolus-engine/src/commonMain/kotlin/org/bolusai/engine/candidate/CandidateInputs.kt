@@ -72,6 +72,19 @@ public data class GlucoseValue(
     init { require(sourceReference.isNotBlank() && '\n' !in sourceReference) { "engine.glucose.invalid_source_reference" } }
 }
 
+/**
+ * Causes of a glucose that was given but cannot be read (ADR 0082). ADR 0039 doses the meal without a correction only
+ * for a glucose that is absent, expired or withheld. A typed glucose that is not a number, or whose entry instant is
+ * unknown, is none of those: the person meant to give one, so whether it is low is unknown and the correction and the
+ * total block with the cause, as every other unreadable typed amount does.
+ */
+public object GlucoseCauses {
+    public const val MANUAL_INVALID: String = "glucose.manual.invalid"
+    public const val MANUAL_ENTRY_TIME_UNKNOWN: String = "glucose.manual.entry_time_unknown"
+
+    public val BLOCKING: Set<String> = setOf(MANUAL_INVALID, MANUAL_ENTRY_TIME_UNKNOWN)
+}
+
 public enum class CarbsOrigin(public val code: String) {
     MANUAL_ENTRY("manual_entry"),
     MEAL_REVISION("meal_revision"),
@@ -301,7 +314,10 @@ public data class CandidateRequest(
      */
     public val warsawStrategy: Input<WarsawStrategy>,
     public val exercise: Input<ExercisePlan> = Input.Provided(ExercisePlan.NotPlanned),
-    /** Only read by the stacking warning (ADR 0033); it never changes a dose. */
+    /**
+     * Read by the stacking warning (ADR 0033), which never changes a dose, and by the sick mode, where a quick-acting
+     * dose of less than two hours withholds the supplement and the no-meter dose (ADR 0079, ADR 0082).
+     */
     public val lastBolus: Input<LastBolus> = Input.Unavailable("last_bolus.unknown"),
     /**
      * Delivery preference (ADR 0038): whether an extended part is kept apart for a later dose. A declaration of the

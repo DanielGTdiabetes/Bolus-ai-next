@@ -144,7 +144,9 @@ Leídas el 2026-12-06:
    bolo máximo del perfil sí se aplican (el aviso del máximo es el de
    siempre). El límite de corrección máxima no se aplica al suplemento.
 5. Intervalo: si el registro de dosis tiene un suplemento de hace menos de
-   2 h, no hay suplemento nuevo y se dice a qué hora será posible. La dosis
+   2 h, no hay suplemento nuevo y se dice a qué hora será posible. Desde el
+   ADR 0082 (2026-12-06) espera también 2 h desde cualquier insulina rápida
+   anotada, no solo desde un suplemento. La dosis
    anotada desde Bolo guarda el suplemento que llevaba
    (`insulin-doses.db` v4, columna `sick_supplement`) y cuenta en el IOB como
    cualquier bolo.

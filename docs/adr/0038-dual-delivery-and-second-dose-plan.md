@@ -24,7 +24,9 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`
   suma a la inmediata. El total no cambia. La extensión por fibra (120 min) no
   ocurre nunca: `is_high_fiber` es siempre falso. Al recortar por bolo máximo,
   si la parte inmediata es menor que el exceso, la pone a cero y resta todo el
-  exceso a la extendida: las partes suman menos que el total.
+  exceso a la extendida: las partes suman menos que el total. Next ya no lo
+  copia (ADR 0082, decisión del propietario del 2026-12-06): quita de la
+  extendida solo lo que la inmediata no cubre, y las partes suman el total.
 - **Web** (`lib/api.ts`, `useBolusCalculator.js`): con el interruptor «bolo
   dual», hidratos y total mayores que cero, no usa el reparto del motor sino
   `POST /plan` (`create_plan`, modo `dual`): `ahora = redondeo(total × %/100)`,

@@ -270,6 +270,24 @@ alcohol.
 - Las reglas son candidatas (`usableForTreatment = false`); los consejos son
   solo texto y Next sigue sin autoridad de tratamiento.
 
+### Auditoría de seguridad del cálculo — 2026-12-06
+
+Decisiones del propietario (ADR 0082) tras la auditoría del motor («se busca
+la máxima seguridad con el cálculo»):
+
+- la glucosa escrita a mano vale 10 minutos, «como Dexcom»; después cuenta
+  como caducada y su antigüedad se ve siempre. Una glucosa escrita que no es
+  un número bloquea: no es la ausencia del ADR 0039;
+- anotar la dosis vacía el formulario de Bolo: nada escrito sobrevive al bolo;
+- el suplemento por cetonas espera 2 h desde cualquier insulina rápida
+  anotada; un último bolo desconocido lo retiene, nunca se supone;
+- las partes de un reparto suman siempre el total (divergencia declarada de
+  `bolus_ai` bajo el bolo máximo);
+- la basal de un día es la suma de sus dosis, y una dosis con fecha posterior
+  a ahora deja la dosis diaria sin calcular.
+
+No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

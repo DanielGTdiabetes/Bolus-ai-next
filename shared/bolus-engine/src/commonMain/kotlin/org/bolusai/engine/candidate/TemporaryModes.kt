@@ -10,10 +10,11 @@ import org.bolusai.engine.autosens.TddBolus
  * adult guidance read that day, cited in the ADR: DAFNE «Sick day rules» (2018), TREND-UK «Type 1 diabetes: what to do
  * when you are ill» (2018), NHS Scotland «Sick day guidance for type 1 diabetes» (2025) and the Leeds Teaching
  * Hospitals leaflet «Alcohol and type 1 diabetes» (2025). Candidate rules: [VALIDATION] stays pending and every result
- * keeps `usableForTreatment = false`.
+ * keeps `usableForTreatment = false`. Since `v2` (ADR 0082, owner decision of 2026-12-06) a ketone supplement also waits
+ * two hours after the last quick-acting dose of any kind.
  */
 public object TemporaryModeRules {
-    public const val ID: String = "guideline-sick-day-alcohol-candidate-v1"
+    public const val ID: String = "guideline-sick-day-alcohol-candidate-v2"
     public const val VALIDATION: String = "pending"
 
     /** DAFNE: ketones below 1.5 mmol/L are a minor illness, with the usual ratio and corrections. */
@@ -39,6 +40,12 @@ public object TemporaryModeRules {
 
     /** DAFNE «every 2 hours» and NHS Scotland «Always wait 2 hours between insulin doses». */
     public const val SUPPLEMENT_INTERVAL_MINUTES: Int = 120
+
+    /**
+     * ADR 0082, NHS Scotland «Always wait 2 hours between insulin doses»: a ketone supplement is not reduced by the IOB,
+     * so it is withheld while the last quick-acting dose of any kind, not only the last supplement, is more recent.
+     */
+    public const val SUPPLEMENT_LAST_DOSE_MINUTES: Int = 120
 
     /**
      * DAFNE: with ketones of 1.5 or more, glucose and ketones are checked every 2 hours. A ketone reading older than that
@@ -99,6 +106,10 @@ public object TemporaryModeCodes {
     public const val SUPPLEMENT_INTERVAL: String = "sick.supplement.interval_not_elapsed"
     public const val SUPPLEMENT_LAST_UNKNOWN: String = "sick.supplement.last_unknown"
     public const val SUPPLEMENT_WITHHELD_BY_ALCOHOL: String = "sick.supplement.withheld_by_alcohol"
+
+    /** ADR 0082: the last quick-acting dose of any kind is less than two hours old, or when it was is not known. */
+    public const val SUPPLEMENT_LAST_DOSE_TOO_RECENT: String = "sick.supplement.last_dose_too_recent"
+    public const val SUPPLEMENT_LAST_DOSE_UNKNOWN: String = "sick.supplement.last_dose_unknown"
 
     /** The TDD the supplement needs is unknown: the correction component, and so the total, is blocked. */
     public const val TDD_NOT_CONFIGURED: String = "sick.tdd.unavailable"
