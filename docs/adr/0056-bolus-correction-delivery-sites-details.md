@@ -29,6 +29,11 @@
    (15 g / 20 g, `DualSplit.autoEnabled`, la regla de la web de Legacy) ya no lo
    encienden. El reparto y sus reglas no cambian; la persona sigue eligiendo
    «Bolo dual» cuando quiere.
+   **Modificado por el [ADR 0089](0089-auto-dual-by-fat-and-protein-thresholds.md)
+   (2026-12-06):** con la estrategia Warsaw «Automática», la grasa y la proteína
+   vuelven a preseleccionar el dual con las cantidades que la persona guarde en
+   Ajustes → Cálculo (sin valor en el código); con «Factor simple» o sin elegir
+   sigue empezando en «Todo ahora».
 3. **Punto de inyección a la vista.** La fila «Punto de inyección» de los
    formularios de dosis (Bolo tras el cálculo y Basal) empieza desplegada, con
    «Toca: …» (el siguiente de la rotación de `bolus_ai`) y el mapa corporal. Se

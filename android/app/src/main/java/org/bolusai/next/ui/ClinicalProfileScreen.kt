@@ -242,6 +242,8 @@ internal class ClinicalProfileScreen(
         ProfileLimit.AUTOSENS_MAX_RATIO -> R.string.profile_autosens_max_ratio
         ProfileLimit.TDD_TYPICAL -> R.string.profile_autosens_tdd
         ProfileLimit.CARB_ABSORPTION -> R.string.profile_autosens_absorption
+        ProfileLimit.DUAL_AUTO_FAT -> R.string.profile_dual_auto_fat
+        ProfileLimit.DUAL_AUTO_PROTEIN -> R.string.profile_dual_auto_protein
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -634,6 +636,30 @@ internal class ClinicalProfileScreen(
             ui.notice(card, s(R.string.profile_dual_not_in_schema_notice), "profile:dual:not_in_schema")
         }
         limitFields(card, ProfileFieldGroup.DUAL_DELIVERY, refresh)
+        dualAuto(card, editor, refresh)
+    }
+
+    /**
+     * The automatic dual bolus of content schema 10 (ADR 0089), in the «Bolo dual» card: a box shown on while an amount
+     * is entered and the grams of fat and of protein. Ticking it proposes the amounts of the web (15 g and 20 g, owner
+     * decision of 2026-12-06) in the empty fields; they are only stored with «Guardar». Unticking empties both.
+     */
+    private fun dualAuto(card: LinearLayout, editor: ProfileEditor, refresh: () -> Unit) {
+        CheckBox(context).apply {
+            tag = "profile:dual_auto"
+            text = s(R.string.profile_dual_auto_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = DualAutoForm.isOn(editor.content)
+            // Attached after the initial state so rendering never types anything.
+            setOnCheckedChangeListener { _, checked -> model.setDualAutoEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        ui.help(card, s(R.string.profile_dual_auto_help), "profile:dual_auto:help")
+        limitFields(card, ProfileFieldGroup.DUAL_AUTO, refresh)
     }
 
     /**
@@ -797,7 +823,10 @@ internal class ClinicalProfileScreen(
 
     private fun previewText(field: ProfileEditorField): String {
         model.error(field.key)?.let { failure ->
-            return (AutosensForm.message(failure) ?: CalculationLimitsForm.message(failure))?.let { s(it, failure.code) }
+            return (
+                AutosensForm.message(failure) ?: CalculationLimitsForm.message(failure)
+                    ?: DualAutoForm.message(failure)
+                )?.let { s(it, failure.code) }
                 ?: s(R.string.profile_preview_error, failure.code)
         }
         val editor = model.editor ?: return ""
@@ -824,6 +853,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.DUAL_DELIVERY -> R.string.profile_dual_preview_unknown
                     ProfileFieldGroup.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_preview_unknown
                     ProfileFieldGroup.AUTOSENS -> R.string.profile_autosens_preview_unknown
+                    ProfileFieldGroup.DUAL_AUTO -> R.string.profile_dual_auto_preview_unknown
                 })
             }
         }

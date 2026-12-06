@@ -28,9 +28,13 @@ public object DualSplitRules {
     /** The web of Legacy forgets a pending plan six hours after it was created. Kept by the owner on 2026-12-03. */
     public const val LEGACY_PLAN_EXPIRY_MS: Long = 6 * 3_600_000L
 
-    /** The web of Legacy switches dual delivery on by itself from these amounts. Kept by the owner on 2026-12-03. */
-    public const val LEGACY_AUTO_ENABLE_FAT_G: Double = 15.0
-    public const val LEGACY_AUTO_ENABLE_PROTEIN_G: Double = 20.0
+    /**
+     * The web of Legacy switches dual delivery on by itself from 15 g of fat or 20 g of protein
+     * (`frontend/src/pages/BolusPage.jsx:261`, `hasMacroTrigger`). Owner decision of 2026-12-06 (ADR 0089): the amounts
+     * are his, declared in the profile (content schema 10); those two numbers are only the starting values of the form
+     * (`DualAutoFormStart` in the profile module), never a value here.
+     */
+    public const val LEGACY_AUTO_ENABLE_SOURCE: String = "frontend/src/pages/BolusPage.jsx:261 hasMacroTrigger"
 }
 
 public sealed interface DualSplitOutcome {
@@ -66,10 +70,14 @@ public object DualSplit {
     }
 
     /**
-     * Whether the web of Legacy would switch dual delivery on by itself for this meal. Unknown fat or protein count as
-     * not reaching the amount, as Legacy reads a missing hint; this only preselects a switch the user can change.
+     * Whether the meal reaches an amount from which the dual bolus is preselected, the rule of the web of Legacy
+     * (`fat >= 15 || protein >= 20`) with the amounts the user declared (ADR 0089). A nutrient counts only when both its
+     * grams and its amount are known: an unknown nutrient never reaches anything (absent is not zero) and an amount not
+     * configured never fires. This only preselects a switch the user can change; it never changes a dose.
      */
-    public fun autoEnabled(fatGrams: Double?, proteinGrams: Double?): Boolean =
-        (fatGrams ?: 0.0) >= DualSplitRules.LEGACY_AUTO_ENABLE_FAT_G ||
-            (proteinGrams ?: 0.0) >= DualSplitRules.LEGACY_AUTO_ENABLE_PROTEIN_G
+    public fun autoEnabled(fatGrams: Double?, proteinGrams: Double?, fatAmount: Double?, proteinAmount: Double?): Boolean {
+        fun reaches(grams: Double?, amount: Double?): Boolean =
+            grams != null && amount != null && grams.isFinite() && amount > 0.0 && grams >= amount
+        return reaches(fatGrams, fatAmount) || reaches(proteinGrams, proteinAmount)
+    }
 }

@@ -349,6 +349,43 @@ class ClinicalProfileDeviceTest {
         assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.WARSAW_TRIGGER))
     }
 
+    /**
+     * ADR 0089: the box of the automatic dual bolus proposes 15 g and 20 g (owner decision of 2026-12-06) only as typed
+     * text; nothing is stored until «Guardar», and the amounts can be raised first.
+     */
+    @Test fun dualAutoProposesItsAmountsOnlyAsTextAndStoresThemWithGuardar() {
+        val limited = content().withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.5")))
+        seed(ProfileWrite(0, limited, ProfileOrigin.MANUAL, null))
+        launch().use { scenario ->
+            openProfile(scenario)
+            gate(scenario, R.string.profile_form_not_in_use)
+            scenario.onActivity {
+                assertFalse((view(it, "profile:dual_auto") as android.widget.CheckBox).isChecked)
+                assertEquals("", text(it, "profile:limit:dual_auto_fat"))
+                assertEquals("", text(it, "profile:limit:dual_auto_protein"))
+                view(it, "profile:dual_auto").performClick()
+            }
+            awaitView(scenario, "profile:limit:dual_auto_fat", "15")
+            awaitView(scenario, "profile:limit:dual_auto_protein", "20")
+            // Proposed, not stored.
+            assertEquals(listOf(1L), stored().map { it.version })
+            assertNull(stored().single().content.limit(ProfileLimit.DUAL_AUTO_FAT))
+            scenario.onActivity {
+                assertTrue((view(it, "profile:dual_auto") as android.widget.CheckBox).isChecked)
+                type(it, "profile:limit:dual_auto_fat", "30")
+            }
+            click(scenario, "profile:save")
+            gate(scenario, R.string.profile_form_in_use)
+        }
+        val v2 = stored().single()
+        assertEquals(10, v2.content.schemaVersion)
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("30")), v2.content.limit(ProfileLimit.DUAL_AUTO_FAT))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("20")), v2.content.limit(ProfileLimit.DUAL_AUTO_PROTEIN))
+        // Nothing else is filled in.
+        assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.DUAL_DEFAULT))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
+    }
+
     @Test fun unitChangeIsSavedAloneAndOlderValuesKeepTheirOriginalUnit() {
         val (v1) = seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->

@@ -1107,6 +1107,23 @@ de Legacy: reglas `legacy-backend-core-candidate-v7`, motor
 sombra la clasifica como `DECLARED_DIVERGENCE`. Pendiente aparte: la regla de
 fibra con fibra mayor o igual que los hidratos, que analiza el propietario.
 
+### Bolo dual automático por grasa y proteína — 2026-12-06
+
+[ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md), modifica el
+punto 2 del ADR 0056 a petición del propietario. Con la estrategia Warsaw
+«Automática» e hidratos > 0, Bolo vuelve a empezar con «Bolo dual» cuando la
+grasa o la proteína conocidas llegan a la cantidad que la persona guarda en
+Ajustes → Cálculo → «Bolo dual» (casilla «Bolo dual automático por grasa y
+proteína», que propone los 15 g y 20 g de Legacy `e48c4ab`,
+`BolusPage.jsx:261`); con «Factor simple» o sin elegir, nunca. Esquema de
+contenido del perfil 10 con dos filas más de `profile_limits`:
+`clinical-profile.db` sigue en v6, pero una versión anterior de la app no lee
+lo guardado después (copiar el archivo antes de instalar). Solo cambia la
+preselección; el motor, la huella y la auditoría no cambian. Pruebas:
+`ProfileDualAutoTest`, `DualSplitTest`, `DualDeliveryTest`, `DualAutoFormTest`;
+en dispositivo, escritas y sin ejecutar, `ClinicalProfileDualAutoDeviceTest` y
+`ClinicalProfileDeviceTest`.
+
 ### Límites de Autosens alrededor de 1 y Bolo que se repinta solo — 2026-12-06
 
 [ADR 0084](adr/0084-autosens-bounds-around-one-and-bolus-self-refresh.md):
