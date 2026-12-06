@@ -4,7 +4,9 @@ package org.bolusai.next.navigation
 internal enum class Destination(val route: String) {
     HOME("/"), COMPANION("/notifications"), SCAN("/scan"), BOLUS("/bolus"), MORE("/menu"),
     FORECAST("/forecast"), BASAL("/basal"), FOODS("/food-db"), FAVORITES("/favorites"),
-    HISTORY("/history"), LEARNING("/learning"), SUGGESTIONS("/suggestions"), BODY_MAP("/bodymap"),
+    // LF-018 not ported (owner decision 2026-12-06): «Aprendizaje» and «Sugerencias» only said «no disponible» and
+    // are gone; a saved route of one of them restores Inicio. The ISF suggestions live in Ajustes → Análisis.
+    HISTORY("/history"), BODY_MAP("/bodymap"),
     PROFILE("/profile"), SUPPLIES("/supplies"), STATUS("/status"), SETTINGS("/settings"),
     MANUAL("/manual"), SCALE("/scale"),
     // ADR 0077: the screens that only repeated or linked others are gone (the hub «Centro móvil», «Sin conexión»,

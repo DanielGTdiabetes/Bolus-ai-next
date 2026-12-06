@@ -82,6 +82,16 @@
    que siguen vacías porque su función no existe aún (Aprendizaje, Sugerencias,
    Mi perfil, Calculadora de emergencia) no se tocan aquí.
 
+   **Adenda 2026-12-06.** El propietario decidió no portar el aprendizaje de
+   Legacy (LF-018: «Registrar no portado»; motivo y recuentos en el inventario
+   funcional) y pidió quitar su entrada: «habria que elimnar la entrad de ese
+   menu en la app si no se porta». Se quitan «Aprendizaje» (`/learning`),
+   «Sugerencias» (`/suggestions`) y Ajustes → «Aprendizaje (ML)»: solo decían
+   «no disponible». Las sugerencias de ISF siguen en Ajustes → Análisis
+   (ADR 0073). El grupo de «Más» que las contenía pasa a llamarse «Registro y
+   análisis». Una ruta guardada de una de ellas restaura Inicio
+   (`AppNavigationTest`).
+
 ## Consecuencias
 
 - `usableForTreatment` sigue en `false`; los bloqueos fail-closed y los códigos
