@@ -26,7 +26,8 @@ import kotlin.math.min
  * - Absent readings or treatments are unavailable, not an empty Nightscout answer.
  */
 public object LocalAutosensRules {
-    public const val ID: String = "legacy-autosens-local-candidate-v1"
+    /** v2 since ADR 0084: bounds that leave out the neutral ratio 1 are refused, as invalid bounds were. */
+    public const val ID: String = "legacy-autosens-local-candidate-v2"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "e48c4ab896751091f323379b17c6211aff793487"
     public const val LEGACY_SOURCE: String = "backend/app/services/autosens_service.py::AutosensService.calculate_autosens"

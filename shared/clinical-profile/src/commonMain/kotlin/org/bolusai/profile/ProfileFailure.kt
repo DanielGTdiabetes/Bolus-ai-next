@@ -31,6 +31,11 @@ enum class ProfileFailure(val code: String) {
     AUTOSENS_NOT_POSITIVE("profile.edit.autosens_not_positive"),
     /** Autosens on (ADR 0072): the minimum ratio above the maximum (Legacy `min_ratio > max_ratio` is invalid). */
     AUTOSENS_MIN_ABOVE_MAX("profile.edit.autosens_min_above_max"),
+    /**
+     * Autosens on (ADR 0084): the bounds leave out the neutral ratio 1, the minimum above 1 or the maximum below 1.
+     * Not a Legacy rule; refused when saving, and the engine refuses such bounds read from an older version.
+     */
+    AUTOSENS_BOUNDS_EXCLUDE_ONE("profile.edit.autosens_bounds_exclude_one"),
     /** Reserved (ADR 0012 P5, superseded by ADR 0013). Never produced again and never reused. */
     SEGMENTS_UI_UNAVAILABLE("profile.edit.segments_ui_unavailable"),
     SPLIT_OUT_OF_RANGE("profile.edit.split_out_of_range"),

@@ -1094,6 +1094,21 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Límites de Autosens alrededor de 1 y Bolo que se repinta solo — 2026-12-06
+
+[ADR 0084](adr/0084-autosens-bounds-around-one-and-bolus-self-refresh.md):
+cierra dos puntos que el ADR 0082 dejó observados. Ajustes → Cálculo no deja
+guardar límites de Autosens que no contengan el 1 (ratio neutro, «sin ajuste»)
+y el motor único rechaza esos límites en sus tres reglas con
+`autosens.ratio_bounds.exclude_neutral`: los ya guardados dejan Autosens sin
+ajuste y Bolo dice por qué, sin recortar nada. Reglas de Autosens `v2`; motor
+`0.12.0-candidate` sin cambios, y con Autosens apagado todo es byte a byte lo de
+antes. Mientras Bolo está a la vista se repinta cada 30 s con un planificador
+inyectable: la antigüedad de la glucosa avanza, la tarjeta «Glucosa» dice
+también la de Dexcom, y un resultado cuya lectura o glucosa escrita caduca se
+descarta y se calcula otra vez con `invalidateIfChanged`. Se para al salir de
+Bolo y en `onPause`.
+
 ### Auditoría de seguridad del cálculo — 2026-12-06
 
 [ADR 0082](adr/0082-safety-audit-typed-glucose-and-supplement-wait.md):

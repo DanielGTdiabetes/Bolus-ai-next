@@ -56,7 +56,7 @@
     <string name="profile_pre_bolus_max_age">Antigüedad máxima de la lectura</string>
     <string name="profile_pre_bolus_preview_unknown">Se guardará: desconocido (ajustes sin espera antes de comer)</string>
     <string name="profile_autosens_title">Autosens</string>
-    <string name="profile_autosens_explanation">Ajusta ratio e ISF según tu sensibilidad o resistencia de las últimas 24 h. Nunca aplica un factor fuera del rango entre el ratio mínimo y el máximo. Al activarlo se rellenan los valores de partida (0,7, 1,2 y 180 min) en los campos vacíos; puedes cambiarlos antes de Guardar.</string>
+    <string name="profile_autosens_explanation">Ajusta ratio e ISF según tu sensibilidad o resistencia de las últimas 24 h. Nunca aplica un factor fuera del rango entre el ratio mínimo y el máximo; el mínimo es como mucho 1 y el máximo al menos 1. Al activarlo se rellenan los valores de partida (0,7, 1,2 y 180 min) en los campos vacíos; puedes cambiarlos antes de Guardar.</string>
     <string name="profile_autosens_not_in_schema_notice">Los ajustes guardados no tienen Autosens: sigue desconocido hasta que lo actives o lo desactives y pulses Guardar.</string>
     <string name="profile_autosens_enabled">Autosens activado</string>
     <string name="profile_autosens_switch_unset">Sin elegir todavía: cuenta como desconocido hasta que lo actives o lo desactives.</string>
@@ -70,6 +70,7 @@
     <string name="profile_autosens_error_required">Falta: con Autosens activado es obligatorio · %1$s</string>
     <string name="profile_autosens_error_not_positive">Debe ser mayor que 0 · %1$s</string>
     <string name="profile_autosens_error_min_above_max">El mínimo no puede ser mayor que el máximo · %1$s</string>
+    <string name="profile_autosens_error_bounds_exclude_one">El mínimo no puede pasar de 1 ni el máximo bajar de 1: 1 es «sin ajuste» y debe quedar dentro de los límites · %1$s</string>
     <string name="profile_stacking_preview_unknown">Se guardará: desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
     <string name="profile_nutrition_title">Fibra y grasa/proteína (Warsaw)</string>
     <string name="profile_nutrition_explanation">Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína pasan a hidratos equivalentes con el factor simple, o con el dual a partir del umbral de kcal. Factor 0 = regla desactivada; vacío bloquea la comida que la necesite.</string>

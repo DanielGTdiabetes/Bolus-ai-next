@@ -277,9 +277,8 @@ class MainActivity : ComponentActivity() {
     private val dexcomRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
     /**
      * While Inicio or Basal stays open the reading is re-read, so a new one appears and an old one stops being shown
-     * as current. Bolo is not re-rendered under the form: its calculation checks the freshness at its own instant.
-     * Basal (ADR 0046) skips a tick while a field of its form has the focus, so a repaint never takes the keyboard away;
-     * the next tick catches up.
+     * as current. Bolo has its own tick, [bolusTicker] (ADR 0084). Basal (ADR 0046) skips a tick while a field of its
+     * form has the focus, so a repaint never takes the keyboard away; the next tick catches up.
      */
     private val dexcomRefresh = object : Runnable {
         override fun run() {
@@ -297,6 +296,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun typingInForm(): Boolean = currentFocus is android.widget.EditText
+
+    /** Between onResume and onPause; Bolo's tick runs only then (ADR 0084). */
+    private var resumed = false
+
+    /**
+     * ADR 0084: while Bolo is in view and the activity is resumed, Bolo repaints by itself, so the age of the glucose
+     * moves and a result whose reading or typed glucose expired stops being shown as current. Started by [render] on
+     * Bolo, stopped by [render] anywhere else, by onPause and by onDestroy; at most one tick is ever pending.
+     */
+    private val bolusTicker = org.bolusai.next.ui.ScreenTicker(
+        org.bolusai.next.ui.HandlerTickScheduler(dexcomRefreshHandler), org.bolusai.next.ui.BolusRefresh.INTERVAL_MS,
+    ) { tickBolus() }
+
+    private val bolusRefresh by lazy {
+        org.bolusai.next.ui.BolusRefresh(testCalculation, { clock() }, ::bolusDependencies, ::typingInForm,
+            reread = { dexcomReading.refresh() },
+            recalculate = { calculateBolus(recalculated = true) },
+            repaint = { rememberScroll(); render() })
+    }
+
+    /** One tick of Bolo; null when Bolo is no longer in view. Internal so a device test can fire it (ADR 0084). */
+    internal fun tickBolus(): org.bolusai.next.ui.BolusRefresh.Tick? {
+        if (navigation.current != Destination.BOLUS || !resumed) {
+            bolusTicker.stop()
+            return null
+        }
+        return bolusRefresh.tick()
+    }
     private lateinit var testCalculation: TestCalculationModel
     /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
     private lateinit var foods: FoodCatalogModel
@@ -682,6 +709,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        // ADR 0084: the reading is loaded again below and repaints Bolo when it lands; from then on Bolo ticks.
+        if (navigation.current == Destination.BOLUS) bolusTicker.start()
         refreshReview(navigation.current)
         // ADR 0036: Inicio and Historial show the ledger as it is stored now.
         if (showsDoseSummary(navigation.current)) {
@@ -734,6 +764,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        resumed = false
+        bolusTicker.stop()
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         rememberScroll()
         pausedPosition = navigation.current to findViewById<ScrollView>(R.id.screen_scroll).scrollY
@@ -767,6 +799,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        bolusTicker.stop()
         meals.changed = null
         meals.selectionChanged = null
         profile.changed = null
@@ -1631,13 +1664,7 @@ class MainActivity : ComponentActivity() {
             })
         // Owner decision 2026-12-05: a result whose reading, meal, doses or settings changed is not left discarded for
         // the user to ask again; Bolo calculates again with what is current, and the result says so.
-        val modeState = org.bolusai.next.application.TemporaryModeInputs.state(modes.state)
-        if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
-                dexcomReading.state, testCalculation.form, doseHistory.state,
-                AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState?.activeAt(clock()),
-                sickTdd(clock(), modeState), clock()))) {
-            calculateBolus(recalculated = true)
-        }
+        if (testCalculation.invalidateIfChanged(bolusDependencies(clock()))) calculateBolus(recalculated = true)
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT, TestCalculation.profile(profile.gate),
@@ -1660,9 +1687,21 @@ class MainActivity : ComponentActivity() {
             modes = org.bolusai.next.ui.ModesSection(modes.state, modes.rejection, java.time.ZoneId.systemDefault(),
                 setSick = { on -> switchMode { modes.setSick(on, it) } },
                 setAlcohol = { on -> switchMode { modes.setAlcohol(on, it) } }),
+            dexcomAge = { TestCalculation.dexcomGlucoseAge(dexcomReading.state, it) },
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
+    }
+
+    /**
+     * What a Bolo result depends on at [atEpochMs], built once for the repaint and for Bolo's tick (ADR 0084), so both
+     * apply the same [TestCalculationModel.invalidateIfChanged] to the same inputs.
+     */
+    private fun bolusDependencies(atEpochMs: Long): org.bolusai.next.application.TestCalculationDependencies {
+        val modeState = org.bolusai.next.application.TemporaryModeInputs.state(modes.state)
+        return TestCalculation.dependencies(profile.gate, meals.selection, dexcomReading.state, testCalculation.form,
+            doseHistory.state, AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state),
+            modeState?.activeAt(atEpochMs), sickTdd(atEpochMs, modeState), atEpochMs)
     }
 
     /**
@@ -2203,6 +2242,8 @@ class MainActivity : ComponentActivity() {
 
     private fun render() {
         val destination = navigation.current
+        // ADR 0084: Bolo repaints by itself only while it is in view.
+        if (destination == Destination.BOLUS && resumed) bolusTicker.start() else bolusTicker.stop()
         scaleScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
         val canGoBack = navigation.canGoBack

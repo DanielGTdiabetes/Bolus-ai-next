@@ -412,12 +412,17 @@ internal object TestCalculation {
         /** ADR 0079: the modes on now ([TemporaryModeState.activeAt]), null with both off. */
         modes: TemporaryModeState? = null,
         sickTdd: Input<SickDayTdd>? = null,
-        /** ADR 0082: the instant of this paint or calculation, to know whether a typed glucose is still usable. */
+        /**
+         * ADR 0082: the instant of this paint or calculation, to know whether a typed glucose is still usable; ADR 0084:
+         * also whether the Dexcom reading is still current.
+         */
         atEpochMs: Long? = null,
     ) = TestCalculationDependencies(
         profile(profile),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
-        if (form.glucoseChoice == GlucoseChoice.DEXCOM) dexcomGlucose(dexcom) else null,
+        // ADR 0084: with an instant, the reading is current or expired at that instant, as the request sees it, so a
+        // result whose reading expires while Bolo stays open is discarded by the next repaint.
+        if (form.glucoseChoice == GlucoseChoice.DEXCOM) dexcomGlucose(dexcom, atEpochMs) else null,
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal, doses) else null,
         doses ?: LedgerRead.Failed("iob.history.read_pending"),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) MealCoverage.state(meal, doses) else MealCoverageState.NotApplicable,
@@ -436,6 +441,17 @@ internal object TestCalculation {
 
     /** The typed glucose has been there longer than [MANUAL_GLUCOSE_MAX_AGE_MS], or was typed after the calculation. */
     const val MANUAL_GLUCOSE_EXPIRED: String = "glucose.manual.expired"
+
+    /**
+     * ADR 0084: the latest Dexcom reading as Bolo's glucose card says it at an instant: its value, how old it is and
+     * whether it is still current (ADR 0023 C5). Null when there is no reading to age (still reading, withheld, none).
+     */
+    data class DexcomGlucoseAge(val valueMgDl: Int, val ageMs: Long, val current: Boolean)
+
+    fun dexcomGlucoseAge(presentation: LatestReadingPresentation?, atEpochMs: Long): DexcomGlucoseAge? =
+        (presentation as? LatestReadingPresentation.Reading)?.let {
+            DexcomGlucoseAge(it.valueMgDl, atEpochMs - it.measuredAtEpochMs, it.freshnessAt(atEpochMs) == ReadingFreshness.CURRENT)
+        }
 
     /** How old a typed glucose is at an instant and whether it can still be used. */
     data class ManualGlucoseAge(val ageMs: Long, val usable: Boolean)

@@ -97,6 +97,29 @@ class HybridAutosensTest {
             "iob.action.not_configured) [TDD: Recent=40.5U, Base=38.4U, Basal src=real_doses]", noLocal.reason)
     }
 
+    /**
+     * ADR 0084: bounds that leave out the neutral ratio 1 leave Autosens without adjustment, with a stable cause. Before,
+     * 1.05..1.2 turned a combined 1.155 into an applied ×1.155 and a recent hypo into a neutral 1 outside the bounds.
+     */
+    @Test
+    fun boundsThatLeaveOutTheNeutralRatioLeaveAutosensWithoutAdjustment() {
+        val base = request(HYBRID_BLOCK_VECTORS.first { it.name == "both_combined" })
+        for ((low, high) in listOf(1.05 to 1.2, 0.7 to 0.95)) {
+            val result = HybridAutosens.combine(base.copy(minRatio = Input.Provided(low), maxRatio = Input.Provided(high)))
+            assertEquals(HybridAutosensState.ERROR, result.state, "$low..$high")
+            assertEquals(AutosensCauses.NEUTRAL_RATIO, result.ratio)
+            assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL), result.causes)
+            assertFalse(result.appliesNonNeutralRatio)
+            assertFalse(result.usableForTreatment)
+            assertEquals(1.0, result.toSensitivityAdjustment().ratio)
+        }
+        // The neutral ratio on a bound is allowed: equal bounds of 1 are a Legacy-captured case.
+        val pinned = HybridAutosens.combine(base.copy(minRatio = Input.Provided(1.0), maxRatio = Input.Provided(1.0)))
+        assertEquals(HybridAutosensState.NEUTRAL_RATIO, pinned.state)
+        assertEquals(HybridAutosensState.ADJUSTED,
+            HybridAutosens.combine(base.copy(minRatio = Input.Provided(1.0), maxRatio = Input.Provided(1.2))).state)
+    }
+
     @Test
     fun adjustmentForTheBolusAndFingerprint() {
         val result = named("both_combined")

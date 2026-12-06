@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class DynamicIsfTest {
     private fun request(v: DynamicIsfVector) = DynamicIsfRequest(
@@ -58,6 +59,22 @@ class DynamicIsfTest {
         assertEquals(listOf(AutosensCauses.SCHEDULE_BASAL_INVALID), causes(base.copy(scheduleBasalSumU = Input.Provided(-1.0))))
         assertEquals(listOf(AutosensCauses.TYPICAL_TDD_INVALID), causes(base.copy(typicalTddU = Input.Provided(Double.POSITIVE_INFINITY))))
         assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID), causes(base.copy(minRatio = Input.Provided(1.5))))
+    }
+
+    /** ADR 0084: bounds must hold the neutral ratio 1; Legacy-valid bounds that leave it out are refused, not clamped. */
+    @Test
+    fun boundsThatLeaveOutTheNeutralRatioAreRefused() {
+        assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL),
+            causes(base.copy(minRatio = Input.Provided(1.05), maxRatio = Input.Provided(1.2))))
+        assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL),
+            causes(base.copy(minRatio = Input.Provided(0.7), maxRatio = Input.Provided(0.95))))
+        // Invalid bounds keep their own cause; the neutral check comes after.
+        assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID),
+            causes(base.copy(minRatio = Input.Provided(1.3), maxRatio = Input.Provided(1.2))))
+        for ((low, high) in listOf(1.0 to 1.0, 1.0 to 1.2, 0.7 to 1.0)) {
+            val outcome = DynamicIsf.calculate(base.copy(minRatio = Input.Provided(low), maxRatio = Input.Provided(high))).outcome
+            assertTrue(outcome is DynamicIsfOutcome.Computed, "$low..$high")
+        }
     }
 
     @Test
