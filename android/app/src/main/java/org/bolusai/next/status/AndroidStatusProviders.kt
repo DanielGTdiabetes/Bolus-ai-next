@@ -140,6 +140,23 @@ internal object AndroidStatusProviders {
                 }
                 switch to next
             },
+            // ADR 0079: the reminder of sick mode, every two hours while it is on.
+            notice(app, "notice.sick_reminder", "Modo enfermo", org.bolusai.next.modes.SickReminder.CHANNEL,
+                DiagnosticSources.SICK_REMINDER, true, clock, log, limits) { now, _ ->
+                var next: NextRun = NextRun.Unknown
+                val switch = gated(probe, LocalStores.MODES, "Modo enfermo desactivado.") {
+                    MainActivity.temporaryModeStore(app).use { store ->
+                        when (val read = store.read()) {
+                            is org.bolusai.next.application.TemporaryModeRead.Failed -> NoticeSwitch.Unknown(read.code)
+                            is org.bolusai.next.application.TemporaryModeRead.Available -> read.state.sickSinceEpochMs?.let {
+                                next = NextRun.Alarm(org.bolusai.next.application.SickReminderRules.nextAfter(it, now))
+                                NoticeSwitch.On("cada 2 horas mientras dure el modo enfermo")
+                            } ?: NoticeSwitch.Off("Modo enfermo desactivado.")
+                        }
+                    }
+                }
+                switch to next
+            },
             notice(app, "notice.morning_summary", "Resumen de la noche", MorningSummaryNotices.CHANNEL,
                 DiagnosticSources.MORNING_SUMMARY, true, clock, log, limits) { now, _ ->
                 var next: NextRun = NextRun.Unknown

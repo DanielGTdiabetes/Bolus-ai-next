@@ -48,6 +48,9 @@ object DiagnosticSources {
     const val GLUCOSE_ALERTS = "glucose_alerts"
     const val BASAL_REMINDER = "basal_reminder"
     const val DUAL_REMINDER = "dual_reminder"
+
+    /** The reminder of sick mode every two hours (ADR 0079). */
+    const val SICK_REMINDER = "sick_reminder"
     const val SUPPLIES_NOTICE = "supplies_notice"
     const val MORNING_SUMMARY = "morning_summary"
     const val MFP_LINK = "mfp_link"

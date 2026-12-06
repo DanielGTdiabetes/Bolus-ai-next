@@ -25,6 +25,8 @@ import org.bolusai.engine.candidate.ProfileSnapshot
 import org.bolusai.engine.candidate.Quantity
 import org.bolusai.engine.candidate.SegmentValue
 import org.bolusai.engine.candidate.SensitivityAdjustment
+import org.bolusai.engine.candidate.SickDayTdd
+import org.bolusai.engine.candidate.TemporaryModes
 import org.bolusai.engine.iob.CandidateIob
 import org.bolusai.engine.iob.DoseHistory
 import org.bolusai.engine.iob.InsulinAction
@@ -87,6 +89,13 @@ internal data class TestCalculationDependencies(
      * from Dexcom, never every five minutes behind a typed glucose.
      */
     val autosens: AutosensDependencies? = null,
+    /**
+     * ADR 0079: the modes on at the calculation (alcohol only while it lasts), null with both off, so those results
+     * depend on exactly what they did before. Switching a mode on or off, or alcohol mode ending, calculates again.
+     */
+    val modes: TemporaryModeState? = null,
+    /** ADR 0079: with sick mode on, the TDD of the supplement as resolved; a new dose or basal changes it. */
+    val sickTdd: Input<SickDayTdd>? = null,
 )
 
 /** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
@@ -128,6 +137,10 @@ internal data class TestCalculationForm(
     val mealTimeDeclared: Boolean = false,
     /** The declared hour as typed, `hh:mm`. Blank or unreadable blocks the segments; it never falls back to now. */
     val mealTime: String = "",
+    /** ADR 0079: blood ketones in mmol/L, only with sick mode on. Blank means not measured, never 0. */
+    val ketones: String = "",
+    /** When the ketone text was last edited: the instant they count as measured, as the typed glucose. */
+    val ketonesEnteredAtEpochMs: Long? = null,
 )
 
 /**
@@ -150,6 +163,8 @@ internal object TestCalculation {
         doses: LedgerRead? = null,
         /** ADR 0074: the hybrid Autosens with the switch on ([AutosensInputs.adjustment]); off or unknown is [Off]. */
         autosens: SensitivityAdjustment = SensitivityAdjustment.Off,
+        /** ADR 0079: [TemporaryModeInputs.modes]; both off is [TemporaryModes.OFF], the request of before. */
+        modes: TemporaryModes = TemporaryModes.OFF,
     ): CandidateRequest {
         val nutrition = when (form.carbsChoice) {
             // ADR 0039, as Legacy defaults them: an amount left blank in the manual form is none, a declaration of the
@@ -159,7 +174,7 @@ internal object TestCalculation {
             CarbsChoice.MEAL_SELECTION -> mealNutrition(meal, doses)
             CarbsChoice.CORRECTION -> MealNutrition(NONE, NONE, NONE)
         }
-        return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition, autosens)
+        return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition, autosens, modes)
     }
 
     /** Whether the calculation runs with dual delivery: the choice of the form, or what Bolo preselects (ADR 0038). */
@@ -168,7 +183,7 @@ internal object TestCalculation {
 
     private fun request(atEpochMs: Long, profile: ProfileGateState?, meal: MealSelection?, dexcom: LatestReadingPresentation?,
                         form: TestCalculationForm, doses: LedgerRead?, nutrition: MealNutrition,
-                        autosens: SensitivityAdjustment): CandidateRequest = CandidateRequest(
+                        autosens: SensitivityAdjustment, modes: TemporaryModes): CandidateRequest = CandidateRequest(
         calculationAtEpochMs = atEpochMs,
         localMinuteOfDay = segmentMinute(profile, atEpochMs, form),
         profile = profile(profile),
@@ -191,6 +206,7 @@ internal object TestCalculation {
         lastBolus = lastBolus(atEpochMs, doses),
         dualDelivery = dual(profile, form),
         sensitivityAdjustment = autosens,
+        modes = modes,
     )
 
     /**
@@ -382,6 +398,9 @@ internal object TestCalculation {
         doses: LedgerRead? = null,
         /** ADR 0074: [AutosensInputs.dependencies], null with Autosens off or unknown. */
         autosens: AutosensDependencies? = null,
+        /** ADR 0079: the modes on now ([TemporaryModeState.activeAt]), null with both off. */
+        modes: TemporaryModeState? = null,
+        sickTdd: Input<SickDayTdd>? = null,
     ) = TestCalculationDependencies(
         profile(profile),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
@@ -390,6 +409,8 @@ internal object TestCalculation {
         doses ?: LedgerRead.Failed("iob.history.read_pending"),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) MealCoverage.state(meal, doses) else MealCoverageState.NotApplicable,
         autosens,
+        modes,
+        sickTdd,
     )
 
     private fun manualGlucose(form: TestCalculationForm): Input<GlucoseValue> =

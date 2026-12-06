@@ -91,7 +91,9 @@ class DexcomG7ReceiverDeviceTest {
             org.bolusai.next.basal.BasalReminderReceiver::class.java.name,
             org.bolusai.next.alerts.GlucoseAlertReceiver::class.java.name,
             org.bolusai.next.morning.MorningSummaryReceiver::class.java.name,
-            org.bolusai.next.suggestions.IsfSuggestionReceiver::class.java.name)
+            org.bolusai.next.suggestions.IsfSuggestionReceiver::class.java.name,
+            // ADR 0079: and the alarm of the sick-mode reminder.
+            org.bolusai.next.modes.SickReminderReceiver::class.java.name)
         val reminders = info.receivers.orEmpty().filter { it.name in reminderNames }
         assertEquals(5, reminders.size)
         reminders.forEach { reminder ->

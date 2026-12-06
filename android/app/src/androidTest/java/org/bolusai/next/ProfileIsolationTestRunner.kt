@@ -45,6 +45,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.suggestions.IsfSuggestionGuard.activateForInstrumentation()
         // ADR 0062: no test reaches a photo provider or reads the app's own photo settings and keys.
         org.bolusai.next.mealphoto.MealPhotoGuard.activateForInstrumentation()
+        // ADR 0079: no test opens the app's own temporary-modes.db, sets the sick-mode alarm or shows its notice.
+        org.bolusai.next.modes.TemporaryModeGuard.activateForInstrumentation()
         // ADR 0065: no test opens the app's own diagnostic-log.db, and «Estado» looks at no file of the app.
         org.bolusai.next.status.LocalStatusGuard.activateForInstrumentation()
         // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.

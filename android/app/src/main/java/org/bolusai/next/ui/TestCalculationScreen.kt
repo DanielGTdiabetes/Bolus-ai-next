@@ -250,7 +250,7 @@ internal object TestCalculationText {
         } + " (${outcome.code})"
     }
 
-    fun warning(code: String): String = warnings[code]?.let { "$it ($code)" } ?: code
+    fun warning(code: String): String = (warnings[code] ?: TemporaryModeText.warning(code))?.let { "$it ($code)" } ?: code
 
     /** The warnings the screen lists: every code of the result except the pending-policy ones. Unknown codes stay. */
     fun shownWarnings(codes: Collection<String>): List<String> =
@@ -321,6 +321,7 @@ internal object TestCalculationText {
         .filterNot { it.startsWith("depends_on.") }.distinct().map(::cause).distinct()
 
     fun cause(code: String): String = when {
+        TemporaryModeText.cause(code) != null -> TemporaryModeText.cause(code)!!
         code == "meal.carbs.missing" -> "La comida elegida no tiene hidratos anotados"
         code == "meal.fiber.missing" -> "La comida elegida no tiene la fibra anotada: edítala y ponla (0 si no tiene)"
         code == "meal.fat.missing" -> "La comida elegida no tiene la grasa anotada: edítala y ponla (0 si no tiene)"
@@ -358,6 +359,15 @@ internal object TestCalculationText {
     }
 }
 
+/** ADR 0079: what Bolo needs to draw the mode switches; the activity stores them. */
+internal class ModesSection(
+    val state: org.bolusai.next.application.TemporaryModeRead?,
+    val rejection: String?,
+    val zone: ZoneId,
+    val setSick: (Boolean) -> Unit,
+    val setAlcohol: (Boolean) -> Unit,
+)
+
 /** Form and result of the test calculation inside Bolo. Builds views only; the activity runs the engine. */
 internal class TestCalculationScreen(
     private val context: Context,
@@ -388,6 +398,8 @@ internal class TestCalculationScreen(
      * breakdown, inside the same container, so editing a field removes it with the result it was drawn for.
      */
     private val afterTotal: ((LinearLayout) -> Unit)? = null,
+    /** ADR 0079: the sick and alcohol switches, which act on the calculation; null draws no card. */
+    private val modes: ModesSection? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -503,6 +515,8 @@ internal class TestCalculationScreen(
             })
         }
 
+        modes?.let { renderModes(it, form, result) }
+
         // ADR 0066: the hour the meal is for chooses the segments, as the meal slot of bolus_ai's form. The header and
         // the line under it name the ratio segment in use, so a calculation made before its hour is seen at once.
         val mealTime = fold(BolusLayout.MEAL_TIME_TITLE, BolusLayout.mealTimeSummary(form), BolusLayout.MEAL_TIME,
@@ -551,6 +565,55 @@ internal class TestCalculationScreen(
         model.result?.let { renderResult(result, it) }
     }
 
+    /**
+     * ADR 0079: the two switches where they act, with what is on in the header. A switch is stored at once; the cause of
+     * one that could not be stored is shown right under them. With sick mode on, the ketone field and the advice; with
+     * alcohol mode on, until when and its advice. Advice never changes a dose.
+     */
+    private fun renderModes(section: ModesSection, form: TestCalculationForm, result: LinearLayout) {
+        val now = now()
+        val state = org.bolusai.next.application.TemporaryModeInputs.state(section.state)
+        val card = fold(TemporaryModeText.TITLE, TemporaryModeText.summary(section.state, now, section.zone), BolusLayout.MODES,
+            state?.sickOn == true || state?.alcoholOnAt(now) == true || section.state is org.bolusai.next.application.TemporaryModeRead.Failed)
+        val sickOn = state?.sickOn == true
+        val alcoholOn = state?.alcoholOnAt(now) == true
+        kit.choices(card, listOf(
+            FormKit.Option(TemporaryModeText.SICK_OFF, "test_calc:sick:off", state != null && !sickOn, state != null) {
+                section.setSick(false)
+            },
+            FormKit.Option(TemporaryModeText.SICK_ON, "test_calc:sick:on", sickOn, state != null) { section.setSick(true) }))
+        kit.choices(card, listOf(
+            FormKit.Option(TemporaryModeText.ALCOHOL_OFF, "test_calc:alcohol:off", state != null && !alcoholOn, state != null) {
+                section.setAlcohol(false)
+            },
+            FormKit.Option(TemporaryModeText.ALCOHOL_ON, "test_calc:alcohol:on", alcoholOn, state != null) {
+                section.setAlcohol(true)
+            }))
+        val problem = section.rejection ?: org.bolusai.next.application.TemporaryModeInputs.unknownCause(section.state)
+        if (problem != null) {
+            label(card, TemporaryModeText.cause(problem) ?: problem, "test_calc:modes:error", 14f, ink = R.color.error_text)
+        }
+        if (sickOn) {
+            label(card, "Modo enfermo desde ${TemporaryModeText.dayTime(state!!.sickSinceEpochMs!!, section.zone)}",
+                "test_calc:sick:since", 14f, ink = R.color.secondary_text)
+            kit.field(card, TemporaryModeText.KETONES_HINT, "test_calc:ketones", form.ketones) { text ->
+                val hadResult = model.result != null
+                model.update(model.form.copy(ketones = text, ketonesEnteredAtEpochMs = now()))
+                if (hadResult) {
+                    result.removeAllViews()
+                    label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
+                }
+            }.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            kit.views.help(card, TemporaryModeText.KETONES_HELP, "test_calc:ketones:help")
+            kit.views.help(card, TemporaryModeText.SICK_ADVICE.joinToString("\n") { "• $it" }, "test_calc:sick:advice")
+        }
+        if (alcoholOn) {
+            label(card, "Modo alcohol hasta ${TemporaryModeText.dayTime(state!!.alcoholUntilEpochMs!!, section.zone)}",
+                "test_calc:alcohol:until", 14f, ink = R.color.secondary_text)
+            kit.views.help(card, TemporaryModeText.ALCOHOL_ADVICE.joinToString("\n") { "• $it" }, "test_calc:alcohol:advice")
+        }
+    }
+
     private fun renderResult(parent: LinearLayout, result: CandidateResult) {
         val card = kit.views.card(parent, "test_calc:card:result", R.color.accent_surface)
         label(card, when (val total = result.total) {
@@ -580,9 +643,16 @@ internal class TestCalculationScreen(
                 label(card, line, "test_calc:autosens:$index", 14f, ink = R.color.secondary_text)
             }
         }
+        // ADR 0079: the supplement or why none, and the correction alcohol mode withheld.
+        TemporaryModeText.resultLines(result, modes?.zone ?: ZoneId.systemDefault()).forEachIndexed { index, line ->
+            label(card, line, "test_calc:modes:$index", 15f, true)
+        }
         val shown = TestCalculationText.shownWarnings(result.warnings)
         if (shown.isNotEmpty()) label(card, s(R.string.test_calc_warnings), bold = true)
-        shown.forEach { label(card, "• " + TestCalculationText.warning(it), "test_calc:warning:$it", 14f) }
+        shown.forEach {
+            label(card, "• " + TestCalculationText.warning(it), "test_calc:warning:$it", 14f,
+                bold = TemporaryModeText.urgent(it), ink = if (TemporaryModeText.urgent(it)) R.color.error_text else R.color.primary_text)
+        }
         model.calculatedAtEpochMs?.let {
             label(card, context.getString(R.string.test_calc_calculated_at,
                 DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))),
@@ -612,6 +682,7 @@ internal class TestCalculationScreen(
                     size = 13f, ink = R.color.secondary_text)
             }
         }
+        TemporaryModeText.tddLine(result)?.let { label(breakdown, it, "test_calc:sick_tdd", 13f, ink = R.color.secondary_text) }
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
