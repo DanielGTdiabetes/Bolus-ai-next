@@ -1094,6 +1094,19 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Avisos de seguridad en Bolo — 2026-12-06
+
+[ADR 0087](adr/0087-bolus-safety-warnings.md): junto al resultado de Bolo, la
+comprobación de bajada rápida en sus tres estados (con aviso desde 2 mg/dL por
+minuto, sin aviso, o sin comprobar con su causa) con la pendiente de los
+avisos de glucosa, y la guía de hipoglucemia (regla del 15; nivel 2 bajo
+54 mg/dL) cuando Bolo se para por glucosa baja. Se recalculan en cada repintado,
+también con el tic de Bolo. Solo avisos: ni la dosis, ni su huella, ni su
+auditoría cambian, y nada bloquea el botón. Reglas `bolus-safety-warnings-v1`,
+candidatas; motor `0.12.0-candidate` sin cambios. El aviso de hipoglucemia
+prevista tras la dosis queda parado: ningún pronóstico del motor cuenta una
+dosis sin fórmula nueva.
+
 ### Límites de Autosens alrededor de 1 y Bolo que se repinta solo — 2026-12-06
 
 [ADR 0084](adr/0084-autosens-bounds-around-one-and-bolus-self-refresh.md):
