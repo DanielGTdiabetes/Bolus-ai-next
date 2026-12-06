@@ -67,6 +67,8 @@ dependencies {
     implementation(project(":shared:local-status"))
     // ADR 0070: local backup format and all-or-nothing restore; the app provides files and SQLite.
     implementation(project(":shared:local-backup"))
+    // ADR 0086: the reminder of a meal noted without a dose; it reads the two logs and writes neither.
+    implementation(project(":shared:missed-bolus"))
 
     testImplementation("junit:junit:4.13.2")
     // ADR 0070: real SQLite files in the JVM tests of the backup (round trip, migrations, failures). Tests only.
