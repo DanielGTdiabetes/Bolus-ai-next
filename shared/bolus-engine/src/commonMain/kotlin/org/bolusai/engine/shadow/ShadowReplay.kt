@@ -29,8 +29,10 @@ import kotlin.math.max
  * database, records a treatment or changes Legacy: the caller passes minimised text records and gets a comparison.
  *
  * A comparison is a match only when the inputs are known to be equivalent. Anything Legacy applied that Next does
- * not (Techne, IOB ceiling, stale or absent glucose) or anything the trace does not carry makes
- * the record not comparable; an unexplained difference is a mismatch and is never counted as a match.
+ * not (IOB ceiling, stale or absent glucose) or anything the trace does not carry makes the record not comparable; an
+ * unexplained difference is a mismatch and is never counted as a match. Techne rounding with an arrow stays not
+ * comparable although Next has it since ADR 0090: the trace carries `techne_enabled` and `trend` but not the maximum
+ * change nor the alcohol mode, so the replay runs with the rounding by the arrow off and never invents them.
  */
 public enum class ShadowClass {
     /** Same components and total with the inputs of the trace. */
