@@ -106,9 +106,40 @@ class ProfileAutosensTest {
             AutosensSettings.problems(reversed))
         assertEquals(AutosensProfile.Unavailable("profile.autosens_min_ratio.invalid"), AutosensSettings.read(reversed))
         // Equal bounds are Legacy-valid (`min_ratio > max_ratio` is the invalid case); a decimal compare, not text.
-        assertEquals(emptyMap(), AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MIN_RATIO to "1.2")))
+        // ADR 0084: equal bounds must be the neutral 1 (1.2 and 1.2 now leave out «sin ajuste», see below).
+        assertEquals(emptyMap(), AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MIN_RATIO to "1",
+            ProfileLimit.AUTOSENS_MAX_RATIO to "1")))
         assertEquals(emptyMap(), AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MIN_RATIO to "0.95",
             ProfileLimit.AUTOSENS_MAX_RATIO to "10")))
+    }
+
+    /** ADR 0084: minimum ≤ 1 ≤ maximum, so «sin ajuste» is always within the bounds. 1 is the neutral ratio. */
+    @Test fun theBoundsMustHoldTheNeutralRatio() {
+        assertEquals("1", AutosensSettings.NEUTRAL_RATIO.text)
+        val minAbove = autosens(*on, ProfileLimit.AUTOSENS_MIN_RATIO to "1.05")
+        assertEquals(mapOf(ProfileLimit.AUTOSENS_MIN_RATIO to ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE),
+            AutosensSettings.problems(minAbove))
+        val maxBelow = autosens(*on, ProfileLimit.AUTOSENS_MAX_RATIO to "0.95")
+        assertEquals(mapOf(ProfileLimit.AUTOSENS_MAX_RATIO to ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE),
+            AutosensSettings.problems(maxBelow))
+        assertEquals(mapOf(ProfileLimit.AUTOSENS_MIN_RATIO to ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE),
+            AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MIN_RATIO to "1.2")))
+        // Reversed bounds keep their own cause; zero keeps its own.
+        assertEquals(mapOf(ProfileLimit.AUTOSENS_MIN_RATIO to ProfileFailure.AUTOSENS_MIN_ABOVE_MAX),
+            AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MIN_RATIO to "1.3")))
+        assertEquals(mapOf(ProfileLimit.AUTOSENS_MAX_RATIO to ProfileFailure.AUTOSENS_NOT_POSITIVE),
+            AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MAX_RATIO to "0")))
+        // 1 on either side is allowed.
+        assertEquals(emptyMap(), AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MIN_RATIO to "1")))
+        assertEquals(emptyMap(), AutosensSettings.problems(autosens(*on, ProfileLimit.AUTOSENS_MAX_RATIO to "1")))
+        // Off or unknown: nothing more is checked, as for every other coherence rule.
+        assertEquals(emptyMap(), AutosensSettings.problems(autosens(ProfileLimit.AUTOSENS_ENABLED to "0",
+            ProfileLimit.AUTOSENS_MIN_RATIO to "1.05", ProfileLimit.AUTOSENS_MAX_RATIO to "1.2")))
+        // Saved before ADR 0084: read as declared, so the engine refuses them with its own cause and Bolo says so.
+        assertEquals(AutosensProfile.On(decimal("1.05"), decimal("1.2"),
+            SettingRead.Unavailable("profile.tdd_typical.not_configured"), 180), AutosensSettings.read(minAbove))
+        assertEquals(AutosensProfile.On(decimal("0.7"), decimal("0.95"),
+            SettingRead.Unavailable("profile.tdd_typical.not_configured"), 180), AutosensSettings.read(maxBelow))
     }
 
     @Test fun withAutosensOffOrUnknownTheOtherFieldsMayBeBlankOrAnything() {
@@ -126,6 +157,10 @@ class ProfileAutosensTest {
         val start = profiles.newProfile().with(schema(9))
         assertEquals(ProfileSave.Failed(ProfileFailure.AUTOSENS_REQUIRED),
             profiles.save(start.withLimit(ProfileLimit.AUTOSENS_ENABLED, entered("1"))))
+        assertEquals(0, repository.versions.size)
+        // ADR 0084: bounds that leave out 1 are never stored.
+        assertEquals(ProfileSave.Failed(ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE), profiles.save(
+            (on + (ProfileLimit.AUTOSENS_MAX_RATIO to "0.9")).fold(start) { editor, (limit, text) -> editor.withLimit(limit, entered(text)) }))
         assertEquals(0, repository.versions.size)
         val saved = profiles.saved(on.fold(start) { editor, (limit, text) -> editor.withLimit(limit, entered(text)) })
         assertEquals(9, saved.content.schemaVersion)

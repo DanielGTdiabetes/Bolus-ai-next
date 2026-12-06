@@ -17,7 +17,8 @@ import org.bolusai.profile.SettingRead
 internal object AutosensForm {
     /** The causes this section puts on its fields when «Guardar» is refused; cleared as soon as any field changes. */
     val SAVE_FAILURES: Set<ProfileFailure> = setOf(ProfileFailure.AUTOSENS_SWITCH_INVALID, ProfileFailure.AUTOSENS_REQUIRED,
-        ProfileFailure.AUTOSENS_NOT_POSITIVE, ProfileFailure.AUTOSENS_MIN_ABOVE_MAX)
+        ProfileFailure.AUTOSENS_NOT_POSITIVE, ProfileFailure.AUTOSENS_MIN_ABOVE_MAX,
+        ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE)
 
     /** The numeric fields under the switch, in screen order. */
     val VALUE_FIELDS: List<ProfileLimit> = AutosensSettings.FIELDS - ProfileLimit.AUTOSENS_ENABLED
@@ -47,6 +48,7 @@ internal object AutosensForm {
         ProfileFailure.AUTOSENS_REQUIRED -> R.string.profile_autosens_error_required
         ProfileFailure.AUTOSENS_NOT_POSITIVE -> R.string.profile_autosens_error_not_positive
         ProfileFailure.AUTOSENS_MIN_ABOVE_MAX -> R.string.profile_autosens_error_min_above_max
+        ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE -> R.string.profile_autosens_error_bounds_exclude_one
         else -> null
     }
 }

@@ -10,6 +10,19 @@ import org.bolusai.engine.iob.InsulinCurves
 public object AutosensCauses {
     /** `min_ratio` or `max_ratio` not finite, not positive, or the minimum above the maximum (Legacy `ValueError`). */
     public const val RATIO_BOUNDS_INVALID: String = "autosens.ratio_bounds.invalid"
+
+    /**
+     * ADR 0084: valid bounds that leave out the neutral ratio 1 (minimum above 1 or maximum below 1). Not a Legacy
+     * rule: Legacy clamps into such bounds and reports a neutralised ratio of 1 outside them. Next leaves Autosens
+     * without adjustment with this cause instead of applying a factor the user's bounds never allowed for «no change».
+     */
+    public const val RATIO_BOUNDS_EXCLUDE_NEUTRAL: String = "autosens.ratio_bounds.exclude_neutral"
+
+    /**
+     * The ratio that changes nothing: dividing the carb ratio and the ISF by 1 leaves them as they are. A definition,
+     * not a clinical value (ADR 0084).
+     */
+    public const val NEUTRAL_RATIO: Double = 1.0
     public const val PROFILE_UNCONFIRMED: String = "profile.unconfirmed"
     public const val DIA_NOT_POSITIVE: String = "iob.action.dia_not_positive"
     public const val PEAK_NOT_POSITIVE: String = "iob.action.peak_not_positive"
@@ -34,13 +47,22 @@ internal fun <T> Input<T>.orCause(causes: MutableList<String>): T? = when (this)
     is Input.Provided -> value
 }
 
-/** Both bounds or null; Legacy `combine_hybrid_autosens` rejects the same values with `ValueError`. */
+/**
+ * Both bounds or null. Legacy `combine_hybrid_autosens` rejects the same invalid values with `ValueError`
+ * ([AutosensCauses.RATIO_BOUNDS_INVALID]). ADR 0084 adds one guard of Next on top: bounds must hold the neutral ratio,
+ * `min ≤ 1 ≤ max`, or every Autosens rule is unavailable with [AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL]. Nothing
+ * is clamped or corrected: the bounds are the user's and are only accepted or refused.
+ */
 internal fun ratioBounds(min: Input<Double>, max: Input<Double>, causes: MutableList<String>): Pair<Double, Double>? {
     val low = min.orCause(causes)
     val high = max.orCause(causes)
     if (low == null || high == null) return null
     if (!low.isFinite() || !high.isFinite() || low <= 0 || high <= 0 || low > high) {
         causes += AutosensCauses.RATIO_BOUNDS_INVALID
+        return null
+    }
+    if (low > AutosensCauses.NEUTRAL_RATIO || high < AutosensCauses.NEUTRAL_RATIO) {
+        causes += AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL
         return null
     }
     return low to high

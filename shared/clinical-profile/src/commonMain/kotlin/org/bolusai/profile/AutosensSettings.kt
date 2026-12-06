@@ -52,11 +52,18 @@ object AutosensSettings {
         }
 
     /**
+     * The ratio that leaves the carb ratio and the ISF as they are, «sin ajuste». A definition, not a clinical value:
+     * the same as the engine's `AutosensCauses.NEUTRAL_RATIO` (ADR 0084).
+     */
+    val NEUTRAL_RATIO: CanonicalDecimal = CanonicalDecimal("1")
+
+    /**
      * Why these settings cannot be saved as they are, per field; empty when they can. Structure and coherence only, no
      * clinical range: the switch is `0` or `1`; with Autosens on, both ratios and the absorption are entered, every
      * entered value of the group is above `0` and the minimum is not above the maximum (Legacy `autosens_hybrid.py`:
-     * `min_ratio <= 0 or max_ratio <= 0 or min_ratio > max_ratio` is invalid). With Autosens off or unknown nothing
-     * else is checked, and a version without the group has nothing to check.
+     * `min_ratio <= 0 or max_ratio <= 0 or min_ratio > max_ratio` is invalid). ADR 0084 adds that the bounds hold the
+     * neutral ratio, minimum ≤ 1 ≤ maximum, so «no adjustment» is always a value the bounds allow. With Autosens off or
+     * unknown nothing else is checked, and a version without the group has nothing to check.
      */
     fun problems(content: ProfileContent): Map<ProfileLimit, ProfileFailure> = buildMap {
         val switch = content.limit(ProfileLimit.AUTOSENS_ENABLED) ?: return@buildMap
@@ -76,15 +83,29 @@ object AutosensSettings {
             min.text.toDouble() > max.text.toDouble()) {
             put(ProfileLimit.AUTOSENS_MIN_RATIO, ProfileFailure.AUTOSENS_MIN_ABOVE_MAX)
         }
+        val neutral = NEUTRAL_RATIO.text.toDouble()
+        if (min != null && ProfileLimit.AUTOSENS_MIN_RATIO !in this && ProfileLimit.AUTOSENS_MAX_RATIO !in this &&
+            min.text.toDouble() > neutral) {
+            put(ProfileLimit.AUTOSENS_MIN_RATIO, ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE)
+        }
+        if (max != null && ProfileLimit.AUTOSENS_MIN_RATIO !in this && ProfileLimit.AUTOSENS_MAX_RATIO !in this &&
+            max.text.toDouble() < neutral) {
+            put(ProfileLimit.AUTOSENS_MAX_RATIO, ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE)
+        }
     }
 
-    /** Autosens as a whole, for a consumer that needs every setting at once. */
+    /**
+     * Autosens as a whole, for a consumer that needs every setting at once. Bounds that leave out 1
+     * ([ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE]) can only come from a version saved before ADR 0084; they are read
+     * as declared, so the single engine refuses them with `autosens.ratio_bounds.exclude_neutral` and Bolo says why
+     * Autosens changed nothing, instead of Autosens silently reading as unknown.
+     */
     fun read(content: ProfileContent): AutosensProfile {
         when (val switch = enabled(content)) {
             is SettingRead.Unavailable -> return AutosensProfile.Unavailable(switch.cause)
             is SettingRead.Provided -> if (!switch.value) return AutosensProfile.Off
         }
-        problems(content).entries.firstOrNull()?.let { (limit, failure) ->
+        problems(content).entries.firstOrNull { it.value != ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE }?.let { (limit, failure) ->
             val missing = decimal(content, limit) as? SettingRead.Unavailable
             return AutosensProfile.Unavailable(
                 if (failure == ProfileFailure.AUTOSENS_REQUIRED && missing != null) missing.cause else invalid(limit).cause)
