@@ -96,6 +96,15 @@ class ActivityDeviceTest {
 
     private fun text(activity: MainActivity, tag: String): String? = (view(activity, tag) as? TextView)?.text?.toString()
 
+    /**
+     * Bolo's tick and [View.isShown] answer only while MainActivity is in the foreground: a screen that went off, a lock
+     * screen or another window over it pauses it. Waits for it and says so, instead of failing as a Bolo defect.
+     */
+    private fun awaitForeground(scenario: ActivityScenario<MainActivity>) =
+        await(scenario, "MainActivity in the foreground (screen on, unlocked, nothing over it)") {
+            it.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+
     private fun await(scenario: ActivityScenario<MainActivity>, what: String, check: (MainActivity) -> Boolean) {
         val until = SystemClock.uptimeMillis() + 8_000
         while (SystemClock.uptimeMillis() < until) {
@@ -251,6 +260,7 @@ class ActivityDeviceTest {
             click(scenario, "link:/history")
             await(scenario, "Historial without a ledger") { text(it, "history:state") == HistoryText.NOT_STARTED }
             // ADR 0047: both logs start from Historial, open while not started; Bolo no longer shows them.
+            awaitForeground(scenario)
             scenario.onActivity { activity ->
                 assertTrue(requireNotNull(view(activity, "doses:start")).isShown)
                 assertTrue(requireNotNull(view(activity, "meals_log:start")).isShown)

@@ -76,6 +76,15 @@ class TestCalculationDeviceTest {
         fail("Missing synthetic calculation UI state: $what")
     }
 
+    /**
+     * Bolo's tick and [View.isShown] answer only while MainActivity is in the foreground: a screen that went off, a lock
+     * screen or another window over it pauses it. Waits for it and says so, instead of failing as a Bolo defect.
+     */
+    private fun awaitForeground(scenario: ActivityScenario<MainActivity>) =
+        await(scenario, "MainActivity in the foreground (screen on, unlocked, nothing over it)") {
+            it.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+
     private fun click(scenario: ActivityScenario<MainActivity>, tag: String) {
         await(scenario, tag) { view(it, tag) != null }
         scenario.onActivity { assertTrue(requireNotNull(view(it, tag)).performClick()) }
@@ -309,6 +318,7 @@ class TestCalculationDeviceTest {
                     assertEquals(View.GONE, requireNotNull(view(it, "test_calc:details")).visibility)
                 }
                 readings = chart(0)
+                awaitForeground(scenario)
                 scenario.onActivity {
                     // A field with the keyboard would make the tick wait (ADR 0084); none is being typed in here.
                     it.currentFocus?.clearFocus()
@@ -318,6 +328,7 @@ class TestCalculationDeviceTest {
                 }
                 readings = org.bolusai.dexcomg7.GlucoseChartPresentation.Unavailable(
                     org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
+                awaitForeground(scenario)
                 scenario.onActivity {
                     it.currentFocus?.clearFocus()
                     assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, it.tickBolus())
@@ -348,6 +359,7 @@ class TestCalculationDeviceTest {
                 await(scenario, "glucose question") { view(it, "test_calc:question:glucose") != null }
                 fun text(activity: MainActivity, tag: String) = (requireNotNull(view(activity, tag)) as TextView).text.toString()
                 val guide = org.bolusai.next.ui.BolusSafetyText.hypoGuide(org.bolusai.engine.safety.HypoGuide.LEVEL_2)
+                awaitForeground(scenario)
                 scenario.onActivity {
                     assertNull(view(it, "test_calc:total"))
                     assertEquals(guide, listOf(text(it, "test_calc:safety:hypo_guide:0"), text(it, "test_calc:safety:hypo_guide:1")))

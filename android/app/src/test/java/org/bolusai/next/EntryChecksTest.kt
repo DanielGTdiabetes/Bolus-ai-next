@@ -215,6 +215,29 @@ class EntryChecksTest {
         assertEquals(question, model.pendingQuestion())
     }
 
+    /**
+     * ADR 0084 with 0088: Bolo's tick, as MainActivity builds it, repaints with a question pending and after the answer;
+     * it never returns without painting nor answers anything (device failure of 2026-12-06 analysed: the tick itself
+     * always answers; only an activity that is not in the foreground makes MainActivity skip it).
+     */
+    @Test fun bolosTickRepaintsWithAQuestionPendingAndAfterTheAnswer() {
+        val model = TestCalculationModel()
+        model.update(form("35"))
+        stored(model, model.form)
+        var painted = 0
+        val refresh = org.bolusai.next.ui.BolusRefresh(model, { at + 30_000 },
+            { TestCalculation.dependencies(profile(), null, null, model.form, atEpochMs = it) }, { false },
+            reread = {}, recalculate = { error("nothing changed") }, repaint = { painted++ })
+        val question = model.pendingQuestion()
+        assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, refresh.tick())
+        assertEquals(question, model.pendingQuestion())
+        assertTrue(model.confirm(question!!))
+        assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, refresh.tick())
+        assertNull(model.pendingQuestion())
+        assertEquals(listOf(question), model.declared().confirmed)
+        assertEquals(2, painted)
+    }
+
     @Test fun correctDropsTheResultAndOpensTheCardToLookAt() {
         val model = TestCalculationModel()
         model.update(form("401", "125"))
