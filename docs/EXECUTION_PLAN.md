@@ -1094,6 +1094,19 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Bolo máximo en el paso de redondeo — 2026-12-06
+
+[ADR 0085](adr/0085-max-bolus-on-the-step.md): un total recortado por el bolo
+máximo baja al mayor múltiplo del paso de redondeo que no lo supera (7,3 U con
+paso 0,5 U → 7,0 U), con aritmética decimal exacta; las partes de un reparto
+siguen sumando el total. Ajustes → Cálculo no guarda un bolo máximo fuera del
+paso y dice la causa en el campo; uno ya guardado no bloquea. El redondeo
+sigue al paso más cercano (decisión del propietario). Divergencia declarada
+de Legacy: reglas `legacy-backend-core-candidate-v7`, motor
+`0.13.0-candidate`; ningún vector capturado llega a ella y la repetición en
+sombra la clasifica como `DECLARED_DIVERGENCE`. Pendiente aparte: la regla de
+fibra con fibra mayor o igual que los hidratos, que analiza el propietario.
+
 ### Auditoría de seguridad del cálculo — 2026-12-06
 
 [ADR 0082](adr/0082-safety-audit-typed-glucose-and-supplement-wait.md):

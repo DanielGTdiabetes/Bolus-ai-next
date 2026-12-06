@@ -109,9 +109,11 @@ máximo ni con glucosa por debajo de 70 mg/dL. Los fallos estaban alrededor:
   ratio es 1,0 aunque los límites configurados no contengan el 1 (máximo
   menor que 1). Solo ocurre con una configuración que no abarca «sin ajuste».
 - **El bolo máximo puede dejar un total que no es múltiplo del paso** (máximo
-  7,3 U con paso 0,5 U). Como Legacy.
+  7,3 U con paso 0,5 U). Como Legacy. Cambiado por el ADR 0085: baja al
+  múltiplo y Ajustes lo valida.
 - **El redondeo es al paso más cercano**, no hacia abajo, y la parte de ahora
-  y la de después se redondean por separado. Como Legacy.
+  y la de después se redondean por separado. Como Legacy; el ADR 0085 lo
+  confirma como decisión del propietario.
 - **La regla de fibra no es monótona**: con fibra mayor o igual que los
   hidratos no se descuenta nada. Como Legacy.
 - **El IOB escrito a mano** sigue permitido (sirve para comparar con
