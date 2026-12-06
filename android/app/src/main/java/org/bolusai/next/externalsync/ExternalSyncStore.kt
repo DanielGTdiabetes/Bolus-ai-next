@@ -80,6 +80,15 @@ internal object UnavailableExternalSyncStore : ExternalSyncStore {
     override fun close() = Unit
 }
 
+/**
+ * The instants a row is stored with. The schema requires `updated_at_ms >= created_at_ms`; a wall clock that steps back
+ * (a manual change, a network time correction) must not make every later write of that delivery fail, so the stored
+ * update instant is never earlier than the creation one (review M5). It is a record of when, never a clinical instant.
+ */
+internal object ExternalSyncRows {
+    fun updatedAt(delivery: Delivery): Long = maxOf(delivery.updatedAtEpochMs, delivery.createdAtEpochMs)
+}
+
 /** Schema text of `external-sync.db` v1 (ADR 0092), frozen: SQLite keeps it in `sqlite_master.sql`. */
 internal object ExternalSyncSchema {
     const val VERSION = 1
@@ -208,7 +217,7 @@ internal class SqliteExternalSyncStore(context: Context, name: String? = DATABAS
             put("next_attempt_at_ms", delivery.nextAttemptAtEpochMs)
             put("manual", if (delivery.manual) 1 else 0)
             put("created_at_ms", delivery.createdAtEpochMs)
-            put("updated_at_ms", delivery.updatedAtEpochMs)
+            put("updated_at_ms", ExternalSyncRows.updatedAt(delivery))
         }
         // A refused row (a check) throws, so the whole transaction is rolled back and nothing half-written remains.
         insertWithOnConflict("deliveries", null, row, SQLiteDatabase.CONFLICT_REPLACE).also {

@@ -68,7 +68,7 @@ class NightscoutPlannerTest {
         val withdrawing = voided.getValue(Fx.nsKey("d"))
         assertEquals(DeliveryState.WITHDRAWING, withdrawing.state)
         assertNull(withdrawing.payload)
-        assertEquals(listOf(withdrawing), ExternalSyncPlanner.due(voided.values, T0 + 2 * MIN))
+        assertEquals(listOf(withdrawing), ExternalSyncPlanner.due(voided.values, T0 + 2 * MIN, nsOnly))
         assertEquals("/api/v1/treatments/abc123", NightscoutContract.deletePath(withdrawing.remoteId!!))
         val done = SendOutcomes.nightscoutDeleted(withdrawing, NsExchange.Answered(200, "{}"), T0 + 3 * MIN)
         assertEquals(DeliveryState.WITHDRAWN, done.state)
@@ -84,9 +84,15 @@ class NightscoutPlannerTest {
         val sent = sent(Fx.pass(T0 + MIN, nsOnly, Fx.sources(doses = listOf(original))), Fx.nsKey("d"), "old")
         val map = Fx.pass(T0 + 2 * MIN, nsOnly, Fx.sources(doses = listOf(correction), replacedDoses = listOf(original)), sent)
         assertEquals(DeliveryState.WITHDRAWING, map.getValue(Fx.nsKey("d")).state)
-        // Before the activation instant, but it replaces a treatment Next wrote: it is sent.
-        assertEquals(DeliveryState.PENDING, map.getValue(Fx.nsKey("d2")).state)
-        assertEquals(listOf(Fx.nsKey("d"), Fx.nsKey("d2")), ExternalSyncPlanner.due(map.values, T0 + 2 * MIN).map { it.key })
+        // Before the activation instant, but it replaces a treatment Next wrote: it is sent, once the old one is deleted.
+        assertEquals(DeliveryState.WAITING, map.getValue(Fx.nsKey("d2")).state)
+        assertEquals(ExternalSyncCodes.NS_AFTER_DELETION, map.getValue(Fx.nsKey("d2")).code)
+        assertEquals(listOf(Fx.nsKey("d")), ExternalSyncPlanner.due(map.values, T0 + 2 * MIN, nsOnly).map { it.key })
+        val deleted = map + (Fx.nsKey("d") to SendOutcomes.nightscoutDeleted(map.getValue(Fx.nsKey("d")),
+            NsExchange.Answered(200, ""), T0 + 2 * MIN))
+        val next = Fx.pass(T0 + 2 * MIN, nsOnly, Fx.sources(doses = listOf(correction), replacedDoses = listOf(original)), deleted)
+        assertEquals(DeliveryState.PENDING, next.getValue(Fx.nsKey("d2")).state)
+        assertEquals(listOf(Fx.nsKey("d2")), ExternalSyncPlanner.due(next.values, T0 + 2 * MIN, nsOnly).map { it.key })
     }
 
     @Test
@@ -115,7 +121,9 @@ class NightscoutPlannerTest {
         val map = Fx.pass(T0 + 2 * MIN, nsOnly.copy(nightscoutTreatments = WriteSwitch(true, T0 + HOUR)),
             Fx.sources(voidedDoses = listOf(d), meals = listOf(meal)), sent)
         assertEquals(DeliveryState.WITHDRAWING, map.getValue(Fx.nsKey("d")).state)
-        assertEquals(DeliveryState.PENDING, map.getValue(Fx.nsKey("m")).state)
+        // The meal alone replaces the treatment that carried it: it goes once that one is deleted (ADR 0092, barrier).
+        assertEquals(DeliveryState.WAITING, map.getValue(Fx.nsKey("m")).state)
+        assertEquals(ExternalSyncCodes.NS_AFTER_DELETION, map.getValue(Fx.nsKey("m")).code)
     }
 
     @Test
@@ -130,7 +138,7 @@ class NightscoutPlannerTest {
         val restarted = Fx.pass(T0 + 5 * MIN, nsOnly, Fx.sources(doses = listOf(Fx.dose("d", "1", T0))),
             map + (delivery.key to SendOutcomes.sending(delivery, T0 + MIN)))
         assertEquals(ExternalSyncCodes.NS_RESPONSE_LOST, restarted.getValue(delivery.key).code)
-        assertEquals(listOf(delivery.key), ExternalSyncPlanner.due(restarted.values, T0 + 5 * MIN).map { it.key })
+        assertEquals(listOf(delivery.key), ExternalSyncPlanner.due(restarted.values, T0 + 5 * MIN, nsOnly).map { it.key })
         assertEquals(1, restarted.size)
     }
 

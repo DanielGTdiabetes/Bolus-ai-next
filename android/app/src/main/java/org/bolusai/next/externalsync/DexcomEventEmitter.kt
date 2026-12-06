@@ -57,13 +57,32 @@ internal class AndroidDexcomEventEmitter(context: Context) : DexcomEventEmitter 
     internal companion object {
         fun intent(action: String): Intent = Intent().setClassName(DexcomContract.PACKAGE, DexcomContract.RECEIVER).setAction(action)
 
-        /** The intent of [note], with the contract's extras and types; pure, so a JVM test can check it. */
+        /** The intent of [note], with exactly the extras of [DexcomExtras], each with its Java type. */
         fun extras(note: DexcomNote): Intent = intent(note.action).apply {
-            note.insulinType?.let { putExtra(DexcomContract.EXTRA_INSULIN_TYPE, it) }
-            note.insulinUnits?.let { putExtra(DexcomContract.EXTRA_INSULIN_UNITS, it) }
-            note.carbs?.let { putExtra(DexcomContract.EXTRA_CARBS, it) }
-            putExtra(DexcomContract.EXTRA_TIMESTAMP, note.timestampEpochMs)
-            putExtra(DexcomContract.EXTRA_GLUCOSE, note.glucoseMgDl.toDouble())
+            DexcomExtras.of(note).forEach { (name, value) ->
+                when (value) {
+                    is String -> putExtra(name, value)
+                    is Double -> putExtra(name, value)
+                    is Int -> putExtra(name, value)
+                    is Long -> putExtra(name, value)
+                    else -> throw IllegalArgumentException("external_sync.dexcom.extra_type")
+                }
+            }
         }
     }
+}
+
+/**
+ * The extras of a Dexcom note, in order, with the values whose boxed Java types the receiver reads: `insulinType`
+ * (String), `insulinUnits` (Double), `carbs` (Int), `timestamp` (Long, epoch ms of the entry) and `glucose` (Double).
+ * Pure, so the JVM tests check names and types without Android.
+ */
+internal object DexcomExtras {
+    fun of(note: DexcomNote): List<Pair<String, Any>> = listOfNotNull(
+        note.insulinType?.let { DexcomContract.EXTRA_INSULIN_TYPE to it },
+        note.insulinUnits?.let { DexcomContract.EXTRA_INSULIN_UNITS to it },
+        note.carbs?.let { DexcomContract.EXTRA_CARBS to it },
+        DexcomContract.EXTRA_TIMESTAMP to note.timestampEpochMs,
+        DexcomContract.EXTRA_GLUCOSE to note.glucoseMgDl.toDouble(),
+    )
 }

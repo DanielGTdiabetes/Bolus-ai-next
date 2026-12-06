@@ -124,6 +124,31 @@ class LocalBackupDeviceTest {
             SQLiteDatabase.OPEN_READONLY).use { db -> assertEquals(DoseLedgerSchema.VERSION, db.version) }
     }
 
+    /** ADR 0092 (review S1): the external writes are told before any file is replaced and after, through LocalBackups. */
+    @Test fun theExternalWritesSurroundTheRestoreAndCanRefuseIt() {
+        supplies(source).use { store ->
+            SupplyLog(store, SupplyClock { 5_000L }, "test/synthetic").save((store.read() as SupplyRead.Available).state,
+                listOf(SupplyEntry(SupplyItem.NEEDLES, 12, null), SupplyEntry(SupplyItem.SENSORS, null, null))) { "s1" }
+        }
+        val bytes = export(LocalBackups(context, source))
+        val calls = mutableListOf<String>()
+        val refusing = object : RestoreParticipant {
+            override fun begin(): String = "external_sync.restore_mark_failed".also { calls += "begin" }
+            override fun end(restored: Boolean?) { calls += "end:$restored" }
+        }
+        assertEquals(RestoreOutcome.Rejected("external_sync.restore_mark_failed", listOf(RestoreParticipant.EXTERNAL_WRITES)),
+            LocalBackups(context, target, refusing).restore { ByteArrayInputStream(bytes) })
+        assertEquals(listOf("begin"), calls)
+        assertEquals(emptyList<String>(), LocalBackups(context, target).occupied())
+        calls.clear()
+        val recording = object : RestoreParticipant {
+            override fun begin(): String? = null.also { calls += "begin" }
+            override fun end(restored: Boolean?) { calls += "end:$restored" }
+        }
+        assertTrue(LocalBackups(context, target, recording).restore { ByteArrayInputStream(bytes) } is RestoreOutcome.Restored)
+        assertEquals(listOf("begin", "end:true"), calls)
+    }
+
     @Test fun aPhoneWithDataKeepsItsData() {
         supplies(source).use { store ->
             SupplyLog(store, SupplyClock { 5_000L }, "test/synthetic").save((store.read() as SupplyRead.Available).state,

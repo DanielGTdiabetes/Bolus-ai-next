@@ -17,8 +17,12 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** What Ajustes shows of the stored settings: the switches, the address and whether a secret is saved (never the secret). */
-internal data class StoredExternalSettings(val settings: ExternalSyncSettings, val address: String?, val secretSaved: Boolean)
+/**
+ * What Ajustes shows of the stored settings: the switches, the address and whether a secret is saved (never the secret).
+ * [restorePending] says a restore of a copy began and its outbox was not made safe yet: every switch then reads off.
+ */
+internal data class StoredExternalSettings(val settings: ExternalSyncSettings, val address: String?, val secretSaved: Boolean,
+                                           val restorePending: Boolean = false)
 
 internal sealed interface ExternalSettingsRead {
     data class Loaded(val stored: StoredExternalSettings) : ExternalSettingsRead
@@ -27,7 +31,10 @@ internal sealed interface ExternalSettingsRead {
 
 /** The address and secret the outbox sends with, or why there are none. */
 internal sealed interface NightscoutCredentials {
-    data class Present(val address: NightscoutAddress, val secret: String) : NightscoutCredentials
+    data class Present(val address: NightscoutAddress, val secret: String) : NightscoutCredentials {
+        /** Never prints the secret (ADR 0092). */
+        override fun toString(): String = "Present(address=$address, secret=<hidden>)"
+    }
     data object Absent : NightscoutCredentials
     data class Failed(val code: String) : NightscoutCredentials
 }
@@ -35,7 +42,10 @@ internal sealed interface NightscoutCredentials {
 /** A change of the secret in the form: keep the saved one, replace it, or remove it. */
 internal sealed interface SecretChange {
     data object Keep : SecretChange
-    data class Replace(val secret: String) : SecretChange
+    data class Replace(val secret: String) : SecretChange {
+        /** Never prints the secret (ADR 0092). */
+        override fun toString(): String = "Replace(secret=<hidden>)"
+    }
     data object Remove : SecretChange
 }
 
@@ -53,6 +63,21 @@ internal interface ExternalSettingsStore {
 
     /** Saves the Dexcom form; null when stored, else a stable code. */
     fun saveDexcom(dexcom: Boolean, rapid: Boolean, basal: Boolean, carbs: Boolean, nowEpochMs: Long): String?
+
+    /**
+     * A restore of a copy is about to replace the outbox (ADR 0092): from now every switch reads off until
+     * [clearRestore]. Null when stored; a restore must not start otherwise.
+     */
+    fun markRestore(): String?
+
+    /** The restore replaced nothing: the mark goes and the switches are as they were. */
+    fun cancelRestore(): String?
+
+    /** Every switch off and its instant forgotten, as on a new phone; the mark stays until [clearRestore]. */
+    fun switchAllOff(): String?
+
+    /** The restored outbox was made safe: the mark goes (the switches stay off until the user turns them on). */
+    fun clearRestore(): String?
 }
 
 internal object ExternalSettingsCodes {
@@ -74,6 +99,54 @@ internal object ExternalSettingsRules {
 
     /** Normalises a typed address: blank is none, otherwise the parsed text. */
     fun address(typed: String?): String? = typed?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** The settings as read while a restore is pending: every switch off, the rest as stored. */
+    fun whileRestoring(stored: StoredExternalSettings): StoredExternalSettings = if (!stored.restorePending) stored
+    else stored.copy(settings = ExternalSyncSettings(nightscoutConfigured = stored.settings.nightscoutConfigured))
+}
+
+/** The stored values of the settings file, as plain keys; [ExternalSettingsFile] reads them without Android. */
+internal interface ExternalSettingsValues {
+    fun has(key: String): Boolean
+    fun flag(key: String): Boolean
+    fun instant(key: String): Long
+    fun text(key: String): String?
+}
+
+/**
+ * How the settings file is read (ADR 0092): a switch is on only when it says on *and* has its instant; anything else,
+ * a missing file included, is off. Every write is off by default.
+ */
+internal object ExternalSettingsFile {
+    const val ON = "on."
+    const val SINCE = "since."
+    const val DEXCOM = "dexcom"
+    const val DEXCOM_RAPID = "dexcom_rapid"
+    const val DEXCOM_BASAL = "dexcom_basal"
+    const val DEXCOM_CARBS = "dexcom_carbs"
+    const val NS_TREATMENTS = "nightscout_treatments"
+    const val NS_GLUCOSE = "nightscout_glucose"
+    val SWITCHES = listOf(DEXCOM, DEXCOM_RAPID, DEXCOM_BASAL, DEXCOM_CARBS, NS_TREATMENTS, NS_GLUCOSE)
+    const val ADDRESS = "nightscout_address"
+    const val SECRET = "nightscout_secret"
+    /** Set before a restore replaces the outbox; removed once the restored outbox was made safe. */
+    const val RESTORE_PENDING = "restore_pending"
+
+    fun switch(values: ExternalSettingsValues, name: String): WriteSwitch {
+        val since = if (values.has(SINCE + name)) values.instant(SINCE + name) else null
+        return if (values.flag(ON + name) && since != null) WriteSwitch(true, since) else WriteSwitch.OFF
+    }
+
+    fun read(values: ExternalSettingsValues): StoredExternalSettings {
+        val address = values.text(ADDRESS)
+        val secretSaved = values.has(SECRET)
+        return ExternalSettingsRules.whileRestoring(StoredExternalSettings(ExternalSyncSettings(
+            dexcom = switch(values, DEXCOM), dexcomRapid = switch(values, DEXCOM_RAPID),
+            dexcomBasal = switch(values, DEXCOM_BASAL), dexcomCarbs = switch(values, DEXCOM_CARBS),
+            nightscoutTreatments = switch(values, NS_TREATMENTS), nightscoutGlucose = switch(values, NS_GLUCOSE),
+            nightscoutConfigured = address?.let(NightscoutAddress::parse) != null && secretSaved), address, secretSaved,
+            values.flag(RESTORE_PENDING)))
+    }
 }
 
 /** Settings that forget: used during instrumentation when no store was injected, and by JVM tests. */
@@ -81,7 +154,19 @@ internal class VolatileExternalSettingsStore(
     private var stored: StoredExternalSettings = StoredExternalSettings(ExternalSyncSettings.DEFAULT, null, false),
     private var secret: String? = null,
 ) : ExternalSettingsStore {
-    override fun read(): ExternalSettingsRead = ExternalSettingsRead.Loaded(stored)
+    /** Test seam: the code every write answers, to simulate a store that cannot save. */
+    @Volatile var failWrites: String? = null
+
+    override fun read(): ExternalSettingsRead = ExternalSettingsRead.Loaded(ExternalSettingsRules.whileRestoring(stored))
+
+    override fun markRestore(): String? = failWrites ?: null.also { stored = stored.copy(restorePending = true) }
+    override fun cancelRestore(): String? = failWrites ?: null.also { stored = stored.copy(restorePending = false) }
+    override fun clearRestore(): String? = cancelRestore()
+    override fun switchAllOff(): String? = failWrites ?: null.also {
+        stored = stored.copy(settings = ExternalSyncSettings(nightscoutConfigured = stored.settings.nightscoutConfigured))
+    }
+
+    override fun toString(): String = "VolatileExternalSettingsStore(secret=<hidden>)"
 
     override fun credentials(): NightscoutCredentials {
         val address = stored.address?.let(NightscoutAddress::parse) ?: return NightscoutCredentials.Absent
@@ -89,6 +174,7 @@ internal class VolatileExternalSettingsStore(
     }
 
     override fun saveNightscout(address: String?, secret: SecretChange, treatments: Boolean, glucose: Boolean, nowEpochMs: Long): String? {
+        if (stored.restorePending) return ExternalSyncCodes.RESTORE_PENDING
         val newSecret = when (secret) {
             SecretChange.Keep -> this.secret
             is SecretChange.Replace -> secret.secret
@@ -97,14 +183,15 @@ internal class VolatileExternalSettingsStore(
         ExternalSettingsRules.nightscoutError(address, newSecret != null, treatments, glucose)?.let { return it }
         this.secret = newSecret
         val settings = stored.settings
-        stored = StoredExternalSettings(settings.copy(
+        stored = stored.copy(settings = settings.copy(
             nightscoutTreatments = settings.nightscoutTreatments.saved(treatments, nowEpochMs),
             nightscoutGlucose = settings.nightscoutGlucose.saved(glucose, nowEpochMs),
-            nightscoutConfigured = address != null && newSecret != null), address, newSecret != null)
+            nightscoutConfigured = address != null && newSecret != null), address = address, secretSaved = newSecret != null)
         return null
     }
 
     override fun saveDexcom(dexcom: Boolean, rapid: Boolean, basal: Boolean, carbs: Boolean, nowEpochMs: Long): String? {
+        if (stored.restorePending) return ExternalSyncCodes.RESTORE_PENDING
         val settings = stored.settings
         stored = stored.copy(settings = settings.copy(dexcom = settings.dexcom.saved(dexcom, nowEpochMs),
             dexcomRapid = settings.dexcomRapid.saved(rapid, nowEpochMs), dexcomBasal = settings.dexcomBasal.saved(basal, nowEpochMs),
@@ -121,22 +208,36 @@ internal class VolatileExternalSettingsStore(
 internal class KeystoreExternalSettingsStore(context: Context) : ExternalSettingsStore {
     private val preferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    private fun SharedPreferences.switch(name: String): WriteSwitch {
-        val on = getBoolean(ON + name, false)
-        val since = if (contains(SINCE + name)) getLong(SINCE + name, 0L) else null
-        return if (on && since != null) WriteSwitch(true, since) else WriteSwitch.OFF
+    private val values = object : ExternalSettingsValues {
+        override fun has(key: String) = preferences.contains(key)
+        override fun flag(key: String) = preferences.getBoolean(key, false)
+        override fun instant(key: String) = preferences.getLong(key, 0L)
+        override fun text(key: String): String? = preferences.getString(key, null)
     }
 
+    private fun SharedPreferences.switch(name: String): WriteSwitch = ExternalSettingsFile.switch(values, name)
+
     override fun read(): ExternalSettingsRead = try {
-        val address = preferences.getString(ADDRESS, null)
-        val secretSaved = preferences.contains(SECRET)
-        ExternalSettingsRead.Loaded(StoredExternalSettings(ExternalSyncSettings(
-            dexcom = preferences.switch(DEXCOM), dexcomRapid = preferences.switch(DEXCOM_RAPID),
-            dexcomBasal = preferences.switch(DEXCOM_BASAL), dexcomCarbs = preferences.switch(DEXCOM_CARBS),
-            nightscoutTreatments = preferences.switch(NS_TREATMENTS), nightscoutGlucose = preferences.switch(NS_GLUCOSE),
-            nightscoutConfigured = address?.let(NightscoutAddress::parse) != null && secretSaved), address, secretSaved))
+        ExternalSettingsRead.Loaded(ExternalSettingsFile.read(values))
     } catch (_: ClassCastException) {
         ExternalSettingsRead.Failed(ExternalSettingsCodes.UNREADABLE)
+    }
+
+    private fun restorePending(): Boolean = try {
+        preferences.getBoolean(RESTORE_PENDING, false)
+    } catch (_: ClassCastException) {
+        true
+    }
+
+    @SuppressLint("UseKtx")
+    private fun commit(change: SharedPreferences.Editor.() -> Unit): String? =
+        if (preferences.edit().apply(change).commit()) null else ExternalSettingsCodes.NOT_STORED
+
+    override fun markRestore(): String? = commit { putBoolean(RESTORE_PENDING, true) }
+    override fun cancelRestore(): String? = commit { remove(RESTORE_PENDING) }
+    override fun clearRestore(): String? = commit { remove(RESTORE_PENDING) }
+    override fun switchAllOff(): String? = commit {
+        ExternalSettingsFile.SWITCHES.forEach { name -> putBoolean(ON + name, false); remove(SINCE + name) }
     }
 
     override fun credentials(): NightscoutCredentials {
@@ -169,6 +270,7 @@ internal class KeystoreExternalSettingsStore(context: Context) : ExternalSetting
             is SecretChange.Replace -> secret.secret.isNotEmpty()
             SecretChange.Remove -> false
         }
+        if (restorePending()) return ExternalSyncCodes.RESTORE_PENDING
         ExternalSettingsRules.nightscoutError(address, secretAfter, treatments, glucose)?.let { return it }
         val encrypted = try {
             (secret as? SecretChange.Replace)?.let { encrypt(it.secret) }
@@ -189,6 +291,7 @@ internal class KeystoreExternalSettingsStore(context: Context) : ExternalSetting
 
     @SuppressLint("UseKtx")
     override fun saveDexcom(dexcom: Boolean, rapid: Boolean, basal: Boolean, carbs: Boolean, nowEpochMs: Long): String? {
+        if (restorePending()) return ExternalSyncCodes.RESTORE_PENDING
         val editor = preferences.edit()
         editor.switch(DEXCOM, preferences.switch(DEXCOM).saved(dexcom, nowEpochMs))
         editor.switch(DEXCOM_RAPID, preferences.switch(DEXCOM_RAPID).saved(rapid, nowEpochMs))
@@ -228,16 +331,17 @@ internal class KeystoreExternalSettingsStore(context: Context) : ExternalSetting
     internal companion object {
         /** Read by the backup registry (ADR 0070), which leaves this file out of the copy. */
         const val FILE = "external-sync"
-        const val ON = "on."
-        const val SINCE = "since."
-        const val DEXCOM = "dexcom"
-        const val DEXCOM_RAPID = "dexcom_rapid"
-        const val DEXCOM_BASAL = "dexcom_basal"
-        const val DEXCOM_CARBS = "dexcom_carbs"
-        const val NS_TREATMENTS = "nightscout_treatments"
-        const val NS_GLUCOSE = "nightscout_glucose"
-        const val ADDRESS = "nightscout_address"
-        const val SECRET = "nightscout_secret"
+        const val ON = ExternalSettingsFile.ON
+        const val SINCE = ExternalSettingsFile.SINCE
+        const val DEXCOM = ExternalSettingsFile.DEXCOM
+        const val DEXCOM_RAPID = ExternalSettingsFile.DEXCOM_RAPID
+        const val DEXCOM_BASAL = ExternalSettingsFile.DEXCOM_BASAL
+        const val DEXCOM_CARBS = ExternalSettingsFile.DEXCOM_CARBS
+        const val NS_TREATMENTS = ExternalSettingsFile.NS_TREATMENTS
+        const val NS_GLUCOSE = ExternalSettingsFile.NS_GLUCOSE
+        const val ADDRESS = ExternalSettingsFile.ADDRESS
+        const val SECRET = ExternalSettingsFile.SECRET
+        const val RESTORE_PENDING = ExternalSettingsFile.RESTORE_PENDING
         const val ALIAS = "external-sync-nightscout-secret"
         const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         const val TRANSFORMATION = "AES/GCM/NoPadding"

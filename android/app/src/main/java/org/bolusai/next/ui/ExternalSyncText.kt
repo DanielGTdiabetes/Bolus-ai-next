@@ -6,6 +6,7 @@ import org.bolusai.externalsync.DeliveryKind
 import org.bolusai.externalsync.DeliveryState
 import org.bolusai.externalsync.Destination
 import org.bolusai.externalsync.ExternalSyncCodes
+import org.bolusai.externalsync.ExternalSyncPlanner
 import org.bolusai.externalsync.ExternalSyncSettings
 import org.bolusai.externalsync.WriteSwitch
 import org.bolusai.next.externalsync.AndroidNightscoutTransport
@@ -22,7 +23,8 @@ import java.time.format.DateTimeFormatter
 /** What a tap on an entry asks for: send it now to one destination, or send again a delivery that is stuck. */
 internal sealed interface EntryAction {
     data class Send(val kind: DeliveryKind, val eventId: String) : EntryAction
-    data class Retry(val key: String) : EntryAction
+    /** [acceptDuplicate]: the delivery may already be at its destination and the user accepts it may be left twice. */
+    data class Retry(val key: String, val acceptDuplicate: Boolean = false) : EntryAction
 }
 
 /** One line under an entry of Historial or Basal: where it went and, when there is something to do, its button. */
@@ -72,6 +74,8 @@ internal object ExternalSyncText {
         "las acepta. Lo que haya que anotar espera hasta que pueda."
 
     const val RETRY = "Reintentar"
+    /** The only way to send again what may already be at its destination: the words say what may happen. */
+    const val RETRY_DUPLICATE = "Enviar otra vez aunque pueda quedar repetido"
     const val SENDING = "Enviando…"
 
     fun destination(destination: Destination) = when (destination) {
@@ -127,6 +131,23 @@ internal object ExternalSyncText {
         ExternalSyncCodes.DEXCOM_OUTCOME_UNKNOWN -> "Next se cerró mientras la enviaba y no se sabe si llegó; " +
             "compruébalo en la app de Dexcom antes de reintentar"
         ExternalSyncCodes.DEXCOM_ORIGINAL_SENT -> "la anotación original ya se envió y Dexcom no permite cambiarla"
+        ExternalSyncCodes.DEXCOM_ORIGINAL_MAYBE_SENT -> "puede que la anotación original ya esté en Dexcom, que no permite " +
+            "cambiarla; compruébalo en la app de Dexcom"
+        ExternalSyncCodes.DEXCOM_MAYBE_SENT_ENDED -> "la anotación se anuló o se corrigió, pero puede estar ya en Dexcom; " +
+            "compruébalo en la app de Dexcom y bórrala allí si está"
+        ExternalSyncCodes.RESTORED_MAYBE_SENT -> "se restauró una copia de seguridad y no se sabe si se envió después de " +
+            "hacerla; compruébalo antes de enviarlo otra vez"
+        ExternalSyncCodes.NS_MAYBE_EXISTS -> "no se supo si llegó, así que puede estar en Nightscout; compruébalo y " +
+            "bórralo allí si sobra"
+        ExternalSyncCodes.NS_OLD_STAYS -> "Nightscout no devolvió su identificador: el valor anterior sigue en Nightscout " +
+            "y hay que borrarlo allí a mano"
+        ExternalSyncCodes.NS_AFTER_DELETION -> "espera a que se borre de Nightscout el valor al que sustituye"
+        ExternalSyncCodes.NS_REPLACES_UNCERTAIN -> "sustituye a uno que puede seguir en Nightscout; compruébalo antes de enviarlo"
+        ExternalSyncCodes.DUPLICATE_NEEDS_CONFIRMATION -> "puede quedar repetido; solo se envía con «$RETRY_DUPLICATE»"
+        ExternalSyncCodes.ENTRY_NOT_IN_FORCE -> "la anotación se anuló o se corrigió"
+        ExternalSyncCodes.RESTORE_PENDING -> "se está restaurando una copia de seguridad; los envíos siguen apagados"
+        ExternalSyncCodes.RESTORE_MARK_FAILED -> "no se pudieron apagar los envíos antes de restaurar"
+        ExternalSyncCodes.RESTORE_BUSY -> "había un envío en curso; prueba a restaurar otra vez en un momento"
         ExternalSyncCodes.NS_NOT_CONFIGURED -> "falta la dirección o el API secret de Nightscout"
         ExternalSyncCodes.NS_URL_INVALID -> "la dirección de Nightscout no es válida"
         ExternalSyncCodes.NS_UNAUTHORIZED -> "Nightscout no acepta el API secret" + detail(detail)
@@ -188,11 +209,20 @@ internal object ExternalSyncText {
             val delivery = keys.firstNotNullOfOrNull { snapshot.deliveries[it] }
             when {
                 delivery != null -> {
+                    val withdrawing = delivery.state == DeliveryState.WITHDRAWING
                     val stuck = delivery.state == DeliveryState.WAITING || delivery.state == DeliveryState.RETRY ||
-                        delivery.state == DeliveryState.ATTENTION || (delivery.state == DeliveryState.WITHDRAWING && delivery.code != null)
-                    val retry = stuck && (inForce || delivery.state == DeliveryState.WITHDRAWING)
-                    EntrySyncLine("$name: ${state(delivery, zone)}" + (result?.let { " · $it" }.orEmpty()), tag,
-                        if (retry) RETRY else null, if (retry) EntryAction.Retry(delivery.key) else null)
+                        delivery.state == DeliveryState.ATTENTION || (withdrawing && delivery.code != null)
+                    val canSend = settings.canSend(kind)
+                    // Something to send or delete waits while its switch is off: the line says so (review S2).
+                    val held = (stuck || withdrawing || delivery.state == DeliveryState.PENDING) && !canSend
+                    val retry = stuck && canSend && (inForce || withdrawing)
+                    val duplicate = retry && !withdrawing && (ExternalSyncPlanner.possiblySent(delivery) ||
+                        delivery.code == ExternalSyncCodes.NS_REPLACES_UNCERTAIN)
+                    EntrySyncLine("$name: ${state(delivery, zone)}" +
+                        (if (held) " · no se envía: ${cause(offCause(settings, kind), null)}" else "") +
+                        (result?.let { " · $it" }.orEmpty()), tag,
+                        if (!retry) null else if (duplicate) RETRY_DUPLICATE else RETRY,
+                        if (retry) EntryAction.Retry(delivery.key, duplicate) else null)
                 }
                 inForce && settings.enabled(kind) -> EntrySyncLine("$name: sin enviar" + (result?.let { " · $it" }.orEmpty()), tag,
                     sendTo(kind.destination), EntryAction.Send(kind, eventId))
@@ -201,6 +231,10 @@ internal object ExternalSyncText {
             }
         }
     }
+
+    /** Why a destination does not send now: its switch, or the Nightscout address and secret. */
+    private fun offCause(settings: ExternalSyncSettings, kind: DeliveryKind): String =
+        if (!settings.enabled(kind)) ExternalSyncCodes.SWITCH_OFF else ExternalSyncCodes.NS_NOT_CONFIGURED
 
     /** What a tap answered when nothing was created: the cause, or that it is the same delivery as before. */
     fun refused(code: String): String = "no se envió: ${cause(code, null)}"

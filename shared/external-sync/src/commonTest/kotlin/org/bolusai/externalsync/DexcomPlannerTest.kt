@@ -163,8 +163,13 @@ class DexcomPlannerTest {
         val delivery = restarted.getValue(Fx.rapidKey("d"))
         assertEquals(DeliveryState.ATTENTION, delivery.state)
         assertEquals(ExternalSyncCodes.DEXCOM_OUTCOME_UNKNOWN, delivery.code)
-        assertTrue(ExternalSyncPlanner.due(restarted.values, T0 + 3 * MIN).isEmpty())
-        val retried = ExternalSyncPlanner.retry(delivery, T0 + 4 * MIN)!!
+        assertTrue(ExternalSyncPlanner.due(restarted.values, T0 + 3 * MIN, dexcomOnly).isEmpty())
+        val sources = Fx.sources(doses = listOf(Fx.dose("d", "1", T0)), readings = listOf(reading))
+        // «Reintentar» alone is refused: it may already be in Dexcom; only the explicit duplicate-accepting tap sends it.
+        assertEquals(ManualOutcome.Refused(ExternalSyncCodes.DUPLICATE_NEEDS_CONFIRMATION),
+            ExternalSyncPlanner.retry(delivery.key, T0 + 4 * MIN, dexcomOnly, sources, restarted, acceptDuplicate = false))
+        val retried = (ExternalSyncPlanner.retry(delivery.key, T0 + 4 * MIN, dexcomOnly, sources, restarted,
+            acceptDuplicate = true) as ManualOutcome.Created).delivery
         assertEquals(delivery.key, retried.key)
         assertEquals(DeliveryState.PENDING, retried.state)
     }
@@ -186,8 +191,8 @@ class DexcomPlannerTest {
         assertEquals(DeliveryState.RETRY, failed.state)
         assertEquals(d.key, failed.key)
         assertEquals(T0 + MIN, failed.nextAttemptAtEpochMs)
-        assertTrue(ExternalSyncPlanner.due(listOf(failed), T0 + 30_000).isEmpty())
-        assertEquals(listOf(failed), ExternalSyncPlanner.due(listOf(failed), T0 + MIN))
+        assertTrue(ExternalSyncPlanner.due(listOf(failed), T0 + 30_000, Fx.allOn(T0)).isEmpty())
+        assertEquals(listOf(failed), ExternalSyncPlanner.due(listOf(failed), T0 + MIN, Fx.allOn(T0)))
     }
 
     /** Owner request of 2026-12-06: an entry before the activation is sent only by hand, once. */
@@ -222,7 +227,7 @@ class DexcomPlannerTest {
         outcome as ManualOutcome.Created
         assertEquals(DeliveryState.WAITING, outcome.delivery.state)
         assertEquals(ExternalSyncCodes.DEXCOM_NO_GLUCOSE, outcome.delivery.code)
-        assertTrue(ExternalSyncPlanner.due(listOf(outcome.delivery), T0).isEmpty())
+        assertTrue(ExternalSyncPlanner.due(listOf(outcome.delivery), T0, settings).isEmpty())
         assertEquals(ManualOutcome.Refused(ExternalSyncCodes.SWITCH_OFF), ExternalSyncPlanner.requestManual(
             DeliveryKind.DEXCOM_RAPID, "blind", T0, ExternalSyncSettings.DEFAULT, blind, emptyMap()))
         assertEquals(ManualOutcome.Refused(ExternalSyncCodes.ENTRY_NOT_FOUND), ExternalSyncPlanner.requestManual(
@@ -242,7 +247,7 @@ class DexcomPlannerTest {
         assertTrue(map.getValue(Fx.rapidKey("first")).payload!!.contains("timestamp=$T0;glucose=150"))
         assertTrue(map.getValue(Fx.carbsKey("pizza")).payload!!.contains("carbs=80;timestamp=$T0"))
         assertTrue(map.getValue(Fx.rapidKey("second")).payload!!.contains("insulinUnits=1.5;timestamp=${T0 + 2 * HOUR};glucose=180"))
-        val due = ExternalSyncPlanner.due(map.values, T0 + 3 * HOUR).map { it.key }
+        val due = ExternalSyncPlanner.due(map.values, T0 + 3 * HOUR, Fx.allOn(T0 - HOUR)).map { it.key }
         assertTrue(due.indexOf(Fx.rapidKey("first")) < due.indexOf(Fx.rapidKey("second")))
     }
 }

@@ -39,7 +39,23 @@ internal data class NightscoutForm(
     val removeSecret: Boolean,
     val treatments: Boolean,
     val glucose: Boolean,
-)
+) {
+    /** Never prints the typed secret (ADR 0092). */
+    override fun toString(): String = "NightscoutForm(address=$address, secret=<hidden>, removeSecret=$removeSecret, " +
+        "treatments=$treatments, glucose=$glucose)"
+}
+
+/**
+ * The entries with a tap in progress. A tap enters on the main thread and leaves on the external-sync worker, so the set
+ * is safe for both (review M7); a second tap on the same entry while the first runs does nothing.
+ */
+internal class SlotGate {
+    private val busy: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun enter(slot: String): Boolean = busy.add(slot)
+    fun leave(slot: String) { busy.remove(slot) }
+    fun busy(slot: String): Boolean = slot in busy
+}
 
 internal data class DexcomForm(val dexcom: Boolean, val rapid: Boolean, val basal: Boolean, val carbs: Boolean)
 
@@ -66,9 +82,9 @@ internal class ExternalSyncModel : ViewModel() {
     var saved: Boolean = false
     var check: ConnectionCheck? = null
     var checking: Boolean = false
-    /** What a tap on an entry answered, by «eventId:kind», until the entry is read again. */
-    val results = mutableMapOf<String, String>()
-    private val busy = mutableSetOf<String>()
+    /** What a tap on an entry answered, by «eventId:kind»; written on the worker and read on the main thread. */
+    val results: MutableMap<String, String> = java.util.concurrent.ConcurrentHashMap()
+    private val busy = SlotGate()
     @Volatile var loaded = false
         private set
 
@@ -158,7 +174,7 @@ internal class ExternalSyncModel : ViewModel() {
     /** A tap on «Enviar a …» or «Reintentar» under an entry; a second tap while the first runs does nothing. */
     fun act(context: Context, eventId: String, kind: DeliveryKind, action: EntryAction) {
         val slot = "$eventId:${kind.code}"
-        if (!busy.add(slot)) return
+        if (!busy.enter(slot)) return
         results[slot] = ExternalSyncText.SENDING
         changed?.invoke()
         val app = context.applicationContext
@@ -170,12 +186,12 @@ internal class ExternalSyncModel : ViewModel() {
                     else -> "ahora: ${ExternalSyncText.state(result.delivery, ZoneId.systemDefault())}"
                 }
             }
-            busy.remove(slot)
+            busy.leave(slot)
             load(app)
         }
         when (action) {
             is EntryAction.Send -> ExternalSync.sendByHand(app, action.kind, action.eventId, done)
-            is EntryAction.Retry -> ExternalSync.retry(app, action.key, done)
+            is EntryAction.Retry -> ExternalSync.retry(app, action.key, action.acceptDuplicate, done)
         }
     }
 }

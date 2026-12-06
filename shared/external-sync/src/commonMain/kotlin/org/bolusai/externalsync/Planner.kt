@@ -16,8 +16,11 @@ class SyncSources(
     val glucose: GlucoseRead,
 )
 
-/** The deliveries a pass changed or created, and the codes of the sources it could not read. */
-data class Reconciled(val changed: List<Delivery>, val unreadable: List<String>)
+/**
+ * The deliveries a pass changed or created, the codes of the sources it could not read and the kinds that depend on
+ * one of them: nothing of those kinds is sent in this pass, since a void or a correction could be unseen (ADR 0092).
+ */
+data class Reconciled(val changed: List<Delivery>, val unreadable: List<String>, val blocked: Set<DeliveryKind> = emptySet())
 
 sealed interface ManualOutcome {
     /** A new delivery was created for the entry; the pass decides when it can go. */
@@ -33,10 +36,37 @@ sealed interface ManualOutcome {
  * The pure rules of the writes (ADR 0092). [reconcile] derives from the ledgers what each destination must hold and
  * moves every delivery to its state; the platform then sends the ones [due] returns and records each outcome with
  * [SendOutcomes]. Nothing here sends, reads a clock or touches storage.
+ *
+ * Safety rules, in this order: nothing goes out with its switch off or with a source it depends on unreadable; a
+ * delivery that may already be at its destination ([possiblySent]) is never cancelled, never sent again on its own and
+ * never replaced on its own; a Nightscout replacement never goes while the treatment it replaces is being deleted.
  */
 object ExternalSyncPlanner {
     private val SENT_LIKE = setOf(DeliveryState.SENT, DeliveryState.SENDING)
     private val NS_WRITTEN = setOf(DeliveryState.SENT, DeliveryState.SENDING, DeliveryState.WITHDRAWING, DeliveryState.WITHDRAWN)
+
+    /** Codes that say the delivery may be (or is) at its destination although it is not recorded as sent. */
+    private val MAYBE_SENT_CODES = setOf(
+        ExternalSyncCodes.DEXCOM_OUTCOME_UNKNOWN, ExternalSyncCodes.DEXCOM_MAYBE_SENT_ENDED, ExternalSyncCodes.RESTORED_MAYBE_SENT,
+        ExternalSyncCodes.NS_RESPONSE_LOST, ExternalSyncCodes.NS_TIMEOUT, ExternalSyncCodes.NS_MAYBE_EXISTS,
+        ExternalSyncCodes.NS_OLD_STAYS,
+    )
+
+    /** Causes of an unreachable Nightscout that prove the request never left the phone. */
+    private val NOT_SENT_CAUSES = setOf("dns", "connection_refused", "tls", "trust_store", "permission")
+
+    /**
+     * Whether [delivery] may be at its destination: sent, being sent or deleted, or failed in a way that does not prove
+     * the destination did not take it (an unknown outcome, a lost answer, a time-out, a server error other than 429, a
+     * restored copy). Such a delivery is never cancelled and never sent again without the user.
+     */
+    fun possiblySent(delivery: Delivery): Boolean = when (delivery.state) {
+        DeliveryState.SENT, DeliveryState.SENDING, DeliveryState.WITHDRAWING -> true
+        DeliveryState.RETRY, DeliveryState.ATTENTION -> delivery.code in MAYBE_SENT_CODES ||
+            (delivery.code == ExternalSyncCodes.NS_UNREACHABLE && delivery.detail !in NOT_SENT_CAUSES) ||
+            (delivery.code == ExternalSyncCodes.NS_SERVER_ERROR && delivery.detail != "429")
+        else -> false
+    }
 
     /** One entry of a ledger as a Dexcom note would copy it. */
     private class DexcomCandidate(
@@ -54,16 +84,30 @@ object ExternalSyncPlanner {
     class Desired(val key: String, val sourceEventId: String, val occurredAtEpochMs: Long, val body: String,
                   val ancestors: List<String>)
 
+    /** The kinds that depend on a source that could not be read, and the codes of those sources. */
+    fun blocked(sources: SyncSources): Pair<Set<DeliveryKind>, List<String>> {
+        val kinds = mutableSetOf<DeliveryKind>()
+        val codes = mutableListOf<String>()
+        (sources.doses as? LedgerRead.Failed)?.let {
+            codes += it.code; kinds += DeliveryKind.DEXCOM_RAPID; kinds += DeliveryKind.NIGHTSCOUT_TREATMENT
+        }
+        (sources.meals as? MealLogRead.Failed)?.let {
+            codes += it.code; kinds += DeliveryKind.DEXCOM_CARBS; kinds += DeliveryKind.NIGHTSCOUT_TREATMENT
+        }
+        (sources.plans as? DualPlanRead.Failed)?.let { codes += it.code; kinds += DeliveryKind.NIGHTSCOUT_TREATMENT }
+        (sources.basal as? BasalEntriesRead.Failed)?.let { codes += it.code; kinds += DeliveryKind.DEXCOM_BASAL }
+        return kinds to codes
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Reconciliation
 
     fun reconcile(nowEpochMs: Long, settings: ExternalSyncSettings, sources: SyncSources,
                   existing: Map<String, Delivery>): Reconciled {
         val changed = LinkedHashMap<String, Delivery>()
-        val unreadable = mutableListOf<String>()
         fun current(key: String): Delivery? = changed[key] ?: existing[key]
         fun put(delivery: Delivery) {
-            if (existing[delivery.key] != delivery) changed[delivery.key] = delivery
+            if (existing[delivery.key] != delivery) changed[delivery.key] = delivery else changed.remove(delivery.key)
         }
 
         // A send whose outcome was lost when the process died.
@@ -77,44 +121,63 @@ object ExternalSyncPlanner {
             })
         }
 
-        val candidates = dexcomCandidates(sources, unreadable)
-        for (candidate in candidates) {
-            val key = Delivery.key(candidate.kind, candidate.eventId)
-            val delivery = current(key)
-            if (candidate.ended != null) {
-                if (delivery != null && delivery.state.open) put(delivery.cancelled(candidate.ended, nowEpochMs))
-                continue
-            }
-            val activation = settings.activation(candidate.kind)
-            if (delivery == null) {
-                if (activation == null) continue
-                val originalSent = candidate.ancestors.any { current(Delivery.key(candidate.kind, it))?.state in SENT_LIKE }
-                when {
-                    originalSent -> put(fresh(key, candidate.kind, candidate.eventId, candidate.occurredAtEpochMs, nowEpochMs,
-                        manual = false).cancelled(ExternalSyncCodes.DEXCOM_ORIGINAL_SENT, nowEpochMs))
-                    candidate.occurredAtEpochMs >= activation -> put(readiness(
-                        fresh(key, candidate.kind, candidate.eventId, candidate.occurredAtEpochMs, nowEpochMs, false),
-                        candidate, sources.glucose, nowEpochMs))
-                }
-                continue
-            }
-            if (!delivery.state.open || delivery.state == DeliveryState.ATTENTION || delivery.state == DeliveryState.RETRY) {
-                // A retry of the platform keeps its state until it is due; the pass only re-reads the glucose then.
-                if (delivery.state == DeliveryState.RETRY && activation == null) {
-                    put(delivery.cancelled(ExternalSyncCodes.SWITCH_OFF, nowEpochMs))
-                }
-                continue
-            }
-            if (activation == null) put(delivery.cancelled(ExternalSyncCodes.SWITCH_OFF, nowEpochMs))
-            else put(readiness(delivery, candidate, sources.glucose, nowEpochMs))
-        }
+        val (blocked, unreadable) = blocked(sources)
+        for (candidate in dexcomCandidates(sources)) reconcileDexcom(nowEpochMs, settings, sources.glucose, candidate,
+            ::current, ::put)
+        reconcileNightscout(nowEpochMs, settings, sources, ::current, ::put)
+        return Reconciled(changed.values.toList(), unreadable.distinct(), blocked)
+    }
 
-        reconcileNightscout(nowEpochMs, settings, sources, ::current, ::put, unreadable)
-        return Reconciled(changed.values.toList(), unreadable.distinct())
+    private fun reconcileDexcom(nowEpochMs: Long, settings: ExternalSyncSettings, glucose: GlucoseRead,
+                                candidate: DexcomCandidate, current: (String) -> Delivery?, put: (Delivery) -> Unit) {
+        val key = Delivery.key(candidate.kind, candidate.eventId)
+        val delivery = current(key)
+        if (candidate.ended != null) {
+            if (delivery == null) return
+            if (possiblySent(delivery)) {
+                // It may be in Dexcom, which cannot delete a note: it stays visible for the user to check there.
+                if (delivery.state == DeliveryState.ATTENTION && delivery.code != ExternalSyncCodes.DEXCOM_MAYBE_SENT_ENDED) {
+                    put(delivery.copy(code = ExternalSyncCodes.DEXCOM_MAYBE_SENT_ENDED, detail = null, nextAttemptAtEpochMs = null,
+                        updatedAtEpochMs = nowEpochMs))
+                }
+            } else if (delivery.state.open) put(delivery.cancelled(candidate.ended, nowEpochMs))
+            return
+        }
+        val activation = settings.activation(candidate.kind)
+        if (delivery == null) {
+            if (activation == null) return
+            when (val original = dexcomOriginal(candidate, current)) {
+                null -> if (candidate.occurredAtEpochMs >= activation) {
+                    put(readiness(fresh(key, candidate.kind, candidate.eventId, candidate.occurredAtEpochMs, nowEpochMs, false),
+                        candidate, glucose, nowEpochMs))
+                }
+                else -> put(fresh(key, candidate.kind, candidate.eventId, candidate.occurredAtEpochMs, nowEpochMs, false)
+                    .cancelled(original, nowEpochMs))
+            }
+            return
+        }
+        if (possiblySent(delivery) || !delivery.state.open) return
+        if (activation == null) { put(delivery.cancelled(ExternalSyncCodes.SWITCH_OFF, nowEpochMs)); return }
+        // A retry of the platform keeps its state until it is due; one that needs the user waits for the user.
+        if (delivery.state == DeliveryState.RETRY || delivery.state == DeliveryState.ATTENTION) return
+        put(readiness(delivery, candidate, glucose, nowEpochMs))
+    }
+
+    /** Why a corrected Dexcom entry cannot be sent: its original was sent, or may have been; null when it can. */
+    private fun dexcomOriginal(candidate: DexcomCandidate, current: (String) -> Delivery?): String? {
+        val ancestors = candidate.ancestors.mapNotNull { current(Delivery.key(candidate.kind, it)) }
+        return when {
+            ancestors.any { it.state in SENT_LIKE } -> ExternalSyncCodes.DEXCOM_ORIGINAL_SENT
+            ancestors.any(::possiblySent) -> ExternalSyncCodes.DEXCOM_ORIGINAL_MAYBE_SENT
+            else -> null
+        }
     }
 
     private fun Delivery.cancelled(code: String, nowEpochMs: Long) =
         copy(state = DeliveryState.CANCELLED, code = code, detail = null, nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs)
+
+    private fun Delivery.attention(code: String, payload: String?, nowEpochMs: Long) = copy(state = DeliveryState.ATTENTION,
+        code = code, detail = null, payload = payload, nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs)
 
     private fun fresh(key: String, kind: DeliveryKind, eventId: String, occurredAtEpochMs: Long, nowEpochMs: Long,
                       manual: Boolean) = Delivery(key, kind, eventId, occurredAtEpochMs, DeliveryState.PENDING, manual = manual,
@@ -143,16 +206,14 @@ object ExternalSyncPlanner {
         val note = when (candidate.kind) {
             DeliveryKind.DEXCOM_RAPID, DeliveryKind.DEXCOM_BASAL -> {
                 val units = candidate.unitsText?.let(DecimalText::units)
-                    ?: return delivery.copy(state = DeliveryState.ATTENTION, code = ExternalSyncCodes.UNITS_UNKNOWN,
-                        updatedAtEpochMs = nowEpochMs)
+                    ?: return delivery.attention(ExternalSyncCodes.UNITS_UNKNOWN, null, nowEpochMs)
                 DexcomNote(DexcomContract.ACTION_INSULIN,
                     if (candidate.kind == DeliveryKind.DEXCOM_RAPID) DexcomContract.FAST_ACTING else DexcomContract.LONG_ACTING,
                     units, null, candidate.occurredAtEpochMs, reading.mgDl)
             }
             DeliveryKind.DEXCOM_CARBS -> {
                 val grams = candidate.carbsText?.let(DecimalText::gramsHalfUp)
-                    ?: return delivery.copy(state = DeliveryState.ATTENTION, code = ExternalSyncCodes.CARBS_UNKNOWN,
-                        updatedAtEpochMs = nowEpochMs)
+                    ?: return delivery.attention(ExternalSyncCodes.CARBS_UNKNOWN, null, nowEpochMs)
                 DexcomNote(DexcomContract.ACTION_MEAL, null, null, grams, candidate.occurredAtEpochMs, reading.mgDl)
             }
             DeliveryKind.NIGHTSCOUT_TREATMENT -> error("external_sync.not_dexcom")
@@ -171,47 +232,37 @@ object ExternalSyncPlanner {
         return ancestors
     }
 
-    private fun dexcomCandidates(sources: SyncSources, unreadable: MutableList<String>): List<DexcomCandidate> {
+    /** The entries every readable ledger holds; an unreadable one adds nothing (its kinds are [blocked]). */
+    private fun dexcomCandidates(sources: SyncSources): List<DexcomCandidate> {
         val out = mutableListOf<DexcomCandidate>()
-        when (val doses = sources.doses) {
-            is LedgerRead.Failed -> unreadable += doses.code
-            is LedgerRead.Available -> {
-                val state = doses.state
-                val all = (state.doses + state.voided + state.replaced).associateBy { it.eventId }
-                fun add(dose: DoseEvent.Dose, ended: String?) = out.add(DexcomCandidate(DeliveryKind.DEXCOM_RAPID, dose.eventId,
-                    dose.takenAtEpochMs, ended, chain(dose.eventId, all) { it.replacesEventId }, dose.unitsText, null))
-                state.doses.forEach { add(it, null) }
-                state.voided.forEach { add(it, ExternalSyncCodes.ENTRY_VOIDED) }
-                state.replaced.forEach { add(it, ExternalSyncCodes.ENTRY_REPLACED) }
-            }
+        (sources.doses as? LedgerRead.Available)?.state?.let { state ->
+            val all = (state.doses + state.voided + state.replaced).associateBy { it.eventId }
+            fun add(dose: DoseEvent.Dose, ended: String?) = out.add(DexcomCandidate(DeliveryKind.DEXCOM_RAPID, dose.eventId,
+                dose.takenAtEpochMs, ended, chain(dose.eventId, all) { it.replacesEventId }, dose.unitsText, null))
+            state.doses.forEach { add(it, null) }
+            state.voided.forEach { add(it, ExternalSyncCodes.ENTRY_VOIDED) }
+            state.replaced.forEach { add(it, ExternalSyncCodes.ENTRY_REPLACED) }
         }
-        when (val meals = sources.meals) {
-            is MealLogRead.Failed -> unreadable += meals.code
-            is MealLogRead.Available -> {
-                val state = meals.state
-                val all = (state.meals + state.voided + state.replaced).associateBy { it.eventId }
-                fun add(meal: MealEvent.Meal, ended: String?) {
-                    // As bolus_ai, only carbohydrates that round to at least one gram become a Dexcom note.
-                    val grams = DecimalText.gramsHalfUp(meal.carbsText)
-                    if (grams != null && grams <= 0) return
-                    out.add(DexcomCandidate(DeliveryKind.DEXCOM_CARBS, meal.eventId, meal.takenAtEpochMs, ended,
-                        chain(meal.eventId, all) { it.replacesEventId }, null, meal.carbsText))
-                }
-                state.meals.forEach { add(it, null) }
-                state.voided.forEach { add(it, ExternalSyncCodes.ENTRY_VOIDED) }
-                state.replaced.forEach { add(it, ExternalSyncCodes.ENTRY_REPLACED) }
+        (sources.meals as? MealLogRead.Available)?.state?.let { state ->
+            val all = (state.meals + state.voided + state.replaced).associateBy { it.eventId }
+            fun add(meal: MealEvent.Meal, ended: String?) {
+                // As bolus_ai, only carbohydrates that round to at least one gram become a Dexcom note.
+                val grams = DecimalText.gramsHalfUp(meal.carbsText)
+                if (grams != null && grams <= 0) return
+                out.add(DexcomCandidate(DeliveryKind.DEXCOM_CARBS, meal.eventId, meal.takenAtEpochMs, ended,
+                    chain(meal.eventId, all) { it.replacesEventId }, null, meal.carbsText))
             }
+            state.meals.forEach { add(it, null) }
+            state.voided.forEach { add(it, ExternalSyncCodes.ENTRY_VOIDED) }
+            state.replaced.forEach { add(it, ExternalSyncCodes.ENTRY_REPLACED) }
         }
-        when (val basal = sources.basal) {
-            is BasalEntriesRead.Failed -> unreadable += basal.code
-            is BasalEntriesRead.Available -> {
-                val all = (basal.inForce + basal.voided + basal.replaced).associateBy { it.eventId }
-                fun add(dose: BasalEntry, ended: String?) = out.add(DexcomCandidate(DeliveryKind.DEXCOM_BASAL, dose.eventId,
-                    dose.takenAtEpochMs, ended, chain(dose.eventId, all) { it.replacesEventId }, dose.unitsText, null))
-                basal.inForce.forEach { add(it, null) }
-                basal.voided.forEach { add(it, ExternalSyncCodes.ENTRY_VOIDED) }
-                basal.replaced.forEach { add(it, ExternalSyncCodes.ENTRY_REPLACED) }
-            }
+        (sources.basal as? BasalEntriesRead.Available)?.let { basal ->
+            val all = (basal.inForce + basal.voided + basal.replaced).associateBy { it.eventId }
+            fun add(dose: BasalEntry, ended: String?) = out.add(DexcomCandidate(DeliveryKind.DEXCOM_BASAL, dose.eventId,
+                dose.takenAtEpochMs, ended, chain(dose.eventId, all) { it.replacesEventId }, dose.unitsText, null))
+            basal.inForce.forEach { add(it, null) }
+            basal.voided.forEach { add(it, ExternalSyncCodes.ENTRY_VOIDED) }
+            basal.replaced.forEach { add(it, ExternalSyncCodes.ENTRY_REPLACED) }
         }
         return out
     }
@@ -297,62 +348,110 @@ object ExternalSyncPlanner {
         }?.key
     }
 
-    private fun reconcileNightscout(nowEpochMs: Long, settings: ExternalSyncSettings, sources: SyncSources,
-                                    current: (String) -> Delivery?, put: (Delivery) -> Unit, unreadable: MutableList<String>) {
-        val desired = desiredTreatments(sources)
-        if (desired == null) {
-            (sources.plans as? DualPlanRead.Failed)?.let { unreadable += it.code }
-            return
+    /**
+     * Where a Nightscout delivery of [want] starts or goes back to, before it is posted: it waits while a treatment it
+     * replaces is being deleted (the deletion barrier, always), and needs the user when one it replaces may still be in
+     * Nightscout without a way to delete it. [accepted] says the user accepted that risk explicitly, or that the
+     * delivery already passed this check (a pending one is only held back by the barrier).
+     */
+    private fun nightscoutGate(want: Desired, current: (String) -> Delivery?, accepted: Boolean): Pair<DeliveryState, String?> {
+        val ancestors = want.ancestors.mapNotNull(current)
+        return when {
+            ancestors.any { it.state == DeliveryState.WITHDRAWING } -> DeliveryState.WAITING to ExternalSyncCodes.NS_AFTER_DELETION
+            !accepted && ancestors.any { it.state != DeliveryState.SENT && possiblySent(it) } ->
+                DeliveryState.ATTENTION to ExternalSyncCodes.NS_REPLACES_UNCERTAIN
+            else -> DeliveryState.PENDING to null
         }
+    }
+
+    private fun reconcileNightscout(nowEpochMs: Long, settings: ExternalSyncSettings, sources: SyncSources,
+                                    current: (String) -> Delivery?, put: (Delivery) -> Unit) {
+        val desired = desiredTreatments(sources) ?: return
         val activation = settings.activation(DeliveryKind.NIGHTSCOUT_TREATMENT)
+        val canSend = settings.canSend(DeliveryKind.NIGHTSCOUT_TREATMENT)
+
+        // 1. Treatments of entries no longer in force (voided, corrected, or now joined to another treatment). First, so
+        //    the replacements below see their originals already moved to deletion.
+        val doses = (sources.doses as LedgerRead.Available).state
+        val meals = (sources.meals as MealLogRead.Available).state
+        val voided = (doses.voided.map { it.eventId } + meals.voided.map { it.eventId }).toSet()
+        val entries = (doses.doses + doses.voided + doses.replaced).map { it.eventId } +
+            (meals.meals + meals.voided + meals.replaced).map { it.eventId }
+        for (eventId in entries.distinct()) {
+            val key = Delivery.key(DeliveryKind.NIGHTSCOUT_TREATMENT, eventId)
+            if (key in desired) continue
+            val delivery = current(key) ?: continue
+            val why = if (eventId in voided) ExternalSyncCodes.ENTRY_VOIDED else ExternalSyncCodes.ENTRY_REPLACED
+            when {
+                delivery.state == DeliveryState.SENT || delivery.state == DeliveryState.WITHDRAWING -> put(
+                    if (delivery.remoteId != null) {
+                        if (delivery.state == DeliveryState.SENT) delivery.copy(state = DeliveryState.WITHDRAWING, payload = null,
+                            code = null, detail = null, nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs)
+                        else delivery.copy(payload = null, updatedAtEpochMs = nowEpochMs)
+                    } else delivery.attention(ExternalSyncCodes.NS_OLD_STAYS, null, nowEpochMs))
+                delivery.state == DeliveryState.ATTENTION && delivery.code == ExternalSyncCodes.NS_OLD_STAYS ->
+                    put(delivery.copy(payload = null, updatedAtEpochMs = nowEpochMs))
+                possiblySent(delivery) -> if (delivery.state != DeliveryState.ATTENTION || delivery.payload != null ||
+                    delivery.code != ExternalSyncCodes.NS_MAYBE_EXISTS) {
+                    put(delivery.attention(ExternalSyncCodes.NS_MAYBE_EXISTS, null, nowEpochMs))
+                }
+                delivery.state.open -> put(delivery.cancelled(why, nowEpochMs))
+            }
+        }
+
+        // 2. Treatments of the entries in force.
         for (want in desired.values) {
             val delivery = current(want.key)
             if (delivery == null) {
-                if (activation == null || !settings.nightscoutConfigured) continue
-                val written = want.ancestors.any { current(it)?.state in NS_WRITTEN }
+                if (!canSend || activation == null) continue
+                val written = want.ancestors.any { ancestor -> current(ancestor)?.let { it.state in NS_WRITTEN || possiblySent(it) } == true }
                 if (want.occurredAtEpochMs >= activation || written) {
+                    val (state, code) = nightscoutGate(want, current, accepted = false)
                     put(Delivery(want.key, DeliveryKind.NIGHTSCOUT_TREATMENT, want.sourceEventId, want.occurredAtEpochMs,
-                        DeliveryState.PENDING, payload = want.body, createdAtEpochMs = nowEpochMs, updatedAtEpochMs = nowEpochMs))
+                        state, code = code, payload = want.body, createdAtEpochMs = nowEpochMs, updatedAtEpochMs = nowEpochMs))
                 }
                 continue
             }
             when (delivery.state) {
-                DeliveryState.SENT -> if (delivery.sentPayload != want.body) {
-                    put(delivery.copy(state = DeliveryState.WITHDRAWING, payload = want.body, code = null, detail = null,
-                        nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs))
+                DeliveryState.SENT -> if (delivery.sentPayload != want.body) put(
+                    if (delivery.remoteId != null) delivery.copy(state = DeliveryState.WITHDRAWING, payload = want.body, code = null,
+                        detail = null, nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs)
+                    else delivery.attention(ExternalSyncCodes.NS_OLD_STAYS, want.body, nowEpochMs))
+                DeliveryState.WITHDRAWING -> when {
+                    delivery.remoteId == null -> put(delivery.attention(ExternalSyncCodes.NS_OLD_STAYS, want.body, nowEpochMs))
+                    delivery.payload != want.body -> put(delivery.copy(payload = want.body, updatedAtEpochMs = nowEpochMs))
                 }
-                DeliveryState.PENDING, DeliveryState.WAITING, DeliveryState.RETRY, DeliveryState.ATTENTION ->
-                    if (activation == null) put(delivery.cancelled(ExternalSyncCodes.SWITCH_OFF, nowEpochMs))
-                    else if (!settings.nightscoutConfigured) put(delivery.copy(state = DeliveryState.WAITING,
-                        code = ExternalSyncCodes.NS_NOT_CONFIGURED, payload = want.body, updatedAtEpochMs = nowEpochMs))
-                    else if (delivery.state == DeliveryState.WAITING) put(delivery.copy(state = DeliveryState.PENDING, code = null,
-                        detail = null, payload = want.body, updatedAtEpochMs = nowEpochMs))
-                    else if (delivery.payload != want.body) put(delivery.copy(payload = want.body, updatedAtEpochMs = nowEpochMs))
-                DeliveryState.WITHDRAWING -> if (delivery.payload != want.body) {
-                    put(delivery.copy(payload = want.body, updatedAtEpochMs = nowEpochMs))
+                DeliveryState.WITHDRAWN -> if (canSend) {
+                    val (state, code) = nightscoutGate(want, current, accepted = false)
+                    put(delivery.copy(state = state, payload = want.body, code = code, detail = null, updatedAtEpochMs = nowEpochMs))
                 }
-                DeliveryState.WITHDRAWN -> put(delivery.copy(state = DeliveryState.PENDING, payload = want.body, code = null,
-                    detail = null, updatedAtEpochMs = nowEpochMs))
+                DeliveryState.PENDING, DeliveryState.WAITING, DeliveryState.RETRY, DeliveryState.ATTENTION -> when {
+                    // It may already be in Nightscout: never cancelled, never posted with another body on its own.
+                    possiblySent(delivery) -> when {
+                        delivery.payload == want.body -> Unit
+                        delivery.state == DeliveryState.RETRY ->
+                            put(delivery.attention(ExternalSyncCodes.NS_MAYBE_EXISTS, want.body, nowEpochMs))
+                        else -> put(delivery.copy(payload = want.body, updatedAtEpochMs = nowEpochMs))
+                    }
+                    activation == null -> put(delivery.cancelled(ExternalSyncCodes.SWITCH_OFF, nowEpochMs))
+                    !settings.nightscoutConfigured -> put(delivery.copy(state = DeliveryState.WAITING,
+                        code = ExternalSyncCodes.NS_NOT_CONFIGURED, detail = null, payload = want.body, updatedAtEpochMs = nowEpochMs))
+                    delivery.state == DeliveryState.ATTENTION && delivery.code != ExternalSyncCodes.NS_REPLACES_UNCERTAIN ->
+                        if (delivery.payload != want.body) put(delivery.copy(payload = want.body, updatedAtEpochMs = nowEpochMs))
+                    else -> {
+                        // A pending or retried one already passed the check (or the user accepted it): only the
+                        // barrier holds it. A waiting or uncertain one is checked again in full.
+                        val checked = delivery.state == DeliveryState.PENDING || delivery.state == DeliveryState.RETRY
+                        val (gated, code) = nightscoutGate(want, current, accepted = checked)
+                        val state = if (gated == DeliveryState.PENDING && delivery.state == DeliveryState.RETRY) DeliveryState.RETRY else gated
+                        val next = if (state == delivery.state && (state != DeliveryState.WAITING || code == delivery.code)) {
+                            delivery.copy(payload = want.body)
+                        } else delivery.copy(state = state, code = code, detail = null, payload = want.body,
+                            nextAttemptAtEpochMs = null)
+                        if (next != delivery) put(next.copy(updatedAtEpochMs = nowEpochMs))
+                    }
+                }
                 DeliveryState.SENDING, DeliveryState.EXPIRED, DeliveryState.CANCELLED -> Unit
-            }
-        }
-        val doseIds = (sources.doses as LedgerRead.Available).state.let { s -> s.voided.map { it.eventId }.toSet() }
-        val mealVoided = (sources.meals as MealLogRead.Available).state.voided.map { it.eventId }.toSet()
-        // Treatments of entries no longer in force (voided, corrected, or now joined to another treatment).
-        val stale = desired.keys
-        val candidates = sources.doses.state.let { it.doses + it.voided + it.replaced }.map { it.eventId } +
-            sources.meals.state.let { it.meals + it.voided + it.replaced }.map { it.eventId }
-        for (eventId in candidates.distinct()) {
-            val key = Delivery.key(DeliveryKind.NIGHTSCOUT_TREATMENT, eventId)
-            if (key in stale) continue
-            val delivery = current(key) ?: continue
-            val why = if (eventId in doseIds || eventId in mealVoided) ExternalSyncCodes.ENTRY_VOIDED else ExternalSyncCodes.ENTRY_REPLACED
-            when {
-                delivery.state == DeliveryState.SENT -> put(delivery.copy(state = DeliveryState.WITHDRAWING, payload = null,
-                    code = null, detail = null, nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs))
-                delivery.state == DeliveryState.WITHDRAWING && delivery.payload != null ->
-                    put(delivery.copy(payload = null, updatedAtEpochMs = nowEpochMs))
-                delivery.state.open -> put(delivery.cancelled(why, nowEpochMs))
             }
         }
     }
@@ -362,13 +461,17 @@ object ExternalSyncPlanner {
 
     /**
      * What the platform sends now, in order: Nightscout deletions first (so a corrected treatment is never merged with
-     * the old one), then every pending delivery by the instant of its entry.
+     * the old one), then every pending delivery by the instant of its entry. Nothing goes with its switch off, without
+     * the Nightscout address and secret, or of a kind whose source could not be read in this pass ([blocked]).
      */
-    fun due(deliveries: Collection<Delivery>, nowEpochMs: Long): List<Delivery> {
-        val withdrawals = deliveries.filter {
-            it.state == DeliveryState.WITHDRAWING && (it.nextAttemptAtEpochMs?.let { at -> at <= nowEpochMs } ?: (it.code == null))
+    fun due(deliveries: Collection<Delivery>, nowEpochMs: Long, settings: ExternalSyncSettings,
+            blocked: Set<DeliveryKind> = emptySet()): List<Delivery> {
+        val allowed = deliveries.filter { it.kind !in blocked && settings.canSend(it.kind) }
+        val withdrawals = allowed.filter {
+            it.state == DeliveryState.WITHDRAWING && it.remoteId != null &&
+                (it.nextAttemptAtEpochMs?.let { at -> at <= nowEpochMs } ?: (it.code == null))
         }
-        val sends = deliveries.filter {
+        val sends = allowed.filter {
             it.state == DeliveryState.PENDING ||
                 (it.state == DeliveryState.RETRY && (it.nextAttemptAtEpochMs ?: Long.MIN_VALUE) <= nowEpochMs)
         }
@@ -378,49 +481,104 @@ object ExternalSyncPlanner {
     /**
      * ADR 0092, owner request of 2026-12-06: an entry that occurred before a switch was turned on is never sent on its
      * own, but the user may send it by hand. The delivery has the same key as an automatic one, so a second tap finds it
-     * and creates nothing; every other rule applies unchanged (48 h and a real reading near the entry for Dexcom).
+     * and creates nothing; every other rule applies unchanged (48 h and a real reading near the entry for Dexcom). A
+     * delivery cancelled before (switch off) is checked as a new request, with a fresh payload and glucose.
      */
     fun requestManual(kind: DeliveryKind, eventId: String, nowEpochMs: Long, settings: ExternalSyncSettings,
                       sources: SyncSources, existing: Map<String, Delivery>): ManualOutcome {
+        if (!settings.enabled(kind)) return ManualOutcome.Refused(ExternalSyncCodes.SWITCH_OFF)
+        val (blocked, unreadable) = blocked(sources)
+        if (kind in blocked) return ManualOutcome.Refused(unreadable.first())
         val key = if (kind == DeliveryKind.NIGHTSCOUT_TREATMENT) {
+            if (!settings.nightscoutConfigured) return ManualOutcome.Refused(ExternalSyncCodes.NS_NOT_CONFIGURED)
             nightscoutKeyFor(sources, eventId) ?: return ManualOutcome.Refused(ExternalSyncCodes.ENTRY_NOT_FOUND)
         } else Delivery.key(kind, eventId)
-        existing[key]?.let { delivery ->
-            return if (delivery.state == DeliveryState.CANCELLED && delivery.code == ExternalSyncCodes.SWITCH_OFF &&
-                settings.enabled(kind)) {
-                ManualOutcome.Created(delivery.copy(state = DeliveryState.PENDING, code = null, manual = true,
-                    updatedAtEpochMs = nowEpochMs))
-            } else ManualOutcome.Existing(delivery)
+        val prior = existing[key]
+        if (prior != null && prior.state != DeliveryState.CANCELLED) return ManualOutcome.Existing(prior)
+        val created = fresh(key, kind, eventId, 0L, nowEpochMs, manual = true)
+            .copy(createdAtEpochMs = prior?.createdAtEpochMs ?: nowEpochMs, attempts = prior?.attempts ?: 0)
+        return when (val outcome = prepare(created, nowEpochMs, sources, existing, acceptDuplicate = false)) {
+            is Prepared.Ready -> ManualOutcome.Created(outcome.delivery)
+            is Prepared.Refused -> ManualOutcome.Refused(outcome.code)
         }
-        if (!settings.enabled(kind)) return ManualOutcome.Refused(ExternalSyncCodes.SWITCH_OFF)
-        if (kind == DeliveryKind.NIGHTSCOUT_TREATMENT) {
-            if (!settings.nightscoutConfigured) return ManualOutcome.Refused(ExternalSyncCodes.NS_NOT_CONFIGURED)
-            val want = desiredTreatments(sources)?.get(key) ?: return ManualOutcome.Refused(ExternalSyncCodes.ENTRY_NOT_FOUND)
-            return ManualOutcome.Created(Delivery(key, kind, want.sourceEventId, want.occurredAtEpochMs, DeliveryState.PENDING,
-                payload = want.body, manual = true, createdAtEpochMs = nowEpochMs, updatedAtEpochMs = nowEpochMs))
+    }
+
+    private sealed interface Prepared {
+        data class Ready(val delivery: Delivery) : Prepared
+        data class Refused(val code: String) : Prepared
+    }
+
+    /**
+     * The delivery [base] (its key, kind and counters) rebuilt from the ledgers now, as a manual request or a retry sees
+     * it: the entry in force, inside 48 h with its original not possibly in Dexcom, or with its Nightscout body and the
+     * deletion barrier; a replacement of a treatment that may still be in Nightscout comes back as needing the user
+     * unless [acceptDuplicate]. Never reuses an old payload or glucose.
+     */
+    private fun prepare(base: Delivery, nowEpochMs: Long, sources: SyncSources, existing: Map<String, Delivery>,
+                        acceptDuplicate: Boolean): Prepared {
+        fun current(key: String) = existing[key]
+        if (base.kind == DeliveryKind.NIGHTSCOUT_TREATMENT) {
+            val desired = desiredTreatments(sources) ?: return Prepared.Refused(ExternalSyncCodes.ENTRY_NOT_FOUND)
+            val want = desired[base.key] ?: return Prepared.Refused(ExternalSyncCodes.ENTRY_NOT_IN_FORCE)
+            val (state, code) = nightscoutGate(want, ::current, acceptDuplicate)
+            if (state == DeliveryState.WAITING) return Prepared.Refused(code!!)
+            return Prepared.Ready(base.copy(sourceEventId = want.sourceEventId, occurredAtEpochMs = want.occurredAtEpochMs,
+                state = state, code = code, detail = null, payload = want.body, nextAttemptAtEpochMs = null,
+                manual = true, updatedAtEpochMs = nowEpochMs))
         }
-        val unreadable = mutableListOf<String>()
-        val candidate = dexcomCandidates(sources, unreadable).firstOrNull { it.kind == kind && it.eventId == eventId }
-            ?: return ManualOutcome.Refused(unreadable.firstOrNull() ?: ExternalSyncCodes.ENTRY_NOT_FOUND)
-        candidate.ended?.let { return ManualOutcome.Refused(it) }
+        val candidate = dexcomCandidates(sources).firstOrNull { it.kind == base.kind && it.eventId == base.sourceEventId }
+            ?: return Prepared.Refused(ExternalSyncCodes.ENTRY_NOT_FOUND)
+        candidate.ended?.let { return Prepared.Refused(it) }
         if (nowEpochMs - candidate.occurredAtEpochMs > ExternalSyncLimits.DEXCOM_LOOKBACK_MS) {
-            return ManualOutcome.Refused(ExternalSyncCodes.DEXCOM_WINDOW_PASSED)
+            return Prepared.Refused(ExternalSyncCodes.DEXCOM_WINDOW_PASSED)
         }
-        val originalSent = candidate.ancestors.any { existing[Delivery.key(kind, it)]?.state in SENT_LIKE }
-        if (originalSent) return ManualOutcome.Refused(ExternalSyncCodes.DEXCOM_ORIGINAL_SENT)
-        return ManualOutcome.Created(readiness(fresh(key, kind, eventId, candidate.occurredAtEpochMs, nowEpochMs, true),
+        dexcomOriginal(candidate, ::current)?.let { return Prepared.Refused(it) }
+        return Prepared.Ready(readiness(base.copy(occurredAtEpochMs = candidate.occurredAtEpochMs, manual = true),
             candidate, sources.glucose, nowEpochMs))
     }
 
-    /** «Reintentar»: a waiting, failed or uncertain delivery goes back to pending with the same key. */
-    fun retry(delivery: Delivery, nowEpochMs: Long): Delivery? = when (delivery.state) {
-        DeliveryState.WAITING, DeliveryState.RETRY, DeliveryState.ATTENTION ->
-            delivery.copy(state = DeliveryState.PENDING, code = null, detail = null, nextAttemptAtEpochMs = null,
-                updatedAtEpochMs = nowEpochMs)
-        DeliveryState.WITHDRAWING -> delivery.copy(code = null, detail = null, nextAttemptAtEpochMs = null,
-            updatedAtEpochMs = nowEpochMs)
-        else -> null
+    /**
+     * «Reintentar» on a waiting, failed or uncertain delivery, or on a failed deletion: same key, rebuilt from the
+     * ledgers now. It respects the switch, the Nightscout address and secret, the sources and the 48 h of Dexcom. A
+     * delivery that may already be at its destination ([possiblySent]) is sent again only when the user accepts that it
+     * may be left twice ([acceptDuplicate], the «Enviar otra vez aunque pueda quedar repetido» button).
+     */
+    fun retry(key: String, nowEpochMs: Long, settings: ExternalSyncSettings, sources: SyncSources,
+              existing: Map<String, Delivery>, acceptDuplicate: Boolean): ManualOutcome {
+        val delivery = existing[key] ?: return ManualOutcome.Refused(ExternalSyncCodes.ENTRY_NOT_FOUND)
+        if (!settings.enabled(delivery.kind)) return ManualOutcome.Refused(ExternalSyncCodes.SWITCH_OFF)
+        if (!settings.canSend(delivery.kind)) return ManualOutcome.Refused(ExternalSyncCodes.NS_NOT_CONFIGURED)
+        val (blocked, unreadable) = blocked(sources)
+        if (delivery.kind in blocked) return ManualOutcome.Refused(unreadable.first())
+        if (delivery.state == DeliveryState.WITHDRAWING) {
+            if (delivery.remoteId == null) return ManualOutcome.Refused(ExternalSyncCodes.NS_OLD_STAYS)
+            return ManualOutcome.Created(delivery.copy(code = null, detail = null, nextAttemptAtEpochMs = null,
+                updatedAtEpochMs = nowEpochMs))
+        }
+        if (delivery.state != DeliveryState.WAITING && delivery.state != DeliveryState.RETRY &&
+            delivery.state != DeliveryState.ATTENTION) return ManualOutcome.Refused(ExternalSyncCodes.NOT_RETRYABLE)
+        val maybe = possiblySent(delivery) || delivery.code == ExternalSyncCodes.NS_REPLACES_UNCERTAIN
+        if (maybe && !acceptDuplicate) return ManualOutcome.Refused(ExternalSyncCodes.DUPLICATE_NEEDS_CONFIRMATION)
+        // A treatment sent with an `_id` whose body changed is deleted first, then posted again (never two at once).
+        val others = existing - key
+        return when (val prepared = prepare(delivery, nowEpochMs, sources, others, acceptDuplicate)) {
+            is Prepared.Refused -> ManualOutcome.Refused(prepared.code)
+            is Prepared.Ready -> ManualOutcome.Created(
+                if (prepared.delivery.state == DeliveryState.PENDING && delivery.kind == DeliveryKind.NIGHTSCOUT_TREATMENT &&
+                    delivery.remoteId != null && delivery.sentPayload != null) prepared.delivery.copy(state = DeliveryState.WITHDRAWING)
+                else prepared.delivery)
+        }
     }
+
+    /**
+     * A copy of the phone was restored over this outbox (ADR 0092): every delivery that was not settled when the copy
+     * was made may have been sent after it, so it needs the user and is never sent again on its own. A pure deletion
+     * by its `_id` is kept: deleting again is harmless (404 is «already gone»).
+     */
+    fun quarantineRestored(deliveries: Collection<Delivery>, nowEpochMs: Long): List<Delivery> = deliveries
+        .filter { it.state.open || it.state == DeliveryState.SENDING || (it.state == DeliveryState.WITHDRAWING && it.payload != null) }
+        .filterNot { it.state == DeliveryState.ATTENTION && possiblySent(it) }
+        .map { it.attention(ExternalSyncCodes.RESTORED_MAYBE_SENT, it.payload, nowEpochMs) }
 }
 
 /** An answer of Nightscout as the platform transport saw it; never carries the secret, the address or a body sent. */
@@ -428,7 +586,7 @@ sealed interface NsExchange {
     data class Answered(val status: Int, val body: String) : NsExchange
     data object TimedOut : NsExchange
 
-    /** No answer: [cause] is a short stable code of the platform (dns, tls, connection_refused, io…). */
+    /** No answer: [cause] is a short stable code of the platform (dns, tls, connection_refused, ioâ€¦). */
     data class Unreachable(val cause: String) : NsExchange
 
     /** The platform refused to send it (address not allowed, instrumentation barrier). */
@@ -495,6 +653,10 @@ object SendOutcomes {
             nextAttemptAtEpochMs = if (failed.retryable) ExternalSyncLimits.retryAt(nowEpochMs, delivery.attempts + 1) else null)
     }
 
-    fun withoutRemoteId(delivery: Delivery, nowEpochMs: Long): Delivery = delivery.copy(code = ExternalSyncCodes.NS_NO_REMOTE_ID,
-        detail = null, nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs)
+    /**
+     * A treatment to delete that has no `_id`: Next cannot delete it, so it stays in Nightscout for the user to delete
+     * there; its new body (if any) waits for the user's explicit decision. It never holds back other deliveries.
+     */
+    fun withoutRemoteId(delivery: Delivery, nowEpochMs: Long): Delivery = delivery.copy(state = DeliveryState.ATTENTION,
+        code = ExternalSyncCodes.NS_OLD_STAYS, detail = null, nextAttemptAtEpochMs = null, updatedAtEpochMs = nowEpochMs)
 }

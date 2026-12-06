@@ -41,6 +41,41 @@ object ExternalSyncCodes {
     const val NS_NO_REMOTE_ID = "external_sync.nightscout.no_remote_id"
     const val NS_BAD_ANSWER = "external_sync.nightscout.bad_answer"
 
+    /** The retried or requested entry is no longer in force (voided or corrected). */
+    const val ENTRY_NOT_IN_FORCE = "external_sync.entry_not_in_force"
+
+    /**
+     * The delivery may already be at its destination (an unknown outcome, a lost answer, a restored copy): sending it
+     * again may leave it twice, so only an explicit «Enviar otra vez aunque pueda quedar repetido» does.
+     */
+    const val DUPLICATE_NEEDS_CONFIRMATION = "external_sync.may_duplicate_needs_confirmation"
+
+    /** A copy of the phone was restored: this delivery may have been sent after the copy was made (ADR 0092). */
+    const val RESTORED_MAYBE_SENT = "external_sync.restored_may_have_been_sent"
+
+    /** A restore is running or was not settled yet: nothing is sent until the outbox is made safe. */
+    const val RESTORE_PENDING = "external_sync.restore_pending"
+    const val RESTORE_MARK_FAILED = "external_sync.restore_mark_failed"
+    const val RESTORE_BUSY = "external_sync.restore_busy"
+
+    /** A correction whose original may already be in Dexcom (unknown outcome): never sent on its own. */
+    const val DEXCOM_ORIGINAL_MAYBE_SENT = "external_sync.dexcom.original_may_have_been_sent"
+
+    /** Voided or corrected after a send of unknown outcome: it may be in Dexcom, and Dexcom cannot delete it. */
+    const val DEXCOM_MAYBE_SENT_ENDED = "external_sync.dexcom.entry_ended_may_be_in_dexcom"
+
+    /** A POST of unknown outcome whose entry was voided or changed: it may exist in Nightscout without an `_id`. */
+    const val NS_MAYBE_EXISTS = "external_sync.nightscout.may_exist_check_it"
+
+    /** Sent without an `_id`: the treatment stays in Nightscout and only the user can delete it. */
+    const val NS_OLD_STAYS = "external_sync.nightscout.old_treatment_stays"
+
+    /** A replacement waits until the treatment it replaces is deleted (ADR 0092, deletion barrier). */
+    const val NS_AFTER_DELETION = "external_sync.nightscout.waits_for_deletion"
+
+    /** A replacement of a treatment that may still be in Nightscout: only the user decides to send it. */
+    const val NS_REPLACES_UNCERTAIN = "external_sync.nightscout.replaces_one_that_may_exist"
+
     const val STORE_READ_FAILED = "external_sync.store.read_failed"
     const val STORE_WRITE_FAILED = "external_sync.store.write_failed"
     const val STORE_UNSUPPORTED_SCHEMA = "external_sync.store.unsupported_schema"
@@ -187,6 +222,10 @@ data class ExternalSyncSettings(
     }
 
     fun enabled(kind: DeliveryKind): Boolean = activation(kind) != null
+
+    /** Whether a delivery of [kind] may go out now: its switch on and, for Nightscout, an address and a secret. */
+    fun canSend(kind: DeliveryKind): Boolean =
+        enabled(kind) && (kind.destination != Destination.NIGHTSCOUT || nightscoutConfigured)
 
     val glucoseActivation: Long? get() = nightscoutGlucose.since()
 

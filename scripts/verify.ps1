@@ -898,9 +898,12 @@ try {
         throw "The Nightscout transport must refuse under instrumentation, trust only the system authorities, keep the hostname verification, never follow redirects, reach plain HTTP only on checked local addresses and never log (ADR 0092)"
     }
     $externalSettingsText = Get-Content -Raw -LiteralPath (Join-Path $appMain "org\bolusai\next\externalsync\ExternalSyncSettingsStore.kt")
-    if (-not $externalSettingsText.Contains('val on = getBoolean(ON + name, false)') -or
+    # Review S1: a switch is on only with its flag and its instant; while a restore is marked, every switch reads off.
+    if (-not $externalSettingsText.Contains('override fun flag(key: String) = preferences.getBoolean(key, false)') -or
+            -not $externalSettingsText.Contains('return if (values.flag(ON + name) && since != null) WriteSwitch(true, since) else WriteSwitch.OFF') -or
+            -not $externalSettingsText.Contains('ExternalSettingsRules.whileRestoring(') -or
             $externalSettingsText -match 'Log\.|println') {
-        throw "Every external write must be off by default and the settings must never be logged (ADR 0092)"
+        throw "Every external write must be off by default and while a restore is marked, and the settings must never be logged (ADR 0092)"
     }
     $externalSyncKnownByLogs = @(Get-ChildItem -LiteralPath (Join-Path $appMain "org\bolusai\next\doses"), (Join-Path $appMain "org\bolusai\next\meallog"),
             (Join-Path $appMain "org\bolusai\next\basal") -Recurse -File |

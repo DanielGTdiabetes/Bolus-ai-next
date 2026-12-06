@@ -41,8 +41,9 @@ utilizables para tratamiento.
 
 Nunca dos escritores a la vez (§7). La exclusión se hace por tiempo:
 
-- todos los interruptores nacen **apagados** y lo siguen tras restaurar una copia
-  (sus ajustes no entran en la copia, ver «Persistencia»);
+- todos los interruptores nacen **apagados**, y **toda** restauración de una copia
+  los apaga y borra sus instantes de encendido, también en el móvil donde se
+  hizo la copia (ver «Restaurar una copia»);
 - al encender un interruptor y pulsar «Guardar» se guarda ese instante; solo las
   anotaciones con hora igual o posterior se envían solas. Lo anterior lo escribió
   `bolus_ai` o se envía **a mano**, anotación por anotación;
@@ -78,15 +79,23 @@ enviar y el resultado después:
 - Nightscout: se reenvía el mismo cuerpo. Nightscout guarda los tratamientos por
   `created_at` y `eventType` (supuesto declarado, ver «Puntos abiertos»).
 - Reintentos: de 1 min a 1 h; solo se reintenta lo reintentable (red, 5xx,
-  tiempo agotado). Un 401/403 o un 4xx quedan en atención con su causa.
+  429, tiempo agotado). Un 401/403 o un 4xx quedan en atención con su causa.
+- `updated_at` se guarda como `max(ahora, created_at)`: un reloj que retrocede no
+  hace fallar la escritura (CHECK de la tabla).
+
+Las reglas de «puede estar enviada», el apagado, la barrera de borrado y la
+restauración están en «Revisión de seguridad».
 
 ### Disparadores
 
 Pasada con 2 s de espera tras cada lectura del registro de dosis o de comidas
 (sigue a cada anotación), cada anotación de basal (`SchedulingBasalLog`), cada
 lectura de Dexcom recibida y al abrir Next. No hay alarma propia: las lecturas
-cada 5 min y la apertura traen los reintentos. Nada se ejecuta durante la
-instrumentación (`ExternalSyncGuard`).
+cada 5 min y la apertura traen los reintentos. La pasada que sigue a una lectura
+de Dexcom corre dentro del tiempo del receptor (`goAsync`): `ExternalSync.runNow`
+llama a `finish()` al acabar, pase lo que pase, para que el proceso viva hasta
+guardar el resultado de cada envío. Nada se ejecuta durante la instrumentación
+(`ExternalSyncGuard`).
 
 ## Contratos
 
@@ -108,6 +117,8 @@ gramos y solo desde 1 g.
 - Hidratos: cada comida anotada.
 - Una anotación anulada o corregida antes de enviarse no se envía (o se envía la
   corregida); si ya se envió, Dexcom no permite cambiarla: queda dicho en su línea.
+  Si **puede** haberse enviado (resultado desconocido), la corrección no se envía
+  sola y la anulación deja la línea a la vista (ver «Revisión de seguridad»).
 
 ### Nightscout (LF-023)
 
@@ -121,7 +132,9 @@ gramos y solo desde 1 g.
   proteína y fibra; una dosis sola o la segunda parte de un dual es un
   `Correction Bolus` (la segunda con la nota `Bolo Dividido (Parte 2)`); una
   comida sin dosis en vigor es un `Meal Bolus` con 0 U;
-- anular: `DELETE /api/v1/treatments/<_id>`; corregir: borrar y enviar el nuevo;
+- anular: `DELETE /api/v1/treatments/<_id>`; corregir: borrar y enviar el nuevo,
+  y el nuevo nunca sale mientras el borrado no se confirme (barrera, ver
+  «Revisión de seguridad»);
 - la basal nunca va a Nightscout (como Legacy);
 - glucosa: `POST /api/v1/entries` en lotes de hasta 288, la más antigua primero,
   solo lo aceptado con 2xx; antes, `GET /api/v1/entries/sgv.json` del intervalo
@@ -149,9 +162,11 @@ interruptor correspondiente encendido. Crea la misma clave que un envío
 automático: un segundo toque encuentra la misma entrega y no crea nada. Las
 reglas de Dexcom se aplican igual (lectura a 15 min, 1–400 mg/dL, 48 h); si no
 se cumplen, se dice la causa y no se envía. Un bolo dual se envía como sus dos
-partes, cada una desde su línea. Pruebas: `DexcomPlannerTest` y
-`NightscoutPlannerTest` (envío a mano, segundo toque idempotente, rechazo con
-causa).
+partes, cada una desde su línea. Una entrega cancelada se vuelve a preparar con
+las mismas comprobaciones que una nueva y con el cuerpo de ahora, nunca con el
+antiguo. «Reintentar» respeta igual el interruptor y las 48 h. Pruebas:
+`DexcomPlannerTest`, `NightscoutPlannerTest` y `SafetyRulesTest` (envío a mano,
+segundo toque idempotente, rechazo con causa, cancelada).
 
 ## Pantallas
 
@@ -170,8 +185,87 @@ causa).
 
 `external-sync.db` v1 (esquema congelado) entra en la copia local: un móvil
 restaurado no vuelve a enviar lo enviado. Los ajustes (`external-sync`, con el
-secreto cifrado por una clave del Keystore que no sale del móvil) quedan fuera:
-tras restaurar, todo está apagado hasta que se encienda de nuevo.
+secreto cifrado por una clave del Keystore que no sale del móvil) quedan fuera.
+
+### Restaurar una copia
+
+Revisión S1. La copia solo se restaura sobre un móvil sin datos (`NOT_EMPTY` si
+algún almacén tiene algo, ADR 0070), pero la cola restaurada puede ser más
+antigua que lo que de verdad salió. Por eso, en toda restauración
+(`LocalBackups.restore` envuelto en `GuardedRestore`, participante
+`ExternalSync.restoreParticipant`):
+
+1. antes de tocar ningún archivo: no empieza ninguna pasada, envío a mano ni
+   reintento; la pasada en curso termina (hasta 90 s, si no se rechaza con
+   `external_sync.restore_busy`) y los ajustes se marcan (`restore_pending`):
+   desde ahí todo interruptor se lee apagado y ningún «Guardar» lo cambia;
+2. una restauración rechazada quita la marca y deja todo como estaba; una que
+   reemplazó los archivos (o cuyo final no se sabe) apaga todos los
+   interruptores y borra sus instantes de encendido;
+3. la primera pasada, antes de nada más, pone cada entrega no terminada de la
+   cola restaurada (pendiente, en espera, reintento, enviando, retirando) en
+   **atención** con `external_sync.restored_may_have_been_sent` («puede que ya
+   se enviara después de hacer la copia; compruébalo»), y solo entonces quita la
+   marca. Nada de eso se envía solo; las retiradas puras ya confirmadas no
+   cambian.
+
+## Revisión de seguridad (2026-12-06)
+
+Tras la revisión del código (S1–S4, M1–M8). Restaurar: ver arriba. Pruebas:
+`SafetyRulesTest` (compartido), `ExternalSyncEngineTest` (JVM, el motor de la
+pasada con puertos inyectados), `SqliteExternalSyncStoreDeviceTest` y
+`LocalBackupDeviceTest` (en el móvil).
+
+### Interruptor apagado (S2)
+
+Decisión del propietario: con el interruptor apagado **no sale nada**, tampoco
+los borrados. Lo pendiente espera a la vista con «no se envía: <causa>» y sin
+botón; las entregas que no pueden haber salido se cancelan
+(`external_sync.switch_off`) y las que pueden haber salido se conservan. Además
+de la planificación, el emisor de la pasada comprueba el interruptor antes de
+cada envío, en los dos destinos.
+
+### Puede haberse enviado (S3)
+
+Una entrega «puede estar enviada» si está enviada, enviando o retirando, o si su
+último resultado es desconocido: Dexcom sin resultado tras reiniciar, respuesta
+perdida o tiempo agotado de Nightscout, un fallo de red que no descarta que el
+servidor la recibiera (no DNS, conexión rechazada, TLS ni permiso), un 5xx o la
+restauración. Nunca se cancela en silencio:
+
+- Dexcom: una anotación anulada queda en atención
+  (`external_sync.dexcom.entry_ended_may_be_in_dexcom`); una corrección no se
+  envía sola (`external_sync.dexcom.original_may_have_been_sent`).
+- Nightscout: anular o corregir lleva a atención con
+  `external_sync.nightscout.may_exist_check_it` («puede existir en Nightscout,
+  compruébalo»); un sustituto de una entrega así espera en atención
+  (`external_sync.nightscout.replaces_one_that_may_exist`).
+- Solo un toque explícito, con el interruptor encendido, la vuelve a enviar:
+  «Enviar otra vez aunque pueda quedar repetido». «Reintentar» a secas no lo
+  hace.
+
+### Barrera de borrado (S4)
+
+Un tratamiento nuevo nunca se envía mientras una entrega que sustituye (o
+cualquiera anterior de su cadena) siga retirándose, sea cual sea el fallo del
+borrado (5xx, 429, tiempo agotado): espera con
+`external_sync.nightscout.waits_for_deletion`. Un 5xx, 429, 408, tiempo agotado
+o servidor inalcanzable da Nightscout por caído en esa pasada: no se intenta
+nada más allí, tampoco la glucosa. Si un borrado se confirma, la pasada vuelve a
+planificar una vez para que el sustituto salga en la misma pasada.
+
+Un tratamiento sin `_id` no se puede borrar desde Next: su línea dice que el
+antiguo sigue en Nightscout y hay que quitarlo a mano
+(`external_sync.nightscout.old_treatment_stays`), sin frenar entregas ajenas.
+
+### Otras reglas
+
+- Registro ilegible (M1): no se envía nada de los tipos que dependen de él
+  (dosis → rápida y Nightscout; comidas → hidratos y Nightscout; planes →
+  Nightscout; basal → lenta).
+- El secreto nunca aparece en `toString` de ajustes ni formularios (M6).
+- Los botones de Historial y Basal no lanzan dos envíos de la misma línea a la
+  vez (M7).
 
 ## Divergencias declaradas de `bolus_ai`
 
@@ -193,7 +287,11 @@ tras restaurar, todo está apagado hasta que se encienda de nuevo.
   duplicara, quedaría un tratamiento repetido. Se comprueba en el Pixel.
 - Solo API secret (sin tokens de acceso de Nightscout).
 - Un tratamiento enviado sin `_id` en la respuesta no se puede borrar desde Next:
-  su línea lo dice («Nightscout no devolvió su identificador…»).
+  su línea lo dice y hay que quitarlo a mano.
+- Tras restaurar, «Enviar a …» en una anotación anterior no puede saber si salió
+  después de hacerse la copia (las que estaban en la cola sí quedan en atención).
+- La pasada tras una lectura de Dexcom corre dentro del tiempo del receptor; con
+  Nightscout colgado puede acercarse al límite de un broadcast en segundo plano.
 - La segunda parte de un dual se reconoce cuando su plan se cierra; la espera de
   2 s suele bastar, y si no, la pasada siguiente la corrige.
 
