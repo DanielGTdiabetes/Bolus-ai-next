@@ -29,8 +29,7 @@ internal sealed interface SupplyChange {
  * an item never counted is «sin contar» and without a threshold nothing is said about it.
  */
 internal object SupplyText {
-    const val TITLE_HELP = "Cada dosis anotada desde Bolo o Basal descuenta una aguja, como en bolus_ai. Se guarda solo " +
-        "en este móvil."
+    const val TITLE_HELP = "Cada dosis anotada desde Bolo o Basal descuenta una aguja. Se guarda solo en este móvil."
     const val QUANTITY = "Quedan"
     const val THRESHOLD = "Avisar cuando queden menos de"
     const val SAVE = "Guardar"

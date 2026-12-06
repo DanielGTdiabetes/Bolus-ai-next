@@ -109,10 +109,9 @@ internal object BasalStatusText {
     const val LATE_CALCULATE = "Calcular ajuste"
     const val LATE_USE = "Usar esta dosis"
     const val LATE_CLOSE = "Cerrar"
-    const val LATE_HELP = "Regla del bot de bolus_ai: sin cambio hasta 2 h de retraso; después, 5 % menos por cada hora " +
+    const val LATE_HELP = "Sin cambio hasta 2 h de retraso; después, 5 % menos por cada hora " +
         "que pase de esas 2, como máximo la mitad, en unidades enteras. «Usar esta dosis» solo rellena el formulario."
-    const val STATUS_HELP = "Reglas de bolus_ai sobre los últimos 3 días: glucosa al levantarte y noches de 00:00 a " +
-        "06:00 de Dexcom."
+    const val STATUS_HELP = "Sobre los últimos 3 días: glucosa al levantarte y noches de 00:00 a 06:00 de Dexcom."
     const val SIGNAL = "Glucosa al levantarte por encima de 130 mg/dL hoy y los dos días anteriores. Considera " +
         "revisarlo con tu endocrino."
     private val DAY = DateTimeFormatter.ofPattern("EEE dd/MM", Locale("es", "ES"))

@@ -53,7 +53,7 @@ internal object MorningSummaryText {
     const val HELP = "En blanco no hay aviso. A esa hora, una vez al día, Next muestra una notificación con el resumen " +
         "de la noche de 00:00 a 06:00. Si el móvil se ha reiniciado o no ha podido mostrarla, sale al abrir Next ese " +
         "mismo día. La hora tiene que ser de las 06:00 en adelante, cuando la noche ha terminado."
-    const val RULES = "Como el resumen de bolus_ai (/morning): una hipo son las lecturas seguidas por debajo de la " +
+    const val RULES = "Una hipo son las lecturas seguidas por debajo de la " +
         "glucosa que indicas, y una hiper persistente las seguidas por encima de la tuya. Un hueco sin lecturas corta " +
         "la racha. Lecturas de Dexcom guardadas en el móvil."
     const val HYPO_MG_DL = "Hipo: glucosa por debajo de (mg/dL)"

@@ -79,7 +79,7 @@ class ForecastBandBlockTest {
         val data = view(series(1), SeedRead.Loaded(seed(OutcomeContext.QUIET, (1..21).toList()), at), reading(120))
         assertEquals(listOf(
             "Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 123 y 139 mg/dL (mediana 131).",
-            "Basado en 21 situaciones parecidas, todas de bolus_ai (22/09/2026–11/10/2026).",
+            "Basado en 21 situaciones parecidas, todas de datos importados (22/09/2026–11/10/2026).",
             ForecastBandBlock.EXPLANATION), data.lines)
         val plot = requireNotNull(data.plot)
         // Scale 100..200: the band starts at the current glucose and opens to 123 and 139 at every horizon.
@@ -98,8 +98,8 @@ class ForecastBandBlockTest {
     @Test fun seededAndOwnCasesAreToldApart() {
         // The seed ends a day ago; the 44 readings of the last hours give 20 own cases at the 2 h horizon.
         val data = view(series(44), SeedRead.Loaded(seed(OutcomeContext.QUIET, List(30) { 0 }), at), reading(143))
-        assertEquals("Basado en 50 situaciones parecidas: 30 de bolus_ai (22/09/2026–11/10/2026) y 20 de Next (12/10/2026).",
-            data.lines[1])
+        assertEquals("Basado en 50 situaciones parecidas: 30 de datos importados (22/09/2026–11/10/2026) y 20 de Next " +
+            "(12/10/2026).", data.lines[1])
         val own = view(series(44), SeedRead.None, reading(143))
         assertEquals("Basado en 20 situaciones parecidas, todas de Next (12/10/2026).", own.lines[1])
         assertEquals("Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 167 y 167 mg/dL " +
@@ -115,7 +115,7 @@ class ForecastBandBlockTest {
             doses = ledger(dosesAt = longArrayOf(at - 5 * minute)))
         // Just after a dose: 12 seeded cases and the 2 anchors of the last ten minutes have no reading 2 h later.
         assertEquals(listOf("Sin banda: faltan 8 situaciones parecidas justo después de una dosis o una comida.",
-            "Hay 12 de 20, todas de bolus_ai."), mixed.lines)
+            "Hay 12 de 20, todas de datos importados."), mixed.lines)
         val none = view(series(1), SeedRead.None, reading(142))
         assertEquals("Todavía no hay ninguna de las 20 necesarias.", none.lines[1])
         // A missing case is never drawn as a band of zero width.

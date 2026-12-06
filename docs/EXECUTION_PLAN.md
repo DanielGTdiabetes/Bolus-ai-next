@@ -1094,6 +1094,16 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Textos sin nombrar bolus_ai — 2026-12-06
+
+[ADR 0078](adr/0078-no-project-names-on-screen.md): ningún texto de la app
+nombra `bolus_ai`, «Legacy» ni «Hermes». Las ayudas de Resumen de la noche,
+Basal, Estadísticas, Suministros, Avisos, MyFitnessPal, Ajustes → Cálculo y la
+Base de alimentos dicen lo que hace Next sin compararlo; el desglose del bolo
+dice «ref.» ante el SHA de origen y la tarjeta de «lo que suele pasar» habla de
+«datos importados». `verify.ps1` impide que vuelvan. Sin cambios en el motor ni
+en lo que se persiste.
+
 ### Bolo de corrección, «Todo ahora» y punto de inyección a la vista — 2026-12-05
 
 [ADR 0056](adr/0056-bolus-correction-delivery-sites-details.md): «Solo

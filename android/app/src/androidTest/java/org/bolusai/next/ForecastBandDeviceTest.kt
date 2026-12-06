@@ -116,7 +116,7 @@ class ForecastBandDeviceTest {
         assertEquals("Lo que suele pasar en un tramo tranquilo, sin dosis ni comidas en 3 h: a las 2 h, entre 123 y 139 mg/dL " +
             "(mediana 131).", text(activity, "forecast_band_line_0"))
         assertTrue(requireNotNull(text(activity, "forecast_band_line_1"))
-            .startsWith("Basado en 21 situaciones parecidas, todas de bolus_ai ("))
+            .startsWith("Basado en 21 situaciones parecidas, todas de datos importados ("))
         assertEquals(ForecastBandBlock.EXPLANATION, text(activity, "forecast_band_line_2"))
         // ADR 0076: one reading fits no trend line; the band stays and the card says what the line still needs.
         assertEquals("Sin línea de tendencia: se ajusta con 7 días de lecturas de este teléfono y hay 0,0.",
@@ -223,7 +223,7 @@ class ForecastBandDeviceTest {
                 assertNull(view(activity, "forecast_band_plot"))
                 assertEquals("Sin banda: faltan 13 situaciones parecidas en un tramo tranquilo, sin dosis ni comidas en 3 h.",
                     text(activity, "forecast_band_line_0"))
-                assertEquals("Hay 7 de 20, todas de bolus_ai.", text(activity, "forecast_band_line_1"))
+                assertEquals("Hay 7 de 20, todas de datos importados.", text(activity, "forecast_band_line_1"))
             }
         }
     }
