@@ -1,4 +1,4 @@
-# ADR 0077: punto de inyección junto al total, basal rellenada con la última dosis, respuesta al tocar y estimación sin margen
+# ADR 0077: punto de inyección junto al total, basal rellenada con la última dosis, respuesta al tocar, estimación sin margen y «Más» sin atajos
 
 - Estado: **aceptado e implementado el 2026-12-06**
 - Fecha: 2026-12-06
@@ -8,15 +8,19 @@
   de la última basal debe de aparecer rellenado en el campo de la basal», «los
   botones de aceptar son completamente planos, no da la sensación o no se sabe
   que se han pulsado», «elimina la parte del texto debajo de la gráfica de la
-  predicción, que dice 8 de cada 10 veces ha quedado entre… no aporta nada»);
-  Claude lo técnico
+  predicción, que dice 8 de cada 10 veces ha quedado entre… no aporta nada»,
+  «es un poco confuso dentro del menú "más": centro móvil y ajustes del móvil
+  parece que fueran lo mismo», «revisa el resto de menús que hay que son solo
+  accesos directos, por ejemplo predicción»); Claude lo técnico
 - Evidencia clínica requerida: ninguna nueva. No cambia el motor, sus reglas,
   los bloqueos ni lo que se persiste
 - Fuente de Legacy: `main` `e48c4ab896751091f323379b17c6211aff793487`,
   `frontend/src/pages/BasalPage.jsx` (`const [dose, setDose] = useState('')` y
   `setDose('')` tras guardar): en `bolus_ai` la dosis empieza en blanco
 - Modifica: ADR 0046 (formulario de Basal), ADR 0056 §3 (dónde va el punto de
-  inyección en Bolo) y ADR 0076 §5 (texto bajo la línea de tendencia)
+  inyección en Bolo), ADR 0076 §5 (texto bajo la línea de tendencia), ADR 0058
+  §1 (inventario de «Más»), ADR 0040 y ADR 0057 (la pantalla Predicción) y
+  ADR 0017 B10 (la lista de destinos que fija `verify.ps1` pierde uno)
 
 ## Contexto
 
@@ -60,6 +64,24 @@
    sigue dibujado en la gráfica y descrito en Diagnóstico. La banda sin línea
    (ADR 0057) no cambia.
 
+5. **«Más» sin atajos ni copias.** Una pantalla que solo enlaza otras o
+   repite lo que otra ya enseña se quita; lo que aportaba algo propio se queda
+   con su nombre real.
+
+   | Antes | Qué era | Ahora |
+   |---|---|---|
+   | Centro móvil (`native/mobile`) | enlaces a Inicio, Comidas importadas, Sin conexión, diagnóstico y Ajustes del móvil, con un texto de integraciones «pendientes» ya falso | se quita |
+   | Sin conexión (`native/bolus`) | la misma pantalla sin cálculo que «Calculadora de emergencia»; solo se llegaba por Centro móvil | se quita; Bolo ya calcula sin conexión y la calculadora de contingencia (LF-008) sigue pendiente en «Calculadora de emergencia» |
+   | Ajustes del móvil (`native/settings`) | el enlace de MyFitnessPal, una tarjeta de Dexcom «pendiente» ya falsa y enlaces a diagnóstico y Ajustes | se llama **MyFitnessPal**: el enlace y el acceso a Comidas importadas, sin «Función local pendiente» |
+   | Estado de sincronización (`native/diagnostics`) | Diagnóstico | se llama **Diagnóstico**, como en toda la documentación |
+   | Predicción (`/forecast`) | la gráfica, «Glucosa futura» y el carril de Inicio, más «¿Y si…?» | se llama **¿Y si…?**: el carril de lo anotado y el formulario; la gráfica y «Glucosa futura» quedan solo en Inicio |
+   | Nightscout (`/nightscout-settings`) | la misma tarjeta que Ajustes → Nightscout, que la enlazaba | se quita; queda la pestaña de Ajustes |
+   | Ajustes → Logs | un enlace a Diagnóstico | se quita |
+
+   Ninguna capacidad se pierde: lo quitado no hacía nada propio. Las pantallas
+   que siguen vacías porque su función no existe aún (Aprendizaje, Sugerencias,
+   Mi perfil, Calculadora de emergencia) no se tocan aquí.
+
 ## Consecuencias
 
 - `usableForTreatment` sigue en `false`; los bloqueos fail-closed y los códigos
@@ -69,6 +91,13 @@
   Si no era la de hoy, se corrige o se anula desde el historial (ADR 0046).
 - iOS: la vibración y el rebote son de plataforma y quedan tras la capa de
   vista; el resto es orden de pantalla y texto.
+- `BlockingDetails.destinations` queda en Bolo, Calculadora de emergencia y
+  Diagnóstico; `verify.ps1` fija la lista nueva, más corta (ADR 0017, B10).
+  Una ruta guardada de una pantalla quitada restaura Inicio.
+- «¿Y si…?» ya no lee las lecturas de Dexcom ni el historial de resultados.
+- Pruebas: `PresentationTest`, `AppNavigationTest` y `BlockingDetailsTest`
+  (menú y destinos); en el dispositivo, `NavigationDeviceTest`,
+  `WhatIfDeviceTest` y `MfpLinkDeviceTest`.
 - Pruebas: `BasalScreenTest` (formulario rellenado, unidades tal como se
   guardaron, en blanco sin dosis), `PressFeedbackTest`, `ForecastBandBlockTest`;
   en el dispositivo, `BasalDeviceTest` (relleno, en blanco tras guardar, mensaje

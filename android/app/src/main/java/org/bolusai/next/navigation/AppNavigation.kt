@@ -6,9 +6,10 @@ internal enum class Destination(val route: String) {
     FORECAST("/forecast"), BASAL("/basal"), FOODS("/food-db"), FAVORITES("/favorites"),
     HISTORY("/history"), LEARNING("/learning"), SUGGESTIONS("/suggestions"), BODY_MAP("/bodymap"),
     PROFILE("/profile"), SUPPLIES("/supplies"), STATUS("/status"), SETTINGS("/settings"),
-    MANUAL("/manual"), SCALE("/scale"), NIGHTSCOUT("/nightscout-settings"),
-    MOBILE("native/mobile"), MEALS("native/meals"), DIAGNOSTICS("native/diagnostics"),
-    MOBILE_SETTINGS("native/settings"), OFFLINE_BOLUS("native/bolus"),
+    MANUAL("/manual"), SCALE("/scale"),
+    // ADR 0077: the screens that only repeated or linked others are gone (the hub «Centro móvil», «Sin conexión»,
+    // the Nightscout page that repeated its settings tab). A saved route of one of them restores Inicio.
+    MEALS("native/meals"), DIAGNOSTICS("native/diagnostics"), MOBILE_SETTINGS("native/settings"),
     /** ADR 0060: bolus_ai's `/stats` over the local Dexcom readings. */
     STATISTICS("native/stats"),
     /** ADR 0061: the summary of the night, bolus_ai's `/morning`, which has no page in Legacy's web. */

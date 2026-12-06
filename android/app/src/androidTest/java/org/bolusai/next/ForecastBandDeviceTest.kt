@@ -147,7 +147,7 @@ class ForecastBandDeviceTest {
         assertFalse("confianza" in all || "predicción ia" in all || "tratamiento" in all)
     }
 
-    @Test fun withAWeekOfReadingsInicioAndPrediccionDrawTheTrendLine() {
+    @Test fun withAWeekOfReadingsInicioDrawsTheTrendLine() {
         MainActivity.dexcomPresentationReader = {
             LatestReadingPresentation.Reading(117, at, 0, at, ApprovedPermissionSet("adr0023-i2b-2026-10-12", "c".repeat(64)),
                 "ab12cd34", "SYNTHETIC_TREND")
@@ -157,13 +157,6 @@ class ForecastBandDeviceTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "trend line on Inicio") { activity ->
                 text(activity, "forecast_band_line_0")?.startsWith("Hacia dónde va") == true &&
-                    view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
-            }
-            scenario.onActivity { assertDrawnTrend(it) }
-            click(scenario, "tab:/menu")
-            click(scenario, "link:/forecast")
-            await(scenario, "trend line on Predicción") { activity ->
-                view(activity, "link:/forecast") == null && text(activity, "forecast_band_line_0")?.startsWith("Hacia dónde va") == true &&
                     view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
             }
             scenario.onActivity { assertDrawnTrend(it) }
@@ -188,7 +181,7 @@ class ForecastBandDeviceTest {
         }
     }
 
-    @Test fun inicioAndPrediccionDrawTheBandWithItsCases() {
+    @Test fun inicioDrawsTheBandWithItsCasesAndTheWhatIfScreenDoesNotRepeatIt() {
         MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(1), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "laid out band on Inicio") { activity ->
@@ -203,18 +196,20 @@ class ForecastBandDeviceTest {
                 assertEquals(content.indexOfChild(requireNotNull(view(activity, "glucose_chart"))) + 1, band)
                 assertEquals(band + 1, content.indexOfChild(requireNotNull(view(activity, "activity_lane"))))
             }
-            // Owner decision 2026-12-05: Inicio draws the band itself and has no link to Predicción; «Más» opens it.
-            scenario.onActivity { assertNull(view(it, "link:/forecast")) }
-            click(scenario, "tab:/menu")
-            click(scenario, "link:/forecast")
-            await(scenario, "laid out band on Predicción") { activity ->
-                view(activity, "link:/forecast") == null && text(activity, "forecast_band_line_3") != null &&
-                    view(activity, "forecast_band_plot")?.let { it.width > 0 && it.height > 0 } == true
-            }
             scenario.onActivity { activity ->
-                assertDrawnBand(activity)
+                // Owner decision 2026-12-05: Inicio draws the band itself and has no link to another screen for it.
+                assertNull(view(activity, "link:/forecast"))
                 val all = (0..2).mapNotNull { text(activity, "forecast_band_line_$it") }.joinToString(" ").lowercase()
                 assertFalse("confianza" in all || "predicción ia" in all || "tratamiento" in all)
+            }
+            // ADR 0077: «¿Y si…?», which «Más» opens, no longer repeats the chart and the band of Inicio.
+            click(scenario, "tab:/menu")
+            click(scenario, "link:/forecast")
+            await(scenario, "¿Y si…?") { view(it, "what_if") != null }
+            scenario.onActivity { activity ->
+                assertNull(view(activity, "forecast_band"))
+                assertNull(view(activity, "glucose_chart"))
+                assertNotNull(view(activity, "activity_lane"))
             }
         }
     }

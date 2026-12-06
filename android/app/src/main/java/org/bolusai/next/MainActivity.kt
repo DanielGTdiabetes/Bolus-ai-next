@@ -739,7 +739,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isReviewDestination(destination: Destination): Boolean =
-        destination in listOf(Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS)
+        destination in listOf(Destination.BOLUS, Destination.MANUAL)
 
     private fun refreshReview(destination: Destination) {
         if (isReviewDestination(destination)) meals.refreshSelection()
@@ -858,12 +858,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state;
-     * Predicción draws its readings (ADR 0040). All of it read-only, on every entry and resume.
+     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state.
+     * All of it read-only, on every entry and resume. ADR 0077: «¿Y si…?» no longer draws the readings.
      */
     private fun showsDexcomReading(destination: Destination): Boolean =
         destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS ||
-            destination == Destination.FORECAST || destination == Destination.BASAL
+            destination == Destination.BASAL
 
     /**
      * ADR 0036: Inicio and Historial read the local dose ledger, read-only, on every entry and resume; Predicción too
@@ -932,9 +932,9 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    /** ADR 0057: Inicio and Predicción draw the band and Diagnóstico shows its bench; all read-only. */
+    /** ADR 0057: Inicio draws the band and Diagnóstico shows its bench; all read-only. */
     private fun showsOutcomes(destination: Destination): Boolean =
-        destination == Destination.HOME || destination == Destination.FORECAST || destination == Destination.DIAGNOSTICS
+        destination == Destination.HOME || destination == Destination.DIAGNOSTICS
 
     /**
      * ADR 0057 and 0076: the trend line from the current glucose, or the band «lo que suele pasar» when there is none, by
@@ -2154,7 +2154,9 @@ class MainActivity : ComponentActivity() {
         val reading = if (showsDexcomReading(destination)) {
             DexcomReadingBlock.view(dexcomReading.state, java.time.ZoneId.systemDefault(), clock())
         } else null
-        val charted = destination == Destination.HOME || destination == Destination.FORECAST
+        // ADR 0077: the chart and «Glucosa futura» are on Inicio only; «¿Y si…?» keeps the lane of what is logged.
+        val charted = destination == Destination.HOME
+        val laned = charted || destination == Destination.FORECAST
         val chart = if (charted) {
             GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state)
         } else if (destination == Destination.BASAL) {
@@ -2164,7 +2166,7 @@ class MainActivity : ComponentActivity() {
         } else null
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
             reading, chart, if (destination == Destination.HOME) homeSummary() else null,
-            if (charted) activityLane() else null, if (charted) forecastBand(reading) else null,
+            if (laned) activityLane() else null, if (charted) forecastBand(reading) else null,
             if (destination == Destination.DIAGNOSTICS) forecastBench() else null)
         val bar = findViewById<LinearLayout>(R.id.bottom_navigation)
         bar.removeAllViews()

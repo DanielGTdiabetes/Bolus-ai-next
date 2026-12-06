@@ -344,7 +344,12 @@ mapa y el botón que anota la dosis van justo bajo el total y «Calcular bolo»
 sube el resultado; «Anotar basal» empieza con la última dosis del registro (en
 blanco tras guardar); `PressFeedback` da vibración, rebote y onda a todo botón
 tocado, también tras reconstruirse la pantalla; bajo la línea de tendencia solo
-«Hacia dónde va: a las 2 h, alrededor de N mg/dL.».
+«Hacia dónde va: a las 2 h, alrededor de N mg/dL.». «Más» sin atajos: no hay
+«Centro móvil», «Sin conexión», página de Nightscout ni Ajustes → Logs;
+«Ajustes del móvil» se llama ahora «MyFitnessPal», «Estado de sincronización»
+«Diagnóstico» y «Predicción» «¿Y si…?» (carril y formulario; la gráfica y
+«Glucosa futura», solo en Inicio). Siguen vacías, a decidir con el
+propietario: Aprendizaje, Sugerencias, Mi perfil y Calculadora de emergencia.
 Lectura del NAS por Portainer: exec en `bolus_db` SIN terminal (`Tty:false`),
 `psql -X -A -t -P pager=off ... </dev/null` y `PGOPTIONS` de solo lectura; con
 terminal se queda colgado en el paginador (pasó dos veces).

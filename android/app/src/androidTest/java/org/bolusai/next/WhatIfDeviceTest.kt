@@ -117,10 +117,15 @@ class WhatIfDeviceTest {
             MealEvent.Meal("m1", at - 2 * hour, writer, "60", null, null, null, null, null))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "IOB from the engine") { text(it, "home:iob") == "1 U" }
+            // «Más» opens «¿Y si…?»: Inicio has no link to it (owner decision of 2026-12-05).
+            click(scenario, "tab:/menu")
             click(scenario, "link:/forecast")
             await(scenario, "the form") { view(it, "what_if:show") != null }
             scenario.onActivity { activity ->
                 assertEquals(WhatIfText.HELP, text(activity, "what_if:help"))
+                // ADR 0077: the chart of readings and «Glucosa futura» are on Inicio only.
+                assertNull(view(activity, "glucose_chart"))
+                assertNull(view(activity, "forecast_band"))
                 // The form sits under the lane of what is logged, and draws nothing until asked.
                 val content = activity.findViewById<LinearLayout>(R.id.screen_content)
                 assertTrue(content.indexOfChild(requireNotNull(view(activity, "activity_lane"))) <
@@ -158,6 +163,7 @@ class WhatIfDeviceTest {
             click(scenario, "tab:/")
             await(scenario, "Inicio") { text(it, "home:iob") == "1 U" }
             scenario.onActivity { assertEquals("30 g", text(it, "home:cob")) }
+            click(scenario, "tab:/menu")
             click(scenario, "link:/forecast")
             await(scenario, "the form again") { view(it, "what_if:carbs") != null }
             scenario.onActivity { activity ->

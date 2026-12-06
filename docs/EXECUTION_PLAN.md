@@ -1088,7 +1088,11 @@ dosis van justo debajo del total y «Calcular bolo» lleva el resultado arriba;
 «Anotar basal» empieza con las unidades de la última dosis del registro (en
 blanco sin ella y tras guardar); los botones responden al toque con vibración,
 rebote y una onda visible también cuando la pantalla se reconstruye; bajo la
-línea de tendencia solo queda la estimación. Sin cambios en el motor.
+línea de tendencia solo queda la estimación. «Más» pierde las pantallas que
+solo enlazaban o repetían otras («Centro móvil», «Sin conexión», la página de
+Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
+«Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
+gráfica que ya está en Inicio. Sin cambios en el motor.
 
 ### Bolo de corrección, «Todo ahora» y punto de inyección a la vista — 2026-12-05
 

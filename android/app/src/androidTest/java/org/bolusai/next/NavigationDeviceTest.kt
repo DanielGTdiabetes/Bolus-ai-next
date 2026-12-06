@@ -193,8 +193,8 @@ class NavigationDeviceTest {
 
     @Test fun calculationEmergencyAndNativeOfflineRoutesCannotCalculateOrConfirm() {
         launch().use { scenario ->
-            val paths = listOf(listOf("tab:/bolus"), listOf("tab:/menu", "link:/manual"),
-                listOf("tab:/menu", "link:native/mobile", "link:native/bolus"))
+            // ADR 0077: «Sin conexión», a copy of the emergency calculator behind «Centro móvil», is gone.
+            val paths = listOf(listOf("tab:/bolus"), listOf("tab:/menu", "link:/manual"))
             paths.forEach { path ->
                 path.forEach { click(scenario, it) }
                 scenario.onActivity { activity ->

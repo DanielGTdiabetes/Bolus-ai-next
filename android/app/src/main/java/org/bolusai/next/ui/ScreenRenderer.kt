@@ -211,7 +211,7 @@ internal class ScreenRenderer(
         when (destination) {
             Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand)
             Destination.MORE -> menu()
-            Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS -> bolus(state, destination, dexcomReading)
+            Destination.BOLUS, Destination.MANUAL -> bolus(state, destination, dexcomReading)
             // Owner decision 2026-12-05: Compañero is the pending alerts and nothing else. Their preferences are in
             // Ajustes → Avisos and the screens it used to link are in «Más».
             Destination.COMPANION -> renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
@@ -231,11 +231,9 @@ internal class ScreenRenderer(
                 ?: info(R.string.favorites, R.string.favorites_detail)
             // ADR 0044: bolus_ai's food catalog, composed elsewhere.
             Destination.FOODS -> renderFoods?.invoke() ?: info(R.string.foods, R.string.foods_detail)
-            // ADR 0040: the readings with their doses and meals, and what is still to act. ADR 0057: the band of what
-            // usually happens from the current glucose. No line of a formula is drawn.
+            // ADR 0068: «¿Y si…?» under the lane of what is logged. ADR 0077: the chart of readings and «Glucosa
+            // futura» are on Inicio only; this screen no longer repeats them.
             Destination.FORECAST -> {
-                glucoseChart(glucoseChart)
-                forecastBand(forecastBand)
                 activityLane(activityLane)
                 renderWhatIf?.invoke()
             }
@@ -277,15 +275,6 @@ internal class ScreenRenderer(
                 link(Destination.DIAGNOSTICS)
             }
             Destination.SETTINGS -> settings(state, settings)
-            Destination.NIGHTSCOUT -> info(R.string.nightscout, R.string.external_detail)
-            Destination.MOBILE -> {
-                info(R.string.mobile, R.string.mobile_detail)
-                link(Destination.HOME)
-                link(Destination.MEALS)
-                link(Destination.OFFLINE_BOLUS)
-                link(Destination.DIAGNOSTICS)
-                link(Destination.MOBILE_SETTINGS)
-            }
             Destination.MEALS -> renderMeals?.invoke(MealKind.DRAFT)
                 ?: info(R.string.meals, R.string.meals_detail)
             Destination.DIAGNOSTICS -> {
@@ -299,12 +288,10 @@ internal class ScreenRenderer(
                 dexcomLog(requireNotNull(dexcomLog) { "dexcom_log.missing" })
             }
             Destination.MOBILE_SETTINGS -> {
-                info(R.string.dexcom, R.string.external_detail)
                 // ADR 0032: the link screen is composed elsewhere; the renderer knows nothing of the session.
                 renderMfp?.invoke() ?: info(R.string.mfp, R.string.meals_detail)
+                // Where the meals read from MyFitnessPal land. ADR 0077: no shortcuts to Diagnóstico or Ajustes.
                 link(Destination.MEALS)
-                link(Destination.DIAGNOSTICS)
-                link(Destination.SETTINGS)
             }
         }
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
@@ -318,6 +305,8 @@ internal class ScreenRenderer(
             !(destination == Destination.MORNING && renderMorning != null) &&
             !(destination == Destination.SCAN && renderPhoto != null) &&
             !(destination == Destination.SCALE && renderScale != null) &&
+            // ADR 0077: the MyFitnessPal link works; it is not a pending screen.
+            !(destination == Destination.MOBILE_SETTINGS && renderMfp != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
@@ -620,10 +609,7 @@ internal class ScreenRenderer(
                 }
             }
             SettingsSection.GLUCOSE, SettingsSection.DEXCOM -> glucose(state)
-            SettingsSection.NIGHTSCOUT -> {
-                info(R.string.nightscout, R.string.external_detail)
-                link(Destination.NIGHTSCOUT)
-            }
+            SettingsSection.NIGHTSCOUT -> info(R.string.nightscout, R.string.external_detail)
             // ADR 0059: bolus_ai's «Comprobar ISF», computed by the single engine from the local registers.
             SettingsSection.ANALYSIS -> renderIsfCheck?.invoke() ?: info(R.string.check_isf, R.string.isf_check_detail)
             SettingsSection.LEARNING -> info(R.string.learning, R.string.learning_detail)
@@ -632,10 +618,6 @@ internal class ScreenRenderer(
             SettingsSection.DATA -> {
                 renderData?.invoke()
                 link(Destination.HISTORY)
-            }
-            SettingsSection.LOGS -> {
-                info(R.string.diagnostics, R.string.sync_detail)
-                link(Destination.DIAGNOSTICS)
             }
             SettingsSection.VISION -> renderPhotoSettings?.invoke() ?: info(selected.title, R.string.external_detail)
             SettingsSection.BOT -> info(selected.title, R.string.external_detail)

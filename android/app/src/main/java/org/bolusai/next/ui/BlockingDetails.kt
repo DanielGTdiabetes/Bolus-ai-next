@@ -17,7 +17,7 @@ internal object BlockingDetails {
      * Bolo still reads the profile for its calculation.
      */
     val destinations: Set<Destination> =
-        setOf(Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS, Destination.DIAGNOSTICS)
+        setOf(Destination.BOLUS, Destination.MANUAL, Destination.DIAGNOSTICS)
 
     /**
      * One v2 report (B3): glucose, IOB and meal lifted from v1 without detail, plus the causes of the profile report.
