@@ -30,7 +30,7 @@ internal interface DualReminderRecord {
     fun write(planId: String): Boolean
 }
 
-/** Production record: one private preferences file of the app, in the local backup (ADR 0070). */
+/** Production record: one private preferences file of the app, left out of the local backup (ADR 0070). */
 internal class PreferencesDualReminderRecord(context: Context) : DualReminderRecord {
     private val preferences = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
