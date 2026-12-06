@@ -609,7 +609,7 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/services/basal_engine.py` | `get_timeline_service` (`d_map[...] += dose_u`) | el historial suma las dosis de un día |
 | `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`, `calculateLateDose`, `BasalAdviceSection`, `BasalImpactSection`, `BasalTimelineSection` | formulario con fecha y hora de ahora; resto de la pantalla fuera de alcance (clínica sin aprobar) |
 | `backend/tests/test_basal.py`, `test_basal_entry.py` | `log_dose`, alias, validación, latest vacío, historial | contrato de alta y lectura |
-| `backend/app/bot/tools.py`, `bot/proactive.py`, `api/integrations.py::_dexcom_event_from_basal` | registro por el bot, recordatorio, evento `LONG_ACTING` a Dexcom | usos remotos pendientes (LF-026, LF-031) |
+| `backend/app/bot/tools.py`, `bot/proactive.py`, `api/integrations.py::_dexcom_event_from_basal` | registro por el bot, recordatorio, evento `LONG_ACTING` a Dexcom | usos remotos pendientes (LF-026); el evento a Dexcom (LF-031), cubierto por el [ADR 0092](adr/0092-external-writes-nightscout-and-dexcom.md) |
 
 ## 17. Fuentes de la estrategia Warsaw — lote 2026-12-04
 
@@ -972,3 +972,18 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
 |---|---|---|
 | `backend/app/bot/llm/prompt.py:83-86` | regla 10 del prompt del bot: «Si el cálculo sugiere >12U en un solo bolo, advierte: "Esta dosis es alta. ¿Confirmas los carbohidratos?"»; «>20U» y glucosa <50 / >350 mg/dL tienen otros avisos | la cifra de 12 U (estrictamente por encima) con la que Next pregunta por la dosis; los demás avisos no forman parte de la decisión |
 | `backend/app/services/bolus_calc_service.py:399-455` | `IOB_UNAVAILABLE_CONFIRM_REQUIRED`, `IOB_STALE_CONFIRM_REQUIRED`; `manual_iob_u` solo con `iob_info.status` `unavailable` o `stale`, marcado `IOB_MANUAL_OVERRIDE`; sin él, `IOB_UNCERTAIN` («no asumir 0.0») | el IOB escrito solo como respaldo del calculado, marcado, y nunca 0 supuesto |
+
+## 40. Escritura externa en Nightscout y en Dexcom — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (clon local
+separado, sin ejecutar nada ni escribir en Legacy). Sustenta el
+[ADR 0092](adr/0092-external-writes-nightscout-and-dexcom.md) (LF-023, LF-031).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `android-companion/src/main/java/org/bolusai/companion/dexcom/DexcomEventWriter.kt` | intent explícito `setClassName("com.dexcom.g7", "com.bolusai.EventInjectorReceiver")`; acciones `com.bolusai.ADD_INSULIN_EVENT`, `ADD_MEAL_EVENT`; extras `insulinType` (String), `insulinUnits` (Double), `carbs` (Int), `timestamp` (Long), `glucose` (Double, 1–400); `queryBroadcastReceivers(…, MATCH_DEFAULT_ONLY)`; glucosa a 15 min o menos; 48 h | el contrato de las anotaciones en Dexcom; Next deduplica por anotación, no por gramos en 45 min |
+| `android-companion/src/main/AndroidManifest.xml` | `<queries>` con `com.dexcom.g7` | la visibilidad del receptor; Next ya la tiene con `QUERY_ALL_PACKAGES` |
+| `backend/app/api/integrations.py::_dexcom_event_from_basal`, `::mobile_bolus_events` | evento `LONG_ACTING` de cada dosis de basal | la basal también se anota en Dexcom; nunca va a Nightscout |
+| `backend/app/services/nightscout_client.py` | `upload_treatments` (lista, `enteredBy` por defecto `BolusAI`), `delete_treatment`, `update_treatment`, `upload_sgv` (`device` «Dexcom G7 via Bolus AI», comprobación previa del intervalo), `get_status`; cabecera `API-SECRET` con SHA-1 | el contrato de Nightscout; Next corrige borrando y reenviando y firma `BolusAI-Next` |
+| `backend/app/services/treatment_logger.py::log_treatment`, `backend/app/api/nightscout.py` (`update_treatment`, `delete_treatment`) | `Meal Bolus` / `Correction Bolus`, nota de la segunda parte del dual, borrado por `_id` | forma de cada tratamiento y del borrado |
+| `backend/app/api/integrations.py` (subida de la glucosa del compañero, línea 1000), `backend/app/services/glucose_sync_service.py` | `upload_sgv` con la dirección de la flecha | la glucosa de Dexcom va a `/api/v1/entries`; Next omite la dirección desconocida |

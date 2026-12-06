@@ -163,6 +163,8 @@ paralelo para comparar resultados y funciones»). En consecuencia:
   sincronizar nada; anotar una dosis o una comida en Next es una nota local.
 - La promoción de Next a autoridad (y el relevo de la escritura externa) sigue
   exigiendo la autorización expresa del propietario; esta decisión no la da.
+  El relevo de la escritura externa lo autoriza «Relevo de la escritura
+  externa — 2026-12-06», más abajo; la autoridad de tratamiento, no.
 
 ### Campos en blanco y cálculo sin glucosa — 2026-12-04
 
@@ -405,6 +407,30 @@ valor de la glucosa».
 - La regla es candidata (`usableForTreatment = false`); no concede autoridad
   de tratamiento.
 
+### Relevo de la escritura externa — 2026-12-06
+
+Decisión del propietario (ADR 0092): «Voy a proceder a parar el contenedor del
+NAS de bolus_ai y parar el servicio de Render. Procede a hacer la conexión con
+Nightscout y la escritura en Dexcom para sustituir a bolus_ai.» y «Recuerda que
+la basal también se escribe en Dexcom, puedes comprobar bolus_ai cómo lo hace,
+paro los contenedores cuando me avises.» Autoriza el relevo de la escritura
+externa de §7 y de «Uso en paralelo sin bloqueos de pantalla»:
+
+- Next envía a Dexcom (insulina rápida, insulina lenta e hidratos) y a
+  Nightscout (bolos y comidas, y la glucosa de Dexcom) lo anotado en sus
+  registros, con los contratos de `bolus_ai` y las divergencias del ADR.
+- Cada interruptor nace apagado, también tras restaurar una copia; al
+  encenderlo y guardar se guarda el instante y solo lo anotado desde entonces
+  se envía solo. Lo anterior se envía a mano, anotación por anotación, con la
+  misma clave y las mismas reglas («¿se puede hacer la prueba con la comida de
+  hoy…?»). Nunca dos escritores a la vez: el propietario para `bolus_ai` antes
+  de encender.
+- Los envíos se derivan de los registros en una cola local con clave estable;
+  un reintento no duplica, un fallo dice su causa y nada bloquea el camino
+  local ni el cálculo.
+- No aprueba reglas clínicas ni concede autoridad de tratamiento: el motor no
+  cambia y `usableForTreatment` sigue en `false`.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
@@ -538,6 +564,11 @@ la funcionalidad que dependa de ellos.
 - El cambio de autoridad exige criterios aprobados, mecanismo de exclusión mutua,
   despliegue gradual, observabilidad y rollback ensayado. Nunca pueden coexistir
   dos escritores de tratamiento real para el mismo flujo.
+- La escritura externa en Dexcom y Nightscout pasa a Next con «Relevo de la
+  escritura externa — 2026-12-06» (§3, ADR 0092): exclusión por el instante de
+  encendido de cada interruptor, despliegue por interruptor, estado en Estado y
+  Diagnóstico, y vuelta atrás apagándolos. La autoridad de tratamiento sigue
+  sin cambiar.
 
 ## 8. Estrategia Android e iOS
 
