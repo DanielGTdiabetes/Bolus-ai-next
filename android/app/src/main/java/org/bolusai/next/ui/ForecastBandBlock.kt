@@ -306,7 +306,7 @@ internal data class ForecastBandData(val plot: ForecastBandPlot?, val lines: Lis
  * to 179 mg/dL, in orange. No new limit is made up. Colour only: it changes no dose and raises no alert.
  */
 internal enum class GlucoseHeading(val ink: Int?) {
-    IN_RANGE(null), NEAR_LIMIT(org.bolusai.next.R.color.glucose_near), OUT_OF_RANGE(org.bolusai.next.R.color.error_text);
+    IN_RANGE(null), NEAR_LIMIT(org.bolusai.next.R.color.glucose_near), OUT_OF_RANGE(org.bolusai.next.R.color.glucose_out);
 
     companion object {
         private val rules = org.bolusai.engine.alerts.CandidateGlucoseAlertRules
