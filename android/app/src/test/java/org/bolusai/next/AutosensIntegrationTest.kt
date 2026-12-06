@@ -258,6 +258,32 @@ class AutosensIntegrationTest {
             AutosensText.bolusLines(run, result))
     }
 
+    /**
+     * ADR 0084: settings saved before the rule with bounds that leave out 1 (here 0,7..0,95, where the TDD ratio of
+     * [adjusted] is 0,70) are read as declared; the engine refuses them and Bolo says why Autosens changed nothing.
+     * Before, they gave an applied ×0,70. Never a clamped or invented ratio: the bolus is the one without adjustment.
+     */
+    @Test fun storedBoundsThatLeaveOutOneLeaveAutosensWithoutAdjustmentAndSayWhy() {
+        start()
+        dose("d1", now - 2 * hour, "4")
+        for (bounds in listOf(arrayOf(ProfileLimit.AUTOSENS_MAX_RATIO to "0.95"), arrayOf(ProfileLimit.AUTOSENS_MIN_RATIO to "1.05"))) {
+            val profile = profile(*on, *bounds)
+            assertTrue(AutosensInputs.settings(profile) is AutosensProfile.On)
+            val run = checkNotNull(AutosensInputs.run(now, profile, doses.read(), meals.read(), emptyBasal, noReadings))
+            assertEquals(HybridAutosensState.ERROR, run.hybrid.state)
+            assertEquals(1.0, run.hybrid.ratio, 0.0)
+            assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL), run.hybrid.causes)
+            assertEquals(DynamicIsfOutcome.Unavailable(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL)), run.dynamic.outcome)
+            assertEquals(LocalAutosensOutcome.Unavailable(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL)), run.local.outcome)
+            val result = TestCalculation.calculate(
+                TestCalculation.request(now, profile, null, null, form, doses.read(), AutosensInputs.adjustment(run)))
+            assertEquals(7.6, (result.total as StepOutcome.Computed).units, 1e-9)
+            assertFalse(result.usableForTreatment)
+            assertEquals(listOf("Autosens sin ajuste (×1): Los límites de Autosens no incluyen el 1 (sin ajuste): el mínimo " +
+                "debe ser como mucho 1 y el máximo al menos 1 (Ajustes → Cálculo)."), AutosensText.bolusLines(run, result))
+        }
+    }
+
     @Test fun anUnreadableSourceNeutralisesWithItsRealCause() {
         start()
         val closed = GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x")
@@ -446,7 +472,8 @@ class AutosensIntegrationTest {
             "autosens.meals.read_pending", "autosens.meals.unreadable", "autosens.meals.tracking_not_started",
             AutosensInputs.BASAL_READ_PENDING, AutosensInputs.BASAL_UNREADABLE, AutosensInputs.GLUCOSE_UNIT_NOT_MG_DL,
             AutosensInputs.ISF_NOT_CONFIGURED, AutosensAdvisorRules.ISF_NOT_POSITIVE,
-            AutosensCauses.RATIO_BOUNDS_INVALID, AutosensCauses.SENSITIVITY_SEGMENTS_INVALID,
+            AutosensCauses.RATIO_BOUNDS_INVALID, AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL,
+            AutosensCauses.SENSITIVITY_SEGMENTS_INVALID,
             AutosensCauses.SENSITIVITY_NOT_CONFIGURED, AutosensCauses.SENSITIVITY_NOT_POSITIVE,
             AutosensCauses.CARB_RATIO_SEGMENTS_INVALID, AutosensCauses.CARB_RATIO_NOT_CONFIGURED,
             AutosensCauses.CARB_RATIO_NOT_POSITIVE, AutosensCauses.ABSORPTION_NOT_POSITIVE, AutosensCauses.TREATMENT_INVALID,

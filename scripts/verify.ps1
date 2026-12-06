@@ -319,6 +319,8 @@ try {
         # ADR 0069: the pre-bolus wait is checked with synthetic presented readings, as the calculation tests are.
         "android\app\src\test\java\org\bolusai\next\PreBolusWaitTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\TestCalculationDeviceTest.kt",
+        # ADR 0084: Bolo's tick ages a synthetic Dexcom reading with an injected clock.
+        "android\app\src\test\java\org\bolusai\next\BolusRefreshTest.kt",
         # ADR 0053: the glucose alerts read the readings Inicio's chart reads; their tests use synthetic charts only.
         "android\app\src\main\java\org\bolusai\next\alerts\GlucoseAlerts.kt",
         "android\app\src\test\java\org\bolusai\next\alerts\GlucoseAlertInputsTest.kt",
