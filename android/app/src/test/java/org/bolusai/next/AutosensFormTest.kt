@@ -95,6 +95,21 @@ class AutosensFormTest {
         assertEquals(AutosensProfile.Off, AutosensSettings.read(off.content))
     }
 
+    /** ADR 0084: «Guardar» refuses bounds that leave out 1, on the field at fault, with a readable cause. */
+    @Test fun saveIsRefusedWhenTheBoundsLeaveOutOne() {
+        val on = stored.typedAll(ProfileLimit.AUTOSENS_ENABLED to "1", ProfileLimit.AUTOSENS_MIN_RATIO to "0,7",
+            ProfileLimit.AUTOSENS_MAX_RATIO to "1,2", ProfileLimit.CARB_ABSORPTION to "180")
+        assertEquals(emptyMap<String, ProfileFailure>(), AutosensForm.saveErrors(on))
+        assertEquals(mapOf(key(ProfileLimit.AUTOSENS_MAX_RATIO) to ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE),
+            AutosensForm.saveErrors(on.typedAll(ProfileLimit.AUTOSENS_MAX_RATIO to "0,9")))
+        assertEquals(mapOf(key(ProfileLimit.AUTOSENS_MIN_RATIO) to ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE),
+            AutosensForm.saveErrors(on.typedAll(ProfileLimit.AUTOSENS_MIN_RATIO to "1,1")))
+        assertEquals(emptyMap<String, ProfileFailure>(),
+            AutosensForm.saveErrors(on.typedAll(ProfileLimit.AUTOSENS_MIN_RATIO to "1", ProfileLimit.AUTOSENS_MAX_RATIO to "1")))
+        assertTrue(ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE in AutosensForm.SAVE_FAILURES)
+        assertEquals(R.string.profile_autosens_error_bounds_exclude_one, AutosensForm.message(ProfileFailure.AUTOSENS_BOUNDS_EXCLUDE_ONE))
+    }
+
     @Test fun onlyAutosensKeysClearTheSectionErrors() {
         AutosensSettings.FIELDS.forEach { assertTrue(AutosensForm.isAutosensKey(key(it))) }
         assertFalse(AutosensForm.isAutosensKey(key(ProfileLimit.PRE_BOLUS_WAIT)))

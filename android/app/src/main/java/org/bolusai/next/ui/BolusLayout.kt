@@ -60,10 +60,15 @@ internal object BolusLayout {
 
     /**
      * ADR 0082: a typed glucose always carries how long ago it was typed, and says so once it is no longer used.
-     * [nowEpochMs] null is a caller without a clock: only the value is named.
+     * ADR 0084: the Dexcom reading too, «Dexcom · 123 mg/dL · hace 3 min», and once expired its age without the number,
+     * as the «Glucosa actual» card. [dexcom] is [TestCalculation.dexcomGlucoseAge] at the same instant; null (no
+     * reading yet, withheld or none) names the source only, and the Dexcom block above says why.
      */
-    fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null): String = when (form.glucoseChoice) {
-        GlucoseChoice.DEXCOM -> "Dexcom"
+    fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null,
+                       dexcom: TestCalculation.DexcomGlucoseAge? = null): String = when (form.glucoseChoice) {
+        GlucoseChoice.DEXCOM -> listOfNotNull("Dexcom", dexcom?.let {
+            if (it.current) "${it.valueMgDl} mg/dL · ${age(it.ageMs)}" else "caducada · ${age(it.ageMs)}"
+        }).joinToString(" · ")
         GlucoseChoice.MANUAL -> listOfNotNull("A mano", typed(form.glucoseMgDl, "mg/dL"),
             nowEpochMs?.let { TestCalculation.manualGlucoseAge(form, it) }?.let {
                 if (it.usable) age(it.ageMs) else "caducada · ${age(it.ageMs)}"
