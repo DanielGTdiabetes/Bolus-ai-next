@@ -139,6 +139,38 @@ class BasalScreenTest {
         assertEquals("Hoy · 3 U", view.days.single().header)
     }
 
+    /** ADR 0081: the history lists the ten newest doses and never pages; a search by dates lists its days, paged. */
+    @Test fun theHistoryListsTheTenNewestAndASearchByDatesFindsTheRest() {
+        val today = java.time.LocalDate.of(2026, 12, 4)
+        repeat(14) { back ->
+            log.noteDose("b$back", "10", now - back * 86_400_000L, today.minusDays(back.toLong()).toString(), null)
+        }
+        val newest = BasalText.view(log.read(), madrid, now, 1_000) as BasalView.Loaded
+        assertEquals(10, newest.shown)
+        assertEquals(14, newest.total)
+        assertEquals(null, newest.period)
+        assertTrue(!newest.pages)
+        assertEquals((0 until 10).map { "b$it" }, newest.days.flatMap { it.entries }.map { it.eventId })
+        assertEquals(10, BasalText.PAGE)
+
+        val (dates, code) = HistoryEditing.dates("20/11/2026", "22/11/2026")
+        assertEquals(null, code)
+        val found = BasalText.view(log.read(), madrid, now, BasalText.PAGE, dates) as BasalView.Loaded
+        assertEquals("Del 20/11/2026 al 22/11/2026", found.period)
+        assertTrue(found.pages)
+        assertEquals(listOf("b12", "b13"), found.days.flatMap { it.entries }.map { it.eventId })
+        assertEquals(listOf("22/11/2026 · 10 U", "21/11/2026 · 10 U"), found.days.map { it.header })
+
+        val wide = HistoryEditing.dates("01/11/2026", "04/12/2026").first
+        val page = BasalText.view(log.read(), madrid, now, BasalText.PAGE, wide) as BasalView.Loaded
+        assertEquals(10, page.shown)
+        assertEquals(14, page.total)
+        val empty = BasalText.view(log.read(), madrid, now, BasalText.PAGE,
+            HistoryEditing.dates("01/10/2026", "02/10/2026").first) as BasalView.Loaded
+        assertEquals(0, empty.total)
+        assertEquals("Del 01/10/2026 al 02/10/2026", empty.period)
+    }
+
     @Test fun theLatestLineNeverShowsARate() {
         val dose = BasalEvent.Dose("b1", now, "test", "18", now, "2026-12-04")
         val line = BasalText.latest(dose, madrid)

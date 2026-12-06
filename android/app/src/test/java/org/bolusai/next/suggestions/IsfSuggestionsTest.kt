@@ -360,6 +360,25 @@ class IsfSuggestionsTest {
         assertEquals(listOf("04/12/2026 · Mañana (06:00–12:00) · 50 → 55 · descartada el 04/12/2026"), view.resolved)
     }
 
+    /** ADR 0081: only the last ten decided are listed; the count in the title still counts them all. */
+    @Test fun theResolvedListShowsOnlyTheTenLastDecided() {
+        repeat(12) { index ->
+            now += 60_000L
+            store.insert(suggestion("r$index", 360, 720))
+            actions.discard("r$index")
+        }
+        val view = IsfSuggestionText.view(store.read(), madrid, IsfSuggestionState()) as IsfSuggestionsView.Listed
+        assertEquals("Resueltas (12)", view.resolvedTitle)
+        assertEquals(10, view.resolved.size)
+        assertEquals("Se muestran las 10 resueltas más recientes de 12.", view.resolvedNote)
+        assertEquals(12, (store.read() as IsfSuggestionRead.Available).resolved.size)
+        // Below the size nothing is said.
+        val few = IsfSuggestionText.view(IsfSuggestionRead.Available((store.read() as IsfSuggestionRead.Available)
+            .suggestions.take(3)), madrid, IsfSuggestionState()) as IsfSuggestionsView.Listed
+        assertEquals(3, few.resolved.size)
+        assertNull(few.resolvedNote)
+    }
+
     @Test fun theNoticeButtonsUseTheSameUseCases() {
         seed(listOf(TimeSegment(0, 1440, entered("50"))))
         store.insert(suggestion("a", 360, 720))

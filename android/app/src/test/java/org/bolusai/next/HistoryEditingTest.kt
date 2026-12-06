@@ -211,6 +211,42 @@ class HistoryEditingTest {
         assertEquals(null to HistoryEditing.DATES_INVALID, HistoryEditing.dates("12/10", "10/10/2026"))
     }
 
+    /**
+     * ADR 0081: «Últimos 7 días» lists only the ten newest entries, whatever the page asked, and never pages; the week
+     * total and the day totals still count everything. A search by dates lists its own entries page by page.
+     */
+    @Test fun theLastWeekListsTheTenNewestAndOnlyASearchByDatesPages() {
+        started()
+        repeat(14) { index ->
+            // From 17 to 4 hours ago: seven doses yesterday, seven today.
+            now = at - (17 - index) * hour
+            doses.noteDose("d$index", "1", DoseOrigin.USER_NOTE, null)
+        }
+        val week = HistoryText.view(doses.read(), mealStore.read(), zone, at, 1_000) as HistoryView.Loaded
+        assertEquals(10, week.shown)
+        assertEquals(14, week.total)
+        assertFalse(week.pages)
+        assertEquals((13 downTo 4).map { "d$it" }, week.days.flatMap { it.entries }.map { it.eventId })
+        assertEquals("Últimos 7 días: 14 U en 14 dosis", week.period)
+        // A day total counts the doses beyond the list: yesterday lists three of its seven.
+        assertEquals(listOf("Hoy · 7 dosis · 7 U", "Ayer · 7 dosis · 7 U"), week.days.map { it.header })
+        assertEquals(listOf(7, 3), week.days.map { it.entries.size })
+        assertEquals(10, HistoryText.PAGE)
+        assertEquals("Para ver otras, elige fechas.", HistoryText.FIND_OTHERS)
+
+        val (dates, code) = HistoryEditing.dates("01/10/2026", "12/10/2026")
+        assertNull(code)
+        val first = HistoryText.view(doses.read(), mealStore.read(), zone, at, HistoryText.PAGE, checkNotNull(dates))
+            as HistoryView.Loaded
+        assertTrue(first.pages)
+        assertEquals(10, first.shown)
+        assertEquals(14, first.total)
+        val second = HistoryText.view(doses.read(), mealStore.read(), zone, at, 2 * HistoryText.PAGE, dates)
+            as HistoryView.Loaded
+        assertEquals(14, second.shown)
+        assertEquals(14, second.days.sumOf { it.entries.size })
+    }
+
     @Test fun aMealBecomesADishFormWithItsAmountsAsTotalGramsAndBlanksMissing() {
         val edit = HistoryEditing.meal(org.bolusai.meallog.MealEvent.Meal("m1", 1, "w", "45.5", null, "10", null,
             "Lentejas", null, note = "media ración"), "c1", zone)

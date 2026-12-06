@@ -1121,6 +1121,16 @@ dice «ref.» ante el SHA de origen y la tarjeta de «lo que suele pasar» habla
 «datos importados». `verify.ps1` impide que vuelvan. Sin cambios en el motor ni
 en lo que se persiste.
 
+### Listas acotadas: pocas a la vista y el resto se busca — 2026-12-06
+
+[ADR 0081](adr/0081-bounded-lists.md): Historial («Últimos 7 días»), el
+historial de basal, Comidas guardadas, Mis platos y las sugerencias de ISF
+resueltas muestran las 10 más recientes, sin «Ver más» infinito. Lo demás se
+busca: por fechas en Historial y Basal (resultado de 10 en 10) y por nombre en
+Comidas y Mis platos. Los totales y sumas por día siguen contándolo todo. Solo
+presentación y orden de lectura de las comidas (última guardada primero); sin
+cambios en el motor ni en lo que se persiste.
+
 ### Bolo de corrección, «Todo ahora» y punto de inyección a la vista — 2026-12-05
 
 [ADR 0056](adr/0056-bolus-correction-delivery-sites-details.md): «Solo

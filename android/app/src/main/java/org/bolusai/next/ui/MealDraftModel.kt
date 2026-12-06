@@ -26,6 +26,36 @@ internal class MealDraftModel(
     var changed: (() -> Unit)? = null
     var selectionChanged: (() -> Unit)? = null
     val lists = mutableMapOf<MealKind, MealRead>()
+    /** ADR 0081: what is typed in the search of each list, the search applied and how many of its results are shown. */
+    val typedSearch = mutableMapOf<MealKind, String>()
+    val search = mutableMapOf<MealKind, String>()
+    val shownResults = mutableMapOf<MealKind, Int>()
+
+    fun search(kind: MealKind) {
+        val query = typedSearch[kind].orEmpty().trim()
+        if (query.isEmpty()) search.remove(kind) else search[kind] = query
+        shownResults[kind] = MealListing.PAGE
+        changed?.invoke()
+    }
+
+    fun clearSearch(kind: MealKind) {
+        typedSearch.remove(kind)
+        search.remove(kind)
+        shownResults.remove(kind)
+        changed?.invoke()
+    }
+
+    fun moreResults(kind: MealKind) {
+        shownResults[kind] = (shownResults[kind] ?: MealListing.PAGE) + MealListing.PAGE
+        changed?.invoke()
+    }
+
+    /** Leaving the screen lists the newest meals again. */
+    fun resetSearch() {
+        typedSearch.clear()
+        search.clear()
+        shownResults.clear()
+    }
     private val loading = mutableSetOf<MealKind>()
     var editor: MealRecord? = restored?.let { record(it) }
         private set

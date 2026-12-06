@@ -41,8 +41,9 @@ internal data class IsfSuggestionCard(
 internal sealed interface IsfSuggestionsView {
     data class Unavailable(val cause: String) : IsfSuggestionsView
 
-    data class Listed(val pending: List<IsfSuggestionCard>, val resolvedTitle: String, val resolved: List<String>) :
-        IsfSuggestionsView
+    /** [resolved] holds only the [RecentList.SIZE] last decided; [resolvedNote] says so when there are more (ADR 0081). */
+    data class Listed(val pending: List<IsfSuggestionCard>, val resolvedTitle: String, val resolved: List<String>,
+                      val resolvedNote: String? = null) : IsfSuggestionsView
 }
 
 /**
@@ -126,12 +127,15 @@ internal object IsfSuggestionText {
 
     fun generationFailure(code: String): String = "Las sugerencias de este análisis no se han podido guardar ($code)."
 
+    fun resolvedNote(shown: Int, total: Int) = "Se muestran las $shown resueltas más recientes de $total."
+
     fun view(read: IsfSuggestionRead, zone: ZoneId, state: IsfSuggestionState): IsfSuggestionsView = when (read) {
         is IsfSuggestionRead.Failed -> IsfSuggestionsView.Unavailable(unavailable(read.code))
         is IsfSuggestionRead.Available -> IsfSuggestionsView.Listed(
             read.pending.map { card(it, zone, state.notices[it.id]) },
             "Resueltas (${read.resolved.size})",
-            read.resolved.map { resolved(it, zone) })
+            read.resolved.sortedByDescending { it.resolvedAtEpochMs }.take(RecentList.SIZE).map { resolved(it, zone) },
+            if (read.resolved.size > RecentList.SIZE) resolvedNote(RecentList.SIZE, read.resolved.size) else null)
     }
 
     /** Why nothing was written, in words. */
@@ -236,6 +240,7 @@ internal class IsfSuggestionScreen(
                 state.resolvedOpen = it
             }
             view.resolved.forEachIndexed { index, line -> kit.views.text(folded, line, "isf_suggestions:resolved:$index", 13f) }
+            view.resolvedNote?.let { kit.views.text(folded, it, "isf_suggestions:resolved:note", 13f, ink = R.color.secondary_text) }
         }
     }
 }

@@ -61,7 +61,9 @@ registro y «Guardar como favorito».
    - las dosis que salieron de un cálculo permiten desplegar el registro de
      auditoría guardado, tal cual se escribió (detalle técnico plegado);
    - páginas de 50 anotaciones (tamaño de presentación; los totales de un día
-     cuentan también lo que queda fuera de la página).
+     cuentan también lo que queda fuera de la página); desde el
+     [ADR 0081](0081-bounded-lists.md), «Últimos 7 días» lista solo las 10 más
+     recientes y el resto se busca eligiendo fechas.
    Anotar y anular siguen solo en Bolo.
 4. **Lecturas.** Inicio e Historial leen el registro al entrar y al volver a
    primer plano. Inicio llama a `ensureLoaded` del perfil, la misma lectura de
