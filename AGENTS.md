@@ -288,6 +288,29 @@ la máxima seguridad con el cálculo»):
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Bolo dual automático por grasa y proteína — 2026-12-06
+
+Decisión del propietario (ADR 0089, modifica el punto 2 del ADR 0056): «pedí
+que por defecto siempre estuviera el bolo simple, porque estaba siempre el dual
+[…] y eso era correcto porque lo tenía en modo automático y no en simple»; a
+«¿Vuelvo a preseleccionar el dual automáticamente con 15 g de grasa o 20 g de
+proteína, salvo con la estrategia en simple?»: «Sí, pero voy a subir los
+valores para que se activen a valores más altos».
+
+- Con la estrategia Warsaw «Automática» e hidratos > 0, Bolo empieza con «Bolo
+  dual» si la grasa o la proteína conocidas llegan a la cantidad guardada en
+  Ajustes → Cálculo; con «Factor simple» o sin elegir, nunca. «Bolo dual por
+  defecto» = 1 sigue preseleccionándolo siempre, y la elección de la persona
+  gana y sobrevive al repintado.
+- Las cantidades son ajustes del perfil (esquema de contenido 10) sin valor en
+  el código; el formulario propone al marcar la casilla los 15 g y 20 g de
+  `bolus_ai` y solo se guardan con «Guardar». Vacía, una cantidad no activa
+  nada; solo se valida que sea mayor que 0.
+- Una grasa o proteína desconocida no activa nada ni bloquea. Solo cambia la
+  preselección: total, Warsaw, motor, huella y auditoría son los de antes.
+
+No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
