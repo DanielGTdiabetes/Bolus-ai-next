@@ -439,7 +439,7 @@ class ForecastBandBlockTest {
         assertEquals(GlucoseHeading.OUT_OF_RANGE, ForecastBandBlock.heading(points(150.0, 170.0, 180.0)))
         // The furthest point wins: a line that only nears a limit after going out of range is red.
         assertEquals(GlucoseHeading.OUT_OF_RANGE, ForecastBandBlock.heading(points(60.0, 85.0)))
-        assertEquals(R.color.error_text, GlucoseHeading.OUT_OF_RANGE.ink)
+        assertEquals(R.color.glucose_out, GlucoseHeading.OUT_OF_RANGE.ink)
         assertEquals(R.color.glucose_near, GlucoseHeading.NEAR_LIMIT.ink)
         assertEquals(null, GlucoseHeading.IN_RANGE.ink)
         // A card without an estimate never changes colour.
