@@ -162,6 +162,41 @@ class TestCalculationDeviceTest {
     }
 
     /**
+     * ADR 0079: Inicio shows the mode on and opens Bolo; alcohol mode withholds the positive correction next to the
+     * result; switching sick mode on in Bolo stores it and shows the ketone field. Synthetic in-memory store only.
+     */
+    @Test fun theModesAreSwitchedInBoloShownInInicioAndChangeTheCorrection() {
+        val store = org.bolusai.next.application.InMemoryTemporaryModeStore(
+            org.bolusai.next.application.TemporaryModeState(null, at - 3_600_000L))
+        val previous = MainActivity.temporaryModeStoreFactory
+        MainActivity.temporaryModeStoreFactory = { store }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                click(scenario, "tab:/")
+                click(scenario, "home:alcohol_mode")
+                await(scenario, "Bolo opened from Inicio") { view(it, "test_calc:alcohol:on") != null }
+                openAndFill(scenario)
+                enter(scenario, "iob", "0")
+                click(scenario, "test_calc:run")
+                scenario.onActivity {
+                    // 60 g / 10 = 6 U of meal; the 2 U of correction ((190 - 110) / 40) are withheld.
+                    assertEquals(it.getString(R.string.test_calc_total, "6"), (view(it, "test_calc:total") as TextView).text.toString())
+                    assertTrue((view(it, "test_calc:modes:0") as TextView).text.toString().endsWith(": 2 U"))
+                    assertNull(view(it, "test_calc:ketones"))
+                }
+                click(scenario, "test_calc:sick:on")
+                await(scenario, "ketone field") { view(it, "test_calc:ketones") != null }
+                assertEquals(org.bolusai.next.application.TemporaryModeRead.Available(
+                    org.bolusai.next.application.TemporaryModeState(at, at - 3_600_000L)), store.read())
+                click(scenario, "test_calc:sick:off")
+                await(scenario, "ketone field gone") { view(it, "test_calc:ketones") == null }
+            }
+        } finally {
+            MainActivity.temporaryModeStoreFactory = previous
+        }
+    }
+
+    /**
      * Owner decision 2026-12-05: a dose whose reading changed is not left on screen nor merely discarded; Bolo
      * calculates again with the current reading and says so.
      */
