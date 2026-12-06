@@ -14,8 +14,11 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
-/** A real reading placed in the plot: [x] across the window and [y] up the value scale, both in 0..1. */
-internal data class ChartDot(val x: Float, val y: Float)
+/**
+ * A real reading placed in the plot: [x] across the window and [y] up the value scale, both in 0..1. [heading] is where
+ * the reading stands against the limits of the glucose alerts (ADR 0080), the colour it is drawn in; presentation only.
+ */
+internal data class ChartDot(val x: Float, val y: Float, val heading: GlucoseHeading = GlucoseHeading.IN_RANGE)
 
 /** A labelled line of a scale at [position], in 0..1. */
 internal data class ChartTick(val position: Float, val label: String)
@@ -39,7 +42,9 @@ internal data class GlucoseChartData(val title: UiText, val plot: GlucoseChartPl
 /**
  * Pure composition of the glucose chart of Inicio from [GlucoseChartPresentation]: one dot per real reading, at its
  * measurement time and its producer value in mg/dL. Nothing is joined, interpolated, predicted or converted, and no
- * target range is drawn: Next has no approved one to show. The scales are technical presentation choices.
+ * target range is drawn: Next has no approved one to show. A reading out of range is drawn in red and one near the
+ * limits in orange, with the limits the glucose alerts already use, as «Glucosa futura» and the current value (ADR
+ * 0080). The scales are technical presentation choices.
  */
 internal object GlucoseChartBlock {
     /** Spacing of the value scale and its minimum span, mg/dL. Technical presentation constants. */
@@ -99,7 +104,8 @@ internal object GlucoseChartBlock {
         val step = maxOf(1L, (series.toEpochMs - series.fromEpochMs) / 3_600_000L / MAX_TIME_TICKS)
         return GlucoseChartPlot(
             dots = series.points.map {
-                ChartDot(across(it.measuredAtEpochMs), (it.valueMgDl - low).toFloat() / (high - low))
+                ChartDot(across(it.measuredAtEpochMs), (it.valueMgDl - low).toFloat() / (high - low),
+                    GlucoseHeading.of(it.valueMgDl.toDouble()))
             },
             valueTicks = (low..high step VALUE_STEP).map { ChartTick((it - low).toFloat() / (high - low), it.toString()) },
             timeTicks = generateSequence(firstHour) { it.plusHours(1) }
@@ -136,10 +142,15 @@ internal object GlucoseChartBlock {
     private fun time(epochMs: Long, zone: ZoneId): String = clock.format(Instant.ofEpochMilli(epochMs).atZone(zone))
 }
 
-/** Draws the plot it was given as it is: scale lines with their labels and one dot per reading. It joins nothing. */
+/**
+ * Draws the plot it was given as it is: scale lines with their labels and one dot per reading, in the colour of its
+ * heading. It joins nothing.
+ */
 internal class GlucoseChartCanvas(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val nearDot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outDot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val doseMark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeWidth = 1.5f * density
         textSize = 11f * resources.displayMetrics.scaledDensity
@@ -150,8 +161,10 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
     private var plot: GlucoseChartPlot? = null
 
     fun show(plot: GlucoseChartPlot, dotColor: Int, gridColor: Int, labelColor: Int, doseColor: Int = dotColor,
-             mealColor: Int = dotColor) {
+             mealColor: Int = dotColor, nearColor: Int = dotColor, outColor: Int = dotColor) {
         this.plot = plot
+        nearDot.color = nearColor
+        outDot.color = outColor
         doseMark.color = doseColor
         mealMark.color = mealColor
         dot.color = dotColor
@@ -188,6 +201,13 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
             val width = paint.measureText(it.label)
             canvas.drawText(it.label, (x(it.x) - width / 2f).coerceIn(left, right - width), label.textSize * row, paint)
         }
-        plot.dots.forEach { canvas.drawCircle(x(it.x), y(it.y), 2.5f * density, dot) }
+        plot.dots.forEach {
+            val paint = when (it.heading) {
+                GlucoseHeading.IN_RANGE -> dot
+                GlucoseHeading.NEAR_LIMIT -> nearDot
+                GlucoseHeading.OUT_OF_RANGE -> outDot
+            }
+            canvas.drawCircle(x(it.x), y(it.y), 2.5f * density, paint)
+        }
     }
 }
