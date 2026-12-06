@@ -113,6 +113,22 @@
             android:name=".missedbolus.MissedBolusReceiver"
             android:exported="false" />
         <!--
+            ADR 0083: the home-screen widget of the current glucose. Not exported and without a permission: only the
+            system's widget updates and Next's own alarm reach it. Its single intent filter is the widget update the
+            system needs to list it. It reads the local log read-only and shows; it never writes or uses the network.
+        -->
+        <receiver
+            android:name=".widget.GlucoseWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glucose_widget_info" />
+        </receiver>
+        <!--
             ADR 0035: tells Next that the user left the MyFitnessPal app, so today's diary is read then. Android runs
             it only after the user enables it in the accessibility settings, and only the system can bind to it. It
             receives window state changes and cannot retrieve window content. It does nothing unless the link and its
