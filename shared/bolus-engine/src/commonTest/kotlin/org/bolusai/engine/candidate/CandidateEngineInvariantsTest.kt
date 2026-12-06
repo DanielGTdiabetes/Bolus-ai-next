@@ -144,14 +144,43 @@ class CandidateEngineInvariantsTest {
             assertTrue(abs(delivery.upfrontUnits + delivery.laterUnits - total) < 1e-6,
                 "delivery parts ${delivery.upfrontUnits} + ${delivery.laterUnits} are not the total $total for $case")
             if (!case.dual) assertEquals(0.0, delivery.laterUnits, "a later part without dual delivery for $case")
-            // The dose is a whole number of steps unless the maximum bolus cut it.
-            val limited = Warnings.MAX_BOLUS_LIMITED in result.warnings
-            if (!limited) {
-                val steps = total / case.roundStep
-                assertTrue(abs(steps - round(steps)) < 1e-6, "total $total is not a multiple of ${case.roundStep} for $case")
-            }
+            // ADR 0085: the dose is always a whole number of steps, also when the maximum bolus cut it.
+            val steps = total / case.roundStep
+            assertTrue(abs(steps - round(steps)) < 1e-6, "total $total is not a multiple of ${case.roundStep} for $case")
         }
         assertTrue(computed > CASES / 2, "too few computed results to mean anything: $computed")
+    }
+
+    /**
+     * ADR 0085: with a maximum bolus that is not a multiple of the step and cuts the dose, the total is still a whole
+     * number of steps, is never above the maximum and is the largest such number; the parts still add up to it.
+     */
+    @Test
+    fun aTotalCutByAMaximumOffTheStepIsStillOnTheStep() {
+        val random = Random(85)
+        var cut = 0
+        repeat(CASES) { index ->
+            val base = random.case(withModes = index % 2 == 0)
+            val step = random.pick(0.05, 0.1, 0.5, 1.0)
+            // A maximum with a remainder of a tenth that 0.5 and 1 never divide, often below the dose so that it cuts.
+            val case = base.copy(roundStep = step, maxBolus = random.nextInt(1, 12) + random.pick(0.1, 0.2, 0.3, 0.4, 0.7))
+            val request = case.request()
+            val result = CandidateEngine.calculate(request)
+            val total = total(result) ?: return@repeat
+            val maxBolus = request.profileValue { it.maxBolus }
+            val steps = total / step
+            assertTrue(abs(steps - round(steps)) < 1e-6, "total $total is not a multiple of $step for $case")
+            assertTrue(total <= maxBolus + eps, "total $total above the maximum bolus $maxBolus for $case")
+            val delivery = result.delivery as DeliveryOutcome.Split
+            assertTrue(abs(delivery.upfrontUnits + delivery.laterUnits - total) < 1e-6,
+                "delivery parts ${delivery.upfrontUnits} + ${delivery.laterUnits} are not the total $total for $case")
+            if (Warnings.MAX_BOLUS_LIMITED in result.warnings && total > 0.0) {
+                cut++
+                // The largest multiple: one more step would exceed the maximum.
+                assertTrue(total + step > maxBolus + eps, "total $total is not the largest step under $maxBolus for $case")
+            }
+        }
+        assertTrue(cut > CASES / 10, "too few totals cut by the maximum to mean anything: $cut")
     }
 
     @Test
