@@ -348,7 +348,17 @@ try {
         # the tests use its schema statements with synthetic rows only.
         "android\app\src\main\java\org\bolusai\next\backup\BackupRegistry.kt",
         "android\app\src\main\java\org\bolusai\next\ui\LocalBackupBlock.kt",
-        "android\app\src\test\java\org\bolusai\next\backup\LocalBackupStoresTest.kt"
+        "android\app\src\test\java\org\bolusai\next\backup\LocalBackupStoresTest.kt",
+        # ADR 0085: the clinic report reads the presented chart of its period and the shared statistics; its tests use
+        # synthetic charts only.
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReport.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportText.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportCsv.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportLayout.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportExport.kt",
+        "android\app\src\test\java\org\bolusai\next\report\ClinicReportFixtures.kt",
+        "android\app\src\test\java\org\bolusai\next\report\ClinicReportTest.kt",
+        "android\app\src\test\java\org\bolusai\next\report\ClinicReportFilesTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
     $dexcomParserConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android"), (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($dexcomParserRoot + [IO.Path]::DirectorySeparatorChar) } |
