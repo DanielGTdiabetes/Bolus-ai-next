@@ -132,6 +132,13 @@ public sealed interface GlucoseStatistics {
         val inRange: GlucoseStatsShare,
         val belowRange: GlucoseStatsCount,
         val veryHigh: GlucoseStatsCount,
+        /** Exact sum of the counted readings, for figures that need the unrounded mean (ADR 0085, the GMI). */
+        val sumMgDl: Long,
+        /**
+         * Readings above the «hasta» of the declared range, `v > hasta` (ADR 0085, clinic report): the rest of the
+         * readings once those in range and those below it are counted, with the same declared range and no new limit.
+         */
+        val aboveRange: GlucoseStatsCount,
     ) : GlucoseStatistics {
         public val ruleVersion: String get() = GlucoseStatisticsRules.RULE_VERSION
         public val usableForTreatment: Boolean get() = false
@@ -160,9 +167,11 @@ public object ComputeGlucoseStatistics {
         val high = thresholds.rangeHighMgDl
         val inRange = if (low != null && high != null) {
             val count = values.count { it in low..high }
-            GlucoseStatsShare.Share(low, high, count, roundToTenthHalfEven(count.toDouble() / n * 100))
+            GlucoseStatsShare.Share(low, high, count, percent(count, n))
         } else GlucoseStatsShare.NotDeclared
         val below = low?.let { threshold -> GlucoseStatsCount.Counted(threshold, values.count { it < threshold }) }
+            ?: GlucoseStatsCount.NotDeclared
+        val above = high?.let { threshold -> GlucoseStatsCount.Counted(threshold, values.count { it > threshold }) }
             ?: GlucoseStatsCount.NotDeclared
         val veryHigh = thresholds.veryHighAboveMgDl?.let { threshold ->
             GlucoseStatsCount.Counted(threshold, values.count { it > threshold })
@@ -179,7 +188,18 @@ public object ComputeGlucoseStatistics {
             inRange = inRange,
             belowRange = below,
             veryHigh = veryHigh,
+            sumMgDl = values.sumOf { it.toLong() },
+            aboveRange = above,
         )
+    }
+
+    /**
+     * The share of [count] in [readings] as a percentage with one decimal, the rule of the time in range (Legacy's
+     * `round(count / n * 100, 1)`); the clinic report uses it for every share of readings (ADR 0085).
+     */
+    public fun percent(count: Int, readings: Int): Double {
+        require(readings > 0 && count in 0..readings) { "glucose_stats.share_out_of_domain" }
+        return roundToTenthHalfEven(count.toDouble() / readings * 100)
     }
 
     /**
