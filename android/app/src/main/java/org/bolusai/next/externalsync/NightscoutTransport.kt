@@ -129,9 +129,13 @@ internal class AndroidNightscoutTransport : NightscoutTransport {
 
     internal companion object {
         const val ADDRESS_NOT_LOCAL = "external_sync.nightscout.address_not_local"
-        /** Technical limits of one request; Nightscout answers in seconds. */
-        const val CONNECT_TIMEOUT_MS = 15_000
-        const val READ_TIMEOUT_MS = 30_000
+        /**
+         * Technical limits of one request, those of bolus_ai's companion client (8 s and 12 s, `DexcomBolusEventClient.kt`,
+         * e48c4ab8). A pass started by a Dexcom reading runs inside the receiver's window: with a server that does not
+         * answer, the pass stops at its first failure, well inside that window.
+         */
+        const val CONNECT_TIMEOUT_MS = 8_000
+        const val READ_TIMEOUT_MS = 12_000
         const val BUFFER = 16 * 1024
         private const val SYSTEM_ALIAS = "system:"
 
