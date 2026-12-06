@@ -1094,6 +1094,20 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Recordatorio de bolo olvidado — 2026-12-06
+
+[ADR 0086](adr/0086-missed-bolus-reminder.md): capacidad nueva, sin
+equivalente en `bolus_ai`. Una comida anotada de 15 g de hidratos o más sin
+dosis anotada da, 30 minutos después de comer, una notificación local que solo
+dice la comida y su hora y pide comprobar si la insulina ya se puso; abre
+Historial y se puede deslizar. «Sin dosis anotada»: sin dosis enlazada, sin
+dosis puesta desde la hora de la comida y sin dosis anotada después de la
+comida; un registro de dosis ilegible o sin empezar no avisa. Una vez por
+comida (también corregida), guardado en `missed-bolus.db` v1. Cifras del
+propietario; límites conocidos: el prebolo anotado aparte y antes no cuenta, y
+el aviso no caduca (decisión pendiente). Reglas en `shared/missed-bolus`; sin
+cambios en el motor.
+
 ### Auditoría de seguridad del cálculo — 2026-12-06
 
 [ADR 0082](adr/0082-safety-audit-typed-glucose-and-supplement-wait.md):
