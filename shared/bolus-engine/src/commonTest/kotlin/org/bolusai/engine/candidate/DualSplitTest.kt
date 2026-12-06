@@ -40,12 +40,25 @@ class DualSplitTest {
         assertTrue(DualSplit.calculate(5.0, 0.5, 90, 360) is DualSplitOutcome.Split)
     }
 
+    /** ADR 0089: the rule of the web of Legacy with the amounts the user declared; synthetic amounts. */
     @Test
-    fun dualIsPreselectedFromTheAmountsOfLegacyAndNeverFromAnUnknownNutrient() {
-        assertTrue(DualSplit.autoEnabled(15.0, 0.0))
-        assertTrue(DualSplit.autoEnabled(0.0, 20.0))
-        assertTrue(DualSplit.autoEnabled(null, 20.0))
-        assertFalse(DualSplit.autoEnabled(14.9, 19.9))
-        assertFalse(DualSplit.autoEnabled(null, null))
+    fun dualIsPreselectedFromTheDeclaredAmountsAndNeverFromAnUnknownNutrient() {
+        // Just below, at and above each amount, fat alone and protein alone.
+        assertFalse(DualSplit.autoEnabled(24.9, 0.0, 25.0, 30.0))
+        assertTrue(DualSplit.autoEnabled(25.0, 0.0, 25.0, 30.0))
+        assertTrue(DualSplit.autoEnabled(25.1, 0.0, 25.0, 30.0))
+        assertFalse(DualSplit.autoEnabled(0.0, 29.9, 25.0, 30.0))
+        assertTrue(DualSplit.autoEnabled(0.0, 30.0, 25.0, 30.0))
+        assertTrue(DualSplit.autoEnabled(0.0, 30.1, 25.0, 30.0))
+        assertFalse(DualSplit.autoEnabled(24.9, 29.9, 25.0, 30.0))
+        // An unknown nutrient reaches nothing; the other one still counts.
+        assertFalse(DualSplit.autoEnabled(null, null, 25.0, 30.0))
+        assertTrue(DualSplit.autoEnabled(null, 30.0, 25.0, 30.0))
+        assertFalse(DualSplit.autoEnabled(Double.NaN, 0.0, 25.0, 30.0))
+        // An amount not configured never fires, whatever the meal.
+        assertFalse(DualSplit.autoEnabled(500.0, 500.0, null, null))
+        assertFalse(DualSplit.autoEnabled(500.0, 0.0, null, 30.0))
+        assertTrue(DualSplit.autoEnabled(0.0, 30.0, null, 30.0))
+        assertFalse(DualSplit.autoEnabled(0.0, 0.0, 0.0, 0.0))
     }
 }
