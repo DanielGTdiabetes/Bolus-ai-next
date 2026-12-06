@@ -293,8 +293,34 @@ internal data class ForecastBandPlot(
     val cutLow: Float?,
 )
 
-/** The card «Glucosa futura»: [plot] is null when there is no band; [lines] always say what is shown or why not. */
-internal data class ForecastBandData(val plot: ForecastBandPlot?, val lines: List<String>)
+/**
+ * The card «Glucosa futura»: [plot] is null when there is no band; [lines] always say what is shown or why not.
+ * [heading] says whether the estimate goes towards a low or a high (ADR 0080): its first line is then shown in red.
+ */
+internal data class ForecastBandData(val plot: ForecastBandPlot?, val lines: List<String>,
+                                     val heading: GlucoseHeading = GlucoseHeading.IN_RANGE)
+
+/**
+ * ADR 0080: where a glucose stands against the limits the glucose alerts already use (`CandidateGlucoseAlertRules`,
+ * traced from Legacy `e48c4ab`): out of range below 70 or from 180 mg/dL, in red; near them from 70 to 90 or from 160
+ * to 179 mg/dL, in orange. No new limit is made up. Colour only: it changes no dose and raises no alert.
+ */
+internal enum class GlucoseHeading(val ink: Int?) {
+    IN_RANGE(null), NEAR_LIMIT(org.bolusai.next.R.color.glucose_near), OUT_OF_RANGE(org.bolusai.next.R.color.error_text);
+
+    companion object {
+        private val rules = org.bolusai.engine.alerts.CandidateGlucoseAlertRules
+
+        fun of(mgDl: Double): GlucoseHeading = when {
+            mgDl < rules.PREDICTED_LOW_BELOW_MGDL || mgDl >= rules.HIGH_AT_OR_ABOVE_MGDL -> OUT_OF_RANGE
+            mgDl <= rules.DROP_PREDICTED_AT_OR_BELOW_MGDL || mgDl >= rules.RISE_PREDICTED_AT_OR_ABOVE_MGDL -> NEAR_LIMIT
+            else -> IN_RANGE
+        }
+
+        /** The furthest any of [values] goes. */
+        fun worst(values: List<Double>): GlucoseHeading = values.map(::of).maxByOrNull { it.ordinal } ?: IN_RANGE
+    }
+}
 
 /**
  * Pure text and geometry of the band «lo que suele pasar» (ADR 0057, phase 3 of the forecast chart plan). It only
@@ -338,7 +364,7 @@ internal object ForecastBandBlock {
                 having(outcome.ownCases, outcome.seededCases)))
             is BandOutcome.Drawn -> {
                 val last = outcome.points.last()
-                ForecastBandData(plot(outcome, zone), buildList {
+                ForecastBandData(plot(outcome, zone), heading = heading(outcome.points), lines = buildList {
                     add("Lo que suele pasar ${label(outcome.context)}: a las 2 h, entre ${mgDl(last.lowMgDl)} y " +
                         "${mgDl(last.highMgDl)} mg/dL (mediana ${mgDl(last.medianMgDl)}).")
                     add(basedOn(outcome.ownCases, outcome.seededCases, band.seed, outcome.ownPeriod, zone))
@@ -378,8 +404,11 @@ internal object ForecastBandBlock {
     private fun trendView(line: TrendOutcome.Drawn, zone: ZoneId): ForecastBandData {
         val last = line.points.last()
         return ForecastBandData(plot(line.start, line.points, zone, clock.format(Instant.ofEpochMilli(line.start.atEpochMs).atZone(zone))),
-            listOf("Hacia dónde va: a las 2 h, alrededor de ${mgDl(last.medianMgDl)} mg/dL."))
+            listOf("Hacia dónde va: a las 2 h, alrededor de ${mgDl(last.medianMgDl)} mg/dL."), heading(line.points))
     }
+
+    /** ADR 0080: the colour of the estimate is the furthest its central line goes within its 2 h. */
+    fun heading(points: List<BandPoint>): GlucoseHeading = GlucoseHeading.worst(points.map { it.medianMgDl })
 
     /** Cases as days of readings every five minutes, one decimal with a comma, cut so it never reads as reached. Display only. */
     private fun days(cases: Int): String =

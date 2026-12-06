@@ -199,6 +199,36 @@ class TestCalculationDeviceTest {
     }
 
     /**
+     * ADR 0080: «Mi perfil» switches the same stored modes that Bolo calculates with. Synthetic in-memory store only.
+     */
+    @Test fun miPerfilSwitchesTheModesThatBoloUses() {
+        val store = org.bolusai.next.application.InMemoryTemporaryModeStore()
+        val previous = MainActivity.temporaryModeStoreFactory
+        MainActivity.temporaryModeStoreFactory = { store }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                click(scenario, "tab:/menu")
+                click(scenario, "link:/profile")
+                click(scenario, "profile_modes:sick:on")
+                await(scenario, "sick mode stored") { view(it, "profile_modes:sick:since") != null }
+                assertEquals(org.bolusai.next.application.TemporaryModeRead.Available(
+                    org.bolusai.next.application.TemporaryModeState(at, null)), store.read())
+                scenario.onActivity { assertNull(view(it, "profile_modes:alcohol:until")) }
+                click(scenario, "tab:/bolus")
+                await(scenario, "Bolo shows it on") { view(it, "test_calc:ketones:none") != null }
+                click(scenario, "tab:/menu")
+                click(scenario, "link:/profile")
+                click(scenario, "profile_modes:sick:off")
+                await(scenario, "sick mode off") { view(it, "profile_modes:sick:since") == null }
+                assertEquals(org.bolusai.next.application.TemporaryModeRead.Available(
+                    org.bolusai.next.application.TemporaryModeState(null, null)), store.read())
+            }
+        } finally {
+            MainActivity.temporaryModeStoreFactory = previous
+        }
+    }
+
+    /**
      * Owner decision 2026-12-05: a dose whose reading changed is not left on screen nor merely discarded; Bolo
      * calculates again with the current reading and says so.
      */

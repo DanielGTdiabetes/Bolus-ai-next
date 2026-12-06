@@ -3,7 +3,8 @@ package org.bolusai.next.navigation
 /** UI destinations only. No clinical state, URL loading or provider actions. */
 internal enum class Destination(val route: String) {
     HOME("/"), COMPANION("/notifications"), SCAN("/scan"), BOLUS("/bolus"), MORE("/menu"),
-    FORECAST("/forecast"), BASAL("/basal"), FOODS("/food-db"), FAVORITES("/favorites"),
+    // ADR 0080: «¿Y si…?» is gone (owner decision 2026-12-06); a saved route of it restores Inicio.
+    BASAL("/basal"), FOODS("/food-db"), FAVORITES("/favorites"),
     // LF-018 not ported (owner decision 2026-12-06): «Aprendizaje» and «Sugerencias» only said «no disponible» and
     // are gone; a saved route of one of them restores Inicio. The ISF suggestions live in Ajustes → Análisis.
     HISTORY("/history"), BODY_MAP("/bodymap"),

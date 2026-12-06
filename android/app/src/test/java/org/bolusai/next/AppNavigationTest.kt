@@ -64,7 +64,6 @@ class AppNavigationTest {
 
     @Test fun secondaryScreensSelectTheirCorrespondingLegacyTab() {
         // Owner decision 2026-12-05: Compañero opens nothing; these are reached from «Más».
-        assertEquals(Destination.MORE, Destination.FORECAST.tab)
         assertEquals(Destination.MORE, Destination.BASAL.tab)
         assertEquals(Destination.MORE, Destination.MORNING.tab)
         assertEquals(Destination.SCAN, Destination.SCALE.tab)

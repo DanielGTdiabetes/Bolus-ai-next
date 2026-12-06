@@ -126,8 +126,9 @@ internal object GlucoseAlertText {
 
     /** Legacy's `action_label` and where it leads. */
     fun route(episode: AlertEpisode): Pair<String, Destination> = when (episode.route) {
+        // ADR 0080: the trend, «Glucosa futura» and what is left to act are on Inicio.
         AlertRoute.FORECAST -> (if (episode.variant == AlertVariant.HIGH_WAIT_ACTIVE_INSULIN) "Ver tendencia" else "Revisar") to
-            Destination.FORECAST
+            Destination.HOME
         AlertRoute.BOLUS -> "Valorar corrección" to Destination.BOLUS
         AlertRoute.DIAGNOSTICS -> "Revisar" to Destination.DIAGNOSTICS
     }

@@ -19,7 +19,6 @@ import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
 import org.bolusai.next.ui.ActivityLaneBlock
 import org.bolusai.next.ui.ActivityLaneData
-import org.bolusai.next.ui.WhatIfInput
 import org.bolusai.next.ui.WhatIfText
 import org.bolusai.profile.CanonicalDecimal
 import org.bolusai.profile.ConfirmationContract
@@ -96,12 +95,6 @@ class WhatIfBlockTest {
     private fun engine(added: HypotheticalActivity, doses: LedgerRead? = log.read(), meals: MealLogRead? = mealStore.read()) =
         CandidateActivityLane.calculate(TestCalculation.iobRequest(at, profile(), doses), MealActivity.cobRequest(at, meals), added)
 
-    private fun whatIf(carbs: String, insulin: String, doses: LedgerRead? = log.read(),
-                       meals: MealLogRead? = mealStore.read()): ActivityLaneData {
-        val ready = WhatIfText.parse(carbs, insulin) as WhatIfInput.Ready
-        return WhatIfText.whatIf(engine(ready.activity, doses, meals), doses, meals, zone)
-    }
-
     private fun withBolus(form: TestCalculationForm, delivery: BolusDelivery, doses: LedgerRead? = log.read(),
                           meals: MealLogRead? = mealStore.read()): ActivityLaneData {
         val request = TestCalculation.request(at, profile(), null, null, form, doses)
@@ -110,34 +103,14 @@ class WhatIfBlockTest {
 
     private fun amount(text: String) = Hypothetical.Amount(Quantity(text))
 
-    @Test fun aBlankFieldAddsNothingAndAnAmountIsReadWithCommaOrPoint() {
-        assertEquals(WhatIfInput.Ready(HypotheticalActivity(Hypothetical.None, amount("45"))), WhatIfText.parse("45", ""))
-        assertEquals(WhatIfInput.Ready(HypotheticalActivity(amount("1.5"), Hypothetical.None)), WhatIfText.parse(" ", "1,5"))
-        assertEquals(WhatIfInput.Ready(HypotheticalActivity(amount("2"), amount("30.5"))), WhatIfText.parse("30.50", "2"))
-        // A typed zero is a stated none: with nothing above zero there is nothing to draw.
-        assertEquals(WhatIfInput.Ready(HypotheticalActivity(amount("0"), amount("20"))), WhatIfText.parse("20", "0"))
-        assertEquals(WhatIfInput.Empty, WhatIfText.parse("", ""))
-        assertEquals(WhatIfInput.Empty, WhatIfText.parse("0", "0,0"))
-    }
-
-    @Test fun aValueThatIsNotANumberOrIsNegativeBlocksWithItsCause() {
-        assertEquals(WhatIfInput.Rejected(listOf("Los hidratos no son un número válido")), WhatIfText.parse("mucho", "2"))
-        assertEquals(WhatIfInput.Rejected(listOf("La insulina no es un número válido")), WhatIfText.parse("30", "1.2.3"))
-        assertEquals(WhatIfInput.Rejected(listOf("Los hidratos no pueden ser negativos", "La insulina no puede ser negativa")),
-            WhatIfText.parse("-30", " -1"))
-        // Three decimals after a whole part could be thousands in Spanish notation: not guessed.
-        assertTrue(WhatIfText.parse("1.250", "") is WhatIfInput.Rejected)
-        assertTrue(WhatIfText.parse("", "1e2") is WhatIfInput.Rejected)
-    }
-
-    @Test fun whatIfIsTheLaneOfTheLogsWithTheAmountsNotedNow() {
+    @Test fun withThisBolusIsTheLaneOfTheLogsWithTheBolusNotedNow() {
         logged()
-        val view = whatIf("20", "3")
-        assertEquals(WhatIfText.RESULT_TITLE, view.title)
+        val view = withBolus(TestCalculationForm(carbs = "20"), BolusDelivery.Single(3.0))
         // 1 U left plus 3 U now, until 14:30; 30 g left plus 20 g now, until 14:30.
         assertEquals(listOf("Insulina activa: 4 U ahora, se acaba hacia las 14:30",
             "Hidratos por absorber: 50 g ahora, se acaban hacia las 14:30",
-            "Lo ya anotado más 3 U y 20 g, contados desde ahora.", WhatIfText.NOT_A_FORECAST), view.lines)
+            "Lo ya anotado más 3 U de este bolo y 20 g de esta comida, contados desde ahora.", WhatIfText.NOT_A_FORECAST),
+            view.lines)
         // The same drawing as when they are really noted at this instant.
         now = at
         log.noteDose("d2", "3", DoseOrigin.USER_NOTE, null)
@@ -149,22 +122,16 @@ class WhatIfBlockTest {
         assertEquals(noted.lines.take(2), view.lines.take(2))
     }
 
-    @Test fun onlyCarbohydratesLeaveTheInsulinOfTheLogAsItIs() {
-        logged()
-        val view = whatIf("20", "")
-        assertEquals(listOf("Insulina activa: 1 U ahora, se acaba hacia las 12:30",
-            "Hidratos por absorber: 50 g ahora, se acaban hacia las 14:30",
-            "Lo ya anotado más 20 g, contados desde ahora.", WhatIfText.NOT_A_FORECAST), view.lines)
-    }
-
     @Test fun anUnknownLogIsNotDrawnAndSaysItsCauseNeverTheHypotheticalAlone() {
         // Neither log is started: the 3 U and the 20 g never stand as if nothing else were active.
-        val view = whatIf("20", "3")
+        val form = TestCalculationForm(carbs = "20")
+        val view = withBolus(form, BolusDelivery.Single(3.0))
         assertNull(view.plot)
         assertEquals(listOf("Insulina activa: Sin dato — registro de dosis sin empezar; se empieza en Historial",
             "Hidratos por absorber: Sin dato — registro de comidas sin empezar; se empieza en Historial",
-            "Lo ya anotado más 3 U y 20 g, contados desde ahora.", WhatIfText.NOT_A_FORECAST), view.lines)
-        val unread = whatIf("20", "3", doses = null, meals = MealLogRead.Failed("meal_log.read_failed"))
+            "Lo ya anotado más 3 U de este bolo y 20 g de esta comida, contados desde ahora.", WhatIfText.NOT_A_FORECAST),
+            view.lines)
+        val unread = withBolus(form, BolusDelivery.Single(3.0), doses = null, meals = MealLogRead.Failed("meal_log.read_failed"))
         assertEquals("Insulina activa: Sin dato — leyendo los datos", unread.lines[0])
         assertEquals("Hidratos por absorber: Sin dato — registro de comidas no disponible (meal_log.read_failed)", unread.lines[1])
         assertFalse((view.lines + unread.lines).take(2).any { " U ahora" in it || " g ahora" in it })

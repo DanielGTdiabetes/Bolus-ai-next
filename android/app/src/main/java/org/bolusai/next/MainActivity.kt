@@ -50,8 +50,6 @@ import org.bolusai.next.ui.ActivityLaneBlock
 import org.bolusai.next.ui.ActivityLaneData
 import org.bolusai.engine.forecast.CandidateActivityLane
 import org.bolusai.engine.forecast.HypotheticalActivity
-import org.bolusai.next.ui.WhatIfModel
-import org.bolusai.next.ui.WhatIfScreen
 import org.bolusai.next.ui.WhatIfText
 import org.bolusai.engine.forecast.GlucoseOutcomes
 import org.bolusai.engine.forecast.GlucoseTrend
@@ -301,7 +299,6 @@ class MainActivity : ComponentActivity() {
     private fun typingInForm(): Boolean = currentFocus is android.widget.EditText
     private lateinit var testCalculation: TestCalculationModel
     /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
-    private lateinit var whatIf: WhatIfModel
     private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
@@ -452,7 +449,6 @@ class MainActivity : ComponentActivity() {
         })[GlucoseOutcomeModel::class.java]
         outcomes.changed = { if (showsOutcomes(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
-        whatIf = ViewModelProvider(this)[WhatIfModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -580,7 +576,7 @@ class MainActivity : ComponentActivity() {
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
             renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
-            renderWhatIf = ::renderWhatIf, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
+            renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
             renderScale = ::renderScale)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
@@ -589,7 +585,7 @@ class MainActivity : ComponentActivity() {
         // whose lane is that IOB carried forward (ADR 0040).
         profile.changed = {
             if (navigation.current == Destination.SETTINGS || navigation.current == Destination.HOME ||
-                navigation.current == Destination.FORECAST || navigation.current in BlockingDetails.destinations) {
+                navigation.current in BlockingDetails.destinations) {
                 rememberScroll()
                 render()
             }
@@ -883,7 +879,7 @@ class MainActivity : ComponentActivity() {
      * for its marks and lane (ADR 0040).
      */
     private fun showsDoseSummary(destination: Destination): Boolean =
-        destination == Destination.HOME || destination == Destination.HISTORY || destination == Destination.FORECAST
+        destination == Destination.HOME || destination == Destination.HISTORY
 
     /**
      * ADR 0036: IOB, last bolus and latest doses of Inicio. The IOB is the candidate IOB of the single engine at this
@@ -933,16 +929,16 @@ class MainActivity : ComponentActivity() {
             delivery, doseHistory.state, mealLog.state, java.time.ZoneId.systemDefault()), "with_bolus", parent)
     }
 
-    /** ADR 0068: «¿Y si…?» of Predicción, the local substitute of the lane part of bolus_ai's `/whatif`. */
-    private fun renderWhatIf() {
-        WhatIfScreen(this, findViewById(R.id.screen_content), whatIf,
-            lane = { added ->
-                WhatIfText.whatIf(hypotheticalLane(added, insulinProfile()), doseHistory.state, mealLog.state,
-                    java.time.ZoneId.systemDefault())
-            },
-            draw = { lane, parent -> renderer.activityLane(lane, "what_if_lane", parent) },
-            changed = { rememberScroll(); render() },
-        ).render()
+    /**
+     * ADR 0080: «Mi perfil» switches the sick and alcohol modes (ADR 0079): the same stored state that Bolo calculates
+     * with and Inicio shows. The ketones are typed in Bolo, with the calculation that uses them.
+     */
+    private fun renderProfileModes() {
+        modes.load()
+        org.bolusai.next.ui.ProfileModesScreen(this, findViewById(R.id.screen_content),
+            org.bolusai.next.ui.ModesSection(modes.state, modes.rejection, java.time.ZoneId.systemDefault(),
+                setSick = { on -> switchMode { modes.setSick(on, it) } },
+                setAlcohol = { on -> switchMode { modes.setAlcohol(on, it) } }), clock()).render()
     }
 
     /** ADR 0057: Inicio draws the band and Diagnóstico shows its bench; all read-only. */
@@ -2243,7 +2239,6 @@ class MainActivity : ComponentActivity() {
             }
             history.reset()
             meals.resetSearch()
-            whatIf.reset()
             basal.reset()
             sites.reset()
             supplies.reset()
@@ -2267,9 +2262,9 @@ class MainActivity : ComponentActivity() {
         val reading = if (showsDexcomReading(destination)) {
             DexcomReadingBlock.view(dexcomReading.state, java.time.ZoneId.systemDefault(), clock())
         } else null
-        // ADR 0077: the chart and «Glucosa futura» are on Inicio only; «¿Y si…?» keeps the lane of what is logged.
+        // ADR 0077: the chart, «Glucosa futura» and the lane of what is logged are on Inicio only.
         val charted = destination == Destination.HOME
-        val laned = charted || destination == Destination.FORECAST
+        val laned = charted
         val chart = if (charted) {
             GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state)
         } else if (destination == Destination.BASAL) {
