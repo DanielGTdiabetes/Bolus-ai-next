@@ -22,6 +22,9 @@ public object TemporaryModeRules {
     /** DAFNE and TREND-UK: ketones above 3.0 mmol/L take 20 % of the TDD instead of 10 %. */
     public const val KETONES_HIGH_ABOVE_MMOL_L: Double = 3.0
 
+    /** TREND-UK: «3 mmol/L or higher means you have a very high risk of DKA and should get emergency help». */
+    public const val KETONES_URGENT_FROM_MMOL_L: Double = 3.0
+
     /**
      * DAFNE «BG above target (usually >13 mmol/L)» and TREND-UK «blood glucose above 11 mmol/L»: ADR 0079 takes the
      * TREND-UK 11 mmol/L, the lower one. The engine works in mg/dL and the repository has no unit conversion; 11 mmol/L

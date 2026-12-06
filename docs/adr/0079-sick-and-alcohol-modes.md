@@ -136,8 +136,10 @@ Leídas el 2026-12-06:
    suplemento, con el consejo «toma hidratos y líquidos para poder ponerte
    insulina» (ISPAD 2022, tabla 2, pediátrica). Sin glucosa utilizable el
    suplemento no se calcula (fail closed).
-7. Avisos: cetonas > 3,0, «Riesgo alto de cetoacidosis: busca ayuda urgente»;
-   1,5–3,0, «contacta con tu equipo» (TREND-UK). TDD por encima de 54 U: el
+7. Avisos: cetonas de 3,0 o más, «Riesgo alto de cetoacidosis: busca ayuda
+   urgente» (TREND-UK, «3 mmol/L or higher»; el 20 % sigue empezando por
+   encima de 3,0, como en DAFNE); de 1,5 a menos de 3,0, «contacta con tu
+   equipo» (TREND-UK). TDD por encima de 54 U: el
    suplemento es el porcentaje de DAFNE y se avisa de confirmarlo con el
    equipo (la tabla de TREND-UK acaba en 54 U).
 8. TDD: la «dosis diaria habitual» de Ajustes → Cálculo (la misma de

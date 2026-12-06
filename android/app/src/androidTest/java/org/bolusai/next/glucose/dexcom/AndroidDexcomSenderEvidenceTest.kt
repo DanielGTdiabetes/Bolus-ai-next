@@ -112,7 +112,7 @@ class AndroidDexcomSenderEvidenceTest {
             org.bolusai.next.modes.SickReminderReceiver::class.java.name)
         assertEquals(listOf(DexcomG7Receiver::class.java.name to false),
             info.receivers.orEmpty().filter { it.name !in reminders }.map { it.name to it.enabled })
-        assertEquals(listOf(false, false, false, false, false),
+        assertEquals(listOf(false, false, false, false, false, false),
             info.receivers.orEmpty().filter { it.name in reminders }.map { it.exported })
         // ADR 0032: INTERNET exists for the MyFitnessPal link alone. ADR 0035: POST_NOTIFICATIONS for its local review
         // notice. No other Android permission is declared.

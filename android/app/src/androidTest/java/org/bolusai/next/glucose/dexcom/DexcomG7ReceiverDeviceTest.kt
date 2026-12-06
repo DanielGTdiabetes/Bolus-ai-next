@@ -95,7 +95,7 @@ class DexcomG7ReceiverDeviceTest {
             // ADR 0079: and the alarm of the sick-mode reminder.
             org.bolusai.next.modes.SickReminderReceiver::class.java.name)
         val reminders = info.receivers.orEmpty().filter { it.name in reminderNames }
-        assertEquals(5, reminders.size)
+        assertEquals(6, reminders.size)
         reminders.forEach { reminder ->
             assertFalse(reminder.exported)
             assertEquals(null, reminder.permission)

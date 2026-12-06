@@ -137,7 +137,10 @@ class CandidateTemporaryModesTest {
         assertEquals(0.10, run(sickOnly(sick(ketones("1.5")))).sickDay?.fraction)
         assertEquals(0.10, run(sickOnly(sick(ketones("3")))).sickDay?.fraction)
         assertEquals(0.20, run(sickOnly(sick(ketones("3.01")))).sickDay?.fraction)
-        assertTrue(TemporaryModeCodes.CONTACT_TEAM in run(sickOnly(sick(ketones("3")))).warnings)
+        // 3.0 is still 10 % (DAFNE «1.5–3.0») but already the emergency notice (TREND-UK «3 mmol/L or higher»).
+        assertEquals(0.10, run(sickOnly(sick(ketones("3")))).sickDay?.fraction)
+        assertTrue(TemporaryModeCodes.URGENT_HELP in run(sickOnly(sick(ketones("3")))).warnings)
+        assertTrue(TemporaryModeCodes.CONTACT_TEAM in run(sickOnly(sick(ketones("2.99")))).warnings)
         assertTrue(TemporaryModeCodes.URGENT_HELP in run(sickOnly(sick(ketones("3.01")))).warnings)
         // Below 1.5 nothing is added: the ordinary calculation, without notices.
         val minor = run(sickOnly(sick(ketones("1"))))

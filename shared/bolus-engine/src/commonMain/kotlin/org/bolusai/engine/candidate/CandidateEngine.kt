@@ -671,7 +671,9 @@ public object CandidateEngine {
         }
         if (ketones < TemporaryModeRules.KETONES_SUPPLEMENT_FROM_MMOL_L) return outcome(TemporaryModeCodes.KETONES_BELOW_SUPPLEMENT)
         val high = ketones > TemporaryModeRules.KETONES_HIGH_ABOVE_MMOL_L
-        warnings += if (high) TemporaryModeCodes.URGENT_HELP else TemporaryModeCodes.CONTACT_TEAM
+        // TREND-UK: «3 mmol/L or higher» is the emergency band, while DAFNE gives 20 % only «above 3.0».
+        warnings += if (ketones >= TemporaryModeRules.KETONES_URGENT_FROM_MMOL_L) TemporaryModeCodes.URGENT_HELP
+            else TemporaryModeCodes.CONTACT_TEAM
         if (glucoseAbove != true) {
             warnings += TemporaryModeCodes.CARBS_AND_FLUIDS
             return outcome(if (glucoseAbove == false) TemporaryModeCodes.SUPPLEMENT_GLUCOSE_NOT_ABOVE

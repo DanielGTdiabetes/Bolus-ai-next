@@ -66,6 +66,9 @@ internal object TemporaryModeText {
         "El alcohol puede bajarte la glucosa hasta 24 horas después de beber.",
         "Mientras dure el modo alcohol no se suma corrección por glucosa alta; la de glucosa baja sí se aplica.",
         "Come algo con hidratos al beber y mide la glucosa antes de dormir.",
+        "Con basal una vez al día: antes de dormir toma 20–30 g de hidratos sin ponerte insulina por ellos.",
+        "Con basal dos veces al día: baja la siguiente dosis de basal un 10–20 %.",
+        "El glucagón funciona peor después de beber alcohol.",
     )
 
     private val warnings = mapOf(
@@ -74,7 +77,7 @@ internal object TemporaryModeText {
         TemporaryModeCodes.MEASURE_KETONES to "Glucosa por encima de 11 mmol/L (198 mg/dL): mide las cetonas en sangre",
         TemporaryModeCodes.CARBS_AND_FLUIDS to "Cetonas altas sin glucosa alta: toma hidratos y líquidos para poder " +
             "ponerte insulina. No se añade suplemento",
-        TemporaryModeCodes.CONTACT_TEAM to "Cetonas de 1,5 a 3,0 mmol/L: contacta con tu equipo",
+        TemporaryModeCodes.CONTACT_TEAM to "Cetonas de 1,5 a menos de 3,0 mmol/L: contacta con tu equipo",
         TemporaryModeCodes.URGENT_HELP to "Riesgo alto de cetoacidosis: busca ayuda urgente",
         TemporaryModeCodes.TDD_ABOVE_TREND_TABLE to "Dosis diaria por encima de 54 U: confirma el suplemento con tu equipo",
         TemporaryModeCodes.SUPPLEMENT_APPLIED to "Suplemento por cetonas en lugar de la corrección; el IOB no lo reduce",
