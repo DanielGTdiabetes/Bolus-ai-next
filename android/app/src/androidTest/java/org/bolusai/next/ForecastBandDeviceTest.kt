@@ -202,15 +202,10 @@ class ForecastBandDeviceTest {
                 val all = (0..2).mapNotNull { text(activity, "forecast_band_line_$it") }.joinToString(" ").lowercase()
                 assertFalse("confianza" in all || "predicción ia" in all || "tratamiento" in all)
             }
-            // ADR 0077: «¿Y si…?», which «Más» opens, no longer repeats the chart and the band of Inicio.
+            // ADR 0080: «¿Y si…?» is gone; «Más» has no entry for it.
             click(scenario, "tab:/menu")
-            click(scenario, "link:/forecast")
-            await(scenario, "¿Y si…?") { view(it, "what_if") != null }
-            scenario.onActivity { activity ->
-                assertNull(view(activity, "forecast_band"))
-                assertNull(view(activity, "glucose_chart"))
-                assertNotNull(view(activity, "activity_lane"))
-            }
+            await(scenario, "Más") { view(it, "link:/basal") != null }
+            scenario.onActivity { activity -> assertNull(view(activity, "link:/forecast")) }
         }
     }
 

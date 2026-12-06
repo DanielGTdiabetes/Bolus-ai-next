@@ -110,69 +110,6 @@ class WhatIfDeviceTest {
         scenario.onActivity { (requireNotNull(view(it, tag)) as EditText).setText(value) }
     }
 
-    @Test fun prediccionDrawsWhatWouldBeLeftToActAndStoresNothing() {
-        events = listOf(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer),
-            DoseEvent.Dose("d1", at - 2 * hour, writer, "2", DoseOrigin.USER_NOTE, null))
-        meals = listOf(MealEvent.TrackingStarted("t1", at - 30 * hour, writer),
-            MealEvent.Meal("m1", at - 2 * hour, writer, "60", null, null, null, null, null))
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            await(scenario, "IOB from the engine") { text(it, "home:iob") == "1 U" }
-            // «Más» opens «¿Y si…?»: Inicio has no link to it (owner decision of 2026-12-05).
-            click(scenario, "tab:/menu")
-            click(scenario, "link:/forecast")
-            await(scenario, "the form") { view(it, "what_if:show") != null }
-            scenario.onActivity { activity ->
-                assertEquals(WhatIfText.HELP, text(activity, "what_if:help"))
-                // ADR 0077: the chart of readings and «Glucosa futura» are on Inicio only.
-                assertNull(view(activity, "glucose_chart"))
-                assertNull(view(activity, "forecast_band"))
-                // The form sits under the lane of what is logged, and draws nothing until asked.
-                val content = activity.findViewById<LinearLayout>(R.id.screen_content)
-                assertTrue(content.indexOfChild(requireNotNull(view(activity, "activity_lane"))) <
-                    content.indexOfChild(requireNotNull(view(activity, "what_if"))))
-                assertNull(view(activity, "what_if_lane"))
-                assertTrue(requireNotNull(view(activity, "what_if:show")).isEnabled)
-            }
-            type(scenario, "what_if:carbs", "20")
-            type(scenario, "what_if:insulin", "3")
-            click(scenario, "what_if:show")
-            await(scenario, "the hypothetical lane") { view(it, "what_if_lane_line_3") != null }
-            scenario.onActivity { activity ->
-                // 1 U left plus 3 U; 30 g left plus 20 g. The end time is in the zone of the device.
-                assertTrue(requireNotNull(text(activity, "what_if_lane_line_0")).startsWith("Insulina activa: 4 U ahora, se acaba"))
-                assertTrue(requireNotNull(text(activity, "what_if_lane_line_1"))
-                    .startsWith("Hidratos por absorber: 50 g ahora, se acaban"))
-                assertEquals("Lo ya anotado más 3 U y 20 g, contados desde ahora.", text(activity, "what_if_lane_line_2"))
-                assertEquals(WhatIfText.NOT_A_FORECAST, text(activity, "what_if_lane_line_3"))
-                assertNull(view(activity, "what_if_lane_line_4"))
-                assertNotNull(view(activity, "what_if_lane_plot"))
-                // The lane of what is really logged is untouched, and the typed amounts are still in the form.
-                assertTrue(requireNotNull(text(activity, "activity_lane_line_0")).startsWith("Insulina activa: 1 U ahora"))
-                assertEquals("20", (view(activity, "what_if:carbs") as EditText).text.toString())
-            }
-            // Editing an amount removes the lane drawn for the previous ones; a value that is no number says so.
-            type(scenario, "what_if:insulin", "3..5")
-            scenario.onActivity { assertNull(view(it, "what_if_lane")) }
-            click(scenario, "what_if:show")
-            await(scenario, "the cause") { view(it, "what_if:cause:0") != null }
-            scenario.onActivity { activity ->
-                assertEquals("La insulina no es un número válido", text(activity, "what_if:cause:0"))
-                assertNull(view(activity, "what_if_lane"))
-            }
-            // Nothing was noted: the IOB and the COB of Inicio are those of the logs, and the form starts empty again.
-            click(scenario, "tab:/")
-            await(scenario, "Inicio") { text(it, "home:iob") == "1 U" }
-            scenario.onActivity { assertEquals("30 g", text(it, "home:cob")) }
-            click(scenario, "tab:/menu")
-            click(scenario, "link:/forecast")
-            await(scenario, "the form again") { view(it, "what_if:carbs") != null }
-            scenario.onActivity { activity ->
-                assertEquals("", (view(activity, "what_if:carbs") as EditText).text.toString())
-                assertNull(view(activity, "what_if:cause:0"))
-            }
-        }
-    }
-
     @Test fun boloShowsTheLaneWithTheProposedDoseAndTheMealUnderTheResult() {
         // Both logs started and empty: nothing is active, so the lane is the dose and the meal of the calculation.
         events = listOf(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer))

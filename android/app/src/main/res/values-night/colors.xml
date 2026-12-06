@@ -6,6 +6,8 @@
     <color name="primary_text">#E7EDF6</color>
     <color name="secondary_text">#B5C2D6</color>
     <color name="error_text">#FFB4A9</color>
+    <!-- ADR 0080: a glucose near its limits. -->
+    <color name="glucose_near">#FDBA74</color>
     <color name="non_authoritative_background">#392B14</color>
     <color name="non_authoritative_text">#FFD995</color>
     <color name="accent">#9CC2FF</color>

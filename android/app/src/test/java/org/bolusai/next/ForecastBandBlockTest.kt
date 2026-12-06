@@ -7,6 +7,7 @@ import org.bolusai.dexcomg7.LatestReadingPresentation
 import org.bolusai.dexcomg7.NoReadingCause
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.forecast.BandOutcome
+import org.bolusai.engine.forecast.BandPoint
 import org.bolusai.engine.forecast.GlucoseOutcomes
 import org.bolusai.engine.forecast.GlucoseSample
 import org.bolusai.engine.forecast.GlucoseTrend
@@ -30,6 +31,7 @@ import org.bolusai.next.ui.ChartDot
 import org.bolusai.next.ui.ForecastBandBlock
 import org.bolusai.next.ui.ForecastBandData
 import org.bolusai.next.ui.ForecastBenchBlock
+import org.bolusai.next.ui.GlucoseHeading
 import org.bolusai.next.ui.OutcomeHistoryRead
 import org.bolusai.next.ui.OutcomeInputs
 import org.junit.Assert.assertEquals
@@ -418,5 +420,29 @@ class ForecastBandBlockTest {
         val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, doses, meals, zone, set.formulas)
         assertEquals(listOf("Fórmulas: sin medir — leyendo los datos.", "Con los ajustes de ahora las fórmulas no dicen nada — leyendo los datos."),
             lines.takeLast(2))
+    }
+
+    /**
+     * ADR 0080: the colour of the estimate is the furthest its central line goes within 2 h, by the alert limits: red
+     * below 70 or from 180 mg/dL, orange from 70 to 90 or from 160 to 179, the usual colour in between.
+     */
+    @Test fun theEstimateIsRedOutOfRangeAndOrangeNearTheAlertLimits() {
+        fun points(vararg medians: Double) = medians.mapIndexed { index, median ->
+            BandPoint(30 * (index + 1), 1_000L * index, median - 20, median, median + 20)
+        }
+        assertEquals(GlucoseHeading.IN_RANGE, ForecastBandBlock.heading(points(120.0, 150.0, 159.9)))
+        assertEquals(GlucoseHeading.IN_RANGE, ForecastBandBlock.heading(points(120.0, 100.0, 90.1)))
+        assertEquals(GlucoseHeading.NEAR_LIMIT, ForecastBandBlock.heading(points(120.0, 90.0, 100.0)))
+        assertEquals(GlucoseHeading.NEAR_LIMIT, ForecastBandBlock.heading(points(120.0, 160.0, 179.9)))
+        assertEquals(GlucoseHeading.NEAR_LIMIT, ForecastBandBlock.heading(points(100.0, 85.0, 70.0)))
+        assertEquals(GlucoseHeading.OUT_OF_RANGE, ForecastBandBlock.heading(points(100.0, 69.9, 80.0)))
+        assertEquals(GlucoseHeading.OUT_OF_RANGE, ForecastBandBlock.heading(points(150.0, 170.0, 180.0)))
+        // The furthest point wins: a line that only nears a limit after going out of range is red.
+        assertEquals(GlucoseHeading.OUT_OF_RANGE, ForecastBandBlock.heading(points(60.0, 85.0)))
+        assertEquals(R.color.error_text, GlucoseHeading.OUT_OF_RANGE.ink)
+        assertEquals(R.color.glucose_near, GlucoseHeading.NEAR_LIMIT.ink)
+        assertEquals(null, GlucoseHeading.IN_RANGE.ink)
+        // A card without an estimate never changes colour.
+        assertEquals(GlucoseHeading.IN_RANGE, ForecastBandData(null, listOf("Sin banda")).heading)
     }
 }

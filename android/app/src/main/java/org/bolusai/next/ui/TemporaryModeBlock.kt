@@ -197,3 +197,54 @@ internal object TemporaryModeText {
             else -> "media de los últimos 7 días de bolos y basal (${tdd.daysCounted} días)"
         }
 }
+
+/**
+ * ADR 0080: «Mi perfil» holds the sick and alcohol mode switches (ADR 0079). They write the same stored state Bolo
+ * calculates with and Inicio shows; a switch is stored at once and the cause of one that could not be stored is shown
+ * under it. The ketones are typed in Bolo, next to the calculation that uses them. Advice never changes a dose.
+ */
+internal class ProfileModesScreen(
+    private val context: android.content.Context,
+    private val content: android.widget.LinearLayout,
+    private val section: ModesSection,
+    private val now: Long,
+) {
+    fun render() {
+        val kit = FormKit(context)
+        val state = TemporaryModeInputs.state(section.state)
+        val sickOn = state?.sickOn == true
+        val alcoholOn = state?.alcoholOnAt(now) == true
+        val card = kit.card(content, TemporaryModeText.TITLE, "profile_modes")
+        kit.choices(card, listOf(
+            FormKit.Option(TemporaryModeText.SICK_OFF, "profile_modes:sick:off", state != null && !sickOn, state != null) {
+                section.setSick(false)
+            },
+            FormKit.Option(TemporaryModeText.SICK_ON, "profile_modes:sick:on", sickOn, state != null) { section.setSick(true) }))
+        kit.choices(card, listOf(
+            FormKit.Option(TemporaryModeText.ALCOHOL_OFF, "profile_modes:alcohol:off", state != null && !alcoholOn,
+                state != null) { section.setAlcohol(false) },
+            FormKit.Option(TemporaryModeText.ALCOHOL_ON, "profile_modes:alcohol:on", alcoholOn, state != null) {
+                section.setAlcohol(true)
+            }))
+        val problem = section.rejection ?: TemporaryModeInputs.unknownCause(section.state)
+        if (problem != null) {
+            kit.views.text(card, TemporaryModeText.cause(problem) ?: problem, "profile_modes:error", 14f, false,
+                org.bolusai.next.R.color.error_text)
+        }
+        if (sickOn) {
+            kit.views.text(card, "Modo enfermo desde ${TemporaryModeText.dayTime(state!!.sickSinceEpochMs!!, section.zone)}",
+                "profile_modes:sick:since", 14f, false, org.bolusai.next.R.color.secondary_text)
+            kit.views.help(card, PROFILE_KETONES, "profile_modes:ketones")
+            kit.views.help(card, TemporaryModeText.SICK_ADVICE.joinToString("\n") { "• $it" }, "profile_modes:sick:advice")
+        }
+        if (alcoholOn) {
+            kit.views.text(card, "Modo alcohol hasta ${TemporaryModeText.dayTime(state!!.alcoholUntilEpochMs!!, section.zone)}",
+                "profile_modes:alcohol:until", 14f, false, org.bolusai.next.R.color.secondary_text)
+            kit.views.help(card, TemporaryModeText.ALCOHOL_ADVICE.joinToString("\n") { "• $it" }, "profile_modes:alcohol:advice")
+        }
+    }
+
+    companion object {
+        const val PROFILE_KETONES = "Las cetonas se anotan en Bolo, al calcular."
+    }
+}
