@@ -307,6 +307,8 @@ internal object ForecastBandBlock {
     /** The mark drawn on the edge where the zone was cut. */
     const val CUT_LABEL = "fuera de escala"
     const val NEXT = "Next"
+    /** ADR 0078: the cases of the seed are named for what they are; the origin of the file is in Diagnóstico. */
+    const val IMPORTED = "datos importados"
 
     /** Spacing of the value scale and its least span, mg/dL. Technical presentation constants, as in the glucose chart. */
     const val VALUE_STEP = 50
@@ -333,7 +335,7 @@ internal object ForecastBandBlock {
                 ForecastBandData(null, listOf("Sin banda: ${cause(outcome.causes.first(), glucoseCause, doses, meals)}."))
             is BandOutcome.TooFewCases -> ForecastBandData(null, listOf(
                 "Sin banda: faltan ${outcome.missing} situaciones parecidas ${label(outcome.context)}.",
-                having(outcome.ownCases, outcome.seededCases, band.seed)))
+                having(outcome.ownCases, outcome.seededCases)))
             is BandOutcome.Drawn -> {
                 val last = outcome.points.last()
                 ForecastBandData(plot(outcome, zone), buildList {
@@ -386,7 +388,7 @@ internal object ForecastBandBlock {
     /** «basado en N situaciones parecidas», with the cases of the seed and those of Next told apart. */
     fun basedOn(own: Int, seeded: Int, seed: OutcomeSeed?, ownPeriod: OutcomePeriod?, zone: ZoneId): String {
         val total = "Basado en ${own + seeded} situaciones parecidas"
-        val fromSeed = seed?.let { "${it.origin} (${period(it.periodFromEpochMs, it.periodToEpochMs, zone)})" }
+        val fromSeed = seed?.let { "$IMPORTED (${period(it.periodFromEpochMs, it.periodToEpochMs, zone)})" }
         val fromNext = NEXT + (ownPeriod?.let { " (${period(it.fromEpochMs, it.toEpochMs, zone)})" } ?: "")
         return when {
             seeded > 0 && own > 0 -> "$total: $seeded de $fromSeed y $own de $fromNext."
@@ -395,12 +397,12 @@ internal object ForecastBandBlock {
         }
     }
 
-    private fun having(own: Int, seeded: Int, seed: OutcomeSeed?): String {
+    private fun having(own: Int, seeded: Int): String {
         val needed = GlucoseOutcomeRules.MIN_CASES
         return when {
             own + seeded == 0 -> "Todavía no hay ninguna de las $needed necesarias."
-            seeded > 0 && own > 0 -> "Hay ${own + seeded} de $needed: $seeded de ${seed?.origin} y $own de $NEXT."
-            seeded > 0 -> "Hay $seeded de $needed, todas de ${seed?.origin}."
+            seeded > 0 && own > 0 -> "Hay ${own + seeded} de $needed: $seeded de $IMPORTED y $own de $NEXT."
+            seeded > 0 -> "Hay $seeded de $needed, todas de $IMPORTED."
             else -> "Hay $own de $needed, todas de $NEXT."
         }
     }

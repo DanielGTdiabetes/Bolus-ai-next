@@ -30,5 +30,5 @@
     <string name="foods_plate_total">Total: %1$s g HC</string>
     <string name="foods_to_bolus">Calcular bolo</string>
     <string name="foods_clear">Vaciar el plato</string>
-    <string name="foods_source">Datos: %1$s, versión %2$s (catálogo de bolus_ai).</string>
+    <string name="foods_source">Datos: %1$s, versión %2$s.</string>
 </resources>

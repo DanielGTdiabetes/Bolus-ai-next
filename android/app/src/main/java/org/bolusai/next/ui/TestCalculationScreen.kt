@@ -221,7 +221,7 @@ internal object TestCalculationText {
             "perfil. La dosis no cambia",
         Warnings.STACKING_LAST_BOLUS_UNKNOWN to "Apilamiento sin comprobar: no se sabe cuándo fue el último bolo",
         Warnings.STACKING_INTERVAL_UNKNOWN to "Apilamiento sin comprobar: el perfil no declara intervalo mínimo entre bolos",
-        Warnings.BELOW_HYPO_STOP to "Glucosa por debajo de la parada de Legacy (70 mg/dL)",
+        Warnings.BELOW_HYPO_STOP to "Glucosa por debajo de la parada por glucosa baja (70 mg/dL)",
         Warnings.NO_GLUCOSE_NO_CORRECTION to "SIN GLUCOSA: no se ha calculado corrección ni se ha comprobado si estás " +
             "bajo. El total es solo el de la comida",
     )
@@ -308,7 +308,7 @@ internal object TestCalculationText {
             outcome.contributions.filter { it.remainingUnits > 0.0 }.map {
                 "   ${units(it.units)} U hace ${units(it.elapsedMinutes)} min → quedan ${units(it.remainingUnits)} U"
             }
-    } + ("IOB: reglas ${result.ruleSetId} · Legacy ${result.legacySha.take(12)} · " +
+    } + ("IOB: reglas ${result.ruleSetId} · ref. ${result.legacySha.take(12)} · " +
         "huella ${result.inputFingerprintSha256}")
 
     /**

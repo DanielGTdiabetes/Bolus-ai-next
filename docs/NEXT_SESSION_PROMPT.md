@@ -350,6 +350,10 @@ tocado, también tras reconstruirse la pantalla; bajo la línea de tendencia sol
 «Diagnóstico» y «Predicción» «¿Y si…?» (carril y formulario; la gráfica y
 «Glucosa futura», solo en Inicio). Siguen vacías, a decidir con el
 propietario: Aprendizaje, Sugerencias, Mi perfil y Calculadora de emergencia.
+TEXTOS (2026-12-06, ADR 0078): ningún texto de la app nombra `bolus_ai`,
+«Legacy» ni «Hermes»; al escribir una ayuda, di qué hace Next, no a qué se
+parece. `verify.ps1` falla si un literal de `android/app/src/main` o un recurso
+de `res/values` los nombra. El SHA de origen se muestra como «ref.».
 Lectura del NAS por Portainer: exec en `bolus_db` SIN terminal (`Tty:false`),
 `psql -X -A -t -P pager=off ... </dev/null` y `PGOPTIONS` de solo lectura; con
 terminal se queda colgado en el paginador (pasó dos veces).

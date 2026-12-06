@@ -21,8 +21,8 @@ internal object MfpExitText {
     const val ON = "Encendido. Al salir de la app de MyFitnessPal, Next lee el diario de hoy, guarda cada comida en " +
         "su borrador y te avisa para revisarla."
     const val ABOUT = "Para saber que has salido, Next usa un servicio de accesibilidad que solo recibe qué app pasa " +
-        "a primer plano; no lee el contenido de ninguna pantalla. Mientras bolus_ai siga en marcha, Hermes lee el " +
-        "diario en ese mismo momento: son dos lecturas seguidas de tu cuenta."
+        "a primer plano; no lee el contenido de ninguna pantalla. Si otra app o servicio lee también tu " +
+        "diario al salir, son dos lecturas seguidas de tu cuenta."
     const val TURN_ON = "Encender la lectura al salir"
     const val TURN_OFF = "Apagar la lectura al salir"
     const val WATCH_ON = "Servicio de accesibilidad: activado."

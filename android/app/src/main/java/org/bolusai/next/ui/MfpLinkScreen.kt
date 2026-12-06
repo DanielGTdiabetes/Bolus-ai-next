@@ -30,7 +30,7 @@ internal object MfpLinkText {
     const val TITLE = "MyFitnessPal"
     const val OFF = "Enlace apagado. Next no abre ninguna conexión."
     const val ON = "Enlace encendido. Next solo se conecta a MyFitnessPal cuando abres la página o lees el diario."
-    const val ABOUT = "Solo lectura: no escribe en MyFitnessPal ni envía nada a bolus_ai, Hermes o Telegram. " +
+    const val ABOUT = "Solo lectura: no escribe en MyFitnessPal ni envía nada a ningún otro servicio. " +
         "La sesión se queda en este móvil. Lo leído pasa a un borrador que revisas antes de usarlo."
     const val TURN_ON = "Encender el enlace con MyFitnessPal"
     const val TURN_OFF = "Apagar el enlace"
