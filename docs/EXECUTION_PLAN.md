@@ -1126,6 +1126,21 @@ preselección; el motor, la huella y la auditoría no cambian. Pruebas:
 en dispositivo, escritas y sin ejecutar, `ClinicalProfileDualAutoDeviceTest` y
 `ClinicalProfileDeviceTest`.
 
+### Escritura externa en Dexcom y Nightscout — 2026-12-06
+
+[ADR 0092](adr/0092-external-writes-nightscout-and-dexcom.md), relevo
+autorizado por el propietario para parar `bolus_ai` en NAS y Render. Next
+anota en la app de Dexcom la insulina rápida (las dos partes de un dual), la
+lenta y los hidratos, y envía a Nightscout los tratamientos (con anulación y
+corrección) y la glucosa de Dexcom, desde una cola local derivada de los
+registros (`shared/external-sync`, `external-sync.db` v1). Interruptores en
+Ajustes → Dexcom y Ajustes → Nightscout, apagados por defecto y también tras
+restaurar; solo lo anotado desde su encendido se envía solo y lo anterior se
+envía a mano desde Historial o Basal. Estado, Diagnóstico y cada anotación
+dicen dónde fue y por qué espera. Sin cambios en el motor ni en los registros.
+Pendiente: el propietario para `bolus_ai` y la comprobación en el Pixel
+(«Comprobación en el móvil» del ADR).
+
 ### Recordatorio de bolo olvidado — 2026-12-06
 
 [ADR 0086](adr/0086-missed-bolus-reminder.md): capacidad nueva, sin

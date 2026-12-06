@@ -266,10 +266,15 @@ abajo); lo siguiente son las decisiones del propietario del §14 del informe.
 ESCRITURA EN DEXCOM — AVISO DEL PROPIETARIO 2026-11-28
 Legacy escribe en el historial de la app Dexcom todos los bolos y la insulina
 basal (también hidratos, ejercicio y notas): el Companion envía broadcasts a
-`com.dexcom.g7` (`DexcomEventWriter.kt`, inventario LF-031). Next no emite
-nada hoy, así que no hay doble escritura. Cuando Next asuma esta función debe
-haber relevo explícito: nunca Legacy y Next emitiendo a la vez, o Dexcom
-tendrá entradas duplicadas. Lo mismo vale para Nightscout.
+`com.dexcom.g7` (`DexcomEventWriter.kt`, inventario LF-031). Cuando Next asuma
+esta función debe haber relevo explícito: nunca Legacy y Next emitiendo a la
+vez, o Dexcom tendrá entradas duplicadas. Lo mismo vale para Nightscout.
+ACTUALIZACIÓN 2026-12-06 (ADR 0092): el propietario autoriza el relevo. Next
+escribe en Dexcom (rápida, lenta, hidratos) y en Nightscout (tratamientos y
+glucosa) con interruptores apagados por defecto en Ajustes → Dexcom y
+Ajustes → Nightscout; solo lo anotado desde su encendido, lo anterior a mano.
+Pendiente: que el propietario pare `bolus_ai` y la comprobación en el Pixel
+(«Comprobación en el móvil» del ADR).
 
 ENTREGA 2026-11-28 — REDUCCIÓN POR EJERCICIO (ADR 0031)
 Tabla de Legacy `bcac891` (baja 0,15/0,30; moderada 0,30/0,55; alta 0,45/0,75 a

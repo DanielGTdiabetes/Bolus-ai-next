@@ -59,11 +59,14 @@ internal object LocalStores {
     /** ADR 0086: the meals the reminder of a meal without a dose already reminded or that were dismissed. */
     val MISSED_BOLUS = StoreSpec(org.bolusai.next.missedbolus.SqliteMissedBolusStore.DATABASE_NAME,
         "Avisos de comida sin dosis", org.bolusai.next.missedbolus.MissedBolusSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0092: the outbox of the external writes, what was sent to Dexcom and Nightscout and what waits. */
+    val EXTERNAL_SYNC = StoreSpec(org.bolusai.next.externalsync.SqliteExternalSyncStore.DATABASE_NAME,
+        "Envíos a Dexcom y Nightscout", org.bolusai.next.externalsync.ExternalSyncSchema.VERSION, StoreKind.SETTINGS)
     val TECHNICAL_LOG = StoreSpec(SqliteDiagnosticLog.DATABASE_NAME, "Registro técnico", DiagnosticLogSchema.VERSION,
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, FORECAST_SEED, TECHNICAL_LOG)
+        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, EXTERNAL_SYNC, FORECAST_SEED, TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */
     val clearable: Set<String> get() = all.filter { it.kind == StoreKind.TECHNICAL }.map { it.file }.toSet()

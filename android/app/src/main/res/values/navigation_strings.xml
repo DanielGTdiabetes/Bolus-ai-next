@@ -85,9 +85,9 @@
     <string name="supplies_detail">Agujas y sensores: inventario local pendiente. No se conocen existencias ni fechas de reposición.</string>
     <string name="local_operation">Navegación local disponible</string>
     <string name="local_detail">Las pantallas se abren en el móvil sin servicios externos. La glucosa de Dexcom, los ajustes, las comidas, el cálculo y el historial funcionan en local.</string>
-    <string name="authority_title">Sin escritura externa</string>
-    <string name="authority_detail">Next calcula y anota en este móvil. No escribe en Dexcom ni en Nightscout.</string>
-    <string name="sync_detail">Sincronización no implementada. No hay una cola local disponible para consultar ni se realizan envíos.</string>
+    <string name="authority_title">Escritura externa</string>
+    <string name="authority_detail">Next calcula y anota en este móvil. Solo envía dosis, comidas y glucosa a Dexcom y Nightscout con los interruptores de Ajustes encendidos, y solo lo anotado desde que se encendieron.</string>
+    <string name="sync_detail">Los envíos a Dexcom y Nightscout se guardan antes en este móvil y se reintentan con la misma clave, sin duplicar. Su estado está en Estado y en cada anotación de Historial y Basal.</string>
     <string name="external_detail">Integración pendiente y sin conectar. No se consultan ni se envían datos a servicios externos.</string>
     <string name="meals_detail">Importación y revisión local pendientes. No se han leído comidas de MyFitnessPal ni de Health Connect.</string>
     <string name="mfp">MyFitnessPal</string>

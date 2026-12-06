@@ -65,8 +65,8 @@ internal object DoseHistoryText {
     /** Fold of the dose notes in Historial. */
     const val FOLD = "doses:card"
     /** Kept on purpose: a dose noted here is unknown to any other app, whose IOB will not count it (ADR 0078). */
-    const val BANNER = "Anotación local para el IOB calculado. Se guarda solo en este móvil: no se sincroniza " +
-        "con ninguna otra app."
+    const val BANNER = "Anotación local para el IOB calculado. Se guarda en este móvil; solo se envía a Dexcom " +
+        "o a Nightscout si lo activas en Ajustes."
     const val NOT_STARTED = "Registro sin empezar. Desde que lo empieces, anota aquí todas las dosis de insulina " +
         "rápida: el IOB calculado se bloquea hasta que el registro cubra toda la acción de la insulina del perfil."
     const val START = "Empezar el registro de dosis ahora"
