@@ -45,6 +45,13 @@ public enum class ShadowClass {
     /** Same result within what the trace keeps: two decimals of the IOB, three of the autosens-adjusted ratios. */
     MATCH_WITHIN_TRACE_PRECISION,
 
+    /**
+     * Equivalent inputs, different result, fully explained by a rule where Next diverges from Legacy on purpose (ADR
+     * 0085): a total cut by a maximum bolus that is not a multiple of the rounding step goes down to the multiple. Never
+     * a match, and never an unexplained mismatch; the reasons name the divergence.
+     */
+    DECLARED_DIVERGENCE,
+
     /** Equivalent inputs, different result. To be explained, reproduced and covered by a test. */
     MISMATCH,
 
@@ -93,6 +100,9 @@ public object ShadowReplay {
 
     /** Half of the last decimal the trace keeps of the ratio and the sensitivity adjusted by autosens. */
     public const val TRACE_RATIO_HALF_STEP: Double = 0.0005
+
+    /** ADR 0085: Next cut the total to the multiple of the step below a maximum off the step; Legacy to the maximum. */
+    public const val DIVERGENCE_MAX_BOLUS_OFF_STEP: String = "divergence.max_bolus_down_to_step"
 
     /** Half of the last decimal the trace keeps of the IOB. */
     public const val TRACE_IOB_HALF_STEP: Double = 0.005
@@ -313,6 +323,16 @@ public object ShadowReplay {
             reasons += "settings.unverified_for_nutrients"
             return notComparable()
         }
+        // ADR 0085: a total cut by a maximum that is not a multiple of the rounding step goes down to the multiple in
+        // Next and stays at the maximum itself in Legacy. When the maximum in place of Next's total gives Legacy's
+        // numbers exactly, the difference is that declared divergence and nothing else.
+        val cutOffStep = factOrNull(base, CandidateStep.MAX_BOLUS, "limited") == 1.0 &&
+            factOrNull(base, CandidateStep.MAX_BOLUS, "max_bolus_off_step") == 1.0
+        if (cutOffStep && baseDiffs.map { if (it.name == "total_u") it.copy(next = maxBolus!!.value) else it }
+                .all { it.equal }) {
+            return ShadowComparison(calculation.reference, ShadowClass.DECLARED_DIVERGENCE,
+                listOf(DIVERGENCE_MAX_BOLUS_OFF_STEP) + notes, baseDiffs)
+        }
         return ShadowComparison(calculation.reference, ShadowClass.MISMATCH,
             baseDiffs.filterNot { it.equal }.map { "differs.${it.name}" } + notes, baseDiffs)
     }
@@ -333,6 +353,8 @@ public object ShadowReplay {
     private fun units(result: CandidateResult, step: CandidateStep) = (result.step(step) as StepOutcome.Computed).units
     private fun fact(result: CandidateResult, step: CandidateStep, key: String) =
         (result.step(step) as StepOutcome.Computed).facts.first { it.key == key }.value
+    private fun factOrNull(result: CandidateResult, step: CandidateStep, key: String) =
+        (result.step(step) as? StepOutcome.Computed)?.facts?.firstOrNull { it.key == key }?.value
 }
 
 public data class ShadowSummary(val total: Int, val byClass: Map<ShadowClass, Int>, val byReason: Map<String, Int>) {

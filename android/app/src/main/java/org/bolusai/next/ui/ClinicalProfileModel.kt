@@ -281,6 +281,19 @@ internal class ClinicalProfileModel(
         changed?.invoke()
     }
 
+    /**
+     * The box of the automatic dual bolus (ADR 0089). Ticking it types the starting values of [DualAutoFormStart] (owner
+     * decision of 2026-12-06) into the amounts that are still empty; unticking empties both. Nothing is stored until
+     * «Guardar», and every amount can be changed first.
+     */
+    fun setDualAutoEnabled(on: Boolean) {
+        val current = editor ?: return
+        if (busy) return
+        val texts = if (on) DualAutoForm.startingTexts(current.content, ::input) else DualAutoForm.CLEARED
+        texts.forEach { (key, text) -> setInput(key, text) }
+        changed?.invoke()
+    }
+
     /** Structural edits need a settled schedule: not locked, no pending invalid text, nothing saving. */
     fun canEditStructure(parameter: ProfileParameter): Boolean {
         val current = editor ?: return false
@@ -432,6 +445,10 @@ internal class ClinicalProfileModel(
         failure = null
         // A refused save of the Autosens section is judged again on the next «Guardar» (ADR 0072).
         if (AutosensForm.isAutosensKey(key)) errors.values.removeAll { it in AutosensForm.SAVE_FAILURES }
+        if (DualAutoForm.isDualAutoKey(key)) errors.values.removeAll { it in DualAutoForm.SAVE_FAILURES }
+
+        // So is the maximum bolus off the rounding step (ADR 0085), when either of the two fields changes.
+        if (CalculationLimitsForm.isRuleKey(key)) errors.values.removeAll { it in CalculationLimitsForm.SAVE_FAILURES }
         if (key == TIME_ZONE) {
             when (val zone = useCases.parseTimeZone(text)) {
                 is TimeZoneInput.Invalid -> errors[key] = zone.reason
@@ -522,10 +539,13 @@ internal class ClinicalProfileModel(
      * settings in use when they are complete and not in use yet. Incomplete settings are saved but never put in use.
      */
     fun saveAndUse() {
-        // ADR 0072: incoherent Autosens settings are refused before anything is written, with the cause on each field.
+        // ADR 0072: incoherent Autosens settings are refused before anything is written, with the cause on each field;
+        // ADR 0085: so is a maximum bolus that is not a whole number of rounding steps.
         val current = editor
         if (current != null && canSave) {
-            val refused = AutosensForm.saveErrors(current)
+            // ADR 0089: so is an amount of 0 g of the automatic dual bolus.
+            val refused = CalculationLimitsForm.saveErrors(current) + AutosensForm.saveErrors(current) +
+                DualAutoForm.saveErrors(current)
             if (refused.isNotEmpty()) {
                 errors.putAll(refused)
                 failure = refused.values.first()

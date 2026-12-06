@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ADR 0083: the home-screen widget. -->
+    <string name="widget_label">Glucosa actual</string>
+    <string name="widget_updated">Actualizado a las %1$s</string>
+</resources>

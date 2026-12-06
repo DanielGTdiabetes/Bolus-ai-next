@@ -216,7 +216,10 @@ class ClinicalProfileDeviceTest {
             gate(scenario, R.string.profile_form_not_in_use)
             scenario.onActivity {
                 assertNotNull(viewOrNull(it, "profile:limits:not_in_schema"))
-                ProfileLimit.entries.forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
+                // The Autosens switch is a checkbox whose text is its label (ADR 0072): it starts unchecked.
+                ProfileLimit.entries.filter { limit -> limit != ProfileLimit.AUTOSENS_ENABLED }
+                    .forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
+                assertFalse((view(it, "profile:limit:${ProfileLimit.AUTOSENS_ENABLED.code}") as android.widget.CheckBox).isChecked)
                 assertEquals(s(R.string.profile_preview_unknown), text(it, "profile:preview:limit:round_step"))
                 // Untouched values do not repeat themselves.
                 assertFalse(isShown(it, "profile:preview:limit:round_step"))
@@ -344,6 +347,43 @@ class ClinicalProfileDeviceTest {
         assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
         assertEquals(Setting.NotConfigured, v2.content.insulinCurve)
         assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.WARSAW_TRIGGER))
+    }
+
+    /**
+     * ADR 0089: the box of the automatic dual bolus proposes 15 g and 20 g (owner decision of 2026-12-06) only as typed
+     * text; nothing is stored until «Guardar», and the amounts can be raised first.
+     */
+    @Test fun dualAutoProposesItsAmountsOnlyAsTextAndStoresThemWithGuardar() {
+        val limited = content().withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.5")))
+        seed(ProfileWrite(0, limited, ProfileOrigin.MANUAL, null))
+        launch().use { scenario ->
+            openProfile(scenario)
+            gate(scenario, R.string.profile_form_not_in_use)
+            scenario.onActivity {
+                assertFalse((view(it, "profile:dual_auto") as android.widget.CheckBox).isChecked)
+                assertEquals("", text(it, "profile:limit:dual_auto_fat"))
+                assertEquals("", text(it, "profile:limit:dual_auto_protein"))
+                view(it, "profile:dual_auto").performClick()
+            }
+            awaitView(scenario, "profile:limit:dual_auto_fat", "15")
+            awaitView(scenario, "profile:limit:dual_auto_protein", "20")
+            // Proposed, not stored.
+            assertEquals(listOf(1L), stored().map { it.version })
+            assertNull(stored().single().content.limit(ProfileLimit.DUAL_AUTO_FAT))
+            scenario.onActivity {
+                assertTrue((view(it, "profile:dual_auto") as android.widget.CheckBox).isChecked)
+                type(it, "profile:limit:dual_auto_fat", "30")
+            }
+            click(scenario, "profile:save")
+            gate(scenario, R.string.profile_form_in_use)
+        }
+        val v2 = stored().single()
+        assertEquals(10, v2.content.schemaVersion)
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("30")), v2.content.limit(ProfileLimit.DUAL_AUTO_FAT))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("20")), v2.content.limit(ProfileLimit.DUAL_AUTO_PROTEIN))
+        // Nothing else is filled in.
+        assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.DUAL_DEFAULT))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
     }
 
     @Test fun unitChangeIsSavedAloneAndOlderValuesKeepTheirOriginalUnit() {

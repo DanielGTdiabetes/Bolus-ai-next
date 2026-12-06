@@ -44,6 +44,7 @@ Lotes posteriores registrados:
 | 2026-11-28 | `e48c4ab896751091f323379b17c6211aff793487` | `backend/app/models/treatment.py::Treatment.calculation_trace`; `backend/app/services/bolus_trace.py::build_bolus_trace`; `frontend/src/lib/bolusTrace.js::buildClientBolusTrace`; `backend/app/services/bolus_engine.py::calculate_bolus_v2` (redondeos de `UsedParams` y de la respuesta); `backend/app/models/settings.py::compute_hash`; `backend/app/api/nightscout.py::get_treatments_server` y `backend/app/api/integrations.py::mobile_bolus_events` (no devuelven el rastro); `android-companion/.../dexcom/DexcomEventWriter.kt` | [`adr/0030-shadow-replay-of-legacy-calculations.md`](adr/0030-shadow-replay-of-legacy-calculations.md): el rastro del cálculo existe solo en la base de datos; forma, redondeos y carencias del rastro; Legacy escribe eventos en Dexcom (LF-031) |
 | 2026-11-28 | `e48c4ab896751091f323379b17c6211aff793487` | pronóstico y simulación de glucosa (LF-015): `backend/app/api/forecast.py`, `backend/app/services/forecast_engine.py`, `forecast_params_resolver.py`, `math/curves.py::CarbCurves` e `InsulinCurves.get_activity`, `math/basal.py`, COB de `iob.py`, ML, patrón nocturno, `ForecastPage.jsx`, gráfica, simulador del bolo y `/whatif` del bot | [`audit/legacy-forecast-2026-11-28-e48c4ab8.md`](audit/legacy-forecast-2026-11-28-e48c4ab8.md) y §9 de este mapa; 101 vectores del motor capturados con `scripts/legacy-vectors/capture_forecast_vectors.py` en [`audit/vectors/legacy-forecast-vectors.json`](audit/vectors/legacy-forecast-vectors.json), sin consumidor en Next. Observado, sin reglas aprobadas: el pronóstico no entra en ninguna dosis de Legacy y Next no lo implementa |
 | 2026-12-06 | `e48c4ab896751091f323379b17c6211aff793487` | modos temporales (LF-028 y `set_temp_mode`): `frontend/src/lib/sickModePolicy.js:10-17` (enfermo y deporte no cambian dosis), `backend/app/services/bolus_engine.py:353-357` (alcohol solo desactiva Techne), `frontend/src/hooks/useBolusCalculator.js:178-181` (dual a 240 min con alcohol) y `:295`, `backend/app/services/autosens_service.py:268,279-281`, `isf_analysis_service.py:251-255`, `learning_service.py:220-227` (exclusión por notas «alcohol»/«sick») | [`adr/0079-sick-and-alcohol-modes.md`](adr/0079-sick-and-alcohol-modes.md): no hay reglas de dosis que portar; las de Next vienen de guías publicadas por decisión del propietario. Se reutiliza la exclusión ya portada (ADR 0059 y 0071); el 240 min no se porta por falta de procedencia |
+| 2026-12-06 | `e48c4ab896751091f323379b17c6211aff793487` | `backend/app/services/bolus_engine.py:32-35` (`_round_step`: `round(value / step) * step`, al paso más cercano) y `:363-373` (`final_total = inp.max_bolus_u` cuando el total lo supera, sin volver al paso) | [`adr/0085-max-bolus-on-the-step.md`](adr/0085-max-bolus-on-the-step.md): el redondeo al más cercano se conserva; el recorte al máximo es divergencia declarada (Next baja al múltiplo del paso). Ningún vector capturado en `bcac891` llega a ella |
 | 2026-09-06 | `f5417721d8019a9831126f4d843edfc4de87653d` | revalidación del receiver histórico frente al productor Dexcom G7 modificado autorizado por el propietario | [`contracts/modified-dexcom-g7-broadcast-observed-v1.md`](contracts/modified-dexcom-g7-broadcast-observed-v1.md); se confirmó forma de consumo y debilidad de autenticación, sin copiar receiver, rangos ni fallbacks |
 
 Entre el snapshot inicial y el lote de 2026-09-04 solo cambiaron tres archivos
@@ -951,7 +952,16 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
 |---|---|---|
 | `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`: `const [dose, setDose] = useState('')`, `setDose('')` tras guardar, `setDose(String(calcResult.u))` desde el cálculo de dosis tardía | en `bolus_ai` la dosis de basal empieza en blanco y solo la rellena el cálculo de dosis tardía; Next la rellena con la última dosis del registro por decisión del propietario |
 
-## 38. Valores poco plausibles e IOB manual — lote 2026-12-06
+## 38. Fuente del bolo dual automático por grasa y proteína — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
+[ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `frontend/src/pages/BolusPage.jsx` | efecto de las líneas 252–275, `hasMacroTrigger` (línea 261): `(macroHints.fat \|\| 0) >= 15 \|\| (macroHints.protein \|\| 0) >= 20`, `autoDualApplied` | la web marca el dual una vez con grasa ≥ 15 g o proteína ≥ 20 g, salvo en solo corrección o sin hidratos, y respeta que la persona lo desmarque; Next toma 15 y 20 solo como propuesta del formulario, no como valor del código; no se portan los disparos por la pista de aprendizaje ni por el escáner |
+
+## 39. Valores poco plausibles e IOB manual — lote 2026-12-06
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
 `git ls-remote` el 2026-12-06). Sustenta el

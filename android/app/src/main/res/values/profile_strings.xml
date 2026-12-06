@@ -23,11 +23,12 @@
     <string name="profile_preview_unknown">Se guardará: desconocido (versión sin límites)</string>
     <!-- ADR 0025: profile-wide limits used by the test calculation. No value is suggested or filled in. -->
     <string name="profile_limits_title">Límites del cálculo</string>
-    <string name="profile_limits_explanation">En unidades de insulina. Vacío = sin configurar: bloquea el paso del cálculo que lo necesita.</string>
+    <string name="profile_limits_explanation">En unidades de insulina. El bolo máximo es un múltiplo del paso de redondeo: un total recortado por él nunca se sale del paso. Vacío = sin configurar: bloquea el paso del cálculo que lo necesita.</string>
     <string name="profile_limits_not_in_schema_notice">La versión de partida no tiene límites: siguen desconocidos hasta que introduzcas alguno. Nada se rellena automáticamente.</string>
     <string name="profile_limit_round_step">Paso de redondeo</string>
     <string name="profile_limit_max_bolus">Bolo máximo</string>
     <string name="profile_limit_max_correction">Corrección máxima</string>
+    <string name="profile_limit_error_max_bolus_not_on_step">El bolo máximo debe ser múltiplo del paso de redondeo (con paso 0,5: 7 o 7,5, no 7,3) · %1$s</string>
     <string name="profile_action_title">Acción de la insulina</string>
     <string name="profile_action_explanation">Para el IOB calculado: DIA en horas y pico en minutos. Vacío = sin configurar: bloquea el IOB calculado.</string>
     <string name="profile_action_not_in_schema_notice">La versión de partida no tiene acción de la insulina: sigue desconocida hasta que elijas una curva o introduzcas un valor. Nada se rellena automáticamente.</string>
@@ -48,6 +49,12 @@
     <string name="profile_dual_percent_now">Porcentaje ahora</string>
     <string name="profile_dual_after">Minutos hasta la segunda dosis</string>
     <string name="profile_dual_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual)</string>
+    <string name="profile_dual_auto_enabled">Bolo dual automático por grasa y proteína</string>
+    <string name="profile_dual_auto_help">Si la comida llega a la grasa o a la proteína indicadas, Bolo empieza con «Bolo dual»; en cada bolo puedes cambiarlo. Al marcarlo se proponen 15 g de grasa y 20 g de proteína: súbelos si quieres y pulsa «Guardar». Vacío: esa cantidad no activa nada. No se activa sin los ajustes de arriba, con la estrategia Warsaw «Factor simple» o sin elegir, en un bolo sin hidratos ni con grasa o proteína desconocidas.</string>
+    <string name="profile_dual_auto_fat">Grasa a partir de</string>
+    <string name="profile_dual_auto_protein">Proteína a partir de</string>
+    <string name="profile_dual_auto_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual automático)</string>
+    <string name="profile_dual_auto_error_not_positive">Debe ser mayor que 0; déjalo vacío para que no active nada · %1$s</string>
     <string name="profile_pre_bolus_title">Espera antes de comer</string>
     <string name="profile_pre_bolus_explanation">Bolo dice cuántos minutos esperar entre ponerte la insulina y empezar a comer. No se aconseja esperar con la glucosa por debajo del valor que pongas, con tendencia a la baja, sin tendencia o con una lectura más antigua que el máximo. La glucosa va en la unidad de tus ajustes. Vacío: Bolo dice que la espera no está configurada; la dosis no cambia nunca.</string>
     <string name="profile_pre_bolus_not_in_schema_notice">Los ajustes guardados no tienen espera antes de comer: sigue desconocida hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>

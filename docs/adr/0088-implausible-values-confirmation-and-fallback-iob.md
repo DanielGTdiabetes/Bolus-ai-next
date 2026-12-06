@@ -10,7 +10,7 @@
   candidatas (`usableForTreatment = false`) y Next sigue sin autoridad de
   tratamiento
 - Fuente de Legacy: `main` `e48c4ab896751091f323379b17c6211aff793487`, solo
-  lectura (`docs/LEGACY_SOURCE_MAP.md` §38)
+  lectura (`docs/LEGACY_SOURCE_MAP.md` §39)
 - Modifica: ADR 0024 (formulario de Bolo), ADR 0028 (origen del IOB), ADR 0039
   (preselección de las fuentes: el IOB ya no se elige) y ADR 0082 («Observado y
   no cambiado»: «El IOB escrito a mano»)
@@ -131,6 +131,20 @@ confirmación es una pregunta de ese mismo cálculo y que el IOB escrito es el d
 la petición (`calculation_audit.entry_does_not_match_calculation`). No se anota
 una dosis con una pregunta pendiente.
 
+### 4. Con los avisos de seguridad (ADR 0087) y el dual automático (ADR 0089)
+
+- Con una glucosa escrita pendiente de respuesta, Bolo no enseña el total, pero
+  sí, bajo la pregunta, la guía de hipoglucemia y la comprobación de bajada
+  rápida del resultado guardado: una glucosa baja real no se queda sin su guía
+  mientras se contesta, y nada de ello cambia la dosis. Al confirmar, el
+  resultado aparece con los mismos avisos. Con «Corregir» no queda resultado
+  ni guía para ese valor; la bajada rápida, que no depende de lo escrito, se
+  sigue diciendo con el siguiente resultado.
+- La pregunta por la dosis va donde se anota la dosis, bajo los avisos.
+- Responder nunca toca la entrega: la elección de simple o dual de la persona
+  sobrevive a «Corregir» y a «Sí, es correcto», y sin elección Bolo sigue
+  preseleccionando como antes.
+
 ## Pendiente (no se inventa)
 
 - **Hidratos**: sin cifra del propietario; no se pregunta por ellos.
@@ -173,3 +187,7 @@ formulario con dos botones, sin API exclusiva de Android.
   `TestCalculationDeviceTest.implausibleValuesAreAskedAboutAndTheIobIsTypedOnlyAsAFallback`;
   adaptadas `ActivityDeviceTest.boloTakesTheAmountGivenBeforeNotingTheDose` y
   `AutosensDeviceTest` (ya no pulsan «A mano»: el IOB es el del registro).
+- Con los ADR 0087 y 0089: `BolusSafetyScreenTest.aLowGlucoseBeingAskedAboutKeepsItsWarningsBeforeAndAfterTheAnswer`,
+  `EntryChecksTest.theAnswersLeaveTheDeliveryChoiceAlone` y, en dispositivo
+  (compilada, sin ejecutar),
+  `TestCalculationDeviceTest.aLowGlucoseBeingAskedAboutKeepsItsSafetyWarnings`.

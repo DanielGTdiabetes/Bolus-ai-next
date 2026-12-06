@@ -36,6 +36,8 @@ enum class ProfileFailure(val code: String) {
      * Not a Legacy rule; refused when saving, and the engine refuses such bounds read from an older version.
      */
     AUTOSENS_BOUNDS_EXCLUDE_ONE("profile.edit.autosens_bounds_exclude_one"),
+    /** Automatic dual bolus (ADR 0089): an amount of fat or protein of `0`; empty is the rule off, `0` means nothing. */
+    DUAL_AUTO_NOT_POSITIVE("profile.edit.dual_auto_not_positive"),
     /** Reserved (ADR 0012 P5, superseded by ADR 0013). Never produced again and never reused. */
     SEGMENTS_UI_UNAVAILABLE("profile.edit.segments_ui_unavailable"),
     SPLIT_OUT_OF_RANGE("profile.edit.split_out_of_range"),
@@ -52,4 +54,6 @@ enum class ProfileFailure(val code: String) {
     CONFIRMATION_INCOMPLETE("profile.confirmation.incomplete"),
     CONFIRMATION_ALREADY_ACTIVE("profile.confirmation.already_active"),
     CONFIRMATION_NOT_ACTIVE("profile.confirmation.not_active"),
+    /** The maximum bolus is not a whole number of rounding steps (ADR 0085, owner decision of 2026-12-06). */
+    MAX_BOLUS_NOT_ON_STEP("profile.edit.max_bolus_not_on_step"),
 }

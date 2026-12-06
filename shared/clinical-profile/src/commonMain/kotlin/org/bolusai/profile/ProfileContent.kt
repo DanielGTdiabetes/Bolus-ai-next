@@ -46,6 +46,7 @@ enum class ProfileParameter(val code: String, val glucoseDependent: Boolean) {
 /** What a profile-wide field is for. The UI groups them; storage, codec and confirmation treat them alike. */
 enum class ProfileFieldGroup {
     CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY, PRE_BOLUS_WAIT, AUTOSENS,
+    DUAL_AUTO,
 }
 
 /**
@@ -80,6 +81,9 @@ enum class ProfileFieldGroup {
  *   `max_ratio`), `UserSettings.tdd_u` and the absorption time Autosens models meals with (`MealDuration.lunch`). The
  *   switch is `0` or `1`, a declaration like [DUAL_DEFAULT]; the absorption is whole minutes, as the Legacy `int`.
  *   Nothing is defaulted here (Legacy: off, 0.7, 1.2, none, 180); the coherence of the group is [AutosensSettings].
+ * - Content schema 10 (ADR 0089): the grams of fat and of protein from which Bolo preselects the dual bolus, the
+ *   amounts of the web of Legacy (`BolusPage.jsx`, `hasMacroTrigger`), declared by the user. Nothing is defaulted
+ *   here (Legacy: 15 g and 20 g, literals of the web); the readers and the coherence are [DualAutoSettings].
  */
 enum class ProfileLimit(
     val code: String,
@@ -111,6 +115,8 @@ enum class ProfileLimit(
     AUTOSENS_MAX_RATIO("autosens_max_ratio", "×", ProfileFieldGroup.AUTOSENS, false),
     TDD_TYPICAL("tdd_typical", "U", ProfileFieldGroup.AUTOSENS, false),
     CARB_ABSORPTION("carb_absorption", "min", ProfileFieldGroup.AUTOSENS, true),
+    DUAL_AUTO_FAT("dual_auto_fat", "g", ProfileFieldGroup.DUAL_AUTO, false),
+    DUAL_AUTO_PROTEIN("dual_auto_protein", "g", ProfileFieldGroup.DUAL_AUTO, false),
     ;
 
     /** Unit label; a [glucoseDependent] field takes the version's own unit and has none while it is not declared. */
@@ -167,10 +173,11 @@ enum class WarsawStrategyCode(val code: String) {
  * 1 to 4 have no IOB ceiling or bolus interval, schemas 1 to 5 have no dual delivery settings and schemas 1 to 6
  * have no Warsaw strategy, so those versions keep them unknown forever and are never filled in. Schema 7 (ADR 0048)
  * adds no limit: only the Warsaw strategy. Schema 8 (ADR 0069) adds the three pre-bolus wait settings; schemas 1 to 7
- * keep them unknown. Schema 9 (ADR 0072) adds the five Autosens settings; schemas 1 to 8 keep them unknown.
+ * keep them unknown. Schema 9 (ADR 0072) adds the five Autosens settings; schemas 1 to 8 keep them unknown. Schema 10
+ * (ADR 0089) adds the two amounts of the automatic dual bolus; schemas 1 to 9 keep them unknown.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 9
+    const val CURRENT_SCHEMA = 10
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
@@ -181,6 +188,7 @@ object ProfileCatalog {
     private val limits6 = limits5 + ProfileLimit.of(ProfileFieldGroup.DUAL_DELIVERY)
     private val limits8 = limits6 + ProfileLimit.of(ProfileFieldGroup.PRE_BOLUS_WAIT)
     private val limits9 = limits8 + ProfileLimit.of(ProfileFieldGroup.AUTOSENS)
+    private val limits10 = limits9 + ProfileLimit.of(ProfileFieldGroup.DUAL_AUTO)
 
     fun parameters(schemaVersion: Int): List<ProfileParameter>? = if (schemaVersion in 1..CURRENT_SCHEMA) schema1 else null
 
@@ -193,6 +201,7 @@ object ProfileCatalog {
         6, 7 -> limits6
         8 -> limits8
         9 -> limits9
+        10 -> limits10
         else -> null
     }
 

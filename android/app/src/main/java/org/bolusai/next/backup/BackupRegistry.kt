@@ -127,6 +127,13 @@ internal object BackupRegistry {
                 if (it.read() is org.bolusai.next.suggestions.IsfSuggestionRead.Failed) refuse("isf-suggestions")
             }
         },
+        // ADR 0086: the meals already reminded or dismissed; a restored phone does not remind them again.
+        DatabaseSpec("missed-bolus", org.bolusai.next.missedbolus.SqliteMissedBolusStore.DATABASE_NAME,
+            org.bolusai.next.missedbolus.MissedBolusSchema.VERSION) { context, name ->
+            org.bolusai.next.missedbolus.SqliteMissedBolusStore(context, name).use {
+                if (it.read() is org.bolusai.next.missedbolus.MissedBolusRead.Failed) refuse("missed-bolus")
+            }
+        },
     )
 
     val preferences: List<PreferencesSpec> = listOf(

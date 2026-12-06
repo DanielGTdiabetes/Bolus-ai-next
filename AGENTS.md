@@ -310,6 +310,77 @@ respaldo»:
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Bolo dual automático por grasa y proteína — 2026-12-06
+
+Decisión del propietario (ADR 0089, modifica el punto 2 del ADR 0056): «pedí
+que por defecto siempre estuviera el bolo simple, porque estaba siempre el dual
+[…] y eso era correcto porque lo tenía en modo automático y no en simple»; a
+«¿Vuelvo a preseleccionar el dual automáticamente con 15 g de grasa o 20 g de
+proteína, salvo con la estrategia en simple?»: «Sí, pero voy a subir los
+valores para que se activen a valores más altos».
+
+- Con la estrategia Warsaw «Automática» e hidratos > 0, Bolo empieza con «Bolo
+  dual» si la grasa o la proteína conocidas llegan a la cantidad guardada en
+  Ajustes → Cálculo; con «Factor simple» o sin elegir, nunca. «Bolo dual por
+  defecto» = 1 sigue preseleccionándolo siempre, y la elección de la persona
+  gana y sobrevive al repintado.
+- Las cantidades son ajustes del perfil (esquema de contenido 10) sin valor en
+  el código; el formulario propone al marcar la casilla los 15 g y 20 g de
+  `bolus_ai` y solo se guardan con «Guardar». Vacía, una cantidad no activa
+  nada; solo se valida que sea mayor que 0.
+- Una grasa o proteína desconocida no activa nada ni bloquea. Solo cambia la
+  preselección: total, Warsaw, motor, huella y auditoría son los de antes.
+
+No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Recordatorio de bolo olvidado — 2026-12-06
+
+Decisión del propietario (ADR 0086): «30 min, desde 15 g». Una comida anotada
+de 15 g de hidratos o más sin dosis anotada da una notificación local 30
+minutos después de comer. Son las dos únicas cifras de la capacidad; no se
+añaden ventanas, márgenes ni caducidades.
+
+- El aviso es solo texto: dice la comida y su hora y pide comprobar si la
+  insulina ya se puso; nunca propone, calcula ni pide una dosis.
+- «Sin dosis anotada» exige que el registro de dosis se pueda leer y cubra la
+  hora de la comida; si no, no avisa. Unos hidratos ilegibles no avisan y no
+  cuentan como `0`.
+- Una vez por comida, también corregida. El prebolo anotado aparte y antes de
+  la comida no se tiene en cuenta (límite declarado en el aviso).
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Avisos de seguridad en Bolo — 2026-12-06
+
+Decisiones del propietario (ADR 0087), con fuentes publicadas: aviso de
+glucosa bajando rápido desde 2 mg/dL por minuto («una flecha o más», guía del
+Dexcom G7), con la pendiente de los avisos de glucosa; y, cuando Bolo se para
+por glucosa baja, la guía de la regla del 15 (15 g y volver a medir en
+15 minutos; bajo 54 mg/dL, ayuda o glucagón; ADA 2026 §6, SEEN 2020).
+
+- Solo avisos: la dosis, su huella y su auditoría no cambian y nada bloquea el
+  botón; las reglas son candidatas (`usableForTreatment = false`).
+- Sin lecturas suficientes, vigentes, sin huecos ni duplicadas, el aviso dice
+  «sin comprobar» y su causa; nunca «sin bajada» por defecto.
+- El aviso de hipoglucemia prevista tras la dosis (menos de 70 o 54 mg/dL en
+  30 minutos) está parado: ningún pronóstico del motor cuenta la dosis y no se
+  inventa una fórmula para ello.
+
+### Bolo máximo en el paso — 2026-12-06
+
+Decisión del propietario (ADR 0085), «Bajar al múltiplo y validar»:
+
+- un total recortado por el bolo máximo baja al mayor múltiplo del paso de
+  redondeo que no lo supera (máximo 7,3 U con paso 0,5 U → 7,0 U); nunca
+  sube. Divergencia declarada de `bolus_ai`, que deja el máximo tal cual;
+- Ajustes → Cálculo no guarda un bolo máximo que no sea múltiplo del paso y
+  dice la causa en el campo; uno ya guardado no bloquea: el motor baja al
+  múltiplo y lo deja en los hechos del paso;
+- el redondeo sigue al paso más cercano, como `bolus_ai`, y las partes de un
+  reparto siguen sumando el total.
+
+No cambia la ausencia de valores por defecto ni la regla de fibra, y no
+concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

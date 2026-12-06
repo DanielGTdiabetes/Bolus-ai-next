@@ -236,6 +236,30 @@ class EntryChecksTest {
         assertTrue(model.declared().isEmpty)
     }
 
+    /**
+     * ADR 0089 with 0088: answering never touches the delivery. A choice the person made stays theirs after «Corregir»
+     * and «Sí, es correcto»; without one, the form keeps no choice and Bolo preselects as before.
+     */
+    @Test fun theAnswersLeaveTheDeliveryChoiceAlone() {
+        listOf(true, false, null).forEach { choice ->
+            val model = TestCalculationModel()
+            model.update(form("401", "125").copy(dual = choice))
+            stored(model, model.form)
+            assertTrue(model.correct(model.pendingQuestion()!!))
+            assertEquals(choice, model.form.dual)
+            stored(model, model.form)
+            assertTrue(model.confirm(model.pendingQuestion()!!))
+            assertTrue(model.correct(model.pendingQuestion()!!))
+            assertEquals(choice, model.form.dual)
+            stored(model, model.form)
+            assertTrue(model.confirm(model.pendingQuestion()!!))
+            assertTrue(model.confirm(model.pendingQuestion()!!))
+            assertEquals(choice, model.form.dual)
+            assertEquals(TestCalculation.dual(profile(), form("401", "125").copy(dual = choice), null, null),
+                TestCalculation.dual(profile(), model.form, null, null))
+        }
+    }
+
     @Test fun theAnswersAreTheTwoOfThePlan() {
         assertEquals("Sí, es correcto", EntryCheckText.YES)
         assertEquals("Corregir", EntryCheckText.FIX)

@@ -470,6 +470,11 @@ internal class TestCalculationScreen(
     private val dexcomAge: (Long) -> org.bolusai.next.application.TestCalculation.DexcomGlucoseAge? = { null },
     /** ADR 0088: whether the dose ledger computes the IOB now; only when it does not is a typed IOB offered. */
     private val iobSource: FallbackIob.Source,
+    /**
+     * ADR 0087: the safety warnings at an instant for the result on screen, worked out at every repaint (also Bolo's
+     * tick); null draws none. They never change nor block the dose.
+     */
+    private val safety: ((Long) -> org.bolusai.engine.safety.BolusSafetyWarnings)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -658,6 +663,8 @@ internal class TestCalculationScreen(
         val card = kit.views.card(parent, "test_calc:question:$kind", R.color.accent_surface)
         label(card, EntryCheckText.title(question), "test_calc:question:$kind:title", 17f, true)
         label(card, EntryCheckText.question(question), "test_calc:question:$kind:text")
+        // ADR 0087 with 0088: the dose waits for the answer, the safety warnings do not.
+        if (question is EntryChecks.Question.Glucose) renderSafety(card, safety?.invoke(now()))
         kit.views.primary(card, EntryCheckText.YES, "test_calc:question:$kind:yes", true) {
             if (model.confirm(question)) changed()
         }
@@ -737,6 +744,26 @@ internal class TestCalculationScreen(
         }
     }
 
+    /**
+     * ADR 0087: the guide when Bolo stopped for low glucose, level 2 the most prominent, then the rapid fall check in its
+     * three states. ADR 0088: also drawn under a pending glucose question, so a real low is never left without its guide
+     * while the person answers; they never change nor block the dose.
+     */
+    private fun renderSafety(card: LinearLayout, warnings: org.bolusai.engine.safety.BolusSafetyWarnings?) {
+        warnings?.hypoGuide?.let { guide ->
+            val level2 = guide == org.bolusai.engine.safety.HypoGuide.LEVEL_2
+            BolusSafetyText.hypoGuide(guide).forEachIndexed { index, line ->
+                label(card, line, "test_calc:safety:hypo_guide:$index", if (level2 && index == 0) 18f else 16f,
+                    bold = true, ink = R.color.error_text)
+            }
+        }
+        warnings?.rapidFall?.let { check ->
+            val urgent = BolusSafetyText.urgent(check)
+            label(card, BolusSafetyText.rapidFall(check), "test_calc:safety:rapid_fall", if (urgent) 16f else 14f,
+                bold = urgent, ink = if (urgent) R.color.error_text else R.color.secondary_text)
+        }
+    }
+
     private fun renderResult(parent: LinearLayout, result: CandidateResult) {
         val card = kit.views.card(parent, "test_calc:card:result", R.color.accent_surface)
         label(card, when (val total = result.total) {
@@ -756,6 +783,9 @@ internal class TestCalculationScreen(
                 label(card, "• $line", "test_calc:cause:$index", 15f, ink = R.color.error_text)
             }
         }
+        // ADR 0087: next to the result, never instead of it: the dose above is the same with or without them.
+        val warnings = safety?.invoke(now())
+        renderSafety(card, warnings)
         // ADR 0069: one discreet line, the wait or why none is advised; the dose above never depends on it.
         model.preBolus?.let {
             label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
@@ -814,6 +844,9 @@ internal class TestCalculationScreen(
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
+        warnings?.let { BolusSafetyText.details(it) }?.forEachIndexed { index, line ->
+            label(breakdown, line, "test_calc:safety:detail:$index", 13f, ink = R.color.secondary_text)
+        }
         afterResult?.invoke(parent)
     }
 }

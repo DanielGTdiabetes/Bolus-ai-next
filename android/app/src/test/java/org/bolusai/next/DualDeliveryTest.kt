@@ -1,12 +1,18 @@
 package org.bolusai.next
 
+import org.bolusai.engine.candidate.CarbsOrigin
+import org.bolusai.engine.candidate.CarbsValue
 import org.bolusai.engine.candidate.Input
+import org.bolusai.engine.candidate.MealNutrition
+import org.bolusai.engine.candidate.Quantity
+import org.bolusai.engine.candidate.WarsawStrategy
 import org.bolusai.insulin.DualPlan
 import org.bolusai.insulin.DualPlanEvent
 import org.bolusai.insulin.DualPlanOutcome
 import org.bolusai.insulin.DualPlanRead
 import org.bolusai.insulin.InMemoryDualPlanStore
 import org.bolusai.next.application.BolusDelivery
+import org.bolusai.next.application.DualAutoAmounts
 import org.bolusai.next.application.DualDelivery
 import org.bolusai.next.application.DualSettings
 import org.bolusai.next.application.TestCalculation
@@ -53,7 +59,10 @@ class DualDeliveryTest {
      * [dual] is default, percentage now and minutes, with the Warsaw strategy `auto`; null leaves a schema 5 profile,
      * which has no dual settings and no strategy.
      */
-    private fun profile(dual: Triple<String?, String?, String?>? = Triple("0", "70", "120"), step: String = "0.1"): ProfileGateState {
+    private fun profile(dual: Triple<String?, String?, String?>? = Triple("0", "70", "120"), step: String = "0.1",
+                        /** ADR 0089: grams of fat and of protein of the automatic dual bolus; null leaves schema 9. */
+                        auto: Pair<String?, String?>? = null,
+                        strategy: WarsawStrategyCode? = WarsawStrategyCode.AUTO): ProfileGateState {
         var content = ProfileContent(2, Setting.Declared(GlucoseUnit.MG_DL), Setting.Declared(ProfileTimeZone("Europe/Madrid")),
             listOf(ParameterSchedule.allDay(ProfileParameter.CARB_RATIO, entered("10")),
                 ParameterSchedule.allDay(ProfileParameter.INSULIN_SENSITIVITY, entered("40")),
@@ -69,8 +78,10 @@ class DualDeliveryTest {
             dual.second?.let { content = content.withLimit(ProfileLimit.DUAL_PERCENT_NOW, entered(it)) }
             dual.third?.let { content = content.withLimit(ProfileLimit.DUAL_SECOND_DOSE_AFTER, entered(it)) }
             // ADR 0048: the Warsaw strategy of the profile (content schema 7), `auto` as in the Legacy vectors.
-            content = content.withWarsawStrategy(Setting.Declared(WarsawStrategyCode.AUTO))
+            content = content.withWarsawStrategy(strategy?.let { Setting.Declared(it) } ?: Setting.NotConfigured)
         }
+        auto?.first?.let { content = content.withLimit(ProfileLimit.DUAL_AUTO_FAT, entered(it)) }
+        auto?.second?.let { content = content.withLimit(ProfileLimit.DUAL_AUTO_PROTEIN, entered(it)) }
         val version = ProfileVersion(1, content, ProfileCodec.sha256(content), ProfileOrigin.MANUAL, null, 1L, "test/synthetic")
         val events = listOf(ConfirmationEvent(1, OperationId("00000000-0000-4000-8000-000000000001"),
             ConfirmationEventKind.CONFIRM, ConfirmationContract.CURRENT, 1, version.contentSha256, null, 0, 2L, "test/synthetic"))
@@ -100,18 +111,109 @@ class DualDeliveryTest {
         assertEquals(Input.Unavailable("profile.dual.profile_unavailable"), DualDelivery.settings(null))
     }
 
-    @Test fun boloPreselectsDualOnlyFromTheProfileDefaultAndTheUserDecides() {
-        fun runsDual(profile: ProfileGateState, form: TestCalculationForm) =
-            TestCalculation.request(at, profile, null, null, form, null).dualDelivery
+    private fun runsDual(profile: ProfileGateState, form: TestCalculationForm) =
+        TestCalculation.request(at, profile, null, null, form, null).dualDelivery.also {
+            // What Bolo shows is what the request runs with: one decision, never two.
+            assertEquals(it, TestCalculation.dual(profile, form, null, null))
+        }
+
+    /** Raised amounts, as the owner will declare them (synthetic): 25 g of fat, 30 g of protein. */
+    private val raised = "25" to "30"
+
+    /**
+     * ADR 0089 modifies ADR 0056, point 2. On 2026-12-05 fat and protein stopped preselecting the dual bolus; on
+     * 2026-12-06 the owner asked for it back with his own, higher amounts («Sí, pero voy a subir los valores…»). With
+     * the amounts not configured nothing changes from ADR 0056: only the profile default preselects.
+     */
+    @Test fun withoutAmountsBoloPreselectsDualOnlyFromTheProfileDefault() {
         assertFalse(runsDual(profile(), form()))
         assertTrue(runsDual(profile(Triple("1", "70", "120")), form()))
-        // ADR 0056: Bolo starts with «Todo ahora»; fat and protein no longer switch it on (owner decision 2026-12-05).
+        // No amount is ever assumed: the 15 g and 20 g of the web are only proposals of the settings form.
         assertFalse(runsDual(profile(), form(fat = "15")))
         assertFalse(runsDual(profile(), form(fat = "40", protein = "60")))
         assertFalse(runsDual(profile(null), form(protein = "20")))
-        // The choice of the user overrides both.
-        assertFalse(runsDual(profile(Triple("1", "70", "120")), form(fat = "30", dual = false)))
+        assertFalse(runsDual(profile(auto = null to null), form(fat = "500", protein = "500")))
+    }
+
+    @Test fun eachAmountPreselectsFromJustAtItsValue() {
+        val auto = profile(auto = raised)
+        // Fat alone: below, at, above.
+        assertFalse(runsDual(auto, form(fat = "24,9")))
+        assertTrue(runsDual(auto, form(fat = "25")))
+        assertTrue(runsDual(auto, form(fat = "25,1")))
+        // Protein alone: below, at, above.
+        assertFalse(runsDual(auto, form(protein = "29,9")))
+        assertTrue(runsDual(auto, form(protein = "30")))
+        assertTrue(runsDual(auto, form(protein = "30,1")))
+        // Either one is enough; both below is not.
+        assertFalse(runsDual(auto, form(fat = "24,9", protein = "29,9")))
+        assertTrue(runsDual(auto, form(fat = "10", protein = "45")))
+        // With only one amount declared, the other nutrient never preselects.
+        assertFalse(runsDual(profile(auto = "25" to null), form(protein = "200")))
+        assertTrue(runsDual(profile(auto = "25" to null), form(fat = "25")))
+        assertTrue(runsDual(profile(auto = null to "30"), form(protein = "30")))
+    }
+
+    @Test fun theStrategyTheDefaultTheCarbohydratesAndTheDualSettingsDecideFirst() {
+        // «Factor simple» never preselects by fat and protein; an unchosen strategy neither (it is never read as auto).
+        assertFalse(runsDual(profile(auto = raised, strategy = WarsawStrategyCode.NORMAL), form(fat = "60", protein = "60")))
+        assertFalse(runsDual(profile(auto = raised, strategy = null), form(fat = "60", protein = "60")))
+        // «Bolo dual activado por defecto» = 1 still preselects always, whatever the strategy or the meal.
+        assertTrue(runsDual(profile(Triple("1", "70", "120"), auto = raised, strategy = WarsawStrategyCode.NORMAL), form()))
+        // As in the web: never for a bolus without carbohydrates or a correction bolus.
+        assertFalse(runsDual(profile(auto = raised), form(carbs = "0", fat = "60", protein = "60")))
+        assertFalse(runsDual(profile(auto = raised), form(carbs = "", fat = "60")))
+        assertFalse(runsDual(profile(auto = raised), form(fat = "60").copy(carbsChoice = org.bolusai.next.application.CarbsChoice.CORRECTION)))
+        // Without complete dual settings no dual could be planned: nothing is preselected.
+        assertFalse(runsDual(profile(Triple(null, "70", "120"), auto = raised), form(fat = "60")))
+        assertFalse(runsDual(profile(Triple("0", null, "120"), auto = raised), form(fat = "60")))
+    }
+
+    @Test fun anUnknownFatOrProteinNeverPreselectsAndBlocksNothingMore() {
+        val auto = profile(auto = raised)
+        // An amount that is not a number is unknown, never 0 and never above: it does not preselect.
+        assertFalse(runsDual(auto, form(fat = "abc")))
+        assertTrue(runsDual(auto, form(fat = "abc", protein = "30")))
+        // A meal whose fat and protein are not noted (unknown, as in a chosen meal) never reaches an amount.
+        val settings = DualDelivery.settings(auto)
+        val amounts = DualDelivery.autoAmounts(auto)
+        val carbs = Input.Provided(CarbsValue(Quantity("60"), CarbsOrigin.MEAL_REVISION))
+        val unknown = MealNutrition(Input.Unavailable("meal.fiber.missing"), Input.Unavailable("meal.fat.missing"),
+            Input.Unavailable("meal.protein.missing"))
+        assertFalse(DualDelivery.preselected(settings, amounts, Input.Provided(WarsawStrategy.AUTO), carbs, unknown))
+        assertTrue(DualDelivery.preselected(settings, amounts, Input.Provided(WarsawStrategy.AUTO), carbs,
+            unknown.copy(protein = Input.Provided(Quantity("30")))))
+        assertFalse(DualDelivery.preselected(settings, amounts, Input.Provided(WarsawStrategy.AUTO),
+            Input.Unavailable("meal.carbs.missing"), unknown.copy(protein = Input.Provided(Quantity("30")))))
+        // A meal that preselects the dual bolus is calculated exactly as before: the total does not change.
+        assertEquals(BolusDelivery.Single(8.0), delivery(auto, form(dual = false)))
+        val single = delivery(auto, form(protein = "30", dual = false)) as BolusDelivery.Single
+        val preselected = delivery(auto, form(protein = "30")) as BolusDelivery.Dual
+        assertEquals(single.units, preselected.totalUnits, 0.0)
+    }
+
+    @Test fun theAmountsComeOnlyFromTheLatestProfileVersion() {
+        assertEquals(DualAutoAmounts(25.0, 30.0), DualDelivery.autoAmounts(profile(auto = raised)))
+        assertEquals(DualAutoAmounts(null, 30.0), DualDelivery.autoAmounts(profile(auto = null to "30")))
+        // Settings saved before content schema 10 do not have them: never read as 15 g and 20 g.
+        assertEquals(DualAutoAmounts.NONE, DualDelivery.autoAmounts(profile()))
+        assertEquals(DualAutoAmounts.NONE, DualDelivery.autoAmounts(null))
+    }
+
+    /** The choice of the user overrides everything and a repaint (Bolo repaints itself, ADR 0084) never changes it. */
+    @Test fun theUsersChoiceWinsAndSurvivesEveryRepaint() {
+        val auto = profile(Triple("1", "70", "120"), auto = raised)
+        val chosenSingle = form(fat = "60", protein = "60", dual = false)
+        assertFalse(runsDual(auto, chosenSingle))
         assertTrue(runsDual(profile(), form(dual = true)))
+        // The same form painted again later, with the meal still above the amounts, keeps «Todo ahora».
+        repeat(3) { i ->
+            assertFalse(TestCalculation.request(at + i * 30_000L, auto, null, null, chosenSingle, null).dualDelivery)
+            assertFalse(TestCalculation.dual(auto, chosenSingle, null, null))
+        }
+        // Without a choice the preselection follows the meal as it is typed, and the default still wins.
+        assertTrue(runsDual(profile(auto = raised), form(fat = "30")))
+        assertFalse(runsDual(profile(auto = raised), form(fat = "3")))
     }
 
     @Test fun theTotalIsSplitByThePercentageOfTheProfileAndNeverChanges() {
