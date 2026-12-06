@@ -30,7 +30,8 @@ class ProfileDualAutoTest {
     }
 
     @Test fun schemaTenAddsThemAndEverySchemaBeforeKeepsThemUnknown() {
-        assertEquals(10, ProfileCatalog.CURRENT_SCHEMA)
+        // ADR 0090: schema 11 came after, with the rounding by the sensor arrow.
+        assertEquals(11, ProfileCatalog.CURRENT_SCHEMA)
         assertEquals(ProfileCatalog.limits(9).orEmpty() + fields, ProfileCatalog.limits(10))
         val empty = ProfileContent.empty()
         // The web of Legacy would use 15 g and 20 g; here nothing is configured.

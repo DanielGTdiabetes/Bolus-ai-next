@@ -51,14 +51,18 @@ internal class FormKit(private val context: Context) {
      * folded inputs take little height. A divider separates it from the row above.
      */
     fun foldRow(group: LinearLayout, title: String, summary: String?, tag: String, open: Boolean,
-                toggled: (Boolean) -> Unit): LinearLayout {
+                toggled: (Boolean) -> Unit): LinearLayout = foldRow(group, title, summary, null, tag, open, toggled)
+
+    /** [foldRow] whose summary a screen reader says as [summaryDescription] (a glucose arrow in words, ADR 0090). */
+    fun foldRow(group: LinearLayout, title: String, summary: String?, summaryDescription: String?, tag: String,
+                open: Boolean, toggled: (Boolean) -> Unit): LinearLayout {
         if (group.isNotEmpty()) views.divider(group)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             this.tag = tag
             group.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
-        return fold(row, title, summary, tag, open, true, toggled)
+        return fold(row, title, summary, tag, open, true, toggled, summaryDescription)
     }
 
     /** A card that groups [foldRow]s. */
@@ -67,7 +71,7 @@ internal class FormKit(private val context: Context) {
     }
 
     private fun fold(card: LinearLayout, title: String, summary: String?, tag: String, open: Boolean, row: Boolean,
-                     toggled: (Boolean) -> Unit): LinearLayout {
+                     toggled: (Boolean) -> Unit, summaryDescription: String? = null): LinearLayout {
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -91,6 +95,7 @@ internal class FormKit(private val context: Context) {
         }
         val summaryView = summary?.let {
             views.help(texts, it, "$tag:summary").apply {
+                summaryDescription?.let { spoken -> contentDescription = spoken }
                 if (inline) {
                     gravity = Gravity.END
                     textSize = 14f
@@ -117,7 +122,7 @@ internal class FormKit(private val context: Context) {
             // The summary repeats what the open body shows; it is only needed while folded.
             summaryView?.visibility = if (shown) View.GONE else View.VISIBLE
             arrow.text = if (shown) "▾" else "▸"
-            header.contentDescription = title + (summary?.let { ", $it" } ?: "")
+            header.contentDescription = title + ((summaryDescription ?: summary)?.let { ", $it" } ?: "")
             if (Build.VERSION.SDK_INT >= 30) {
                 header.stateDescription = context.getString(if (shown) R.string.fold_open else R.string.fold_closed)
             }

@@ -17,6 +17,7 @@ import org.bolusai.next.R
 import org.bolusai.next.doses.DualReminder
 import org.bolusai.next.glucose.dexcom.readDexcomScreen
 import org.bolusai.next.modes.SickReminder
+import org.bolusai.next.ui.TrendArrows
 import org.bolusai.next.ui.UiText
 import java.time.ZoneId
 import java.util.concurrent.Executors
@@ -105,7 +106,10 @@ internal object GlucoseWidget {
         RemoteViews(app.packageName, R.layout.widget_glucose).apply {
             val value = view.value
             if (value != null) {
-                setTextViewText(R.id.widget_value, text(app, value))
+                // ADR 0090: the arrow after the number, said in words to a screen reader.
+                val number = text(app, value)
+                setTextViewText(R.id.widget_value, TrendArrows.withValue(number, view.trend))
+                setContentDescription(R.id.widget_value, TrendArrows.described(number, view.trend))
                 setTextColor(R.id.widget_value, app.getColor(view.heading.ink ?: R.color.primary_text))
                 setViewVisibility(R.id.widget_value, View.VISIBLE)
             } else {

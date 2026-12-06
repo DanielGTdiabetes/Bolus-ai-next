@@ -328,6 +328,8 @@ public data class CandidateRequest(
     public val sensitivityAdjustment: SensitivityAdjustment = SensitivityAdjustment.Off,
     /** Sick and alcohol modes (ADR 0079). [TemporaryModes.OFF] leaves every result and fingerprint as before. */
     public val modes: TemporaryModes = TemporaryModes.OFF,
+    /** Rounding by the sensor arrow (ADR 0090). [TrendRounding.Off] leaves every result and fingerprint as before. */
+    public val trendRounding: TrendRounding = TrendRounding.Off,
 ) {
     init {
         val minute = (localMinuteOfDay as? Input.Provided)?.value

@@ -29,6 +29,14 @@
     <string name="profile_limit_max_bolus">Bolo máximo</string>
     <string name="profile_limit_max_correction">Corrección máxima</string>
     <string name="profile_limit_error_max_bolus_not_on_step">El bolo máximo debe ser múltiplo del paso de redondeo (con paso 0,5: 7 o 7,5, no 7,3) · %1$s</string>
+    <!-- ADR 0090: rounding by the sensor arrow. Ticking proposes 0,5 U in an empty maximum; stored only with Guardar. -->
+    <string name="profile_trend_rounding_enabled">Redondeo según la flecha</string>
+    <string name="profile_trend_rounding_help">Con la flecha del sensor hacia abajo (↘ ↓ ↓↓) el bolo se redondea hacia abajo; hacia arriba (↗ ↑ ↑↑), hacia arriba, salvo con la glucosa por debajo de 100 mg/dL. Solo si el cambio sobre el redondeo normal no pasa del cambio máximo. Con la flecha plana, sin flecha, con glucosa manual, caducada o en mmol/L, o en modo alcohol, se redondea como siempre. Al marcarlo se proponen 0,5 U de cambio máximo; puedes cambiarlo antes de Guardar.</string>
+    <string name="profile_trend_rounding_max_change">Cambio máximo por la flecha</string>
+    <string name="profile_trend_rounding_preview_unknown">Se guardará: desconocido (ajustes sin redondeo según la flecha)</string>
+    <string name="profile_trend_rounding_error_switch">Solo 1 (activado) o 0 (desactivado) · %1$s</string>
+    <string name="profile_trend_rounding_error_required">Falta: con el redondeo según la flecha activado es obligatorio · %1$s</string>
+    <string name="profile_trend_rounding_error_not_positive">Debe ser mayor que 0 · %1$s</string>
     <string name="profile_action_title">Acción de la insulina</string>
     <string name="profile_action_explanation">Para el IOB calculado: DIA en horas y pico en minutos. Vacío = sin configurar: bloquea el IOB calculado.</string>
     <string name="profile_action_not_in_schema_notice">La versión de partida no tiene acción de la insulina: sigue desconocida hasta que elijas una curva o introduzcas un valor. Nada se rellena automáticamente.</string>

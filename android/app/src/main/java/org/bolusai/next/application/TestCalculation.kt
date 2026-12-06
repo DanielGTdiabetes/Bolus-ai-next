@@ -27,6 +27,9 @@ import org.bolusai.engine.candidate.SegmentValue
 import org.bolusai.engine.candidate.SensitivityAdjustment
 import org.bolusai.engine.candidate.SickDayTdd
 import org.bolusai.engine.candidate.TemporaryModes
+import org.bolusai.engine.candidate.SensorTrend
+import org.bolusai.engine.candidate.SensorTrends
+import org.bolusai.engine.candidate.TrendRounding
 import org.bolusai.engine.iob.CandidateIob
 import org.bolusai.engine.iob.DoseHistory
 import org.bolusai.engine.iob.InsulinAction
@@ -54,6 +57,8 @@ import org.bolusai.profile.ProfileLimit
 import org.bolusai.profile.ProfileParameter
 import org.bolusai.profile.ProfileValue
 import org.bolusai.profile.Setting
+import org.bolusai.profile.TrendRoundingProfile
+import org.bolusai.profile.TrendRoundingSettings
 import org.bolusai.profile.VersionConfirmation
 import org.bolusai.engine.candidate.IobValue
 import java.time.DateTimeException
@@ -215,26 +220,57 @@ internal object TestCalculation {
 
     private fun request(atEpochMs: Long, profile: ProfileGateState?, meal: MealSelection?, dexcom: LatestReadingPresentation?,
                         form: TestCalculationForm, doses: LedgerRead?, nutrition: MealNutrition,
-                        autosens: SensitivityAdjustment, modes: TemporaryModes): CandidateRequest = CandidateRequest(
-        calculationAtEpochMs = atEpochMs,
-        localMinuteOfDay = segmentMinute(profile, atEpochMs, form),
-        profile = profile(profile),
-        carbs = carbs(form, meal, doses),
-        glucose = when (form.glucoseChoice) {
+                        autosens: SensitivityAdjustment, modes: TemporaryModes): CandidateRequest {
+        val glucose = when (form.glucoseChoice) {
             GlucoseChoice.MANUAL -> manualGlucose(form, atEpochMs)
             GlucoseChoice.DEXCOM -> dexcomGlucose(dexcom, atEpochMs)
-        },
-        // ADR 0088: the ledger IOB whenever it computes; the typed one only as its fallback.
-        iob = FallbackIob.input(FallbackIob.source(atEpochMs, profile, doses), form.iobUnits),
-        nutrition = nutrition,
-        warsawStrategy = warsawStrategy(profile),
-        exercise = exercise(form),
-        lastBolus = lastBolus(atEpochMs, doses),
-        // ADR 0089: the same carbohydrates and nutrients as this request, so the preselection never reads another meal.
-        dualDelivery = dual(profile, form, carbs(form, meal, doses), nutrition),
-        sensitivityAdjustment = autosens,
-        modes = modes,
-    )
+        }
+        return CandidateRequest(
+            calculationAtEpochMs = atEpochMs,
+            localMinuteOfDay = segmentMinute(profile, atEpochMs, form),
+            profile = profile(profile),
+            carbs = carbs(form, meal, doses),
+            glucose = glucose,
+            // ADR 0088: the ledger IOB whenever it computes; the typed one only as its fallback.
+            iob = FallbackIob.input(FallbackIob.source(atEpochMs, profile, doses), form.iobUnits),
+            nutrition = nutrition,
+            warsawStrategy = warsawStrategy(profile),
+            exercise = exercise(form),
+            lastBolus = lastBolus(atEpochMs, doses),
+            // ADR 0089: the same carbohydrates and nutrients as this request, so the preselection never reads another meal.
+            dualDelivery = dual(profile, form, carbs(form, meal, doses), nutrition),
+            sensitivityAdjustment = autosens,
+            modes = modes,
+            // ADR 0090: off or never chosen is [TrendRounding.Off], the request of before, byte for byte.
+            trendRounding = trendRounding(profile, sensorTrend(dexcom, form, glucose)),
+        )
+    }
+
+    /**
+     * ADR 0090: the rounding by the arrow of the latest profile version, with the trend of the very reading the glucose
+     * came from. Off, never chosen, an unreadable profile or a version before content schema 11 round as before
+     * ([TrendRounding.Off]); a switch on whose maximum cannot be read rounds to the nearest with its cause. Nothing is
+     * filled in.
+     */
+    fun trendRounding(profile: ProfileGateState?, trend: Input<SensorTrend>): TrendRounding {
+        val content = (profile as? ProfileGateState.Evaluated)?.latest?.content ?: return TrendRounding.Off
+        return when (val read = TrendRoundingSettings.read(content)) {
+            TrendRoundingProfile.Off -> TrendRounding.Off
+            is TrendRoundingProfile.Unavailable -> TrendRounding.SettingsUnavailable(read.cause)
+            is TrendRoundingProfile.On -> TrendRounding.On(Quantity(read.maxChange.text), trend)
+        }
+    }
+
+    /**
+     * ADR 0090: the trend of the reading the glucose came from, normalised once by the single engine
+     * ([SensorTrends.fromLiteral]). A typed, absent or changed reading has none, with its cause; a literal without a
+     * direction or outside the table is unavailable, never a direction.
+     */
+    fun sensorTrend(dexcom: LatestReadingPresentation?, form: TestCalculationForm, glucose: Input<GlucoseValue>): Input<SensorTrend> =
+        when (val literal = trend(dexcom, form, glucose)) {
+            is Input.Unavailable -> literal
+            is Input.Provided -> SensorTrends.fromLiteral(literal.value)
+        }
 
     /**
      * ADR 0033: what the local dose ledger says about the last bolus, for the stacking warning only. Legacy takes it
@@ -461,12 +497,14 @@ internal object TestCalculation {
     /**
      * ADR 0084: the latest Dexcom reading as Bolo's glucose card says it at an instant: its value, how old it is and
      * whether it is still current (ADR 0023 C5). Null when there is no reading to age (still reading, withheld, none).
+     * [trend] is its sensor arrow (ADR 0090), null when the reading carries no direction.
      */
-    data class DexcomGlucoseAge(val valueMgDl: Int, val ageMs: Long, val current: Boolean)
+    data class DexcomGlucoseAge(val valueMgDl: Int, val ageMs: Long, val current: Boolean, val trend: SensorTrend? = null)
 
     fun dexcomGlucoseAge(presentation: LatestReadingPresentation?, atEpochMs: Long): DexcomGlucoseAge? =
         (presentation as? LatestReadingPresentation.Reading)?.let {
-            DexcomGlucoseAge(it.valueMgDl, atEpochMs - it.measuredAtEpochMs, it.freshnessAt(atEpochMs) == ReadingFreshness.CURRENT)
+            DexcomGlucoseAge(it.valueMgDl, atEpochMs - it.measuredAtEpochMs, it.freshnessAt(atEpochMs) == ReadingFreshness.CURRENT,
+                (SensorTrends.fromLiteral(it.trendLiteral) as? Input.Provided)?.value)
         }
 
     /** How old a typed glucose is at an instant and whether it can still be used. */

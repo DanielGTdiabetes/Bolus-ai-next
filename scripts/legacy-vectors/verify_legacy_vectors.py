@@ -143,6 +143,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/CandidateEngine.kt",
     ),
     (
+        "capture_trend_rounding_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/candidate/CandidateTrendRoundingLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/TrendRounding.kt",
+    ),
+    (
         "capture_forecast_vectors.py",
         REPOSITORY / "docs/audit/vectors/legacy-forecast-vectors.json",
         None,

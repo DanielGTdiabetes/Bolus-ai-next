@@ -119,10 +119,11 @@ con la dosis propuesta sin una fórmula nueva:
   criterio de la decisión 7. Usarlas para avisar sería dar por buena una
   fórmula descartada.
 
-Queda pendiente de decisión del propietario: qué modelo, medido con qué
-criterio, puede anunciar una hipoglucemia con la dosis propuesta. Hasta
-entonces la tarjeta no dice nada de ello y los detalles plegados dicen que no
-se calcula, nunca «sin riesgo».
+Decisión del propietario (2026-12-06), preguntado si dejarlo apagado o usar la
+previsión de Legacy sumando la dosis propuesta: «Déjalo apagado». El aviso no
+se implementa; la tarjeta no dice nada de ello y los detalles plegados dicen
+que no se calcula, nunca «sin riesgo». Retomarlo exigiría una nueva decisión
+suya sobre qué modelo, medido con qué criterio, puede anunciarlo.
 
 ## Alternativa iOS
 

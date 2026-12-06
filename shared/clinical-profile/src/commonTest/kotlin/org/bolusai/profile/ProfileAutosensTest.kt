@@ -32,8 +32,8 @@ class ProfileAutosensTest {
     }
 
     @Test fun schemaNineAddsThemAndEverySchemaBeforeKeepsThemUnknown() {
-        // ADR 0089: schema 10 came after, with the amounts of the automatic dual bolus.
-        assertEquals(10, ProfileCatalog.CURRENT_SCHEMA)
+        // ADR 0089 and ADR 0090: schemas 10 and 11 came after, with the automatic dual bolus and the arrow rounding.
+        assertEquals(11, ProfileCatalog.CURRENT_SCHEMA)
         assertEquals(ProfileCatalog.limits(8).orEmpty() + fields, ProfileCatalog.limits(9))
         val empty = ProfileContent.empty()
         // Legacy would read off, 0.7, 1.2, no daily dose and 180 min; here nothing is configured.

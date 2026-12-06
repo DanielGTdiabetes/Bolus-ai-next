@@ -1153,6 +1153,28 @@ candidatas; motor `0.12.0-candidate` sin cambios. El aviso de hipoglucemia
 prevista tras la dosis queda parado: ningún pronóstico del motor cuenta una
 dosis sin fórmula nueva.
 
+### Flecha de tendencia y redondeo según la flecha — 2026-12-06
+
+[ADR 0090](adr/0090-trend-arrow-on-screen-and-directed-rounding.md), a petición
+del propietario. La flecha del sensor se ve tras el valor de la glucosa actual
+en Inicio, en la tarjeta «Glucosa» de Bolo y en el widget (palabras para el
+lector de pantalla; ninguna sin dirección o caducada), con una sola
+normalización en el motor que también usa la espera antes de comer. Ajustes →
+Cálculo gana «Redondeo según la flecha» y «Cambio máximo por la flecha»
+(propone 0,5 U de Legacy `e48c4ab`): marcado, la parte de ahora se redondea
+como el «Redondeo Inteligente (Techne)» de Legacy (`bolus_engine.py:74-136`,
+`:353-359`), regla candidata `legacy-techne-rounding-candidate-v1`; desmarcado,
+nada cambia. Motor `0.13.0-candidate` y reglas v7 sin cambios; esquema de
+contenido del perfil 11 (dos filas más, `clinical-profile.db` sigue en v6;
+copiar el archivo antes de instalar); auditoría v7 solo con la casilla
+marcada (la v6 sigue siendo la del ADR 0088). 39 + 23 vectores capturados de Legacy. La sombra sigue sin comparar
+los registros con Techne y flecha (la traza no trae el máximo ni el alcohol).
+Pendiente del propietario: el artefacto binario de `floor` al bajar (2,4 U con
+paso 0,1 da 2,3 U, igual que Legacy). Pruebas: `CandidateTrendRoundingTest`,
+`SensorTrendsTest`, `ProfileTrendRoundingTest`, `TrendRoundingAppTest`; en
+dispositivo, escritas y sin ejecutar, `ClinicalProfileTrendRoundingDeviceTest`
+y `ClinicalProfileDeviceTest`.
+
 ### Bolo máximo en el paso de redondeo — 2026-12-06
 
 [ADR 0085](adr/0085-max-bolus-on-the-step.md): un total recortado por el bolo

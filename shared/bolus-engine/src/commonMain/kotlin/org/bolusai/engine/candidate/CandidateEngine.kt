@@ -122,6 +122,8 @@ public data class CandidateResult(
     public val sickDay: SickDayOutcome? = null,
     /** The positive correction the alcohol mode did not apply (ADR 0079); null with the mode off or nothing withheld. */
     public val alcoholWithheldCorrectionUnits: Double? = null,
+    /** What the rounding by the sensor arrow decided (ADR 0090); null while it is off or the rounding step is blocked. */
+    public val trendRounding: TrendRoundingOutcome? = null,
 ) {
     public val usableForTreatment: Boolean get() = false
     public val ruleValidation: String get() = CandidateRuleSet.VALIDATION
@@ -546,6 +548,7 @@ public object CandidateEngine {
         // rounded apart and then added, as Legacy does before any delivery split.
         var deliveryUpfront = 0.0
         var deliveryLater = 0.0
+        var trendRounding: TrendRoundingOutcome? = null
         val rounded: StepOutcome = after(exercised, CandidateStep.EXERCISE) { value ->
             val later = extendedAfterExercise
             val step = when (val s = roundStep) {
@@ -553,13 +556,20 @@ public object CandidateEngine {
                 is Input.Provided -> s.value.value
             }
             if (step <= 0.0) return@after blocked("round_step.not_positive")
-            val roundedUpfront = round(value / step) * step
+            // ADR 0090, Legacy `_calculate_core` 353-359: the arrow directs the rounding of the upfront part only; the
+            // extended part is always rounded to the nearest step. Off computes exactly what it computed before.
+            val roundedUpfront = when (val directed = request.trendRounding) {
+                TrendRounding.Off -> round(value / step) * step
+                else -> DirectedRounding.decide(value, step, directed, alcohol != null, glucoseMgDl)
+                    .also { trendRounding = it }.appliedUnits
+            }
             val roundedLater = round(later / step) * step
             deliveryUpfront = roundedUpfront
             deliveryLater = roundedLater
             StepOutcome.Computed(roundedUpfront + roundedLater, listOf(Fact("unrounded_u", value),
                 Fact("round_step_u", step), Fact("rounded_upfront_u", roundedUpfront),
-                Fact("unrounded_extended_u", later), Fact("rounded_extended_u", roundedLater)))
+                Fact("unrounded_extended_u", later), Fact("rounded_extended_u", roundedLater)) +
+                (trendRounding?.let { trendFacts(it) } ?: emptyList()))
         }
         steps += StepResult(CandidateStep.ROUNDING, rounded)
 
@@ -633,16 +643,32 @@ public object CandidateEngine {
             steps = steps,
             total = total,
             warnings = warnings.toList(),
-            notApplied = if (autosens == null) CandidateRuleSet.NOT_APPLIED
-                else CandidateRuleSet.NOT_APPLIED.filterNot { it == "autosens" },
+            // ADR 0090: with the switch on, the directed rounding is part of the rule set used, applied or not.
+            notApplied = CandidateRuleSet.NOT_APPLIED.filterNot {
+                (it == "autosens" && autosens != null) || (it == "techne_rounding" && request.trendRounding is TrendRounding.On)
+            },
             delivery = delivery,
             sensitivityAdjustment = request.sensitivityAdjustment,
             sickDay = sickDay,
             alcoholWithheldCorrectionUnits = alcoholWithheld,
+            trendRounding = trendRounding,
         )
     }
 
     private fun blocked(cause: String) = StepOutcome.Blocked(listOf(cause))
+
+    /**
+     * ADR 0090: the facts of the rounding by the arrow, after the five of before so a calculation with it off keeps its
+     * facts byte for byte. Direction: 1 rising, -1 falling, 0 flat; absent without an arrow. Applied: 1 when the arrow
+     * changed the upfront part.
+     */
+    private fun trendFacts(outcome: TrendRoundingOutcome): List<Fact> = listOfNotNull(
+        Fact("trend_rounding_nearest_upfront_u", outcome.nearestUnits),
+        outcome.maxChangeUnits?.let { Fact("trend_rounding_max_change_u", it) },
+        outcome.trend?.let { Fact("trend_rounding_direction", if (it.rising) 1.0 else if (it.falling) -1.0 else 0.0) },
+        outcome.proposedUnits?.let { Fact("trend_rounding_proposed_upfront_u", it) },
+        Fact("trend_rounding_applied", if (outcome.applied) 1.0 else 0.0),
+    )
 
     /** Internal decision: the supplement needs a TDD that is unknown; the producer's cause blocks the correction. */
     internal const val SICK_TDD_BLOCKED: String = "sick.supplement.tdd_unavailable"
@@ -989,6 +1015,16 @@ public object CandidateCodec {
         when (val alcohol = request.modes.alcohol) {
             AlcoholMode.Off -> Unit
             is AlcoholMode.On -> line("alcohol_mode", "on:started_ms=${alcohol.startedAtEpochMs}")
+        }
+        // ADR 0090: only a switch that is on adds a line, so every fingerprint with it off stays as it was.
+        when (val directed = request.trendRounding) {
+            TrendRounding.Off -> Unit
+            is TrendRounding.On -> {
+                line("trend_rounding", "on:rule_set=${TrendRoundingRules.ID}:max_change=${directed.maxChange.text}")
+                input("trend_rounding.trend", directed.trend) { it.code }
+            }
+            is TrendRounding.SettingsUnavailable ->
+                line("trend_rounding", "unavailable:rule_set=${TrendRoundingRules.ID}:$MISSING${directed.cause}")
         }
     }
 }

@@ -6,6 +6,7 @@ import org.bolusai.engine.candidate.GlucoseUnitCode
 import org.bolusai.engine.candidate.GlucoseValue
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.Quantity
+import org.bolusai.engine.candidate.SensorTrends
 
 /**
  * Provenance of the candidate pre-bolus wait notice (ADR 0069). Observed in Legacy, not approved: [VALIDATION] stays
@@ -100,18 +101,10 @@ public data class PreBolusResult(
 public enum class TrendDirection { FALLING, NOT_FALLING, UNKNOWN }
 
 public object PreBolusTrend {
-    private val FALLING = setOf("FORTYFIVEDOWN", "FORTY_FIVE_DOWN", "SLIGHTDOWN", "FALLING_SLOWLY", "FALLING",
-        "FALLING_QUICKLY", "SINGLEDOWN", "SINGLE_DOWN", "DOUBLEDOWN", "DOUBLE_DOWN")
-    private val NOT_FALLING = setOf("DOUBLEUP", "DOUBLE_UP", "SINGLEUP", "SINGLE_UP", "FORTYFIVEUP", "FORTY_FIVE_UP",
-        "SLIGHTUP", "RISING_SLOWLY", "RISING", "RISING_QUICKLY", "FLAT", "STEADY")
-
-    public fun direction(literal: String): TrendDirection {
-        val normalized = literal.trim().uppercase().replace('-', '_').replace(' ', '_')
-        return when (normalized) {
-            in FALLING -> TrendDirection.FALLING
-            in NOT_FALLING -> TrendDirection.NOT_FALLING
-            else -> TrendDirection.UNKNOWN
-        }
+    /** The single normalisation of [org.bolusai.engine.candidate.SensorTrends] (ADR 0090), read as falling or not. */
+    public fun direction(literal: String): TrendDirection = when (val trend = SensorTrends.fromLiteral(literal)) {
+        is Input.Unavailable -> TrendDirection.UNKNOWN
+        is Input.Provided -> if (trend.value.falling) TrendDirection.FALLING else TrendDirection.NOT_FALLING
     }
 }
 

@@ -381,6 +381,30 @@ Decisión del propietario (ADR 0085), «Bajar al múltiplo y validar»:
 No cambia la ausencia de valores por defecto ni la regla de fibra, y no
 concede autoridad de tratamiento.
 
+### Flecha de tendencia y redondeo según la flecha — 2026-12-06
+
+Decisión del propietario (ADR 0090, modifica el B5 del ADR 0023): «La flecha
+de tendencia creo que nos hemos olvidado de ella??»; «Debe de verse en
+pantalla y sí que debería de tener impacto, en bolus ai lo que hacíamos era
+cambiar el redondeo»; «si la flecha iba hacia abajo redondeo negativo, si
+subía redondeo hacia arriba» y «además que se muestre en la pantalla en el
+valor de la glucosa».
+
+- Inicio, Bolo y el widget muestran la flecha tras el valor de una lectura
+  actual (↑↑ ↑ ↗ → ↘ ↓ ↓↓), dicha en palabras al lector de pantalla; sin
+  dirección o caducada, ninguna flecha.
+- Con «Redondeo según la flecha» marcado en Ajustes → Cálculo, la parte de
+  ahora se redondea hacia abajo con la flecha bajando y hacia arriba subiendo,
+  salvo por debajo de 100 mg/dL, si el cambio no pasa del «Cambio máximo por
+  la flecha»; plana, sin flecha, con glucosa a mano, caducada o en mmol/L, o
+  en modo alcohol, al más cercano con su causa. Es la regla de `bolus_ai`
+  («Techne»), con las diferencias declaradas en el ADR.
+- Nunca activa por defecto; el formulario propone 0,5 U al marcarla y solo se
+  guarda con «Guardar». Desmarcada o sin elegir, el bolo, su huella y su
+  auditoría son los de antes, byte a byte. Ningún texto la llama «Techne».
+- La regla es candidata (`usableForTreatment = false`); no concede autoridad
+  de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
