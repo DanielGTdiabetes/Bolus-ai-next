@@ -8,6 +8,8 @@
     <color name="error_text">#FFB4A9</color>
     <!-- ADR 0080: a glucose near its limits. -->
     <color name="glucose_near">#FDBA74</color>
+    <!-- A glucose out of range: a plain red; the pale error ink of this theme read as orange next to the one above. -->
+    <color name="glucose_out">#F87171</color>
     <color name="non_authoritative_background">#392B14</color>
     <color name="non_authoritative_text">#FFD995</color>
     <color name="accent">#9CC2FF</color>
