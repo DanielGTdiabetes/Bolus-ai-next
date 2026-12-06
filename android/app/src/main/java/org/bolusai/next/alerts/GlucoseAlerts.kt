@@ -128,7 +128,12 @@ internal class AndroidAlertNotices(private val context: Context) : AlertNotices 
             .forEach { manager.cancel(it.tag, it.id) }
     }
 
-    private companion object {
+    override fun withdraw(episodeId: String) {
+        if (GlucoseAlertStorageGuard.active) return
+        manager.cancel(episodeId, NOTICE_ID)
+    }
+
+    companion object {
         const val NOTICE_ID = 49
     }
 }
@@ -189,20 +194,35 @@ internal object GlucoseAlerts {
         }
     }
 
-    /** A button of a notice, off the caller's thread. Never during instrumentation; never throws. */
+    /**
+     * A button of a notice, off the caller's thread. Never during instrumentation; never throws. The receiver has
+     * already taken the notice away ([withdraw]); if the store cannot keep the answer, the technical log says so and
+     * the episode stays as stored, so the next evaluation decides on it as before.
+     */
     fun act(context: Context, episodeId: String, action: AlertAction, done: () -> Unit) {
         if (GlucoseAlertStorageGuard.active) { done(); return }
         val app = context.applicationContext
         worker.execute {
             try {
-                service(app).act(episodeId, action, System.currentTimeMillis())
+                val read = service(app).act(episodeId, action, System.currentTimeMillis())
+                if (read is GlucoseAlertRead.Failed) {
+                    TechnicalLog.record(app, DiagnosticSources.GLUCOSE_ALERTS, DiagnosticOutcome.FAILED, read.code)
+                }
             } catch (_: RuntimeException) {
-                // Nothing changed; the notice stays until the next evaluation.
+                TechnicalLog.record(app, DiagnosticSources.GLUCOSE_ALERTS, DiagnosticOutcome.FAILED, ACT_FAILED)
             } finally {
                 done()
             }
         }
     }
+
+    /** ADR 0091: takes the notice of [episodeId] away at once, on the receiver's thread, before the store is touched. */
+    fun withdraw(context: Context, episodeId: String) {
+        if (GlucoseAlertStorageGuard.active) return
+        context.getSystemService(NotificationManager::class.java).cancel(episodeId, AndroidAlertNotices.NOTICE_ID)
+    }
+
+    const val ACT_FAILED = "glucose_alerts.act_failed"
 
     private fun checkIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(context, 0,
         Intent(context, GlucoseAlertReceiver::class.java).setAction(ACTION_CHECK),
@@ -240,6 +260,8 @@ class GlucoseAlertReceiver : BroadcastReceiver() {
                 val id = intent.getStringExtra(GlucoseAlerts.EXTRA_EPISODE) ?: return
                 val action = AlertAction.entries.firstOrNull { it.code == intent.getStringExtra(GlucoseAlerts.EXTRA_ACTION) }
                     ?: return
+                // ADR 0091: the button visibly answers at once; the answer is stored afterwards on the worker.
+                GlucoseAlerts.withdraw(context, id)
                 val pending = goAsync()
                 GlucoseAlerts.act(context, id, action) { pending.finish() }
             }

@@ -3,6 +3,8 @@
 - Estado: **aceptado e implementado el 2026-12-04** (pruebas de módulo, JVM y
   de dispositivo)
 - Fecha: 2026-12-04
+- Modificado por: [ADR 0091](0091-second-dose-reminder-and-notice-buttons.md)
+  (2026-12-06): «15 min» y «Omitir hoy» quitan el aviso antes de guardar
 - Fase y criterio de aceptación: sustituto del recordatorio de basal del bot de
   Telegram (LF-016, LF-026)
 - Responsables de decisión: Claude para lo técnico (delegación del propietario

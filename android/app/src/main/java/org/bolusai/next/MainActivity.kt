@@ -733,6 +733,8 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
+        // ADR 0091: the second-dose reminder too, whatever screen opens: a due plan not yet reminded is shown now.
+        DualReminder.check(this)
         // ADR 0079: the reminder of sick mode is set again (it is lost when the phone restarts).
         modes.load()
         org.bolusai.next.modes.SickReminder.sync(this, clock(), modes.state ?: org.bolusai.next.application.TemporaryModeRead.Failed(
@@ -1909,10 +1911,10 @@ class MainActivity : ComponentActivity() {
         return DualDelivery.resolve(request, result, DualDelivery.settings(profile.gate))
     }
 
-    /** Reads the dual plans and keeps the alarm of the pending one, if any, in step with the record. */
+    /** Reads the dual plans; ADR 0091: the reminder checks the record on its own worker and sets its alarm. */
     private fun loadDualPlans() {
         dualPlans.load()
-        DualReminder.sync(this, DualDelivery.pending(dualPlans.state, clock()))
+        DualReminder.check(this)
     }
 
     /**
@@ -1968,7 +1970,6 @@ class MainActivity : ComponentActivity() {
                 }
             },
             cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
-            recalculate = { open(Destination.BOLUS) },
             typed = doseHistory.given?.takeIf { it.first == "second:${plan.opened.eventId}" }?.second,
             typedChanged = { doseHistory.given = "second:${plan.opened.eventId}" to it },
         ).render()

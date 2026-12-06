@@ -986,8 +986,8 @@ conjunto v5, códec v6) y `DualSplit` reproduce el plan por porcentaje de la web
 un solo tiempo, caducidad de 6 h y auto-activación por grasa y proteína.
 Ajustes de bolo dual en el esquema de contenido 6 del perfil, sin defaults.
 Bolo elige la entrega; al registrar se anota la dosis de ahora y un plan en
-`dual-plans.db`; Inicio muestra la segunda dosis pendiente (poner, cancelar,
-recalcular) y una notificación local avisa a su hora. La dosis prevista no
+`dual-plans.db`; Inicio muestra la segunda dosis pendiente (poner o cancelar;
+«Recalcular» se quitó con el ADR 0091) y una notificación local avisa a su hora. La dosis prevista no
 entra en el IOB hasta anotarse.
 
 ### Estrategia Warsaw en Ajustes — 2026-12-04

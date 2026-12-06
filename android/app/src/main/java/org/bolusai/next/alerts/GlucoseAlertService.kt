@@ -18,6 +18,9 @@ internal interface AlertNotices {
 
     /** Removes every shown notice whose episode is not in [keep]. */
     fun keepOnly(keep: Set<String>)
+
+    /** Removes the notice of [episodeId], if shown: a button pressed always takes its notice away (ADR 0091). */
+    fun withdraw(episodeId: String)
 }
 
 /**
@@ -56,8 +59,13 @@ internal class GlucoseAlertService(
         return cycle
     }
 
-    /** The button of a notice or of Compañero. An episode that no longer exists or is not active changes nothing. */
+    /**
+     * The button of a notice or of Compañero. An episode that no longer exists or is not active changes nothing. ADR
+     * 0091: the notice of the episode goes first, whatever the store answers, so a pressed button never leaves a notice
+     * that looks untouched; a store that fails is returned as [GlucoseAlertRead.Failed] for the caller to log.
+     */
     fun act(episodeId: String, action: AlertAction, nowEpochMs: Long): GlucoseAlertRead {
+        notices.withdraw(episodeId)
         val read = store().use { s ->
             s.update { data ->
                 if (data.episodes.none { it.id == episodeId }) null

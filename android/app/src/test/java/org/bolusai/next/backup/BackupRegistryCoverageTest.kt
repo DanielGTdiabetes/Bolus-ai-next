@@ -28,6 +28,7 @@ class BackupRegistryCoverageTest {
         "org/bolusai/next/ui/IsfCheckBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.StoredIsfRuns.FILE),
         "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to
             mapOf("FILE" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE),
+        "org/bolusai/next/doses/DualReminder.kt" to mapOf("FILE" to org.bolusai.next.doses.PreferencesDualReminderRecord.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )

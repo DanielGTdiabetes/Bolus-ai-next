@@ -285,11 +285,12 @@ class ActivityDeviceTest {
                 assertEquals("Planificada: 2,4 U", text(activity, "dual:planned"))
                 assertEquals("Poner 2,4 U ahora", (view(activity, "dual:give") as android.widget.Button).text.toString())
                 assertNotNull(view(activity, "dual:cancel"))
-                assertNotNull(view(activity, "dual:recalculate"))
+                // ADR 0091: the card offers no new calculation; only the amount, «Poner» and «Cancelar».
+                assertNull(view(activity, "dual:recalculate"))
                 // The planned dose is not insulin given: the last bolus is still the first part.
                 assertEquals("5,6 U", text(activity, "home:last_bolus"))
             }
-            click(scenario, "dual:recalculate")
+            click(scenario, "tab:/bolus")
             await(scenario, "Bolo") { view(it, "test_calc:dual:on") != null && view(it, "test_calc:dual:off") != null }
             scenario.onActivity { activity ->
                 // ADR 0056: Bolo starts with «Todo ahora» and offers a correction bolus in one touch. ADR 0089: these

@@ -11,6 +11,10 @@
 - Evidencia clínica requerida: reglas observadas en Legacy, candidatas, con
   validación pendiente. El reparto nunca cambia el total calculado
 - Amplía: ADR 0024, 0028, 0029, 0033 y 0036
+- Modificado por: [ADR 0091](0091-second-dose-reminder-and-notice-buttons.md)
+  (2026-12-06): se quita «Recalcular en Bolo» (puntos 6 y «Diferencias») y el
+  aviso se comprueba también con cada lectura y al abrir Next, una vez por plan
+  (punto 7)
 
 ## Auditoría de Legacy
 
@@ -87,24 +91,29 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`
    con menos de 6 h) se muestra «Segunda dosis del bolo dual»: tiempo restante
    o transcurrido, dosis prevista, «Poner X U ahora» (anota la dosis y cierra el
    plan; si la dosis no se guarda, el plan sigue pendiente y se dice por qué),
-   «Cancelar» y «Recalcular en Bolo». Todo con confirmación.
+   «Cancelar» y «Recalcular en Bolo». Todo con confirmación. *Modificado por el
+   ADR 0091: «Recalcular en Bolo» ya no existe.*
 7. **Aviso.** A la hora prevista, una notificación local (`DualReminder`,
    alarma inexacta del sistema, sin permisos nuevos) que solo abre Inicio. Al
    dispararse vuelve a leer el plan y calla si ya no está pendiente. Un solo
    almacén para plan, cuenta atrás y aviso, de modo que no puede avisar de un
    plan ya resuelto. El receptor del aviso no está exportado ni tiene filtros;
-   `verify.ps1` admite ese único receptor además del de Dexcom.
+   `verify.ps1` admite ese único receptor además del de Dexcom. *Modificado por
+   el ADR 0091: además de la alarma, se comprueba con cada lectura de Dexcom y
+   al abrir Next, y el aviso se muestra una sola vez por plan.*
 
 ## Diferencias con Legacy
 
 - «Ahora» no se edita en el resultado: se anota la dosis repartida; otra
   cantidad se anota a mano en el registro de dosis.
-- «Recalcular» abre Bolo para un cálculo normal en lugar de un panel propio; el
-  plan sigue visible y aparte, como en Legacy.
+- ~~«Recalcular» abre Bolo para un cálculo normal en lugar de un panel propio; el
+  plan sigue visible y aparte, como en Legacy.~~ Sin «Recalcular» desde el ADR
+  0091: la cantidad de la segunda dosis se edita en la tarjeta.
 - Un solo tiempo en lugar de «duración» y «recordatorio».
 - Sin modo alcohol (no existe en Next) ni activación por visión o aprendizaje.
 - Anular la primera dosis no cancela el plan; se cancela en Inicio.
-- La alarma se pierde si el teléfono se reinicia; abrir Next la repone. Sin
+- La alarma se pierde si el teléfono se reinicia; la siguiente lectura de Dexcom
+  o abrir Next la reponen (ADR 0091). Sin
   permiso de notificaciones no hay aviso y el panel de Inicio sigue funcionando.
 
 ## iOS

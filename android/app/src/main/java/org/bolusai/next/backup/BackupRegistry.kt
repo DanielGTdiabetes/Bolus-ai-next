@@ -162,5 +162,8 @@ internal object BackupRegistry {
         org.bolusai.next.status.SqliteDiagnosticLog.DATABASE_NAME to "Technical log of «Estado» (ADR 0065): when the " +
             "background jobs of this phone ran and how they ended. It describes this installation, not the user's data.",
         LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",
+        org.bolusai.next.doses.PreferencesDualReminderRecord.FILE to "Id of the last dual plan whose second-dose notice " +
+            "was shown (ADR 0091). A plan is pending for six hours at most: on a restored phone a pending plan is " +
+            "reminded once more at worst, and the plans themselves are in dual-plans.db.",
     )
 }

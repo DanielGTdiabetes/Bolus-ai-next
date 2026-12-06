@@ -3,6 +3,9 @@
 - Estado: **aceptado e implementado el 2026-12-04** (pruebas de módulo, JVM y
   de dispositivo; véase «Pruebas»)
 - Fecha: 2026-12-04
+- Modificado por: [ADR 0091](0091-second-dose-reminder-and-notice-buttons.md)
+  (2026-12-06): un botón pulsado quita el aviso en el acto y Compañero ofrece
+  solo los botones que siguen teniendo sentido
 - Fase y criterio de aceptación: cobertura funcional de los avisos de glucosa
   del bot de `bolus_ai` (LF-026, «Casos de uso del bot»), que el propietario
   decidió conservar el 2026-12-04 como notificaciones del móvil en lugar de

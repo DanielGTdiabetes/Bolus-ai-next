@@ -273,6 +273,9 @@ class DualDeliveryTest {
         assertEquals("Es la hora de la segunda dosis (hace 61 min)", DualText.timing(plan, at + 181 * 60_000L))
         assertEquals("Planificada: 2,4 U", DualText.planned(plan))
         assertEquals("Poner 2,4 U ahora", DualText.give(plan))
+        // ADR 0091: the reminder offers no new calculation, only to give or cancel the planned dose.
+        assertEquals("Segunda dosis planificada: 2,4 U. Ábrela en Inicio para ponerla o cancelarla.",
+            DualText.reminderText(plan.opened.laterUnitsText))
         assertEquals(plan, DualDelivery.pending(store.read(), at + 6 * 3_600_000L))
         assertNull(DualDelivery.pending(store.read(), at + 6 * 3_600_000L + 1))
         store.append(DualPlanEvent.Closed("c1", at + 1, "test/synthetic", "p1", DualPlanOutcome.CANCELLED, null))
