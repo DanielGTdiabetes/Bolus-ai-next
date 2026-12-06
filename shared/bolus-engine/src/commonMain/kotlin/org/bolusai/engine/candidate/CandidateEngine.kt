@@ -370,7 +370,11 @@ public object CandidateEngine {
             else -> null
         }
         // The TDD the supplement needs is unknown: the correction component is blocked with the producer's cause.
-        val sickBlocked: String? = if (sickDay?.decision == SICK_TDD_BLOCKED) (sick?.tdd as? Input.Unavailable)?.cause else null
+        val sickBlocked: String? = when (sickDay?.decision) {
+            SICK_TDD_BLOCKED -> (sick?.tdd as? Input.Unavailable)?.cause
+            SICK_KETONES_BLOCKED -> sickDay.ketonesCode
+            else -> null
+        }
         var alcoholWithheld: Double? = null
         val correction: StepOutcome = run {
             if (sickBlocked != null) return@run blocked(sickBlocked)
@@ -627,6 +631,12 @@ public object CandidateEngine {
     /** Internal decision: the supplement needs a TDD that is unknown; the producer's cause blocks the correction. */
     internal const val SICK_TDD_BLOCKED: String = "sick.supplement.tdd_unavailable"
 
+    /**
+     * Internal decision: ketones were typed but cannot be read. Unlike a blank field it is not «not measured»: whether a
+     * supplement is due is unknown, so the producer's cause blocks the correction.
+     */
+    internal const val SICK_KETONES_BLOCKED: String = "sick.supplement.ketones_unreadable"
+
     private val WITHHELD = setOf(TemporaryModeCodes.SUPPLEMENT_INTERVAL, TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN,
         TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL)
 
@@ -652,6 +662,9 @@ public object CandidateEngine {
         }
         fun outcome(decision: String, fraction: Double? = null, tdd: SickDayTdd? = null, units: Double? = null,
                     possibleAt: Long? = null) = SickDayOutcome(ketones, ketonesCode, decision, fraction, tdd, units, possibleAt)
+        if (mode.ketones is Input.Unavailable && ketonesCode != TemporaryModeCodes.KETONES_NOT_MEASURED) {
+            return outcome(SICK_KETONES_BLOCKED)
+        }
         if (ketones == null) {
             if (glucoseAbove == true) warnings += TemporaryModeCodes.MEASURE_KETONES
             return outcome(TemporaryModeCodes.KETONES_NOT_MEASURED)

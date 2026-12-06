@@ -174,6 +174,14 @@ class CandidateTemporaryModesTest {
     }
 
     @Test
+    fun typedKetonesThatCannotBeReadBlockTheCorrection() {
+        val result = run(sickOnly(sick(Input.Unavailable("sick.ketones.invalid"))))
+        assertEquals(listOf("sick.ketones.invalid"), causes(result.step(CandidateStep.CORRECTION)))
+        assertTrue(result.total is StepOutcome.Blocked)
+        assertNull(result.sickDay?.supplementUnits)
+    }
+
+    @Test
     fun withoutUsableGlucoseThereIsNoSupplement() {
         val none = run(sickOnly(sick(ketones("2.5"))), glucose = Input.Unavailable("glucose.dexcom_presentation.expired"))
         assertEquals(TemporaryModeCodes.SUPPLEMENT_GLUCOSE_UNAVAILABLE, none.sickDay?.decision)
