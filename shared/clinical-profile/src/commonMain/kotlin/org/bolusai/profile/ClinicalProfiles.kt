@@ -169,6 +169,16 @@ data class ProfileEditor(
     /** Why the amounts of the automatic dual bolus of [content] cannot be saved, per field (ADR 0089). */
     val dualAutoProblems: Map<ProfileLimit, ProfileFailure> get() = DualAutoSettings.problems(content)
 
+    /**
+     * Fills the maximum change of the rounding by the arrow, when it holds no entered value, with [TrendRoundingFormStart]
+     * (ADR 0090), as a typed value of this session: nothing is stored until the user saves, and an entered value wins.
+     */
+    fun withTrendRoundingStartingValues(): ProfileEditor = TrendRoundingFormStart.proposals(content).entries
+        .fold(this) { editor, (limit, value) -> editor.withLimit(limit, ProfileValue.Entered(value)) }
+
+    /** Why the rounding by the arrow of [content] cannot be saved, per field (ADR 0090); empty when it can. */
+    val trendRoundingProblems: Map<ProfileLimit, ProfileFailure> get() = TrendRoundingSettings.problems(content)
+
     /** Declares the insulin curve (ADR 0027), with the same schema rule as [withLimit]. */
     fun withInsulinCurve(curve: Setting<InsulinCurveCode>): ProfileEditor =
         copy(content = content.withInsulinCurve(curve).compactedTo(start.schemaVersion))
@@ -274,6 +284,8 @@ class ClinicalProfiles(
         editor.limitsProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         // ADR 0089: an amount of 0 g is never stored; the form shows the cause on its field.
         editor.dualAutoProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
+        // ADR 0090: the rounding by the arrow on without a maximum change above 0 is never stored.
+        editor.trendRoundingProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         return repository.save(editor.toWrite(), clock.nowEpochMs(), writer)
     }
 }
