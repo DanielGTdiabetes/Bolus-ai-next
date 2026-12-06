@@ -1,12 +1,9 @@
 package org.bolusai.next
 
-import org.bolusai.dexcomg7.ApprovedPermissionSet
-import org.bolusai.dexcomg7.LatestReadingPresentation
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.next.application.CalculationAudit
 import org.bolusai.next.application.EntryChecks
-import org.bolusai.next.application.GlucoseChoice
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
 import org.bolusai.next.ui.BolusLayout
@@ -68,8 +65,8 @@ class EntryChecksTest {
     private fun form(glucose: String = "110", carbs: String = "0") = TestCalculationForm(carbs = carbs, glucoseMgDl = glucose,
         glucoseEnteredAtEpochMs = at - 60_000, iobUnits = "0")
 
-    private fun request(form: TestCalculationForm, profile: ProfileGateState = profile(),
-                        dexcom: LatestReadingPresentation? = null) = TestCalculation.request(at, profile, null, dexcom, form)
+    private fun request(form: TestCalculationForm, profile: ProfileGateState = profile()) =
+        TestCalculation.request(at, profile, null, null, form)
 
     @Test fun aTypedGlucoseOutside40To400IsAskedAboutAndTheLimitsThemselvesAreNot() {
         assertEquals(EntryChecks.Question.Glucose("39", at - 60_000), EntryChecks.glucoseQuestion(request(form("39"))))
@@ -92,9 +89,12 @@ class EntryChecksTest {
     }
 
     @Test fun dexcomAnExpiredTypedGlucoseAndAnotherUnitAskNothing() {
-        val low = LatestReadingPresentation.Reading(39, at - 120_000, 120_000, at - 117_000,
-            ApprovedPermissionSet("adr0023-i2b-2026-10-12", "c".repeat(64)), "ab12cd34", "SYNTHETIC_TREND")
-        assertNull(EntryChecks.glucoseQuestion(request(form("35").copy(glucoseChoice = GlucoseChoice.DEXCOM), dexcom = low)))
+        // A Dexcom value of 39 mg/dL as the request carries it (the reading itself is not read here).
+        val typed = request(form("35"))
+        val sensor = typed.copy(glucose = Input.Provided((typed.glucose as Input.Provided).value.copy(
+            value = org.bolusai.engine.candidate.Quantity("39"),
+            origin = org.bolusai.engine.candidate.GlucoseOrigin.DEXCOM_PERMISSION_SET, sourceReference = "synthetic")))
+        assertNull(EntryChecks.glucoseQuestion(sensor))
         // Typed more than 10 minutes ago: the request does not use it, so there is nothing to confirm.
         assertNull(EntryChecks.glucoseQuestion(request(form("35").copy(glucoseEnteredAtEpochMs = at - 11 * 60_000))))
         // ADR 0088, «Pendiente»: the range is in mg/dL and is never converted to another unit.
