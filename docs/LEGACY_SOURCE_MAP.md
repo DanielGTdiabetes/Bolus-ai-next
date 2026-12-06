@@ -950,3 +950,14 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
 | Fuente | Símbolo o contrato | Afirmación que sustenta |
 |---|---|---|
 | `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`: `const [dose, setDose] = useState('')`, `setDose('')` tras guardar, `setDose(String(calcResult.u))` desde el cálculo de dosis tardía | en `bolus_ai` la dosis de basal empieza en blanco y solo la rellena el cálculo de dosis tardía; Next la rellena con la última dosis del registro por decisión del propietario |
+
+## 38. Valores poco plausibles e IOB manual — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-06). Sustenta el
+[ADR 0088](adr/0088-implausible-values-confirmation-and-fallback-iob.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `backend/app/bot/llm/prompt.py:83-86` | regla 10 del prompt del bot: «Si el cálculo sugiere >12U en un solo bolo, advierte: "Esta dosis es alta. ¿Confirmas los carbohidratos?"»; «>20U» y glucosa <50 / >350 mg/dL tienen otros avisos | la cifra de 12 U (estrictamente por encima) con la que Next pregunta por la dosis; los demás avisos no forman parte de la decisión |
+| `backend/app/services/bolus_calc_service.py:399-455` | `IOB_UNAVAILABLE_CONFIRM_REQUIRED`, `IOB_STALE_CONFIRM_REQUIRED`; `manual_iob_u` solo con `iob_info.status` `unavailable` o `stale`, marcado `IOB_MANUAL_OVERRIDE`; sin él, `IOB_UNCERTAIN` («no asumir 0.0») | el IOB escrito solo como respaldo del calculado, marcado, y nunca 0 supuesto |

@@ -288,6 +288,28 @@ la máxima seguridad con el cálculo»):
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Confirmación de valores poco plausibles e IOB de respaldo — 2026-12-06
+
+Decisiones del propietario (ADR 0088), «Glucosa y dosis» y «Solo como
+respaldo»:
+
+- Bolo pregunta, sin bloquear, por una glucosa escrita fuera de 40–400 mg/dL
+  (el intervalo del Dexcom G7) antes de enseñar el resultado, y por un total
+  de más de 12 U (la cifra con la que pregunta `bolus_ai`) antes de poder
+  anotarlo: «Sí, es correcto» o «Corregir». La respuesta vale para ese
+  resultado; un cambio o un recálculo pregunta otra vez. Para hidratos e IOB
+  no hay cifra: no se pregunta ni se inventa umbral;
+- el IOB es siempre el del registro de dosis cuando este lo calcula; solo si
+  no puede (sin empezar, sin leer, ilegible, incoherente, acción de la
+  insulina ausente o inválida) Bolo dice la causa y ofrece escribirlo. En
+  blanco sigue desconocido y bloquea; un número escrito, también 0, queda
+  marcado (`iob.typed_fallback`). Un registro recién empezado calcula;
+- lo confirmado y el IOB escrito van con su código al resultado y a la
+  auditoría; sin ellos, petición, huella y registro son los de antes, byte a
+  byte.
+
+No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
