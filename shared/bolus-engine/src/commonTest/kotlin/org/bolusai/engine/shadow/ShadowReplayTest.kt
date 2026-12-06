@@ -53,6 +53,25 @@ class ShadowReplayTest {
         }
     }
 
+    /** ADR 0085: Legacy cuts 8 U to a 7.3 U maximum; Next goes down to 7.0 U, the multiple of the 0.5 U step. */
+    @Test fun aMaximumOffTheStepIsTheDeclaredDivergenceAndNothingElse() {
+        val result = compare("round_step" to "0.5", "max_bolus" to "7.3", "expected.total_u" to "7.3")
+        assertEquals(ShadowClass.DECLARED_DIVERGENCE, result.shadowClass)
+        assertEquals(listOf(ShadowReplay.DIVERGENCE_MAX_BOLUS_OFF_STEP), result.reasons)
+        val total = result.components.first { it.name == "total_u" }
+        assertEquals(7.3, total.legacy)
+        assertEquals(7.0, total.next)
+        // Any other total is not explained by the divergence: it stays a mismatch.
+        assertEquals(ShadowClass.MISMATCH, compare("round_step" to "0.5", "max_bolus" to "7.3",
+            "expected.total_u" to "7.2").shadowClass)
+        // Neither is a different component with the divergent total.
+        assertEquals(ShadowClass.MISMATCH, compare("round_step" to "0.5", "max_bolus" to "7.3",
+            "expected.total_u" to "7.3", "expected.meal_u" to "5.0").shadowClass)
+        // A maximum on the step cuts to itself, as Legacy: a plain match.
+        assertEquals(ShadowClass.MATCH, compare("round_step" to "0.5", "max_bolus" to "7", "expected.total_u" to "7.0")
+            .shadowClass)
+    }
+
     @Test fun anEquivalentRecordMatchesAndCarriesItsComponents() {
         val result = compare()
         assertEquals(ShadowClass.MATCH, result.shadowClass)
