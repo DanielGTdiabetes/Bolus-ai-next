@@ -448,8 +448,8 @@ internal class TestCalculationScreen(
 
     private lateinit var inputs: LinearLayout
 
-    private fun fold(title: String, summary: String?, tag: String, default: Boolean): LinearLayout =
-        kit.foldRow(inputs, title, summary, tag, model.folds[tag] ?: default) { model.folds[tag] = it }
+    private fun fold(title: String, summary: String?, tag: String, default: Boolean, spoken: String? = null): LinearLayout =
+        kit.foldRow(inputs, title, summary, spoken, tag, model.folds[tag] ?: default) { model.folds[tag] = it }
 
     /**
      * The calculation form as folding cards, one per input, each with what is chosen now in its header, and the
@@ -494,8 +494,10 @@ internal class TestCalculationScreen(
             }
         }
 
-        val glucose = fold(s(R.string.test_calc_glucose_source), now().let { BolusLayout.glucoseSummary(form, it, dexcomAge(it)) }, BolusLayout.GLUCOSE,
-            BolusLayout.glucoseOpen(form))
+        val glucoseAt = now()
+        // ADR 0090: the Dexcom value with its arrow, said in words to a screen reader.
+        val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form, glucoseAt, dexcomAge(glucoseAt)),
+            BolusLayout.GLUCOSE, BolusLayout.glucoseOpen(form), BolusLayout.glucoseSummaryDescription(form, dexcomAge(glucoseAt)))
         kit.choices(glucose, listOf(
             option(s(R.string.test_calc_glucose_manual), "test_calc:glucose:manual", form.glucoseChoice == GlucoseChoice.MANUAL) {
                 model.form.copy(glucoseChoice = GlucoseChoice.MANUAL)
@@ -689,6 +691,8 @@ internal class TestCalculationScreen(
                 label(card, line, "test_calc:autosens:$index", 14f, ink = R.color.secondary_text)
             }
         }
+        // ADR 0090: when the sensor arrow moved the dose, one short line; why it did or not is in the details.
+        TrendRoundingText.resultLine(result)?.let { label(card, it, "test_calc:trend_rounding", 14f, ink = R.color.secondary_text) }
         // ADR 0079: the supplement or why none, and the correction alcohol mode withheld.
         TemporaryModeText.resultLines(result, modes?.zone ?: ZoneId.systemDefault()).forEachIndexed { index, line ->
             label(card, line, "test_calc:modes:$index", 15f, true)
@@ -729,6 +733,9 @@ internal class TestCalculationScreen(
             }
         }
         TemporaryModeText.tddLine(result)?.let { label(breakdown, it, "test_calc:sick_tdd", 13f, ink = R.color.secondary_text) }
+        TrendRoundingText.detailLines(result).forEachIndexed { index, line ->
+            label(breakdown, line, "test_calc:trend_rounding_detail:$index", 13f, ink = R.color.secondary_text)
+        }
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }

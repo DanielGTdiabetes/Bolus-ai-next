@@ -755,15 +755,16 @@ try {
         throw "The app must not expose a JavaScript interface nor name Legacy, NAS, Render or private addresses (ADR 0032): $($mfpForbidden.Path -join ', ')"
     }
     # ADR 0078: no text of the app names bolus_ai, Legacy or Hermes; someone else using it would not know what they are.
+    # ADR 0090 adds Techne, the name the rounding by the arrow had there: the app calls it Redondeo segun la flecha.
     # Comments, identifiers and the origin a seed file declares (shown as data in Diagnostico) are not texts of the app.
     $namedInCode = @(Get-ChildItem -LiteralPath $appMain -Recurse -File -Filter *.kt |
-        Select-String -CaseSensitive -Pattern '"[^"]*(bolus_ai|Legacy|Hermes)[^"]*"')
+        Select-String -CaseSensitive -Pattern '"[^"]*(bolus_ai|Legacy|Hermes|Techne)[^"]*"')
     $appValues = Join-Path $repositoryRoot "android\app\src\main\res\values"
     $namedInValues = @(Get-ChildItem -LiteralPath $appValues -File -Filter *.xml |
-        Select-String -CaseSensitive -Pattern '>[^<]*(bolus_ai|Legacy|Hermes)')
+        Select-String -CaseSensitive -Pattern '>[^<]*(bolus_ai|Legacy|Hermes|Techne)')
     $named = @($namedInCode) + @($namedInValues)
     if ($named.Count -gt 0) {
-        throw "No screen text may name bolus_ai, Legacy or Hermes (ADR 0078): $(($named | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')"
+        throw "No screen text may name bolus_ai, Legacy, Hermes or Techne (ADR 0078, ADR 0090): $(($named | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')"
     }
     $mfpSessionText = Get-Content -Raw -LiteralPath $mfpSessionSource
     if ($mfpSessionText -notmatch 'check\(!MfpLinkGuard\.active \|\| answers != null\)' -or

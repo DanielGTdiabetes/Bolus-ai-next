@@ -66,13 +66,24 @@ internal object BolusLayout {
      */
     fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null,
                        dexcom: TestCalculation.DexcomGlucoseAge? = null): String = when (form.glucoseChoice) {
+        // ADR 0090: a current reading carries its sensor arrow after the value; an expired one shows neither.
         GlucoseChoice.DEXCOM -> listOfNotNull("Dexcom", dexcom?.let {
-            if (it.current) "${it.valueMgDl} mg/dL · ${age(it.ageMs)}" else "caducada · ${age(it.ageMs)}"
+            if (it.current) "${TrendArrows.withValue("${it.valueMgDl} mg/dL", it.trend)} · ${age(it.ageMs)}"
+            else "caducada · ${age(it.ageMs)}"
         }).joinToString(" · ")
         GlucoseChoice.MANUAL -> listOfNotNull("A mano", typed(form.glucoseMgDl, "mg/dL"),
             nowEpochMs?.let { TestCalculation.manualGlucoseAge(form, it) }?.let {
                 if (it.usable) age(it.ageMs) else "caducada · ${age(it.ageMs)}"
             }).joinToString(" · ")
+    }
+
+    /**
+     * What a screen reader says instead of [glucoseSummary] when it shows an arrow (ADR 0090): the arrow in words,
+     * «Dexcom, 142 mg/dL, bajando despacio, hace 3 min». Null when there is no arrow, and the summary is read as it is.
+     */
+    fun glucoseSummaryDescription(form: TestCalculationForm, dexcom: TestCalculation.DexcomGlucoseAge?): String? {
+        if (form.glucoseChoice != GlucoseChoice.DEXCOM || dexcom == null || !dexcom.current || dexcom.trend == null) return null
+        return "Dexcom, ${TrendArrows.described("${dexcom.valueMgDl} mg/dL", dexcom.trend)}, ${age(dexcom.ageMs)}"
     }
 
     /** Under the typed glucose once it has expired: why it is not used and what to do. Null while it is usable. */

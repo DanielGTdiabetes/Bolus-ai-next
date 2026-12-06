@@ -11,6 +11,9 @@ import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.KetoneMeasure
 import org.bolusai.engine.candidate.TemporaryModeCodes
 import org.bolusai.engine.candidate.TemporaryModeRules
+import org.bolusai.engine.candidate.TrendRounding
+import org.bolusai.engine.candidate.TrendRoundingOutcome
+import org.bolusai.engine.candidate.TrendRoundingRules
 import org.bolusai.engine.iob.IobCodec
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
@@ -34,8 +37,11 @@ import java.security.MessageDigest
  * results, so a stored calculation explains its ratio. Since v5 (ADR 0079) a calculation made with a temporary mode on
  * ends with the block of the modes: the rule set, the sick-day decision with its ketones, fraction, TDD and its origin,
  * the supplement and when the next is possible, and the correction alcohol mode withheld. A calculation without
- * Autosens and without modes is still written as v3, byte for byte; one with Autosens only, as v4. Records already stored stay as they were written: nothing in the app or in tools parses any version, the text
- * is only kept and shown.
+ * Autosens and without modes is still written as v3, byte for byte; one with Autosens only, as v4. Since v6 (ADR 0090)
+ * a calculation made with the rounding by the arrow on ends with its block: the rule set, the decision and its cause,
+ * the trend, the maximum change and the nearest, proposed and applied upfront units; with the rounding off nothing of
+ * this is written and the version is the one of before. Records already stored stay as they were written: nothing in
+ * the app or in tools parses any version, the text is only kept and shown.
  */
 internal object CalculationAudit {
     const val MISMATCH = "calculation_audit.request_does_not_match_result"
@@ -48,6 +54,7 @@ internal object CalculationAudit {
     const val RESULT_CODEC = "bolus-ai-next/calculation-audit-result/v3"
     const val RESULT_CODEC_AUTOSENS = "bolus-ai-next/calculation-audit-result/v4"
     const val RESULT_CODEC_MODES = "bolus-ai-next/calculation-audit-result/v5"
+    const val RESULT_CODEC_TREND = "bolus-ai-next/calculation-audit-result/v6"
 
     fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?,
                preBolus: PreBolusResult? = null, autosens: AutosensRun? = null): CalculationRecord {
@@ -62,11 +69,11 @@ internal object CalculationAudit {
         check(request.sensitivityAdjustment == (autosens?.adjustment ?: SensitivityAdjustment.Off) &&
             (autosens == null || autosens.atEpochMs == request.calculationAtEpochMs)) { AUTOSENS_MISMATCH }
         return CalculationRecord(result.inputFingerprintSha256, requestText,
-            resultText(result, iob, iobRequest, preBolus, autosens))
+            resultText(result, iob, iobRequest, preBolus, autosens, request.trendRounding !is TrendRounding.Off))
     }
 
     private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?, preBolus: PreBolusResult?,
-                           autosens: AutosensRun?): String = buildString {
+                           autosens: AutosensRun?, trendRounding: Boolean): String = buildString {
         fun line(key: String, value: Any) { append(key).append('=').append(value).append('\n') }
         fun outcome(key: String, outcome: StepOutcome) = when (outcome) {
             is StepOutcome.Blocked -> line(key, "blocked:" + outcome.causes.joinToString(","))
@@ -76,6 +83,7 @@ internal object CalculationAudit {
             }
         }
         line("codec", when {
+            trendRounding -> RESULT_CODEC_TREND
             result.sickDay != null || result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE) -> RESULT_CODEC_MODES
             autosens == null -> RESULT_CODEC
             else -> RESULT_CODEC_AUTOSENS
@@ -144,6 +152,27 @@ internal object CalculationAudit {
         }
         if (autosens != null) autosensLines(autosens, ::line)
         if (result.sickDay != null || result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE)) modeLines(result, ::line)
+        if (trendRounding) trendRoundingLines(result.trendRounding, ::line)
+    }
+
+    /**
+     * ADR 0090: what explains the rounding of the upfront part; nothing here is computed again. A calculation blocked
+     * before the rounding step never reached it and says so.
+     */
+    private fun trendRoundingLines(outcome: TrendRoundingOutcome?, line: (String, Any) -> Unit) {
+        line("trend_rounding.rule_set", TrendRoundingRules.ID)
+        line("trend_rounding.validation", TrendRoundingRules.VALIDATION)
+        if (outcome == null) {
+            line("trend_rounding.decision", "not_reached")
+            return
+        }
+        line("trend_rounding.decision", outcome.decision)
+        outcome.cause?.let { line("trend_rounding.cause", it) }
+        outcome.trend?.let { line("trend_rounding.trend", it.code) }
+        outcome.maxChangeUnits?.let { line("trend_rounding.max_change_u", it) }
+        outcome.nearestUnits?.let { line("trend_rounding.nearest_upfront_u", it) }
+        outcome.proposedUnits?.let { line("trend_rounding.proposed_upfront_u", it) }
+        line("trend_rounding.applied_upfront_u", outcome.appliedUnits)
     }
 
     /** ADR 0079: what explains the sick-day supplement or the withheld correction; nothing here is computed again. */

@@ -244,6 +244,8 @@ internal class ClinicalProfileScreen(
         ProfileLimit.CARB_ABSORPTION -> R.string.profile_autosens_absorption
         ProfileLimit.DUAL_AUTO_FAT -> R.string.profile_dual_auto_fat
         ProfileLimit.DUAL_AUTO_PROTEIN -> R.string.profile_dual_auto_protein
+        ProfileLimit.TREND_ROUNDING_ENABLED -> R.string.profile_trend_rounding_enabled
+        ProfileLimit.TREND_ROUNDING_MAX_CHANGE -> R.string.profile_trend_rounding_max_change
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -512,6 +514,35 @@ internal class ClinicalProfileScreen(
             ui.notice(card, s(R.string.profile_limits_not_in_schema_notice), "profile:limits:not_in_schema")
         }
         limitFields(card, ProfileFieldGroup.CALCULATION_LIMITS, refresh)
+        trendRounding(card, editor, refresh)
+    }
+
+    /**
+     * The rounding by the sensor arrow of content schema 11 (ADR 0090), under the rounding step it changes: a box shown
+     * ticked only while the version declares `1`, then the maximum change in U. Ticking it proposes 0,5 U in an empty
+     * maximum (owner decision of 2026-12-06); it is only stored with «Guardar». Unticked or never chosen, Bolo rounds
+     * to the nearest step as before.
+     */
+    private fun trendRounding(card: LinearLayout, editor: ProfileEditor, refresh: () -> Unit) {
+        val switchKey = ClinicalProfileModel.limitKey(ProfileLimit.TREND_ROUNDING_ENABLED)
+        CheckBox(context).apply {
+            tag = "profile:limit:${ProfileLimit.TREND_ROUNDING_ENABLED.code}"
+            text = s(R.string.profile_trend_rounding_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = TrendRoundingForm.isOn(editor.content)
+            // Attached after the initial state so rendering never declares anything.
+            setOnCheckedChangeListener { _, checked -> model.setTrendRoundingEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        ui.help(card, s(R.string.profile_trend_rounding_help), "profile:trend_rounding:help")
+        model.error(switchKey)?.let {
+            ui.notice(card, previewText(ProfileEditorField.Limit(ProfileLimit.TREND_ROUNDING_ENABLED)), "profile:preview:$switchKey")
+        }
+        limitField(card, TrendRoundingForm.MAX_CHANGE, refresh)
     }
 
     /**
@@ -825,7 +856,7 @@ internal class ClinicalProfileScreen(
         model.error(field.key)?.let { failure ->
             return (
                 AutosensForm.message(failure) ?: CalculationLimitsForm.message(failure)
-                    ?: DualAutoForm.message(failure)
+                    ?: DualAutoForm.message(failure) ?: TrendRoundingForm.message(failure)
                 )?.let { s(it, failure.code) }
                 ?: s(R.string.profile_preview_error, failure.code)
         }
@@ -854,6 +885,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_preview_unknown
                     ProfileFieldGroup.AUTOSENS -> R.string.profile_autosens_preview_unknown
                     ProfileFieldGroup.DUAL_AUTO -> R.string.profile_dual_auto_preview_unknown
+                    ProfileFieldGroup.TREND_ROUNDING -> R.string.profile_trend_rounding_preview_unknown
                 })
             }
         }

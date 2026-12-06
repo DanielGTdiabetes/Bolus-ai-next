@@ -294,6 +294,21 @@ internal class ClinicalProfileModel(
         changed?.invoke()
     }
 
+    /**
+     * The box «Redondeo según la flecha» (ADR 0090). Ticking it types the 0,5 U of [TrendRoundingFormStart] into the
+     * maximum change when it is still empty; nothing is stored until «Guardar», and the value can be changed first.
+     * Unticking it keeps the maximum as it is.
+     */
+    fun setTrendRoundingEnabled(on: Boolean) {
+        if (editor == null || busy) return
+        setInput(limitKey(ProfileLimit.TREND_ROUNDING_ENABLED), if (on) "1" else "0")
+        if (on) {
+            val current = editor ?: return
+            TrendRoundingForm.startingTexts(current.content, ::input).forEach { (key, text) -> setInput(key, text) }
+        }
+        changed?.invoke()
+    }
+
     /** Structural edits need a settled schedule: not locked, no pending invalid text, nothing saving. */
     fun canEditStructure(parameter: ProfileParameter): Boolean {
         val current = editor ?: return false
@@ -448,6 +463,7 @@ internal class ClinicalProfileModel(
         // So is the maximum bolus off the rounding step (ADR 0085), when either of the two fields changes.
         if (CalculationLimitsForm.isRuleKey(key)) errors.values.removeAll { it in CalculationLimitsForm.SAVE_FAILURES }
         if (DualAutoForm.isDualAutoKey(key)) errors.values.removeAll { it in DualAutoForm.SAVE_FAILURES }
+        if (TrendRoundingForm.isTrendRoundingKey(key)) errors.values.removeAll { it in TrendRoundingForm.SAVE_FAILURES }
         if (key == TIME_ZONE) {
             when (val zone = useCases.parseTimeZone(text)) {
                 is TimeZoneInput.Invalid -> errors[key] = zone.reason
@@ -542,9 +558,10 @@ internal class ClinicalProfileModel(
         // ADR 0085: so is a maximum bolus that is not a whole number of rounding steps.
         val current = editor
         if (current != null && canSave) {
-            // ADR 0089: so is an amount of 0 g of the automatic dual bolus.
+            // ADR 0089: so is an amount of 0 g of the automatic dual bolus; ADR 0090: so is the rounding by the arrow on
+            // without a maximum change above 0.
             val refused = CalculationLimitsForm.saveErrors(current) + AutosensForm.saveErrors(current) +
-                DualAutoForm.saveErrors(current)
+                DualAutoForm.saveErrors(current) + TrendRoundingForm.saveErrors(current)
             if (refused.isNotEmpty()) {
                 errors.putAll(refused)
                 failure = refused.values.first()

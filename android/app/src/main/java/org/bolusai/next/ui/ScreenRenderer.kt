@@ -333,8 +333,13 @@ internal class ScreenRenderer(
                 if (showsStatus(key)) text(box, glucoseTitle(key), ink = statusInk).tag = "glucose_status"
             }
             current.value != null -> {
-                // ADR 0080: the value in red out of range and in orange near the limits.
-                text(box, resolve(current.value), valueSize, true, current.heading.ink ?: ink).tag = "glucose_value"
+                // ADR 0080: the value in red out of range and in orange near the limits. ADR 0090: with the sensor
+                // arrow after it, said in words to a screen reader.
+                val value = resolve(current.value)
+                text(box, TrendArrows.withValue(value, current.trend), valueSize, true, current.heading.ink ?: ink).apply {
+                    tag = "glucose_value"
+                    contentDescription = TrendArrows.described(value, current.trend)
+                }
                 text(box, resolve(current.status), 14f, ink = detailInk).tag = "glucose_status"
             }
             else -> {

@@ -2,6 +2,7 @@ package org.bolusai.next.widget
 
 import org.bolusai.dexcomg7.DexcomReadingValidity
 import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.engine.candidate.SensorTrend
 import org.bolusai.next.R
 import org.bolusai.next.ui.DexcomReadingBlock
 import org.bolusai.next.ui.GlucoseHeading
@@ -20,6 +21,7 @@ import java.time.format.DateTimeFormatter
  *   time keeps a widget the system could not redraw honest: it never shows an age without the instant it counts from.
  * - [updated]: when the widget was drawn.
  * - [expiresAtEpochMs]: the first instant at which the shown number stops being current, null when none is shown.
+ * - [trend]: the sensor arrow of the shown number (ADR 0090), null without a number or without a direction.
  */
 internal data class GlucoseWidgetView(
     val value: UiText?,
@@ -28,6 +30,7 @@ internal data class GlucoseWidgetView(
     val updated: UiText,
     val heading: GlucoseHeading,
     val expiresAtEpochMs: Long?,
+    val trend: SensorTrend? = null,
 )
 
 /** Pure composition of the widget with an explicit instant and zone. No dose, no calculation, no new rule. */
@@ -50,7 +53,7 @@ internal object GlucoseWidgetBlock {
         }
         return GlucoseWidgetView(current.value, current.status, current.detail,
             UiText(R.string.widget_updated, listOf(clock.format(Instant.ofEpochMilli(nowEpochMs).atZone(zone)))),
-            current.heading, expires)
+            current.heading, expires, current.trend)
     }
 
     /** The next redraw: one interval later, or the instant the shown number expires when that comes first. */
