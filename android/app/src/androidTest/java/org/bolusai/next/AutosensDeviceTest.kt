@@ -91,7 +91,7 @@ class AutosensDeviceTest {
         MainActivity.doseLedgerFactory = {
             ledger ?: SqliteDoseLedger(context, null).also { store ->
                 store.append(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer))
-                store.append(DoseEvent.Dose("d1", at - 2 * hour, writer, "4", DoseOrigin.USER_NOTE, null))
+                store.append(DoseEvent.Dose("d1", at - 5 * hour, writer, "4", DoseOrigin.USER_NOTE, null))
                 ledger = store
             }
         }
@@ -168,7 +168,7 @@ class AutosensDeviceTest {
         fail("Dialog '$question' not shown")
     }
 
-    /** 60 g, 190 mg/dL typed by hand and an IOB of 0: 7,6 U without Autosens, 5,3 U with ×0,70. */
+    /** 60 g, 190 mg/dL typed by hand and the ledger IOB of 0 U: 7,6 U without Autosens, 5,3 U with ×0,70. */
     private fun calculate(scenario: ActivityScenario<MainActivity>) {
         click(scenario, "tab:/bolus")
         click(scenario, "test_calc:carbs:manual")
@@ -176,8 +176,8 @@ class AutosensDeviceTest {
         type(scenario, "test_calc:carbs", "60")
         listOf("fiber", "fat", "protein").forEach { type(scenario, "test_calc:$it", "0") }
         type(scenario, "test_calc:glucose", "190")
-        click(scenario, "test_calc:iob:manual")
-        type(scenario, "test_calc:iob", "0")
+        // ADR 0088: the IOB is the ledger's, 0 U (the 4 U dose is past its 4 h of action); nothing is typed.
+        await(scenario, "ledger IOB") { view(it, "test_calc:iob:ledger") != null && view(it, "test_calc:iob") == null }
         click(scenario, "test_calc:run")
         await(scenario, "amount field") { view(it, "doses:given_units") != null }
     }

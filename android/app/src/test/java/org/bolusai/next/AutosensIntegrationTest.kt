@@ -149,10 +149,13 @@ class AutosensIntegrationTest {
         GlucoseChartPoint(now - (12 - it) * 5 * minute, if (it == 12) last else 120)
     })
 
-    /** Doses started, one rapid dose of 4 U two hours ago and no basal: TDD ×0,70 by the typical dose, local ×1. */
+    /**
+     * Doses started, one rapid dose of 4 U five hours ago and no basal: TDD ×0,70 by the typical dose, local ×1. Five
+     * hours, past the 4 h of action, so the ledger IOB that Bolo now always uses is 0 U (ADR 0088).
+     */
     private fun adjusted(): AutosensRun {
         start()
-        dose("d1", now - 2 * hour, "4")
+        dose("d1", now - 5 * hour, "4")
         return checkNotNull(AutosensInputs.run(now, profile(*on), doses.read(), meals.read(), emptyBasal, noReadings))
     }
 
@@ -245,7 +248,7 @@ class AutosensIntegrationTest {
 
     @Test fun aRecentHypoNeutralisesTheWholeAdjustmentAndSaysWhy() {
         start()
-        dose("d1", now - 2 * hour, "4")
+        dose("d1", now - 5 * hour, "4")
         val run = checkNotNull(AutosensInputs.run(now, profile(*on), doses.read(), meals.read(), emptyBasal, steady(last = 65)))
         assertEquals(HybridAutosensState.BLOCKED_GUARDRAIL, run.hybrid.state)
         assertEquals(1.0, run.hybrid.ratio, 0.0)
@@ -265,7 +268,7 @@ class AutosensIntegrationTest {
      */
     @Test fun storedBoundsThatLeaveOutOneLeaveAutosensWithoutAdjustmentAndSayWhy() {
         start()
-        dose("d1", now - 2 * hour, "4")
+        dose("d1", now - 5 * hour, "4")
         for (bounds in listOf(arrayOf(ProfileLimit.AUTOSENS_MAX_RATIO to "0.95"), arrayOf(ProfileLimit.AUTOSENS_MIN_RATIO to "1.05"))) {
             val profile = profile(*on, *bounds)
             assertTrue(AutosensInputs.settings(profile) is AutosensProfile.On)

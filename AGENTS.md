@@ -288,21 +288,27 @@ la máxima seguridad con el cálculo»):
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
-### Bolo máximo en el paso — 2026-12-06
+### Confirmación de valores poco plausibles e IOB de respaldo — 2026-12-06
 
-Decisión del propietario (ADR 0085), «Bajar al múltiplo y validar»:
+Decisiones del propietario (ADR 0088), «Glucosa y dosis» y «Solo como
+respaldo»:
 
-- un total recortado por el bolo máximo baja al mayor múltiplo del paso de
-  redondeo que no lo supera (máximo 7,3 U con paso 0,5 U → 7,0 U); nunca
-  sube. Divergencia declarada de `bolus_ai`, que deja el máximo tal cual;
-- Ajustes → Cálculo no guarda un bolo máximo que no sea múltiplo del paso y
-  dice la causa en el campo; uno ya guardado no bloquea: el motor baja al
-  múltiplo y lo deja en los hechos del paso;
-- el redondeo sigue al paso más cercano, como `bolus_ai`, y las partes de un
-  reparto siguen sumando el total.
+- Bolo pregunta, sin bloquear, por una glucosa escrita fuera de 40–400 mg/dL
+  (el intervalo del Dexcom G7) antes de enseñar el resultado, y por un total
+  de más de 12 U (la cifra con la que pregunta `bolus_ai`) antes de poder
+  anotarlo: «Sí, es correcto» o «Corregir». La respuesta vale para ese
+  resultado; un cambio o un recálculo pregunta otra vez. Para hidratos e IOB
+  no hay cifra: no se pregunta ni se inventa umbral;
+- el IOB es siempre el del registro de dosis cuando este lo calcula; solo si
+  no puede (sin empezar, sin leer, ilegible, incoherente, acción de la
+  insulina ausente o inválida) Bolo dice la causa y ofrece escribirlo. En
+  blanco sigue desconocido y bloquea; un número escrito, también 0, queda
+  marcado (`iob.typed_fallback`). Un registro recién empezado calcula;
+- lo confirmado y el IOB escrito van con su código al resultado y a la
+  auditoría; sin ellos, petición, huella y registro son los de antes, byte a
+  byte.
 
-No cambia la ausencia de valores por defecto ni la regla de fibra, y no
-concede autoridad de tratamiento.
+No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
 ### Bolo dual automático por grasa y proteína — 2026-12-06
 
@@ -326,6 +332,54 @@ valores para que se activen a valores más altos».
   preselección: total, Warsaw, motor, huella y auditoría son los de antes.
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Recordatorio de bolo olvidado — 2026-12-06
+
+Decisión del propietario (ADR 0086): «30 min, desde 15 g». Una comida anotada
+de 15 g de hidratos o más sin dosis anotada da una notificación local 30
+minutos después de comer. Son las dos únicas cifras de la capacidad; no se
+añaden ventanas, márgenes ni caducidades.
+
+- El aviso es solo texto: dice la comida y su hora y pide comprobar si la
+  insulina ya se puso; nunca propone, calcula ni pide una dosis.
+- «Sin dosis anotada» exige que el registro de dosis se pueda leer y cubra la
+  hora de la comida; si no, no avisa. Unos hidratos ilegibles no avisan y no
+  cuentan como `0`.
+- Una vez por comida, también corregida. El prebolo anotado aparte y antes de
+  la comida no se tiene en cuenta (límite declarado en el aviso).
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Avisos de seguridad en Bolo — 2026-12-06
+
+Decisiones del propietario (ADR 0087), con fuentes publicadas: aviso de
+glucosa bajando rápido desde 2 mg/dL por minuto («una flecha o más», guía del
+Dexcom G7), con la pendiente de los avisos de glucosa; y, cuando Bolo se para
+por glucosa baja, la guía de la regla del 15 (15 g y volver a medir en
+15 minutos; bajo 54 mg/dL, ayuda o glucagón; ADA 2026 §6, SEEN 2020).
+
+- Solo avisos: la dosis, su huella y su auditoría no cambian y nada bloquea el
+  botón; las reglas son candidatas (`usableForTreatment = false`).
+- Sin lecturas suficientes, vigentes, sin huecos ni duplicadas, el aviso dice
+  «sin comprobar» y su causa; nunca «sin bajada» por defecto.
+- El aviso de hipoglucemia prevista tras la dosis (menos de 70 o 54 mg/dL en
+  30 minutos) está parado: ningún pronóstico del motor cuenta la dosis y no se
+  inventa una fórmula para ello.
+
+### Bolo máximo en el paso — 2026-12-06
+
+Decisión del propietario (ADR 0085), «Bajar al múltiplo y validar»:
+
+- un total recortado por el bolo máximo baja al mayor múltiplo del paso de
+  redondeo que no lo supera (máximo 7,3 U con paso 0,5 U → 7,0 U); nunca
+  sube. Divergencia declarada de `bolus_ai`, que deja el máximo tal cual;
+- Ajustes → Cálculo no guarda un bolo máximo que no sea múltiplo del paso y
+  dice la causa en el campo; uno ya guardado no bloquea: el motor baja al
+  múltiplo y lo deja en los hechos del paso;
+- el redondeo sigue al paso más cercano, como `bolus_ai`, y las partes de un
+  reparto siguen sumando el total.
+
+No cambia la ausencia de valores por defecto ni la regla de fibra, y no
+concede autoridad de tratamiento.
 
 ### Flecha de tendencia y redondeo según la flecha — 2026-12-06
 

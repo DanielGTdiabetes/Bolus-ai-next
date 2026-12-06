@@ -1094,6 +1094,65 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Valores poco plausibles e IOB de respaldo — 2026-12-06
+
+[ADR 0088](adr/0088-implausible-values-confirmation-and-fallback-iob.md),
+decisiones del propietario «Glucosa y dosis» y «Solo como respaldo». Bolo
+pregunta «¿Es correcta la glucosa?» por una glucosa escrita fuera de
+40–400 mg/dL antes de enseñar el resultado y «¿Es correcta esta dosis?» por un
+total de más de 12 U antes de poder anotarlo, con «Sí, es correcto» y
+«Corregir»; la respuesta vale para ese resultado y un recálculo vuelve a
+preguntar. El IOB ya no se elige: es el del registro siempre que el motor lo
+calcula, y solo cuando no puede Bolo dice la causa y ofrece escribirlo; un
+número escrito queda marcado con `iob.typed_fallback`. Lo confirmado y el IOB
+escrito van al resultado y a la auditoría (códec v6 solo entonces). Motor sin
+cambios; sin nada que declarar, petición, huella y auditoría son las de antes.
+Pendiente: cifras para hidratos e IOB, y la glucosa con perfil en mmol/L.
+
+### Bolo dual automático por grasa y proteína — 2026-12-06
+
+[ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md), modifica el
+punto 2 del ADR 0056 a petición del propietario. Con la estrategia Warsaw
+«Automática» e hidratos > 0, Bolo vuelve a empezar con «Bolo dual» cuando la
+grasa o la proteína conocidas llegan a la cantidad que la persona guarda en
+Ajustes → Cálculo → «Bolo dual» (casilla «Bolo dual automático por grasa y
+proteína», que propone los 15 g y 20 g de Legacy `e48c4ab`,
+`BolusPage.jsx:261`); con «Factor simple» o sin elegir, nunca. Esquema de
+contenido del perfil 10 con dos filas más de `profile_limits`:
+`clinical-profile.db` sigue en v6, pero una versión anterior de la app no lee
+lo guardado después (copiar el archivo antes de instalar). Solo cambia la
+preselección; el motor, la huella y la auditoría no cambian. Pruebas:
+`ProfileDualAutoTest`, `DualSplitTest`, `DualDeliveryTest`, `DualAutoFormTest`;
+en dispositivo, escritas y sin ejecutar, `ClinicalProfileDualAutoDeviceTest` y
+`ClinicalProfileDeviceTest`.
+
+### Recordatorio de bolo olvidado — 2026-12-06
+
+[ADR 0086](adr/0086-missed-bolus-reminder.md): capacidad nueva, sin
+equivalente en `bolus_ai`. Una comida anotada de 15 g de hidratos o más sin
+dosis anotada da, 30 minutos después de comer, una notificación local que solo
+dice la comida y su hora y pide comprobar si la insulina ya se puso; abre
+Historial y se puede deslizar. «Sin dosis anotada»: sin dosis enlazada, sin
+dosis puesta desde la hora de la comida y sin dosis anotada después de la
+comida; un registro de dosis ilegible o sin empezar no avisa. Una vez por
+comida (también corregida), guardado en `missed-bolus.db` v1. Cifras del
+propietario; límites conocidos: el prebolo anotado aparte y antes no cuenta, y
+el aviso no caduca (decisión pendiente). Reglas en `shared/missed-bolus`; sin
+cambios en el motor.
+
+### Avisos de seguridad en Bolo — 2026-12-06
+
+[ADR 0087](adr/0087-bolus-safety-warnings.md): junto al resultado de Bolo, la
+comprobación de bajada rápida en sus tres estados (con aviso desde 2 mg/dL por
+minuto, sin aviso, o sin comprobar con su causa) con la pendiente de los
+avisos de glucosa, y la guía de hipoglucemia (regla del 15; nivel 2 bajo
+54 mg/dL) cuando Bolo se para por glucosa baja. Se recalculan en cada repintado,
+también con el tic de Bolo. Solo avisos: ni la dosis, ni su huella, ni su
+auditoría cambian, y nada bloquea el botón. Reglas `bolus-safety-warnings-v1`,
+candidatas; motor `0.12.0-candidate` sin cambios. El aviso de hipoglucemia
+prevista tras la dosis queda parado: ningún pronóstico del motor cuenta una
+dosis sin fórmula nueva.
+
 ### Flecha de tendencia y redondeo según la flecha — 2026-12-06
 
 [ADR 0090](adr/0090-trend-arrow-on-screen-and-directed-rounding.md), a petición
@@ -1107,8 +1166,8 @@ como el «Redondeo Inteligente (Techne)» de Legacy (`bolus_engine.py:74-136`,
 `:353-359`), regla candidata `legacy-techne-rounding-candidate-v1`; desmarcado,
 nada cambia. Motor `0.13.0-candidate` y reglas v7 sin cambios; esquema de
 contenido del perfil 11 (dos filas más, `clinical-profile.db` sigue en v6;
-copiar el archivo antes de instalar); auditoría v6 solo con la casilla
-marcada. 39 + 23 vectores capturados de Legacy. La sombra sigue sin comparar
+copiar el archivo antes de instalar); auditoría v7 solo con la casilla
+marcada (la v6 sigue siendo la del ADR 0088). 39 + 23 vectores capturados de Legacy. La sombra sigue sin comparar
 los registros con Techne y flecha (la traza no trae el máximo ni el alcohol).
 Pendiente del propietario: el artefacto binario de `floor` al bajar (2,4 U con
 paso 0,1 da 2,3 U, igual que Legacy). Pruebas: `CandidateTrendRoundingTest`,
@@ -1128,23 +1187,6 @@ de Legacy: reglas `legacy-backend-core-candidate-v7`, motor
 `0.13.0-candidate`; ningún vector capturado llega a ella y la repetición en
 sombra la clasifica como `DECLARED_DIVERGENCE`. Pendiente aparte: la regla de
 fibra con fibra mayor o igual que los hidratos, que analiza el propietario.
-
-### Bolo dual automático por grasa y proteína — 2026-12-06
-
-[ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md), modifica el
-punto 2 del ADR 0056 a petición del propietario. Con la estrategia Warsaw
-«Automática» e hidratos > 0, Bolo vuelve a empezar con «Bolo dual» cuando la
-grasa o la proteína conocidas llegan a la cantidad que la persona guarda en
-Ajustes → Cálculo → «Bolo dual» (casilla «Bolo dual automático por grasa y
-proteína», que propone los 15 g y 20 g de Legacy `e48c4ab`,
-`BolusPage.jsx:261`); con «Factor simple» o sin elegir, nunca. Esquema de
-contenido del perfil 10 con dos filas más de `profile_limits`:
-`clinical-profile.db` sigue en v6, pero una versión anterior de la app no lee
-lo guardado después (copiar el archivo antes de instalar). Solo cambia la
-preselección; el motor, la huella y la auditoría no cambian. Pruebas:
-`ProfileDualAutoTest`, `DualSplitTest`, `DualDeliveryTest`, `DualAutoFormTest`;
-en dispositivo, escritas y sin ejecutar, `ClinicalProfileDualAutoDeviceTest` y
-`ClinicalProfileDeviceTest`.
 
 ### Límites de Autosens alrededor de 1 y Bolo que se repinta solo — 2026-12-06
 

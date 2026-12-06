@@ -21,7 +21,12 @@ import java.time.format.DateTimeFormatter
  * State of the local dose ledger shown in Bolo and Historial (ADR 0028, ADR 0047). It reads on demand and after every append; the ledger is
  * the source of truth, this model only caches the last read and the text being typed.
  */
-internal class DoseHistoryModel(private val ledger: ClosableDoseLedger, val log: DoseHistoryLog) : ViewModel() {
+internal class DoseHistoryModel(
+    private val ledger: ClosableDoseLedger,
+    val log: DoseHistoryLog,
+    /** ADR 0086: told after every read, which follows every append, so the missed-bolus reminder looks again. */
+    private val loaded: () -> Unit = {},
+) : ViewModel() {
     var state: LedgerRead? = null
         private set
     /** Stable code of the last rejected append, shown until the next action. */
@@ -36,6 +41,7 @@ internal class DoseHistoryModel(private val ledger: ClosableDoseLedger, val log:
 
     fun load() {
         state = log.read()
+        loaded()
     }
 
     /** Applies the outcome of an append and reads the ledger again. Returns whether the event is stored. */

@@ -98,7 +98,6 @@ import org.bolusai.next.application.MealCoverage
 import org.bolusai.next.application.MealCoverageState
 import org.bolusai.next.ui.GivenDose
 import org.bolusai.next.ui.MealCoverageText
-import org.bolusai.next.application.IobChoice
 import org.bolusai.basal.BasalClock
 import org.bolusai.basal.BasalDoseLog
 import org.bolusai.basal.BasalAppendOutcome
@@ -482,14 +481,18 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val ledger = doseLedger(applicationContext)
-                return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) as T
+                return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) {
+                    org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                } as T
             }
         })[DoseHistoryModel::class.java]
         mealLog = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val store = mealLogStore(applicationContext)
-                return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) as T
+                return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) {
+                    org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                } as T
             }
         })[MealLogModel::class.java]
         basal = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -645,6 +648,8 @@ class MainActivity : ComponentActivity() {
             BasalReminder.ACTION_OPEN_BASAL -> open(Destination.BASAL)
             // ADR 0079: the reminder of sick mode opens Bolo, where the ketones are typed.
             org.bolusai.next.modes.SickReminder.ACTION_OPEN_BOLUS -> open(Destination.BOLUS)
+            // ADR 0086: the reminder of a meal without a dose opens Historial, where the meal and the doses are listed.
+            org.bolusai.next.missedbolus.MissedBolusNotices.ACTION_OPEN -> open(Destination.HISTORY)
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
@@ -734,6 +739,8 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.application.TemporaryModeStoreCodes.READ_PENDING))
         // ADR 0061: the same for the morning summary; a notice of today not shown yet is shown now.
         syncMorning()
+        // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
+        org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
@@ -1652,11 +1659,11 @@ class MainActivity : ComponentActivity() {
         if (doseHistory.state == null) doseHistory.load()
         if (mealLog.state == null) mealLog.load()
         if (modes.state == null) modes.load()
-        // ADR 0039: Bolo starts from Dexcom and from the dose ledger when they can answer, until the user chooses.
+        // ADR 0039: Bolo starts from Dexcom when it can answer, until the user chooses. ADR 0088: the IOB is the
+        // ledger's whenever it computes; it is never chosen.
         testCalculation.preselect(
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT,
-            (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state?.trackingSinceEpochMs != null,
             when (meals.selection) {
                 null -> null
                 org.bolusai.meals.MealSelection.Missing -> false
@@ -1688,6 +1695,12 @@ class MainActivity : ComponentActivity() {
                 setSick = { on -> switchMode { modes.setSick(on, it) } },
                 setAlcohol = { on -> switchMode { modes.setAlcohol(on, it) } }),
             dexcomAge = { TestCalculation.dexcomGlucoseAge(dexcomReading.state, it) },
+            iobSource = org.bolusai.next.application.FallbackIob.source(clock(), profile.gate, doseHistory.state),
+            // ADR 0087: read again at every repaint, Bolo's tick included, so the warnings are those of the instant.
+            safety = { at ->
+                org.bolusai.next.application.BolusSafetyInputs.evaluate(at, bolusSafetyChart(at), testCalculation.request,
+                    testCalculation.result)
+            },
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
@@ -1732,16 +1745,18 @@ class MainActivity : ComponentActivity() {
             { checkNotNull(sickTdd) }, doses)
         val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
             testCalculation.form, doses, AutosensInputs.adjustment(autosens), temporaryModes)
-        val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
-            TestCalculation.iobRequest(now, profile.gate, doses)
-        } else null
+        // ADR 0088: the ledger IOB the request used, kept for its breakdown and audit; a typed fallback has none.
+        val iobSource = org.bolusai.next.application.FallbackIob.source(now, profile.gate, doses)
+        val typedIob = org.bolusai.next.application.FallbackIob.typed(iobSource, testCalculation.form.iobUnits)
+        val iobRequest = if (typedIob == null) iobSource.request else null
         val result = TestCalculation.calculate(request)
         testCalculation.store(result, now, TestCalculation.dependencies(
             profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses,
             AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState.activeAt(now), sickTdd, now),
-            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
+            iobRequest?.let { iobSource.result }, request, iobRequest, recalculated,
             // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
-            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens)
+            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens,
+            typedIob)
     }
 
     /**
@@ -1776,6 +1791,17 @@ class MainActivity : ComponentActivity() {
             .forEach { (tag, line) ->
                 org.bolusai.next.ui.FormKit(this).views.secondary(content, line, tag, true) { open(Destination.BOLUS) }
             }
+    }
+
+    /**
+     * ADR 0087: the readings Bolo's safety warnings read, as the Dexcom chart shows them. A log that cannot be read is
+     * a cause of the warning, never an empty list.
+     */
+    private fun bolusSafetyChart(now: Long): GlucoseChartPresentation = try {
+        bolusSafetyReader?.invoke(now, org.bolusai.next.application.BolusSafetyInputs.READINGS_WINDOW_MS)
+            ?: readDexcomScreen(applicationContext, now, windowMs = org.bolusai.next.application.BolusSafetyInputs.READINGS_WINDOW_MS).chart
+    } catch (_: RuntimeException) {
+        GlucoseChartPresentation.Unavailable(org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
     }
 
     /** ADR 0074: the readings Autosens reads, as the Dexcom chart shows them: its 24 h and 15 min. */
@@ -2023,8 +2049,10 @@ class MainActivity : ComponentActivity() {
                 }
                 val calculation = checkNotNull(request)
                 val outcome = checkNotNull(result)
+                // ADR 0088: a question not answered yet is never noted past; the answers go into the audit record.
+                if (testCalculation.pendingQuestion() != null) { repaint(); return@register }
                 val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
-                    testCalculation.preBolus, testCalculation.autosens)
+                    testCalculation.preBolus, testCalculation.autosens, testCalculation.declared())
                 val coverage = testCalculation.coverage
                 val link = when (coverage) {
                     MealCoverageState.NotApplicable -> null
@@ -2449,6 +2477,9 @@ class MainActivity : ComponentActivity() {
 
         /** Process-local test seam of Autosens (ADR 0074): the readings (now, window) of Bolo, Análisis and the advisor. */
         var autosensReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+
+        /** Process-local test seam of Bolo's safety warnings (ADR 0087): the readings (now, window) they read. */
+        var bolusSafetyReader: ((Long, Long) -> GlucoseChartPresentation)? = null
         var isfRunStoreFactory: ((Context) -> org.bolusai.next.ui.IsfRunStore)? = null
         private val volatileIsfRuns = org.bolusai.next.ui.VolatileIsfRuns()
 

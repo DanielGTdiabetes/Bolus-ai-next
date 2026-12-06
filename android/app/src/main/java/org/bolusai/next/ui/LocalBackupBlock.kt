@@ -165,6 +165,7 @@ internal object LocalBackupText {
         "dexcom-observations" to "Lecturas de Dexcom",
         "morning-summary" to "Resumen de la noche",
         "isf-suggestions" to "Sugerencias de ISF",
+        "missed-bolus" to "Avisos de comida sin dosis",
         "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",

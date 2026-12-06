@@ -17,7 +17,6 @@ import org.bolusai.engine.candidate.GlucoseOrigin
 import org.bolusai.engine.candidate.GlucoseUnitCode
 import org.bolusai.engine.candidate.GlucoseValue
 import org.bolusai.engine.candidate.Input
-import org.bolusai.engine.candidate.IobValue
 import org.bolusai.engine.candidate.LastBolus
 import org.bolusai.engine.candidate.MealNutrition
 import org.bolusai.engine.candidate.NutritionRules
@@ -61,6 +60,7 @@ import org.bolusai.profile.Setting
 import org.bolusai.profile.TrendRoundingProfile
 import org.bolusai.profile.TrendRoundingSettings
 import org.bolusai.profile.VersionConfirmation
+import org.bolusai.engine.candidate.IobValue
 import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
@@ -80,7 +80,8 @@ internal data class TestCalculationDependencies(
     val mealNutrition: MealNutrition? = null,
     /**
      * The local dose ledger as read. The IOB from the history and the stacking warning (ADR 0033) both read it, so a
-     * new dose discards the result whatever the IOB choice is.
+     * new dose discards the result wherever the IOB came from; a ledger that starts or stops computing the IOB moves
+     * Bolo between the ledger and the typed fallback (ADR 0088).
      */
     val doses: LedgerRead? = null,
     /**
@@ -110,9 +111,6 @@ internal data class TestCalculationDependencies(
     val manualGlucoseUsable: Boolean? = null,
 )
 
-/** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
-internal enum class IobChoice { MANUAL, DOSE_HISTORY }
-
 /** Where the test calculation takes glucose from. Nothing is chosen automatically. */
 internal enum class GlucoseChoice { MANUAL, DEXCOM }
 
@@ -138,7 +136,10 @@ internal data class TestCalculationForm(
     val glucoseMgDl: String = "",
     /** When the manual glucose text was last edited; part of the input, never replaced by the calculation time. */
     val glucoseEnteredAtEpochMs: Long? = null,
-    val iobChoice: IobChoice = IobChoice.MANUAL,
+    /**
+     * ADR 0088: the IOB typed as a fallback. Used only while the dose ledger cannot compute the IOB ([FallbackIob]);
+     * blank keeps it unknown, never `0`.
+     */
     val iobUnits: String = "",
     /**
      * Dual delivery (ADR 0038). Null follows what Bolo preselects from the profile and the meal (ADR 0089); the user's
@@ -230,10 +231,8 @@ internal object TestCalculation {
             profile = profile(profile),
             carbs = carbs(form, meal, doses),
             glucose = glucose,
-            iob = when (form.iobChoice) {
-                IobChoice.MANUAL -> quantity(form.iobUnits, "iob.manual", absent = "iob.unknown").map { IobValue(it) }
-                IobChoice.DOSE_HISTORY -> iob(atEpochMs, profile, doses).asCandidateInput()
-            },
+            // ADR 0088: the ledger IOB whenever it computes; the typed one only as its fallback.
+            iob = FallbackIob.input(FallbackIob.source(atEpochMs, profile, doses), form.iobUnits),
             nutrition = nutrition,
             warsawStrategy = warsawStrategy(profile),
             exercise = exercise(form),
@@ -713,5 +712,68 @@ internal object TestCalculation {
     private inline fun <T, R> Input<T>.map(transform: (T) -> R): Input<R> = when (this) {
         is Input.Unavailable -> this
         is Input.Provided -> Input.Provided(transform(value))
+    }
+}
+
+/**
+ * ADR 0088, owner decision of 2026-12-06 («Solo como respaldo»): where Bolo takes the IOB from. The IOB of the local
+ * dose ledger, computed by the single engine, whenever it can be computed; a typed IOB only when it cannot, as
+ * `bolus_ai` accepts a manual IOB only while its own is unavailable (`backend/app/services/bolus_calc_service.py:399-455`
+ * at `e48c4ab896751091f323379b17c6211aff793487`). Nothing is chosen by the person and nothing is assumed: a blank
+ * fallback keeps the cause of the ledger and blocks, never `0 U`.
+ *
+ * A ledger younger than the insulin action computes (ADR 0055): it is a ledger IOB and offers no fallback.
+ */
+internal object FallbackIob {
+    /** The IOB of the calculation was typed because the ledger could not compute it. */
+    const val TYPED = "iob.typed_fallback"
+
+    /** The ledger answer at one instant, with the exact request it was computed from (ADR 0034, audit). */
+    sealed interface Source {
+        val request: IobRequest
+        val result: IobResult
+
+        /** The ledger computes the IOB: there is nothing to type. */
+        data class Ledger(override val request: IobRequest, override val result: IobResult) : Source {
+            /** The IOB the ledger computed, for the header of the IOB card. */
+            val units: Double get() = (result.outcome as IobOutcome.Computed).units
+        }
+
+        /** The ledger cannot compute it, for [causes] (never empty): a typed IOB is the fallback. */
+        data class Unavailable(override val request: IobRequest, override val result: IobResult, val causes: List<String>) :
+            Source
+    }
+
+    /** The typed fallback a calculation used: its canonical value and why the ledger could not answer. */
+    data class Typed(val unitsText: String, val causes: List<String>)
+
+    fun source(atEpochMs: Long, profile: ProfileGateState?, doses: LedgerRead?): Source {
+        val request = TestCalculation.iobRequest(atEpochMs, profile, doses)
+        val result = TestCalculation.iob(request)
+        return when (val outcome = result.outcome) {
+            is IobOutcome.Computed -> Source.Ledger(request, result)
+            is IobOutcome.Blocked -> Source.Unavailable(request, result, outcome.causes)
+        }
+    }
+
+    /**
+     * The IOB input of the request. From the ledger, exactly as before (ADR 0028). Without it, the typed text: blank
+     * keeps the first cause of the ledger, unreadable is `iob.manual.invalid`, and a number, `0` included, is a
+     * declaration of the person, sent as the manual IOB of before.
+     */
+    fun input(source: Source, typed: String): Input<IobValue> = when (source) {
+        is Source.Ledger -> source.result.asCandidateInput()
+        is Source.Unavailable -> when (val parsed = DecimalInputs.parse(typed)) {
+            DecimalInput.Blank -> Input.Unavailable(source.causes.first())
+            is DecimalInput.Invalid -> Input.Unavailable("iob.manual.invalid")
+            is DecimalInput.Valid -> Input.Provided(IobValue(Quantity(parsed.value.text)))
+        }
+    }
+
+    /** The typed IOB [input] used, or null when the IOB came from the ledger or nothing usable was typed. */
+    fun typed(source: Source, typed: String): Typed? {
+        if (source !is Source.Unavailable) return null
+        val value = (DecimalInputs.parse(typed) as? DecimalInput.Valid)?.value?.text ?: return null
+        return Typed(value, source.causes)
     }
 }

@@ -9,11 +9,17 @@ import org.bolusai.engine.candidate.SensorTrend
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.TrendRounding
 import org.bolusai.engine.candidate.TrendRoundingCodes
+import org.bolusai.dexcomg7.GlucoseChartPoint
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.engine.safety.RapidFallCheck
+import org.bolusai.next.application.BolusSafetyInputs
 import org.bolusai.next.application.CalculationAudit
+import org.bolusai.next.application.EntryChecks
 import org.bolusai.next.application.GlucoseChoice
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
 import org.bolusai.next.ui.BolusLayout
+import org.bolusai.next.ui.BolusSafetyText
 import org.bolusai.next.ui.ClinicalProfileModel
 import org.bolusai.next.ui.DexcomReadingBlock
 import org.bolusai.next.ui.TrendArrows
@@ -44,6 +50,8 @@ import org.bolusai.profile.Setting
 import org.bolusai.profile.TimeZoneRules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -145,7 +153,7 @@ class TrendRoundingAppTest {
     // ---------------------------------------------------------------------------------------------------------------
     // The audit record
 
-    @Test fun theAuditKeepsVersionThreeWithTheSwitchOffAndWritesVersionSixWithItOn() {
+    @Test fun theAuditKeepsVersionThreeWithTheSwitchOffAndWritesVersionSevenWithItOn() {
         val off = TestCalculation.request(at, state(content()), null, reading("SingleDown"), dexcomForm("58"))
         val offText = CalculationAudit.record(off, TestCalculation.calculate(off), null, null).resultText
         assertTrue(offText.startsWith("codec=${CalculationAudit.RESULT_CODEC}\n"))
@@ -160,6 +168,63 @@ class TrendRoundingAppTest {
             "trend_rounding.applied_upfront_u=7.5", "usable_for_treatment=false")) {
             assertTrue(line, line in onText.lines())
         }
+    }
+
+    /**
+     * The numbering after merging ADR 0088: v6 keeps meaning «ends with `entry.*`» and the rounding by the arrow is v7,
+     * with `trend_rounding.*` after `entry.*` when both are there. With the switch off or never chosen, the record is the
+     * one of before byte for byte: v3 with nothing declared, the v6 of ADR 0088 with something declared.
+     */
+    @Test fun theAuditNumberingKeepsVersionSixForDeclaredValuesAndGivesTheArrowVersionSeven() {
+        fun record(c: ProfileContent, trend: String, carbs: String, declare: Boolean): String {
+            val request = TestCalculation.request(at, state(c), null, reading(trend), dexcomForm(carbs))
+            val result = TestCalculation.calculate(request)
+            val declared = if (declare) EntryChecks.Declared(listOfNotNull(EntryChecks.doseQuestion(request, result)))
+                else EntryChecks.Declared()
+            if (declare) assertEquals(1, declared.confirmed.size)
+            return CalculationAudit.record(request, result, null, null, declared = declared).resultText
+        }
+        // 10.8 + 2 = 12.8: 13 U to the nearest, 12.5 U down by the arrow; both above 12 U, so a dose can be declared.
+        for (declare in listOf(false, true)) {
+            val absent = record(content(), "SingleDown", "108", declare)
+            assertEquals(absent, record(content(ProfileLimit.TREND_ROUNDING_ENABLED to null), "SingleDown", "108", declare))
+            // A stored «0» is another profile, so only the input fingerprint (which hashes the profile) differs.
+            fun withoutFingerprint(text: String) = text.lines().filterNot { it.startsWith("input_sha256=") }
+            assertEquals(withoutFingerprint(absent),
+                withoutFingerprint(record(content(ProfileLimit.TREND_ROUNDING_ENABLED to "0"), "SingleDown", "108", declare)))
+            assertFalse(absent.contains("trend_rounding"))
+            assertTrue(absent.startsWith("codec=${if (declare) CalculationAudit.RESULT_CODEC_ENTRY else CalculationAudit.RESULT_CODEC}\n"))
+            assertEquals(declare, absent.contains("entry.declared="))
+        }
+        assertEquals("bolus-ai-next/calculation-audit-result/v6", CalculationAudit.RESULT_CODEC_ENTRY)
+        assertEquals("bolus-ai-next/calculation-audit-result/v7", CalculationAudit.RESULT_CODEC_TREND)
+
+        val onlyTrend = record(content(*on), "SingleDown", "108", false)
+        assertTrue(onlyTrend.startsWith("codec=${CalculationAudit.RESULT_CODEC_TREND}\n"))
+        assertFalse(onlyTrend.contains("entry."))
+
+        val both = record(content(*on), "SingleDown", "108", true).lines().filter { it.isNotEmpty() }
+        assertEquals("codec=${CalculationAudit.RESULT_CODEC_TREND}", both.first())
+        assertTrue("entry.declared=${EntryChecks.DOSE_CONFIRMED}:total_u=12.5;above_u=12;carbs_g=108;glucose=190 mg/dL" in both)
+        val lastEntry = both.indexOfLast { it.startsWith("entry.") }
+        val firstTrend = both.indexOfFirst { it.startsWith("trend_rounding.") }
+        assertTrue(lastEntry in 0 until firstTrend)
+        assertTrue(both.drop(firstTrend).all { it.startsWith("trend_rounding.") })
+        assertEquals("trend_rounding.applied_upfront_u=12.5", both.last())
+    }
+
+    /** ADR 0088 with 0090: the question for a dose above 12 U is asked about the total the arrow already rounded. */
+    @Test fun theDoseQuestionIsAskedAboutTheTotalAlreadyRoundedByTheArrow() {
+        fun question(c: ProfileContent, trend: String, carbs: String): EntryChecks.Question.Dose? {
+            val request = TestCalculation.request(at, state(c), null, reading(trend), dexcomForm(carbs))
+            return EntryChecks.doseQuestion(request, TestCalculation.calculate(request))
+        }
+        // 10.2 + 2 = 12.2: 12 U to the nearest asks nothing; rising, the arrow takes it to 12.5 U and Bolo asks.
+        assertNull(question(content(), "FortyFiveUp", "102"))
+        assertEquals(12.5, question(content(*on), "FortyFiveUp", "102")!!.totalUnits, 0.0)
+        // 10.4 + 2 = 12.4: 12.5 U to the nearest asks; falling, the arrow takes it to 12 U and Bolo asks nothing.
+        assertEquals(12.5, question(content(), "SingleDown", "104")!!.totalUnits, 0.0)
+        assertNull(question(content(*on), "SingleDown", "104"))
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -197,6 +262,36 @@ class TrendRoundingAppTest {
         val expired = TestCalculation.dexcomGlucoseAge(reading("FortyFiveDown", ageMs = 3_600_000), at)
         assertEquals("Dexcom · caducada · hace 1 h", BolusLayout.glucoseSummary(form, at, expired))
         assertNull(BolusLayout.glucoseSummaryDescription(form, expired))
+    }
+
+    /** Readings every five minutes over the last 30 minutes, falling [drop] mg/dL to 190 mg/dL at [at]. */
+    private fun falling(drop: Int): GlucoseChartPresentation {
+        val points = (0..6).map { GlucoseChartPoint(at - (30 - it * 5) * 60_000L, 190 + drop - drop * it / 6) }
+        return GlucoseChartPresentation.Series(at - 3_600_000L, at, points, emptyList(), 0)
+    }
+
+    /**
+     * ADR 0087 with 0090: under one result, the line of the arrow rounding and the rapid fall warning are both there,
+     * and neither changes the other or the dose; the Glucosa card keeps its arrow next to «Glucosa bajando rápido».
+     */
+    @Test fun theArrowLinesAndTheSafetyWarningsCoexistUnderOneResult() {
+        val request = TestCalculation.request(at, state(content(*on)), null, reading("DoubleDown"), dexcomForm("58"))
+        val result = TestCalculation.calculate(request)
+        val warnings = BolusSafetyInputs.evaluate(at, falling(72), request, result)
+        val rapid = warnings.rapidFall
+        assertTrue(rapid is RapidFallCheck.Falling)
+        assertEquals("Glucosa bajando rápido: 2,4 mg/dL por minuto", BolusSafetyText.rapidFall(rapid!!))
+        assertEquals("Redondeado hacia abajo por la flecha ↓↓: 7,5 U en vez de 8 U", TrendRoundingText.resultLine(result))
+        assertNotNull(TrendRoundingText.detailLines(result).firstOrNull())
+        // The warnings never move the dose: the same total with any chart.
+        assertEquals(7.5, (result.total as StepOutcome.Computed).units, 0.0)
+        val calm = BolusSafetyInputs.evaluate(at, falling(0), request, result).rapidFall
+        assertNotEquals(rapid, calm)
+        assertEquals(7.5, (TestCalculation.calculate(request).total as StepOutcome.Computed).units, 0.0)
+
+        val age = TestCalculation.dexcomGlucoseAge(reading("DoubleDown"), at)
+        assertEquals("Dexcom · 190 mg/dL ↓↓ · hace 2 min", BolusLayout.glucoseSummary(dexcomForm("58"), at, age))
+        assertEquals("Dexcom, 190 mg/dL, bajando rápido, hace 2 min", BolusLayout.glucoseSummaryDescription(dexcomForm("58"), age))
     }
 
     // ---------------------------------------------------------------------------------------------------------------

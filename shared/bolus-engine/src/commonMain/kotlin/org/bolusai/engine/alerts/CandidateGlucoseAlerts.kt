@@ -362,6 +362,28 @@ public object CandidateGlucoseAlerts {
         return episodes.toMutableList().also { it[index] = changed }
     }
 
+    /**
+     * Legacy's `usable`: the readings measured at most [CandidateGlucoseAlertRules.SLOPE_SPAN_MS] before the latest one.
+     * [sortedEntries] are in ascending measurement time; the result keeps that order. Empty for no readings.
+     */
+    public fun slopeWindow(sortedEntries: List<AlertReading>): List<AlertReading> {
+        val latest = sortedEntries.lastOrNull() ?: return emptyList()
+        return sortedEntries.filter { latest.measuredAtEpochMs - it.measuredAtEpochMs <= CandidateGlucoseAlertRules.SLOPE_SPAN_MS }
+    }
+
+    /**
+     * The slope of the alerts in mg/dL per minute, single implementation (ADR 0053; reused by Bolo's warnings, ADR 0087):
+     * from the first to the last reading of [usable] ([slopeWindow]), when there are at least two and they are at least
+     * [CandidateGlucoseAlertRules.SLOPE_MIN_ELAPSED_MINUTES] apart. Null when the readings do not allow a slope; the
+     * alerts then keep Legacy's `0`, and every other caller states the slope as unknown.
+     */
+    public fun slope(usable: List<AlertReading>): Double? {
+        if (usable.size < 2) return null
+        val elapsed = (usable.last().measuredAtEpochMs - usable.first().measuredAtEpochMs) / 60_000.0
+        if (elapsed < CandidateGlucoseAlertRules.SLOPE_MIN_ELAPSED_MINUTES) return null
+        return (usable.last().mgDl - usable.first().mgDl) / elapsed
+    }
+
     private fun evaluate(
         entries: List<AlertReading>,
         input: AlertInput,
@@ -373,12 +395,9 @@ public object CandidateGlucoseAlerts {
         val latest = entries.last()
         val ageMinutes = max(0.0, (now - latest.measuredAtEpochMs) / 60_000.0)
         val current = latest.mgDl
-        val usable = entries.filter { latest.measuredAtEpochMs - it.measuredAtEpochMs <= r.SLOPE_SPAN_MS }
-        var slope = 0.0
-        if (usable.size >= 2) {
-            val elapsed = (usable.last().measuredAtEpochMs - usable.first().measuredAtEpochMs) / 60_000.0
-            if (elapsed >= r.SLOPE_MIN_ELAPSED_MINUTES) slope = (usable.last().mgDl - usable.first().mgDl) / elapsed
-        }
+        val usable = slopeWindow(entries)
+        // Legacy starts from `slope = 0.0` and keeps it when the readings do not allow one.
+        val slope = slope(usable) ?: 0.0
         val predicted = round(current + slope * r.PREDICTION_MINUTES).toInt()
         var state = AlertState.STABLE
         val priorHypo = rows.firstOrNull {

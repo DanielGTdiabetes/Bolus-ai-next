@@ -460,10 +460,11 @@ internal class ClinicalProfileModel(
         failure = null
         // A refused save of the Autosens section is judged again on the next «Guardar» (ADR 0072).
         if (AutosensForm.isAutosensKey(key)) errors.values.removeAll { it in AutosensForm.SAVE_FAILURES }
-        // So is the maximum bolus off the rounding step (ADR 0085), when either of the two fields changes.
-        if (CalculationLimitsForm.isRuleKey(key)) errors.values.removeAll { it in CalculationLimitsForm.SAVE_FAILURES }
         if (DualAutoForm.isDualAutoKey(key)) errors.values.removeAll { it in DualAutoForm.SAVE_FAILURES }
         if (TrendRoundingForm.isTrendRoundingKey(key)) errors.values.removeAll { it in TrendRoundingForm.SAVE_FAILURES }
+
+        // So is the maximum bolus off the rounding step (ADR 0085), when either of the two fields changes.
+        if (CalculationLimitsForm.isRuleKey(key)) errors.values.removeAll { it in CalculationLimitsForm.SAVE_FAILURES }
         if (key == TIME_ZONE) {
             when (val zone = useCases.parseTimeZone(text)) {
                 is TimeZoneInput.Invalid -> errors[key] = zone.reason

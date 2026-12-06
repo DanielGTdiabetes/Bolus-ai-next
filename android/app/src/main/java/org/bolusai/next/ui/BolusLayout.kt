@@ -3,7 +3,7 @@ package org.bolusai.next.ui
 import org.bolusai.engine.candidate.ExerciseIntensity
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
-import org.bolusai.next.application.IobChoice
+import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
 
@@ -26,7 +26,8 @@ internal object BolusLayout {
     /** Typing by hand needs the fields; a chosen meal (MyFitnessPal, Mis platos, Comidas) does not. */
     fun carbsOpen(form: TestCalculationForm) = form.carbsChoice == CarbsChoice.MANUAL
     fun glucoseOpen(form: TestCalculationForm) = form.glucoseChoice == GlucoseChoice.MANUAL
-    fun iobOpen(form: TestCalculationForm) = form.iobChoice == IobChoice.MANUAL
+    /** ADR 0088: the IOB needs typing only when the ledger cannot compute it. */
+    fun iobOpen(source: FallbackIob.Source) = source is FallbackIob.Source.Unavailable
     fun exerciseOpen(form: TestCalculationForm) = form.exercisePlanned
     /** ADR 0066: the hour needs typing only when it is not the hour of the calculation. */
     fun mealTimeOpen(form: TestCalculationForm) = form.mealTimeDeclared
@@ -105,10 +106,7 @@ internal object BolusLayout {
         }
     }
 
-    fun iobSummary(form: TestCalculationForm): String = when (form.iobChoice) {
-        IobChoice.DOSE_HISTORY -> "Del registro"
-        IobChoice.MANUAL -> "A mano · ${typed(form.iobUnits, "U")}"
-    }
+    fun iobSummary(source: FallbackIob.Source, form: TestCalculationForm): String = EntryCheckText.iobSummary(source, form.iobUnits)
 
     fun exerciseSummary(form: TestCalculationForm): String = if (!form.exercisePlanned) "Sin ejercicio" else
         listOfNotNull("Previsto", form.exerciseMinutes.trim().takeIf { it.isNotEmpty() }?.let { "$it min" },

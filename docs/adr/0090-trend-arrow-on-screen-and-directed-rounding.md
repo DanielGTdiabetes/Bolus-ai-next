@@ -1,7 +1,9 @@
 # ADR 0090: flecha de tendencia en pantalla y redondeo según la flecha
 
 - Estado: **aceptado e implementado el 2026-12-06** (pruebas de dispositivo
-  escritas y compiladas, sin ejecutar en el Pixel)
+  escritas y compiladas, sin ejecutar en el Pixel). **Decisión pendiente del
+  propietario:** el múltiplo exacto que baja un paso con la flecha bajando
+  (ver «Decisión pendiente del propietario»), conservado por paridad
 - Fecha: 2026-12-06
 - Fase: 7. Uso en paralelo con `bolus_ai`
 - Responsables de decisión: el propietario; Claude lo técnico. Citas literales:
@@ -122,7 +124,7 @@ Literales trazados de Legacy (no valores de Next): 100 mg/dL
 4. **Alcohol.** En Next es el modo del ADR 0079, que además retiene la
    corrección positiva; para el redondeo actúa igual que Legacy.
 
-## Observación para el propietario (no cambiada)
+## Decisión pendiente del propietario: un múltiplo exacto que baja un paso (no cambiado)
 
 Con la flecha hacia abajo, un valor sin redondear que ya es un múltiplo exacto
 puede bajar un paso por la representación binaria, igual en Legacy: 2,4 / 0,1 =
@@ -147,9 +149,14 @@ decisión pendiente del propietario.
   Validación: interruptor 0 o 1; marcado, cambio máximo obligatorio y > 0; sin
   rango inventado. El primer «Guardar» escribe esquema 11, que una app anterior
   no lee: copiar `clinical-profile.db` antes de instalar.
-- Auditoría: resultado **v6** solo con la casilla marcada, con el bloque
+- Auditoría: resultado **v7** solo con la casilla marcada, con el bloque
   `trend_rounding.*` (regla, validación, decisión, causa, flecha, máximo, más
-  cercano, propuesto, aplicado); desmarcada, v3/v4/v5 como antes.
+  cercano, propuesto, aplicado) al final, detrás del bloque `entry.*` del
+  ADR 0088 cuando lo hay. La v6 conserva el significado que le dio el ADR 0088
+  (solo `entry.*`), de modo que los registros ya escritos por esa versión no
+  cambian de lectura. Desmarcada, v3/v4/v5 o la v6 del ADR 0088, como antes,
+  byte a byte. La versión dice el último bloque opcional que puede llevar el
+  registro; los bloques se identifican por su prefijo.
 - Sombra: la traza de Legacy lleva `techne_enabled` y `trend` pero no
   `techne_max_step` ni el modo alcohol; un registro con Techne y flecha sigue
   `NOT_COMPARABLE` (`legacy.techne_rounding_possible`) y la repetición corre con
@@ -181,7 +188,9 @@ dependencias de Android, movible al módulo compartido) y llama a esas funciones
   vectores), `SensorTrendsTest`, `ShadowReplayTest`.
 - Perfil: `ProfileTrendRoundingTest`; esquema 11 en `ProfileAutosensTest`,
   `ProfileDualAutoTest`, `ProfileDualDeliveryTest`, `ProfileWarsawStrategyTest`.
-- App: `TrendRoundingAppTest` (petición, causas, auditoría v3/v6, líneas de
+- App: `TrendRoundingAppTest` (petición, causas, auditoría v3/v4/v5/v6/v7, pregunta
+  de más de 12 U sobre el total ya redondeado, líneas de Bolo con los avisos de
+  seguridad, flecha junto a «Glucosa bajando rápido»; líneas de
   Bolo, flecha en Inicio, Bolo y widget, casilla de Ajustes).
 - Dispositivo (compiladas, no ejecutadas): `ClinicalProfileTrendRoundingDeviceTest`
   y `ClinicalProfileDeviceTest.trendRoundingProposesItsMaximumOnlyAsTextAndStoresItWithGuardar`,

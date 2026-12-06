@@ -37,9 +37,10 @@ import java.security.MessageDigest
  * results, so a stored calculation explains its ratio. Since v5 (ADR 0079) a calculation made with a temporary mode on
  * ends with the block of the modes: the rule set, the sick-day decision with its ketones, fraction, TDD and its origin,
  * the supplement and when the next is possible, and the correction alcohol mode withheld. A calculation without
- * Autosens and without modes is still written as v3, byte for byte; one with Autosens only, as v4. Since v6 (ADR 0090)
- * a calculation made with the rounding by the arrow on ends with its block: the rule set, the decision and its cause,
- * the trend, the maximum change and the nearest, proposed and applied upfront units; with the rounding off nothing of
+ * Autosens and without modes is still written as v3, byte for byte; one with Autosens only, as v4. Since v6 (ADR 0088)
+ * a calculation with something the person declared ends with the `entry.*` block. Since v7 (ADR 0090)
+ * a calculation made with the rounding by the arrow on ends with its block, after `entry.*` when there is one: the
+ * rule set, the decision and its cause, the trend, the maximum change and the nearest, proposed and applied upfront units; with the rounding off nothing of
  * this is written and the version is the one of before. Records already stored stay as they were written: nothing in
  * the app or in tools parses any version, the text is only kept and shown.
  */
@@ -54,10 +55,22 @@ internal object CalculationAudit {
     const val RESULT_CODEC = "bolus-ai-next/calculation-audit-result/v3"
     const val RESULT_CODEC_AUTOSENS = "bolus-ai-next/calculation-audit-result/v4"
     const val RESULT_CODEC_MODES = "bolus-ai-next/calculation-audit-result/v5"
-    const val RESULT_CODEC_TREND = "bolus-ai-next/calculation-audit-result/v6"
+    /**
+     * ADR 0088: a calculation with something the person declared (a value confirmed as correct, an IOB typed as a
+     * fallback) ends with the `entry.*` block. Without it the record is the v3, v4 or v5 of before, byte for byte.
+     */
+    const val RESULT_CODEC_ENTRY = "bolus-ai-next/calculation-audit-result/v6"
+    /**
+     * ADR 0090: a calculation made with the rounding by the arrow on ends with the `trend_rounding.*` block, after the
+     * `entry.*` block when there is one. v6 keeps the meaning ADR 0088 gave it, so records already written stay readable.
+     */
+    const val RESULT_CODEC_TREND = "bolus-ai-next/calculation-audit-result/v7"
+    /** A declared value is not the one of the request or result it is recorded with. */
+    const val ENTRY_MISMATCH = "calculation_audit.entry_does_not_match_calculation"
 
     fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?,
-               preBolus: PreBolusResult? = null, autosens: AutosensRun? = null): CalculationRecord {
+               preBolus: PreBolusResult? = null, autosens: AutosensRun? = null,
+               declared: EntryChecks.Declared = EntryChecks.Declared()): CalculationRecord {
         val requestText = CandidateCodec.encode(request)
         // The record must describe one calculation: the request text hashes to the fingerprint the result carries.
         check(sha256(requestText) == result.inputFingerprintSha256) { MISMATCH }
@@ -68,12 +81,18 @@ internal object CalculationAudit {
         // ADR 0074: the Autosens block describes the very adjustment the request carried, at the same instant.
         check(request.sensitivityAdjustment == (autosens?.adjustment ?: SensitivityAdjustment.Off) &&
             (autosens == null || autosens.atEpochMs == request.calculationAtEpochMs)) { AUTOSENS_MISMATCH }
+        // ADR 0088: every declared value is one this very calculation asked for or used.
+        check(declared.confirmed.all { it in EntryChecks.questions(request, result) }) { ENTRY_MISMATCH }
+        check(declared.typedIob == null || (request.iob as? Input.Provided)?.value ==
+            org.bolusai.engine.candidate.IobValue(org.bolusai.engine.candidate.Quantity(declared.typedIob.unitsText))) {
+            ENTRY_MISMATCH
+        }
         return CalculationRecord(result.inputFingerprintSha256, requestText,
-            resultText(result, iob, iobRequest, preBolus, autosens, request.trendRounding !is TrendRounding.Off))
+            resultText(result, iob, iobRequest, preBolus, autosens, declared, request.trendRounding !is TrendRounding.Off))
     }
 
     private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?, preBolus: PreBolusResult?,
-                           autosens: AutosensRun?, trendRounding: Boolean): String = buildString {
+                           autosens: AutosensRun?, declared: EntryChecks.Declared, trendRounding: Boolean): String = buildString {
         fun line(key: String, value: Any) { append(key).append('=').append(value).append('\n') }
         fun outcome(key: String, outcome: StepOutcome) = when (outcome) {
             is StepOutcome.Blocked -> line(key, "blocked:" + outcome.causes.joinToString(","))
@@ -84,6 +103,7 @@ internal object CalculationAudit {
         }
         line("codec", when {
             trendRounding -> RESULT_CODEC_TREND
+            !declared.isEmpty -> RESULT_CODEC_ENTRY
             result.sickDay != null || result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE) -> RESULT_CODEC_MODES
             autosens == null -> RESULT_CODEC
             else -> RESULT_CODEC_AUTOSENS
@@ -152,6 +172,11 @@ internal object CalculationAudit {
         }
         if (autosens != null) autosensLines(autosens, ::line)
         if (result.sickDay != null || result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE)) modeLines(result, ::line)
+        if (!declared.isEmpty) {
+            line("entry.rule_set", EntryChecks.RULE_SET)
+            line("entry.validation", EntryChecks.VALIDATION)
+            declared.lines().forEach { line("entry.declared", it) }
+        }
         if (trendRounding) trendRoundingLines(result.trendRounding, ::line)
     }
 
