@@ -51,8 +51,9 @@ public object TemporaryModeRules {
 
     /**
      * NHS Scotland «Advice if you have no way to measure ketones» (four or more injections a day): «If your blood glucose
-     * is above 12mmol/L … take an extra 10% of your total daily dose of insulin as a STAT dose». 12 mmol/L is written as
-     * 216 mg/dL (12 × 18), as [GLUCOSE_ABOVE_MG_DL]; glucose must be strictly above it.
+     * is greater than 12 mmol/L then take a STAT dose of quick-acting insulin (10% of your total daily dose …) (ensure it
+     * is at least 2 hours since your last quick-acting insulin injection)». 12 mmol/L is written as 216 mg/dL
+     * (12 × 18), as [GLUCOSE_ABOVE_MG_DL]; glucose must be strictly above it.
      */
     public const val NO_METER_GLUCOSE_ABOVE_MG_DL: Double = 216.0
 
