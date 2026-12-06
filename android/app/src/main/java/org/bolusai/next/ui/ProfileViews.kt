@@ -1,7 +1,6 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -114,7 +113,7 @@ internal class ProfileViews(private val context: Context) {
         stateListAnimator = null
         setPadding(dp(16), dp(10), dp(16), dp(10))
         setTextColor(color(ink))
-        background = RippleDrawable(ColorStateList.valueOf(color(R.color.accent_surface)),
+        background = RippleDrawable(PressFeedback.ripple(context, filled = fill == R.color.accent),
             if (fill == null) null else shape(fill, border = fill == R.color.status_background, radius = 14),
             if (fill == null) shape(R.color.status_background, false, 14) else null)
         enable(this, enabled)

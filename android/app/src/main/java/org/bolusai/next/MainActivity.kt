@@ -208,6 +208,7 @@ import org.bolusai.next.supplies.SupplyStorageGuard
 import org.bolusai.next.supplies.UnavailableSupplyStore
 import org.bolusai.next.ui.BodyMapScreen
 import org.bolusai.next.ui.InjectionSiteModel
+import org.bolusai.next.ui.PressFeedback
 import org.bolusai.next.ui.ReminderCard
 import org.bolusai.next.ui.ReminderChange
 import org.bolusai.next.ui.ReminderModel
@@ -313,6 +314,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var sites: InjectionSiteModel
     /** Folded rows of the site pickers; not saved. */
     private val siteFolds = mutableMapOf<String, Boolean>()
+    /** ADR 0077: set by «Calcular bolo» so the next repaint brings the result into view. */
+    private var showResult = false
     /** ADR 0052: the stock of supplies and its form. */
     private lateinit var supplies: SupplyModel
     /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
@@ -736,7 +739,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isReviewDestination(destination: Destination): Boolean =
-        destination in listOf(Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS)
+        destination in listOf(Destination.BOLUS, Destination.MANUAL)
 
     private fun refreshReview(destination: Destination) {
         if (isReviewDestination(destination)) meals.refreshSelection()
@@ -855,12 +858,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state;
-     * Predicción draws its readings (ADR 0040). All of it read-only, on every entry and resume.
+     * ADR 0023, C1: Inicio and Bolo show the latest reading as "Glucosa actual" and Diagnóstico its technical state.
+     * All of it read-only, on every entry and resume. ADR 0077: «¿Y si…?» no longer draws the readings.
      */
     private fun showsDexcomReading(destination: Destination): Boolean =
         destination == Destination.HOME || destination == Destination.BOLUS || destination == Destination.DIAGNOSTICS ||
-            destination == Destination.FORECAST || destination == Destination.BASAL
+            destination == Destination.BASAL
 
     /**
      * ADR 0036: Inicio and Historial read the local dose ledger, read-only, on every entry and resume; Predicción too
@@ -929,9 +932,9 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    /** ADR 0057: Inicio and Predicción draw the band and Diagnóstico shows its bench; all read-only. */
+    /** ADR 0057: Inicio draws the band and Diagnóstico shows its bench; all read-only. */
     private fun showsOutcomes(destination: Destination): Boolean =
-        destination == Destination.HOME || destination == Destination.FORECAST || destination == Destination.DIAGNOSTICS
+        destination == Destination.HOME || destination == Destination.DIAGNOSTICS
 
     /**
      * ADR 0057 and 0076: the trend line from the current glucose, or the band «lo que suele pasar» when there is none, by
@@ -1162,7 +1165,9 @@ class MainActivity : ComponentActivity() {
     private fun renderBasalPart(part: BasalPart) {
         val zone = java.time.ZoneId.systemDefault()
         if (basal.state == null) basal.load()
-        if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
+        // ADR 0077: entering Basal, the form starts with the units of the latest dose in force, when the log has one.
+        if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone,
+            (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state?.latest)
         // ADR 0049: the check-in starts from the latest reading; an untouched blank form takes it once it is read.
         val wake = basal.checkIn
         if (wake == null || (wake.prefill == null && wake.value.isBlank() &&
@@ -1207,8 +1212,9 @@ class MainActivity : ComponentActivity() {
                             useNeedle(form.eventId)
                             sites.formChoice.remove(InsulinKind.BASAL)
                             syncReminder()
-                            // The next dose is a new intent: a new id and the instant of now.
-                            basal.form = null
+                            // The next dose is a new intent: a new id and the instant of now. Its units start blank
+                            // (ADR 0077), so a second touch of «Guardar» cannot note the dose twice.
+                            basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
                             basal.saved = true
                         } else basal.saved = false
                         repaint()
@@ -1604,14 +1610,18 @@ class MainActivity : ComponentActivity() {
             calculate = {
                 calculateBolus(recalculated = false)
                 rememberScroll()
+                // ADR 0077: the total and, under it, where to inject come into view; the button was above them.
+                showResult = true
                 render()
             },
             changed = { rememberScroll(); render() },
             segmentMinute = TestCalculation.segmentMinute(profile.gate, clock(), testCalculation.form),
             afterResult = ::renderWithBolus,
             coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)),
+            afterTotal = ::renderDoseRegister,
         ).render()
-        renderDoseRegister()
+        // Without a result only the cause of a note that was not stored is left to say.
+        if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
     }
 
     /**
@@ -1814,7 +1824,7 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    private fun renderDoseRegister() {
+    private fun renderDoseRegister(parent: LinearLayout) {
         val result = testCalculation.result
         val request = testCalculation.request
         // ADR 0038: with a dual delivery the dose noted now is its first part; the second stays as a pending plan.
@@ -1865,7 +1875,7 @@ class MainActivity : ComponentActivity() {
             else if (mealsStarted) MealLogText.WITH_DOSE else MealLogText.WITH_DOSE_NOT_STARTED
         val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
             .joinToString("\n").ifEmpty { null }
-        DoseRegisterScreen(this, findViewById(R.id.screen_content), doseHistory, total, totalNote,
+        DoseRegisterScreen(this, parent, doseHistory, total, totalNote,
             amountKey = "${testCalculation.calculatedAtEpochMs}:$total",
             registerTotal = register@{ typed ->
                 val calculated = checkNotNull(total)
@@ -2144,7 +2154,9 @@ class MainActivity : ComponentActivity() {
         val reading = if (showsDexcomReading(destination)) {
             DexcomReadingBlock.view(dexcomReading.state, java.time.ZoneId.systemDefault(), clock())
         } else null
-        val charted = destination == Destination.HOME || destination == Destination.FORECAST
+        // ADR 0077: the chart and «Glucosa futura» are on Inicio only; «¿Y si…?» keeps the lane of what is logged.
+        val charted = destination == Destination.HOME
+        val laned = charted || destination == Destination.FORECAST
         val chart = if (charted) {
             GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state)
         } else if (destination == Destination.BASAL) {
@@ -2154,7 +2166,7 @@ class MainActivity : ComponentActivity() {
         } else null
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
             reading, chart, if (destination == Destination.HOME) homeSummary() else null,
-            if (charted) activityLane() else null, if (charted) forecastBand(reading) else null,
+            if (laned) activityLane() else null, if (charted) forecastBand(reading) else null,
             if (destination == Destination.DIAGNOSTICS) forecastBench() else null)
         val bar = findViewById<LinearLayout>(R.id.bottom_navigation)
         bar.removeAllViews()
@@ -2169,10 +2181,37 @@ class MainActivity : ComponentActivity() {
         if (destination != Destination.BOLUS) focusCalculationUntil = 0L
         val focus = android.os.SystemClock.uptimeMillis() < focusCalculationUntil &&
             meals.selection is org.bolusai.meals.MealSelection.Reviewed
+        val result = showResult && destination == Destination.BOLUS
+        showResult = false
         findViewById<ScrollView>(R.id.screen_scroll).apply {
             if (focus) doOnPreDraw { if (navigation.current == Destination.BOLUS) scrollToCalculation(this) }
+            else if (result) doOnPreDraw { if (navigation.current == Destination.BOLUS) scrollToResult(this) }
             else post { scrollTo(0, scrollPositions[destination.route] ?: 0) }
         }
+        // ADR 0077: every button answers a touch, also the ones this repaint has just built again.
+        PressFeedback.install(findViewById(R.id.app_shell))
+    }
+
+    /** The distance from the top of the content of [scroll] to [view]. */
+    private fun topIn(scroll: ScrollView, view: View): Int {
+        var y = 0
+        var current: View? = view
+        while (current != null && current !== scroll) {
+            y += current.top
+            current = current.parent as? View
+        }
+        return y
+    }
+
+    /**
+     * ADR 0077, after «Calcular bolo»: the result goes to the top of the screen, so the total and the injection site
+     * under it are in view. Scrolling only.
+     */
+    private fun scrollToResult(scroll: ScrollView) {
+        val card = findViewById<LinearLayout>(R.id.screen_content).findViewWithTag<View>("test_calc:card:result") ?: return
+        val margin = (12 * resources.displayMetrics.density).toInt()
+        scroll.scrollTo(0, (topIn(scroll, card) - margin).coerceAtLeast(0))
+        scrollPositions[Destination.BOLUS.route] = scroll.scrollY
     }
 
     /**
@@ -2183,15 +2222,7 @@ class MainActivity : ComponentActivity() {
         val content = findViewById<LinearLayout>(R.id.screen_content)
         val button = content.findViewWithTag<View>("test_calc:run") ?: return
         val meal = content.findViewWithTag<View>("selection:card") ?: button
-        fun top(view: View): Int {
-            var y = 0
-            var current: View? = view
-            while (current != null && current !== scroll) {
-                y += current.top
-                current = current.parent as? View
-            }
-            return y
-        }
+        fun top(view: View) = topIn(scroll, view)
         val margin = (16 * resources.displayMetrics.density).toInt()
         val buttonBottom = top(button) + button.height + margin
         val mealTop = (top(meal) - margin).coerceAtLeast(0)

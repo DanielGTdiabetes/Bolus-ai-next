@@ -1,7 +1,6 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -113,7 +112,7 @@ internal class FoodCatalogScreen(
             chip.isSelected = selected
             chip.setTextColor(context.getColor(if (selected) R.color.accent else R.color.secondary_text))
             chip.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
-            chip.background = RippleDrawable(ColorStateList.valueOf(context.getColor(R.color.accent_surface)),
+            chip.background = RippleDrawable(PressFeedback.ripple(context),
                 GradientDrawable().apply {
                     setColor(context.getColor(if (selected) R.color.accent_surface else R.color.page_background))
                     cornerRadius = dp(20).toFloat()

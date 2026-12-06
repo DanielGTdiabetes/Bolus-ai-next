@@ -21,6 +21,10 @@ seguía siempre el tema del sistema y apenas tenía color fuera de Inicio.
 
 ### 1. Inventario de «Más»
 
+El [ADR 0077](0077-site-by-total-basal-prefill-press-feedback.md) (2026-12-06)
+quita «Móvil», renombra «Ajustes móvil» a «MyFitnessPal», «Diagnóstico» pasa a
+llamarse así en pantalla y «Predicción» queda como «¿Y si…?».
+
 | Entrada | Lleva a | También desde | Decisión |
 |---|---|---|---|
 | Móvil | `native/mobile` | — | se queda (único acceso) |

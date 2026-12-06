@@ -940,3 +940,12 @@ ninguno de los momentos ni de los coeficientes está en el repositorio.
 | tabla `ml_training_data_v2` | `feature_time` (sin zona, UTC), `active_params` (`isf`, `icr`, `dia_hours`) | sensibilidad y ratio de cada momento para la fórmula corregida (desde el 2026-11-14); duración de la insulina de los últimos ajustes, usada dentro de la base sin sacarla |
 | `backend/app/services/math/curves.py` | tabla de actividad «Fiasp» (0–300 min) | reparto en el tiempo de la insulina, estirado a la duración de los ajustes como en `scripts/shadow/forecast_backtest.sql`; observado, no aprobado |
 | `docs/audit/legacy-forecast-review-2026-12-03-e48c4ab8.md` §7.1 y §7.3 | contextos por último evento, hidratos lineales a 4 h, corte de 70 mg/dL | mismos contextos, misma absorción y mismo corte de medida que la medición anterior |
+
+## 37. Fuente del formulario de basal en blanco — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
+[ADR 0077](adr/0077-site-by-total-basal-prefill-press-feedback.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`: `const [dose, setDose] = useState('')`, `setDose('')` tras guardar, `setDose(String(calcResult.u))` desde el cálculo de dosis tardía | en `bolus_ai` la dosis de basal empieza en blanco y solo la rellena el cálculo de dosis tardía; Next la rellena con la última dosis del registro por decisión del propietario |

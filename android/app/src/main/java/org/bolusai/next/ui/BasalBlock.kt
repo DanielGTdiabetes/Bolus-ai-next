@@ -45,6 +45,7 @@ import java.time.format.ResolverStyle
 /**
  * The form of Basal (ADR 0046): a new dose when [targetId] is null, else the correction of that dose. The texts are
  * what the user sees and types; [eventId] is the idempotency key, chosen when the form opens and kept across retries.
+ * [prefill] is the dose whose units a new form started with (ADR 0077), or null when it started blank.
  */
 internal data class BasalForm(
     val targetId: String?,
@@ -52,6 +53,7 @@ internal data class BasalForm(
     val units: String = "",
     val whenText: String,
     val note: String = "",
+    val prefill: BasalEvent.Dose? = null,
 )
 
 /** What a «Guardar» of the form amounts to. Nothing is stored when a correction still shows the dose as it is. */
@@ -63,16 +65,23 @@ internal sealed interface BasalChange {
 }
 
 /**
- * Pure rules of the Basal form (ADR 0046). As bolus_ai's form, a new dose starts with the date and time of now and no
- * units: the user types the dose. It never invents a value: blank or zero units are rejected, a time that the zone of
- * the phone skips or repeats is rejected, and the day of the dose is the local day of the typed time.
+ * Pure rules of the Basal form (ADR 0046). A new dose starts with the date and time of now. Owner decision of
+ * 2026-12-06 (ADR 0077): its units start as those of the latest dose in force, when there is one, instead of blank
+ * as in bolus_ai's form; nothing is stored until «Guardar». It never invents a value: without a dose in the log the
+ * units are blank, blank or zero units are rejected, a time that the zone of the phone skips or repeats is rejected,
+ * and the day of the dose is the local day of the typed time.
  */
 internal object BasalEditing {
     const val UNITS_INVALID = "basal.form.units_missing_or_invalid"
     const val NOTE_INVALID = "basal.form.note_invalid"
 
-    fun new(eventId: String, nowEpochMs: Long, zone: ZoneId) =
-        BasalForm(null, eventId, whenText = HistoryEditing.whenText(nowEpochMs, zone))
+    fun new(eventId: String, nowEpochMs: Long, zone: ZoneId, latest: BasalEvent.Dose? = null) = BasalForm(null, eventId,
+        units = latest?.let { DoseHistoryText.units(it.unitsText) }.orEmpty(),
+        whenText = HistoryEditing.whenText(nowEpochMs, zone), prefill = latest)
+
+    /** Whether the form still shows the units it started with from the latest dose. */
+    fun showsPrefill(form: BasalForm): Boolean =
+        form.prefill != null && form.units.trim() == DoseHistoryText.units(form.prefill.unitsText)
 
     fun edit(dose: BasalEvent.Dose, eventId: String, zone: ZoneId) = BasalForm(dose.eventId, eventId,
         units = DoseHistoryText.units(dose.unitsText), whenText = HistoryEditing.whenText(dose.takenAtEpochMs, zone),
@@ -81,7 +90,8 @@ internal object BasalEditing {
     private val WHEN = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm").withResolverStyle(ResolverStyle.STRICT)
 
     fun read(form: BasalForm, original: BasalEvent.Dose?, zone: ZoneId): BasalChange {
-        val stored = original?.unitsText
+        // Units still shown as they were stored (a correction, or the prefill of a new dose) keep their stored text.
+        val stored = original?.unitsText ?: form.prefill?.unitsText
         val parsed = if (stored != null && form.units.trim() == DoseHistoryText.units(stored)) {
             DecimalInput.Valid(CanonicalDecimal(stored))
         } else DecimalInputs.parse(form.units)
@@ -236,6 +246,11 @@ internal object BasalText {
         "y no llega a bolus_ai."
     const val EDIT_HELP = "Guardar deja esta dosis corregida: la anterior se conserva en el registro y deja de contar."
     const val CONFIRM = "Confirmar"
+
+    /** Where the units of a new form come from, with the day and time of that dose (ADR 0077). */
+    fun prefillLine(dose: BasalEvent.Dose, zone: ZoneId) =
+        "Rellenada con la última basal, del ${HistoryEditing.whenText(dose.takenAtEpochMs, zone)}. Cámbiala si hoy es otra."
+
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
     private val DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy")
 
@@ -535,12 +550,11 @@ internal class BasalScreen(
     private fun form() {
         val form = model.form ?: return
         val box = kit.card(content, BasalText.FORM_TITLE, "basal:form")
-        if (model.edit == null) {
-            model.rejection?.let { label(BasalText.rejected(it), "basal:form:rejected", ink = R.color.error_text, parent = box) }
-            if (model.saved) label(BasalText.SAVED, "basal:form:saved", parent = box)
-        }
         fun update(change: (BasalForm) -> BasalForm) { model.form = model.form?.let(change) }
         kit.field(box, BasalText.UNITS, "basal:form:units", form.units) { v -> update { it.copy(units = v) } }
+        if (BasalEditing.showsPrefill(form)) form.prefill?.let {
+            kit.views.help(box, BasalText.prefillLine(it, zone), "basal:form:prefill")
+        }
         kit.field(box, BasalText.WHEN, "basal:form:when", form.whenText) { v -> update { it.copy(whenText = v) } }
             .asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL)
         kit.views.inline(box, BasalText.CALENDAR, "basal:form:when:pick", true) {
@@ -548,6 +562,11 @@ internal class BasalScreen(
         }
         kit.field(box, BasalText.NOTE, "basal:form:note", form.note) { v -> update { it.copy(note = v) } }.asText()
         beforeSave?.invoke(box)
+        // ADR 0077: what «Guardar» did is said by the button, under the body map, where it is in view.
+        if (model.edit == null) {
+            model.rejection?.let { label(BasalText.rejected(it), "basal:form:rejected", ink = R.color.error_text, parent = box) }
+            if (model.saved) label(BasalText.SAVED, "basal:form:saved", parent = box)
+        }
         kit.views.primary(box, BasalText.SAVE, "basal:form:save", true, save)
         kit.views.help(box, BasalText.LOCAL, "basal:form:local")
     }

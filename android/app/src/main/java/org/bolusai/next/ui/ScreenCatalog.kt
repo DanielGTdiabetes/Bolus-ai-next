@@ -24,12 +24,9 @@ internal val Destination.title: Int
         Destination.SETTINGS -> R.string.settings
         Destination.MANUAL -> R.string.manual
         Destination.SCALE -> R.string.scale
-        Destination.NIGHTSCOUT -> R.string.nightscout
-        Destination.MOBILE -> R.string.mobile
         Destination.MEALS -> R.string.meals
         Destination.DIAGNOSTICS -> R.string.diagnostics
         Destination.MOBILE_SETTINGS -> R.string.mobile_settings
-        Destination.OFFLINE_BOLUS -> R.string.offline_bolus
         Destination.STATISTICS -> R.string.statistics
         Destination.MORNING -> R.string.morning_summary
     }
@@ -50,7 +47,8 @@ internal data class MenuSection(val title: Int, val tone: Int, val links: List<M
  */
 internal val menuSections = listOf(
     MenuSection(R.string.group_android, R.color.tone_teal, listOf(
-        MenuLink(Destination.MOBILE), MenuLink(Destination.MOBILE_SETTINGS), MenuLink(Destination.DIAGNOSTICS),
+        // ADR 0077: one entry per thing. «Centro móvil» only linked the other two and is gone.
+        MenuLink(Destination.MOBILE_SETTINGS), MenuLink(Destination.DIAGNOSTICS),
     )),
     MenuSection(R.string.group_history, R.color.tone_violet, listOf(
         // ADR 0060: «Estadísticas» (bolus_ai's `/stats`) is reached only from here.
@@ -68,7 +66,8 @@ internal val menuSections = listOf(
 internal enum class SettingsSection(val title: Int) {
     NIGHTSCOUT(R.string.nightscout), GLUCOSE(R.string.glucose_sources), DEXCOM(R.string.dexcom),
     CALCULATION(R.string.calc_settings), VISION(R.string.vision), ANALYSIS(R.string.analysis),
-    LEARNING(R.string.learning_ml), DATA(R.string.data), BOT(R.string.bot), LOGS(R.string.logs),
+    // ADR 0077: «Logs» only linked Diagnóstico, which «Más» opens, and is gone.
+    LEARNING(R.string.learning_ml), DATA(R.string.data), BOT(R.string.bot),
     /** ADR 0058: «Sistema / Claro / Oscuro», a plain form with one «Guardar». */
     APPEARANCE(R.string.appearance),
     /** Owner decision 2026-12-05: the preferences of the glucose alerts (ADR 0053), out of Compañero. */

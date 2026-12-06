@@ -346,6 +346,22 @@ class ActivityDeviceTest {
             scenario.onActivity { activity ->
                 assertEquals("8", (view(activity, "doses:given_units") as android.widget.EditText).text.toString())
                 assertEquals("Calculadas: 8 U", text(activity, "doses:calculated_units"))
+                // ADR 0077: the injection site with its body map and the button that notes the dose come right under
+                // the total, before the breakdown.
+                val card = requireNotNull(view(activity, "test_calc:card:result"))
+                val result = card.parent as android.widget.LinearLayout
+                fun at(tag: String) = result.indexOfChild(requireNotNull(view(activity, tag)))
+                assertNotNull(view(activity, "doses:site:picture"))
+                assertEquals(at("test_calc:card:result") + 1, at("doses:site"))
+                assertTrue(at("doses:site") < at("doses:register_total"))
+                assertTrue(at("doses:register_total") < at("test_calc:details_toggle"))
+            }
+            // «Calcular bolo» brings the total to the top of the screen, so the site under it is in view.
+            await(scenario, "result in view") { activity ->
+                val scroll = activity.findViewById<View>(R.id.screen_scroll)
+                val card = requireNotNull(view(activity, "test_calc:card:result"))
+                val top = IntArray(2).also(card::getLocationInWindow)[1] - IntArray(2).also(scroll::getLocationInWindow)[1]
+                card.height > 0 && top in 0..(16 * activity.resources.displayMetrics.density).toInt()
             }
             type(scenario, "doses:given_units", "6,5")
             scenario.onActivity { activity ->
@@ -358,6 +374,10 @@ class ActivityDeviceTest {
             scenario.onActivity { activity ->
                 assertEquals(org.bolusai.next.ui.DoseHistoryText.givenCause(org.bolusai.next.ui.GivenDose.ZERO),
                     text(activity, "doses:rejected"))
+                // The cause sits by the amount and the button, under the body map.
+                val result = requireNotNull(view(activity, "doses:rejected")).parent as android.widget.LinearLayout
+                assertTrue(result.indexOfChild(requireNotNull(view(activity, "doses:site"))) <
+                    result.indexOfChild(requireNotNull(view(activity, "doses:rejected"))))
             }
         }
     }

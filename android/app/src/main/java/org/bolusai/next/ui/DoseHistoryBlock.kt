@@ -160,10 +160,14 @@ internal class DoseRegisterScreen(
         kit.views.text(content, text, tag, size, false, ink).apply { setTextIsSelectable(true) }
 
     fun render() {
-        model.rejection?.let { label(DoseRegisterText.cause(it), "doses:rejected", ink = R.color.error_text) }
+        fun rejection() = model.rejection?.let { label(DoseRegisterText.cause(it), "doses:rejected", ink = R.color.error_text) }
+        val read = model.state
+        // ADR 0077: with the button on screen the cause of a note that was not stored sits by it, under the body map.
+        val byButton = totalUnits != null && (read as? LedgerRead.Available)?.state?.trackingSinceEpochMs != null
+        if (!byButton) rejection()
         // Nothing to register: Bolo says nothing more about the ledger.
         val units = totalUnits ?: return
-        when (val read = model.state) {
+        when (read) {
             null -> label(DoseHistoryText.failed("iob.history.read_pending"), "doses:state", ink = R.color.error_text)
             is LedgerRead.Failed -> label(DoseHistoryText.failed(read.code), "doses:state", ink = R.color.error_text)
             is LedgerRead.Available -> if (read.state.trackingSinceEpochMs == null) {
@@ -172,6 +176,7 @@ internal class DoseRegisterScreen(
                 kit.views.secondary(content, DoseHistoryText.OPEN_HISTORY, "doses:open_history", true, openHistory)
             } else {
                 beforeRegister?.invoke(content)
+                rejection()
                 // ADR 0064: what was really given, prefilled with what the calculation proposes.
                 val key = amountKey ?: units
                 val typed = model.given?.takeIf { it.first == key }?.second ?: units

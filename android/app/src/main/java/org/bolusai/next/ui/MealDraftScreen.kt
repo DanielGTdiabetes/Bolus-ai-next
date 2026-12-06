@@ -72,7 +72,7 @@ internal class MealDraftScreen(
         card.isClickable = true
         card.isFocusable = true
         card.contentDescription = s(R.string.meal_card_open, name)
-        card.foreground = RippleDrawable(ColorStateList.valueOf(context.getColor(R.color.accent_surface)), null,
+        card.foreground = RippleDrawable(PressFeedback.ripple(context), null,
             GradientDrawable().apply { setColor(context.getColor(R.color.status_background)); cornerRadius = dp(18).toFloat() })
         card.setOnClickListener { if (!model.busy) replaceEditor { model.edit(record) } }
         ui.inline(card, s(R.string.meal_use_in_bolus), "meal:select:${record.id}", !model.busy) {

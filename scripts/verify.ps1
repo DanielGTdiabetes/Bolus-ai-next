@@ -952,7 +952,8 @@ try {
         throw "Instrumentation visiting Diagnostico must inject a synthetic Dexcom log reader (ADR 0021): $($unisolatedDiagnostics.FullName -join ', ')"
     }
     $blockingDetailsSource = Join-Path $mainSources "java\org\bolusai\next\ui\BlockingDetails.kt"
-    $expectedDestinations = 'setOf(Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS, Destination.DIAGNOSTICS)'
+    # ADR 0077 removed «Sin conexión», a copy of the emergency calculator; the list only got shorter.
+    $expectedDestinations = 'setOf(Destination.BOLUS, Destination.MANUAL, Destination.DIAGNOSTICS)'
     if (-not (Select-String -LiteralPath $blockingDetailsSource -SimpleMatch -Pattern $expectedDestinations -Quiet)) {
         throw "The blocking details destinations must stay Bolo and Diagnostico only (ADR 0017, B10)"
     }

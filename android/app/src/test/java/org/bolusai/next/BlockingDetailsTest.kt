@@ -74,7 +74,7 @@ class BlockingDetailsTest {
         BlockingDetails.lines(base, ProfileUnavailabilityBlock.of(gate))
 
     @Test fun onlyBoloAndDiagnosticsShowTheBlockAndMayStartAProfileRead() {
-        assertEquals(setOf(Destination.BOLUS, Destination.MANUAL, Destination.OFFLINE_BOLUS, Destination.DIAGNOSTICS),
+        assertEquals(setOf(Destination.BOLUS, Destination.MANUAL, Destination.DIAGNOSTICS),
             BlockingDetails.destinations)
     }
 

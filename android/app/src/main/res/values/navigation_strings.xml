@@ -9,7 +9,7 @@
     <string name="bolus">Bolo</string>
     <string name="bolus_title">Calcular Bolo</string>
     <string name="more">Más</string>
-    <string name="forecast">Predicción</string>
+    <string name="forecast">¿Y si…?</string>
     <string name="basal">Asistente basal</string>
     <string name="foods">Base de alimentos</string>
     <string name="favorites">Mis platos</string>
@@ -24,11 +24,9 @@
     <string name="manual">Calculadora de emergencia</string>
     <string name="scale">Báscula</string>
     <string name="nightscout">Nightscout</string>
-    <string name="mobile">Centro móvil</string>
     <string name="meals">Comidas importadas</string>
-    <string name="diagnostics">Estado de sincronización</string>
-    <string name="mobile_settings">Ajustes del móvil</string>
-    <string name="offline_bolus">Sin conexión</string>
+    <string name="diagnostics">Diagnóstico</string>
+    <string name="mobile_settings">MyFitnessPal</string>
     <string name="statistics">Estadísticas</string>
     <string name="morning_summary">Resumen de la noche</string>
     <string name="morning_summary_detail">Resumen de la noche no disponible en esta vista.</string>
@@ -100,7 +98,6 @@
     <string name="authority_detail">Next calcula y anota en este móvil para comparar con bolus_ai. No escribe en Dexcom ni en Nightscout: eso lo sigue haciendo bolus_ai.</string>
     <string name="sync_detail">Sincronización no implementada. No hay una cola local disponible para consultar ni se realizan envíos.</string>
     <string name="external_detail">Integración pendiente y sin conectar. No se consultan ni se envían datos a servicios externos.</string>
-    <string name="mobile_detail">MyFitnessPal, Dexcom y comidas importadas. Las integraciones Android están pendientes; puedes consultar su estado.</string>
     <string name="meals_detail">Importación y revisión local pendientes. No se han leído comidas de MyFitnessPal, Health Connect ni Legacy.</string>
     <string name="mfp">MyFitnessPal</string>
     <string name="dexcom">Dexcom</string>
@@ -111,7 +108,6 @@
     <string name="learning_ml">Aprendizaje (ML)</string>
     <string name="data">Datos</string>
     <string name="bot">Bot</string>
-    <string name="logs">Logs</string>
     <string name="clinical_parameters">Parámetros clínicos</string>
     <string name="clinical_fields">Ratio (ICR) · sin dato\nSensibilidad (ISF) · sin dato\nObjetivo · sin dato\nDuración de insulina (DIA) · sin dato\nLímites y redondeo · pendientes de aprobación\nUnidades, horarios y versión · sin confirmar</string>
     <string name="settings_detail">La edición y persistencia de ajustes aún no están disponibles. No se han cargado parámetros predeterminados.</string>

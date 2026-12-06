@@ -1,7 +1,6 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -76,7 +75,7 @@ internal class FormKit(private val context: Context) {
             minimumHeight = dp(48)
             isClickable = true
             isFocusable = true
-            background = RippleDrawable(ColorStateList.valueOf(color(R.color.accent_surface)), null,
+            background = RippleDrawable(PressFeedback.ripple(context), null,
                 shape(R.color.status_background, border = false))
             card.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
@@ -160,7 +159,7 @@ internal class FormKit(private val context: Context) {
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 setTextColor(color(if (option.selected) R.color.accent else R.color.secondary_text))
                 setTypeface(typeface, if (option.selected) Typeface.BOLD else Typeface.NORMAL)
-                background = RippleDrawable(ColorStateList.valueOf(color(R.color.accent_surface)),
+                background = RippleDrawable(PressFeedback.ripple(context),
                     shape(if (option.selected) R.color.accent_surface else R.color.page_background, border = true), null)
                 views.enable(this, option.enabled)
                 setOnClickListener { option.run() }

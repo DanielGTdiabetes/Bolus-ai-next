@@ -218,7 +218,7 @@ class ForecastBandBlockTest {
         // goes on to 149, 123, 91 and 117, and the line fitted to it says exactly that.
         val data = trendView(waves(2400), reading(117, ageMinutes = 0))
         // Owner decision of 2026-12-05: under the plot, the estimate and nothing else.
-        assertEquals(listOf("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL; 8 de cada 10 veces ha quedado entre 117 y 117."),
+        assertEquals(listOf("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL."),
             data.lines)
         val plot = requireNotNull(data.plot)
         // Scale 50..150: the line starts at the reading, at its own time, and passes through 149, 123, 91 and 117.

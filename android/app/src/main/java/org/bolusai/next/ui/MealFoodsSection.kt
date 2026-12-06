@@ -2,7 +2,6 @@ package org.bolusai.next.ui
 
 import android.app.AlertDialog
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.InputType
@@ -59,7 +58,7 @@ internal class MealFoodsSection(
         row.isClickable = enabled
         row.isFocusable = enabled
         row.contentDescription = s(R.string.meal_food_open, name)
-        row.foreground = RippleDrawable(ColorStateList.valueOf(context.getColor(R.color.accent_surface)), null,
+        row.foreground = RippleDrawable(PressFeedback.ripple(context), null,
             GradientDrawable().apply { setColor(context.getColor(R.color.status_background)); cornerRadius = ui.dp(12).toFloat() })
         row.setOnClickListener { if (enabled) dialog(foods, index) }
     }
