@@ -69,8 +69,8 @@ internal class ScreenRenderer(
     /** ADR 0062: the plate photo estimate of Escanear and its form in Ajustes → IA / Visión, composed elsewhere. */
     private val renderPhoto: (() -> Unit)? = null,
     private val renderPhotoSettings: (() -> Unit)? = null,
-    /** ADR 0068: «¿Y si…?» of Predicción, composed elsewhere. */
-    private val renderWhatIf: (() -> Unit)? = null,
+    /** ADR 0080: the sick and alcohol mode switches of «Mi perfil», composed elsewhere. */
+    private val renderProfileModes: (() -> Unit)? = null,
     /** ADR 0075: bolus_ai's scale screen, composed elsewhere. */
     private val renderScale: (() -> Unit)? = null,
     /** ADR 0070: the local backup of Ajustes → Datos, composed elsewhere. */
@@ -231,12 +231,6 @@ internal class ScreenRenderer(
                 ?: info(R.string.favorites, R.string.favorites_detail)
             // ADR 0044: bolus_ai's food catalog, composed elsewhere.
             Destination.FOODS -> renderFoods?.invoke() ?: info(R.string.foods, R.string.foods_detail)
-            // ADR 0068: «¿Y si…?» under the lane of what is logged. ADR 0077: the chart of readings and «Glucosa
-            // futura» are on Inicio only; this screen no longer repeats them.
-            Destination.FORECAST -> {
-                activityLane(activityLane)
-                renderWhatIf?.invoke()
-            }
             // ADR 0046: the local basal log and bolus_ai's chart of the last 24 h of readings, without target lines.
             Destination.BASAL -> if (renderBasal != null) {
                 glucose(state, current = dexcomReading?.current)
@@ -253,11 +247,9 @@ internal class ScreenRenderer(
             } else info(R.string.basal, R.string.basal_detail)
             // ADR 0050: bolus_ai's body map of the last and next injection sites, composed elsewhere.
             Destination.BODY_MAP -> renderBodyMap?.invoke() ?: info(R.string.body_map, R.string.body_map_detail)
-            Destination.PROFILE -> {
-                info(R.string.sick_mode, R.string.sick_detail)
-                info(R.string.profile_account, R.string.profile_account_detail)
-                link(Destination.SETTINGS)
-            }
+            // ADR 0080: the sick and alcohol modes (ADR 0079), the same stored switches Bolo and Inicio read. No
+            // account card: Next has no account.
+            Destination.PROFILE -> renderProfileModes?.invoke()
             // ADR 0052: the local stock of needles and sensors, composed elsewhere.
             Destination.SUPPLIES -> renderSupplies?.invoke() ?: info(R.string.supplies, R.string.supplies_detail)
             // ADR 0060: bolus_ai's `/stats` over the local Dexcom readings, composed elsewhere.
@@ -293,7 +285,7 @@ internal class ScreenRenderer(
             }
         }
         if (destination !in listOf(Destination.HOME, Destination.MORE, Destination.STATUS,
-                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.FORECAST) &&
+                Destination.FAVORITES, Destination.MEALS, Destination.HISTORY, Destination.BOLUS, Destination.PROFILE) &&
             !(destination == Destination.FOODS && renderFoods != null) &&
             !(destination == Destination.BASAL && renderBasal != null) &&
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
@@ -341,7 +333,8 @@ internal class ScreenRenderer(
                 if (showsStatus(key)) text(box, glucoseTitle(key), ink = statusInk).tag = "glucose_status"
             }
             current.value != null -> {
-                text(box, resolve(current.value), valueSize, true, ink).tag = "glucose_value"
+                // ADR 0080: the value in red out of range and in orange near the limits.
+                text(box, resolve(current.value), valueSize, true, current.heading.ink ?: ink).tag = "glucose_value"
                 text(box, resolve(current.status), 14f, ink = detailInk).tag = "glucose_status"
             }
             else -> {
@@ -413,8 +406,11 @@ internal class ScreenRenderer(
                     layoutParams = LinearLayout.LayoutParams(-1, dp(150)).apply { bottomMargin = dp(8) }
                 })
             }
+            // ADR 0080: the estimate in red when it goes out of range and in orange when it nears the limits.
             band.lines.forEachIndexed { index, line ->
-                text(box, line, 13f, ink = R.color.secondary_text).tag = "forecast_band_line_$index"
+                val ink = band.heading.ink?.takeIf { index == 0 }
+                text(box, line, if (ink != null) 14f else 13f, ink != null, ink ?: R.color.secondary_text)
+                    .tag = "forecast_band_line_$index"
             }
         }
     }
@@ -617,7 +613,6 @@ internal class ScreenRenderer(
                 link(Destination.HISTORY)
             }
             SettingsSection.VISION -> renderPhotoSettings?.invoke() ?: info(selected.title, R.string.external_detail)
-            SettingsSection.BOT -> info(selected.title, R.string.external_detail)
             SettingsSection.APPEARANCE -> renderAppearance?.invoke() ?: info(R.string.appearance, R.string.appearance_detail)
             SettingsSection.ALERTS -> renderAlertSettings?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
         }

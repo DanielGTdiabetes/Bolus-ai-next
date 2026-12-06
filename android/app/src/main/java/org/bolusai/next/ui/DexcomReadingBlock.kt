@@ -27,7 +27,8 @@ internal data class UiText(val id: Int, val args: List<Any> = emptyList())
  * the view was composed (owner decision of 2026-11-28: up to 10 minutes after its measurement). Otherwise [status]
  * names why there is no current glucose and [detail], when present, says when the last measurement was.
  */
-internal data class CurrentGlucoseView(val value: UiText?, val status: UiText, val detail: UiText?)
+internal data class CurrentGlucoseView(val value: UiText?, val status: UiText, val detail: UiText?,
+                                       val heading: GlucoseHeading = GlucoseHeading.IN_RANGE)
 
 /**
  * What Inicio and Bolo show about the latest Dexcom reading (ADR 0023, C1). [value] is null when no number is shown.
@@ -43,6 +44,9 @@ internal data class DexcomReadingView(val value: UiText?, val lines: List<UiText
  * causes of a missing or withheld number stay.
  */
 internal object DexcomReadingBlock {
+    /** ADR 0080: the colour of a current reading against the alert limits. */
+    fun heading(valueMgDl: Int): GlucoseHeading = GlucoseHeading.of(valueMgDl.toDouble())
+
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
 
     fun view(presentation: LatestReadingPresentation?, zone: ZoneId, nowEpochMs: Long): DexcomReadingView = when (presentation) {
@@ -64,7 +68,7 @@ internal object DexcomReadingBlock {
                 ),
                 if (current) {
                     CurrentGlucoseView(UiText(R.string.dexcom_reading_value, listOf(presentation.valueMgDl)),
-                        UiText(R.string.glucose_current_source), measured)
+                        UiText(R.string.glucose_current_source), measured, DexcomReadingBlock.heading(presentation.valueMgDl))
                 } else {
                     CurrentGlucoseView(null, UiText(R.string.glucose_status_expired), measured)
                 },

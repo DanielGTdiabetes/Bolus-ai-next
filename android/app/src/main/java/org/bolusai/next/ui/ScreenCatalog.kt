@@ -10,7 +10,6 @@ internal val Destination.title: Int
         Destination.SCAN -> R.string.scan_title
         Destination.BOLUS -> R.string.bolus_title
         Destination.MORE -> R.string.more
-        Destination.FORECAST -> R.string.forecast
         Destination.BASAL -> R.string.basal
         Destination.FOODS -> R.string.foods
         Destination.FAVORITES -> R.string.favorites
@@ -52,7 +51,9 @@ internal val menuSections = listOf(
         // ADR 0060: «Estadísticas» (bolus_ai's `/stats`) is reached only from here.
         // ADR 0061: «Resumen de la noche» was linked from Compañero, which now holds the alerts only.
         // LF-018 not ported (owner decision 2026-12-06): no «Aprendizaje» or «Sugerencias» placeholder.
-        MenuLink(Destination.FORECAST), MenuLink(Destination.MORNING),
+        // ADR 0080: «¿Y si…?» only told what would be left to act, not a glucose; Bolo («Con este bolo») and Inicio
+        // already show that, so it is gone (owner decision 2026-12-06).
+        MenuLink(Destination.MORNING),
         MenuLink(Destination.BODY_MAP), MenuLink(Destination.STATISTICS),
     )),
     MenuSection(R.string.group_account, R.color.tone_amber, listOf(
@@ -66,7 +67,8 @@ internal enum class SettingsSection(val title: Int) {
     CALCULATION(R.string.calc_settings), VISION(R.string.vision), ANALYSIS(R.string.analysis),
     // ADR 0077: «Logs» only linked Diagnóstico, which «Más» opens, and is gone.
     // LF-018 not ported (owner decision 2026-12-06): «Aprendizaje (ML)» only said «no disponible» and is gone.
-    DATA(R.string.data), BOT(R.string.bot),
+    // ADR 0080: «Bot» only said «sin conectar»; Telegram is not part of Next (owner decision 2026-12-06).
+    DATA(R.string.data),
     /** ADR 0058: «Sistema / Claro / Oscuro», a plain form with one «Guardar». */
     APPEARANCE(R.string.appearance),
     /** Owner decision 2026-12-05: the preferences of the glucose alerts (ADR 0053), out of Compañero. */

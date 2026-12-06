@@ -156,8 +156,6 @@ class NavigationDeviceTest {
                     (destination == Destination.SUPPLIES && tag.startsWith("supplies:")) ||
                     // ADR 0053: the preferences of the glucose alerts, in Ajustes → Avisos since 2026-12-05.
                     (destination == Destination.SETTINGS && tag.startsWith("alerts:form:")) ||
-                    // ADR 0068: the carbs and the insulin of «¿Y si…?» in Predicción.
-                    (destination == Destination.FORECAST && tag.startsWith("what_if:")) ||
                     // ADR 0060: the limits of «Estadísticas».
                     (destination == Destination.STATISTICS && tag.startsWith("stats:form:")) ||
                     // ADR 0061: the time of the notice and the declared rules of the events of the morning summary.
