@@ -1181,6 +1181,15 @@ también la de Dexcom, y un resultado cuya lectura o glucosa escrita caduca se
 descarta y se calcula otra vez con `invalidateIfChanged`. Se para al salir de
 Bolo y en `onPause`.
 
+### Selector de hora en rueda — 2026-12-06
+
+Aviso del propietario: al mover una franja horaria en Ajustes → Cálculo, la
+esfera del reloj de 24 horas no le dejaba marcar las 16:00. Todo selector de
+hora de Next (franjas, basal, historial) pasa a ser una rueda de horas 00–23 y
+minutos, con un único atributo del tema. Solo presentación: el texto `HH:MM`
+sigue siendo lo que lee el modelo y las reglas de las franjas no cambian
+(`ClinicalProfileDeviceTest.theTimePickerIsAWheelOfTwentyFourHours`).
+
 ### Auditoría de seguridad del cálculo — 2026-12-06
 
 [ADR 0082](adr/0082-safety-audit-typed-glucose-and-supplement-wait.md):
