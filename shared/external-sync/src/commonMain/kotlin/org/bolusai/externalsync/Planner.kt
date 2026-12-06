@@ -340,8 +340,8 @@ object ExternalSyncPlanner {
         val mealVoided = (sources.meals as MealLogRead.Available).state.voided.map { it.eventId }.toSet()
         // Treatments of entries no longer in force (voided, corrected, or now joined to another treatment).
         val stale = desired.keys
-        val candidates = (sources.doses as LedgerRead.Available).state.let { it.doses + it.voided + it.replaced }.map { it.eventId } +
-            (sources.meals as MealLogRead.Available).state.let { it.meals + it.voided + it.replaced }.map { it.eventId }
+        val candidates = sources.doses.state.let { it.doses + it.voided + it.replaced }.map { it.eventId } +
+            sources.meals.state.let { it.meals + it.voided + it.replaced }.map { it.eventId }
         for (eventId in candidates.distinct()) {
             val key = Delivery.key(DeliveryKind.NIGHTSCOUT_TREATMENT, eventId)
             if (key in stale) continue
