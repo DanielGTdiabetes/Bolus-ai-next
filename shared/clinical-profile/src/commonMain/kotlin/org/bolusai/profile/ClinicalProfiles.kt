@@ -157,6 +157,9 @@ data class ProfileEditor(
     /** Why the Autosens settings of [content] cannot be saved, per field (ADR 0072); empty when they can. */
     val autosensProblems: Map<ProfileLimit, ProfileFailure> get() = AutosensSettings.problems(content)
 
+    /** Why the calculation limits of [content] cannot be saved, per field (ADR 0085); empty when they can. */
+    val limitsProblems: Map<ProfileLimit, ProfileFailure> get() = CalculationLimits.problems(content)
+
     /** Declares the insulin curve (ADR 0027), with the same schema rule as [withLimit]. */
     fun withInsulinCurve(curve: Setting<InsulinCurveCode>): ProfileEditor =
         copy(content = content.withInsulinCurve(curve).compactedTo(start.schemaVersion))
@@ -258,6 +261,8 @@ class ClinicalProfiles(
         }
         // ADR 0072: incoherent Autosens settings are never stored; the form shows each cause on its field.
         editor.autosensProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
+        // ADR 0085: a maximum bolus off the rounding step is never stored; the form shows the cause on the field.
+        editor.limitsProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         return repository.save(editor.toWrite(), clock.nowEpochMs(), writer)
     }
 }

@@ -288,6 +288,22 @@ la máxima seguridad con el cálculo»):
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Bolo máximo en el paso — 2026-12-06
+
+Decisión del propietario (ADR 0085), «Bajar al múltiplo y validar»:
+
+- un total recortado por el bolo máximo baja al mayor múltiplo del paso de
+  redondeo que no lo supera (máximo 7,3 U con paso 0,5 U → 7,0 U); nunca
+  sube. Divergencia declarada de `bolus_ai`, que deja el máximo tal cual;
+- Ajustes → Cálculo no guarda un bolo máximo que no sea múltiplo del paso y
+  dice la causa en el campo; uno ya guardado no bloquea: el motor baja al
+  múltiplo y lo deja en los hechos del paso;
+- el redondeo sigue al paso más cercano, como `bolus_ai`, y las partes de un
+  reparto siguen sumando el total.
+
+No cambia la ausencia de valores por defecto ni la regla de fibra, y no
+concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
