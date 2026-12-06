@@ -371,7 +371,9 @@ try {
         # ADR 0083: the home-screen widget composes the presentation Inicio reads; its tests use synthetic readings only.
         "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidget.kt",
         "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidgetBlock.kt",
-        "android\app\src\test\java\org\bolusai\next\widget\GlucoseWidgetBlockTest.kt"
+        "android\app\src\test\java\org\bolusai\next\widget\GlucoseWidgetBlockTest.kt",
+        # ADR 0090: the arrow of the presented reading on Inicio, Bolo and the widget; its test uses synthetic readings only.
+        "android\app\src\test\java\org\bolusai\next\TrendRoundingAppTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
     $dexcomParserConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android"), (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($dexcomParserRoot + [IO.Path]::DirectorySeparatorChar) } |
