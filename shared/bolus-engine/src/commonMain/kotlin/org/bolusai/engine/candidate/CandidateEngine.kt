@@ -10,7 +10,8 @@ import kotlin.math.round
  * every result is a test result.
  */
 public object CandidateRuleSet {
-    public const val ID: String = "legacy-backend-core-candidate-v6"
+    /** v7 (ADR 0085): a total cut by a maximum off the rounding step goes down to the step; declared divergence. */
+    public const val ID: String = "legacy-backend-core-candidate-v7"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "bcac891d85e6fb3e84398c118061e6aeae3f73f1"
     public const val LEGACY_SOURCE: String = "backend/app/services/bolus_engine.py::_calculate_core"
@@ -81,6 +82,7 @@ public enum class CandidateStep(public val code: String, public val legacyRefere
         "allowed = max(0, max_iob_u - iob_u); upfront_net = min(upfront_net, allowed); later_base = the rest of allowed"),
     EXERCISE("exercise", "final_upfront = upfront_net * (1 - min(reduction, 0.9)); final_later likewise"),
     ROUNDING("rounding", "final_total = _round_step(final_upfront) + _round_step(final_later)"),
+    /** Legacy cuts to the maximum itself; Next to the multiple of the step below it (ADR 0085, declared divergence). */
     MAX_BOLUS("max_bolus", "if final_total > max_bolus_u: final_total = max_bolus_u"),
     HYPO_STOP("hypo_stop", "if bg_mgdl < 70: final_total = 0"),
 }
@@ -562,10 +564,17 @@ public object CandidateEngine {
         steps += StepResult(CandidateStep.ROUNDING, rounded)
 
         val capped: StepOutcome = after(rounded, CandidateStep.ROUNDING) { value ->
-            val limit = when (val m = maxBolus) {
+            val maximum = when (val m = maxBolus) {
                 is Input.Unavailable -> return@after blocked(m.cause)
-                is Input.Provided -> m.value.value
+                is Input.Provided -> m.value
             }
+            val limit = maximum.value
+            // ADR 0085, owner decision of 2026-12-06: a total cut by the maximum goes down to the largest multiple of
+            // the rounding step that does not exceed it, never up (7.3 U with a 0.5 U step gives 7.0 U). Legacy cuts to
+            // the maximum itself. The step is known here: rounding is computed. Exact decimal arithmetic, no tolerance.
+            val step = (roundStep as Input.Provided).value
+            val onStep = StepArithmetic.floorToStep(maximum, step)
+            val offStep = onStep != limit
             if (value > limit) {
                 warnings += Warnings.MAX_BOLUS_LIMITED
                 // Legacy takes the excess from the upfront part first, and so does this. When the upfront part is
@@ -573,15 +582,17 @@ public object CandidateEngine {
                 // (it reads the upfront part after zeroing it), so its parts add up to less than the total. ADR 0082,
                 // owner decision of 2026-12-06: Next takes from the extended part only what the upfront part did not
                 // cover, so the parts always add up to the total. A declared divergence from Legacy.
-                val excess = value - limit
+                val excess = value - onStep
                 if (deliveryUpfront >= excess) deliveryUpfront -= excess
                 else {
                     deliveryLater = max(0.0, deliveryLater - (excess - deliveryUpfront))
                     deliveryUpfront = 0.0
                 }
             }
-            StepOutcome.Computed(if (value > limit) limit else value, listOf(Fact("before_limit_u", value),
-                Fact("max_bolus_u", limit), Fact("limited", if (value > limit) 1.0 else 0.0)))
+            // A maximum on the step adds nothing, so its step is the one of before byte for byte.
+            StepOutcome.Computed(if (value > limit) onStep else value, listOf(Fact("before_limit_u", value),
+                Fact("max_bolus_u", limit), Fact("limited", if (value > limit) 1.0 else 0.0)) +
+                if (offStep) listOf(Fact("max_bolus_off_step", 1.0), Fact("max_bolus_on_step_u", onStep)) else emptyList())
         }
         steps += StepResult(CandidateStep.MAX_BOLUS, capped)
 

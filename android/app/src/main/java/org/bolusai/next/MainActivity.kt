@@ -1696,6 +1696,11 @@ class MainActivity : ComponentActivity() {
                 setSick = { on -> switchMode { modes.setSick(on, it) } },
                 setAlcohol = { on -> switchMode { modes.setAlcohol(on, it) } }),
             dexcomAge = { TestCalculation.dexcomGlucoseAge(dexcomReading.state, it) },
+            // ADR 0087: read again at every repaint, Bolo's tick included, so the warnings are those of the instant.
+            safety = { at ->
+                org.bolusai.next.application.BolusSafetyInputs.evaluate(at, bolusSafetyChart(at), testCalculation.request,
+                    testCalculation.result)
+            },
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
@@ -1784,6 +1789,17 @@ class MainActivity : ComponentActivity() {
             .forEach { (tag, line) ->
                 org.bolusai.next.ui.FormKit(this).views.secondary(content, line, tag, true) { open(Destination.BOLUS) }
             }
+    }
+
+    /**
+     * ADR 0087: the readings Bolo's safety warnings read, as the Dexcom chart shows them. A log that cannot be read is
+     * a cause of the warning, never an empty list.
+     */
+    private fun bolusSafetyChart(now: Long): GlucoseChartPresentation = try {
+        bolusSafetyReader?.invoke(now, org.bolusai.next.application.BolusSafetyInputs.READINGS_WINDOW_MS)
+            ?: readDexcomScreen(applicationContext, now, windowMs = org.bolusai.next.application.BolusSafetyInputs.READINGS_WINDOW_MS).chart
+    } catch (_: RuntimeException) {
+        GlucoseChartPresentation.Unavailable(org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
     }
 
     /** ADR 0074: the readings Autosens reads, as the Dexcom chart shows them: its 24 h and 15 min. */
@@ -2457,6 +2473,9 @@ class MainActivity : ComponentActivity() {
 
         /** Process-local test seam of Autosens (ADR 0074): the readings (now, window) of Bolo, Análisis and the advisor. */
         var autosensReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+
+        /** Process-local test seam of Bolo's safety warnings (ADR 0087): the readings (now, window) they read. */
+        var bolusSafetyReader: ((Long, Long) -> GlucoseChartPresentation)? = null
         var isfRunStoreFactory: ((Context) -> org.bolusai.next.ui.IsfRunStore)? = null
         private val volatileIsfRuns = org.bolusai.next.ui.VolatileIsfRuns()
 

@@ -229,6 +229,53 @@ class TestCalculationDeviceTest {
     }
 
     /**
+     * ADR 0087: next to a result stopped for low glucose, the guide (level 2 below 54) and the rapid fall check in its
+     * three states, each worked out again by Bolo's tick; the dose is the same in every state. Synthetic readings only.
+     */
+    @Test fun theSafetyWarningsSitNextToTheResultAndFollowTheTick() {
+        fun chart(drop: Int) = org.bolusai.dexcomg7.GlucoseChartPresentation.Series(at - 3_600_000L, at,
+            (0..6).map { org.bolusai.dexcomg7.GlucoseChartPoint(at - (30 - it * 5) * 60_000L, 200 - drop * it / 6) },
+            emptyList(), 0)
+        var readings: org.bolusai.dexcomg7.GlucoseChartPresentation = chart(72)
+        MainActivity.bolusSafetyReader = { _, _ -> readings }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                openAndFill(scenario)
+                enter(scenario, "glucose", "50")
+                enter(scenario, "iob", "0")
+                click(scenario, "test_calc:run")
+                fun text(activity: MainActivity, tag: String) = (requireNotNull(view(activity, tag)) as TextView).text.toString()
+                scenario.onActivity {
+                    assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
+                    assertEquals(org.bolusai.next.ui.BolusSafetyText.hypoGuide(org.bolusai.engine.safety.HypoGuide.LEVEL_2),
+                        listOf(text(it, "test_calc:safety:hypo_guide:0"), text(it, "test_calc:safety:hypo_guide:1")))
+                    assertEquals("Glucosa bajando rápido: 2,4 mg/dL por minuto", text(it, "test_calc:safety:rapid_fall"))
+                    // The method is in the folded details, not under the result.
+                    assertEquals(View.GONE, requireNotNull(view(it, "test_calc:details")).visibility)
+                }
+                readings = chart(0)
+                scenario.onActivity {
+                    // A field with the keyboard would make the tick wait (ADR 0084); none is being typed in here.
+                    it.currentFocus?.clearFocus()
+                    assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, it.tickBolus())
+                    assertEquals("Sin bajada rápida de la glucosa", text(it, "test_calc:safety:rapid_fall"))
+                    assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
+                }
+                readings = org.bolusai.dexcomg7.GlucoseChartPresentation.Unavailable(
+                    org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
+                scenario.onActivity {
+                    it.currentFocus?.clearFocus()
+                    assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, it.tickBolus())
+                    assertTrue(text(it, "test_calc:safety:rapid_fall").startsWith("Bajada rápida sin comprobar: "))
+                    assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
+                }
+            }
+        } finally {
+            MainActivity.bolusSafetyReader = null
+        }
+    }
+
+    /**
      * Owner decision 2026-12-05: a dose whose reading changed is not left on screen nor merely discarded; Bolo
      * calculates again with the current reading and says so.
      */
