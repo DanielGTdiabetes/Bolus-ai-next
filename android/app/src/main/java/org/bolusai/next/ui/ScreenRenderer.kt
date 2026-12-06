@@ -1,7 +1,6 @@
 package org.bolusai.next.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
@@ -151,7 +150,7 @@ internal class ScreenRenderer(
             minHeight = dp(52)
             minimumHeight = dp(52)
             setTextColor(color(if (action == null) R.color.secondary_text else R.color.accent))
-            background = RippleDrawable(ColorStateList.valueOf(color(R.color.accent_surface)),
+            background = RippleDrawable(PressFeedback.ripple(context),
                 shape(if (action == null) R.color.page_background else R.color.status_background, true), null)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
             isEnabled = action != null
@@ -191,7 +190,7 @@ internal class ScreenRenderer(
             isSelected = selected
             // ADR 0058: the open tab in accent, the others quiet, so the colour says where you are.
             setTextColor(color(if (selected) R.color.accent else R.color.secondary_text))
-            background = RippleDrawable(ColorStateList.valueOf(color(R.color.accent_surface)),
+            background = RippleDrawable(PressFeedback.ripple(context),
                 shape(if (selected) R.color.accent_surface else R.color.status_background), null)
             if (selected) {
                 setTypeface(typeface, Typeface.BOLD)

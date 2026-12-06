@@ -139,7 +139,7 @@ class ForecastBandDeviceTest {
         val pixels = IntArray(plot.width * plot.height).also { bitmap.getPixels(it, 0, plot.width, 0, 0, plot.width, plot.height) }
         assertTrue(pixels.any { it != 0 })
         // The wave ends at 117 after 92 and 91: two hours later it is 117 again, and the fitted line says exactly that.
-        assertEquals("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL; 8 de cada 10 veces ha quedado entre 117 y 117.",
+        assertEquals("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL.",
             text(activity, "forecast_band_line_0"))
         // Owner decision of 2026-12-05: under the plot, the estimate and nothing else.
         assertNull(view(activity, "forecast_band_line_1"))

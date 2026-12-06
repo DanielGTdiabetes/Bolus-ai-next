@@ -56,6 +56,27 @@ class BasalScreenTest {
         assertEquals(BasalChange.Invalid(BasalEditing.UNITS_INVALID), BasalEditing.read(form.copy(units = "-3"), null, madrid))
     }
 
+    /** ADR 0077: the units of the latest dose in force, never a value of the app; blank without one. */
+    @Test fun aNewFormStartsWithTheUnitsOfTheLatestDoseAndNotesThemAsStored() {
+        val taken = now - 24 * 3_600_000L
+        log.noteDose("b1", "18.5", taken, "2026-12-03", null)
+        val latest = (log.read() as BasalLogRead.Available).state.latest
+        val form = BasalEditing.new("e2", now, madrid, latest)
+        assertEquals(BasalForm(null, "e2", "18,5", "04/12/2026 21:30", "", latest), form)
+        assertTrue(BasalEditing.showsPrefill(form))
+        assertEquals("Rellenada con la última basal, del 03/12/2026 21:30. Cámbiala si hoy es otra.",
+            BasalText.prefillLine(requireNotNull(latest), madrid))
+        // «Guardar» notes a new dose of now with those units, exactly as they were stored.
+        assertEquals(BasalChange.Dose("18.5", now, "2026-12-04", null), BasalEditing.read(form, null, madrid))
+        // What is typed over them is what counts, and a cleared field is rejected as any blank one.
+        val typed = form.copy(units = "20")
+        assertEquals(false, BasalEditing.showsPrefill(typed))
+        assertEquals(BasalChange.Dose("20", now, "2026-12-04", null), BasalEditing.read(typed, null, madrid))
+        assertEquals(BasalChange.Invalid(BasalEditing.UNITS_INVALID), BasalEditing.read(form.copy(units = ""), null, madrid))
+        // Without a dose in the log nothing is proposed.
+        assertEquals(false, BasalEditing.showsPrefill(BasalEditing.new("e3", now, madrid, null)))
+    }
+
     @Test fun theTypedDoseTimeAndDayAreRead() {
         val form = BasalForm(null, "e1", " 18,5 ", "03/12/2026 23:15", " cena ")
         val at = LocalDateTime.of(2026, 12, 3, 22, 15).toInstant(ZoneOffset.UTC).toEpochMilli()

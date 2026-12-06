@@ -371,12 +371,12 @@ internal object ForecastBandBlock {
     /**
      * Owner decision of 2026-12-05: under the plot the card says the estimate and nothing else. Which margin it is, the
      * readings it was fitted with and what the line does not do are in Diagnóstico; a cut is marked on the plot itself.
+     * Owner decision of 2026-12-06 (ADR 0077): the figures of the margin are not said either; the plot draws it.
      */
     private fun trendView(line: TrendOutcome.Drawn, zone: ZoneId): ForecastBandData {
         val last = line.points.last()
         return ForecastBandData(plot(line.start, line.points, zone, clock.format(Instant.ofEpochMilli(line.start.atEpochMs).atZone(zone))),
-            listOf("Hacia dónde va: a las 2 h, alrededor de ${mgDl(last.medianMgDl)} mg/dL; 8 de cada 10 veces ha quedado entre " +
-                "${mgDl(last.lowMgDl)} y ${mgDl(last.highMgDl)}."))
+            listOf("Hacia dónde va: a las 2 h, alrededor de ${mgDl(last.medianMgDl)} mg/dL."))
     }
 
     /** Cases as days of readings every five minutes, one decimal with a comma, cut so it never reads as reached. Display only. */

@@ -1080,6 +1080,16 @@ límites del perfil, la identidad del motor y la huella pasan a Diagnóstico.
 Solo presentación: motor, bloqueos y persistencia sin cambios. La estrategia
 Warsaw sigue en Bolo hasta decidir su campo en el perfil.
 
+### Punto de inyección junto al total, basal rellenada y respuesta al tocar — 2026-12-06
+
+[ADR 0077](adr/0077-site-by-total-basal-prefill-press-feedback.md), tras el uso
+en el Pixel: en Bolo, el punto de inyección con su mapa y el botón que anota la
+dosis van justo debajo del total y «Calcular bolo» lleva el resultado arriba;
+«Anotar basal» empieza con las unidades de la última dosis del registro (en
+blanco sin ella y tras guardar); los botones responden al toque con vibración,
+rebote y una onda visible también cuando la pantalla se reconstruye; bajo la
+línea de tendencia solo queda la estimación. Sin cambios en el motor.
+
 ### Bolo de corrección, «Todo ahora» y punto de inyección a la vista — 2026-12-05
 
 [ADR 0056](adr/0056-bolus-correction-delivery-sites-details.md): «Solo

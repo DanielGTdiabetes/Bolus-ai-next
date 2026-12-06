@@ -182,6 +182,66 @@ class BasalDeviceTest {
         }
     }
 
+    /**
+     * ADR 0077: entering Basal the form proposes the units of the latest dose and says where they come from; «Guardar»
+     * notes a new dose with them and says so by the button, and the form that follows is blank.
+     */
+    @Test fun aNewFormStartsWithTheLatestDoseAndIsBlankAfterSaving() {
+        val seed = BasalEvent.Dose("s1", at - 24 * 3_600_000L, writer, "16.5", at - 24 * 3_600_000L,
+            java.time.Instant.ofEpochMilli(at - 24 * 3_600_000L).atZone(zone).toLocalDate().toString())
+        seeded = listOf(seed)
+        val ids = ArrayDeque(listOf("n1", "w1", "n2"))
+        MainActivity.basalEventIds = { ids.removeFirst() }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            scenario.onActivity { activity ->
+                assertEquals("16,5", (view(activity, "basal:form:units") as EditText).text.toString())
+                assertEquals(BasalText.prefillLine(seed, zone), text(activity, "basal:form:prefill"))
+                assertEquals(HistoryEditing.whenText(at, zone), (view(activity, "basal:form:when") as EditText).text.toString())
+            }
+            assertEquals(listOf("s1"), stored().doses.map { it.eventId })
+            click(scenario, "basal:form:save")
+            await(scenario, "saved dose") { view(it, "basal:entry:n1") != null }
+            scenario.onActivity { activity ->
+                // The message sits right above the button, under the body map.
+                val box = requireNotNull(view(activity, "basal:form")) as android.widget.LinearLayout
+                val saved = box.indexOfChild(requireNotNull(view(activity, "basal:form:saved")))
+                assertEquals(box.indexOfChild(requireNotNull(view(activity, "basal:form:save"))), saved + 1)
+                assertTrue(box.indexOfChild(requireNotNull(view(activity, "basal:site"))) < saved)
+                // The form that follows is blank: a second «Guardar» notes nothing.
+                assertEquals("", (view(activity, "basal:form:units") as EditText).text.toString())
+                assertNull(view(activity, "basal:form:prefill"))
+            }
+            assertEquals(listOf("16.5", "16.5"), stored().doses.map { it.unitsText })
+            click(scenario, "basal:form:save")
+            await(scenario, "units rejected") { text(it, "basal:form:rejected") == BasalText.rejected(BasalEditing.UNITS_INVALID) }
+            assertEquals(2, stored().doses.size)
+        }
+    }
+
+    /**
+     * ADR 0077: a button touched with the finger is thrown away by the repaint its own click causes; the one built in
+     * its place shows the press.
+     */
+    @Test fun aTouchedButtonShowsThePressOnTheScreenBuiltAfterIt() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            await(scenario, "laid out button") { activity -> view(activity, "basal:form:save")?.let { it.width > 0 } == true }
+            scenario.onActivity { activity ->
+                val button = requireNotNull(view(activity, "basal:form:save"))
+                val now = SystemClock.uptimeMillis()
+                listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP).forEach { action ->
+                    val event = android.view.MotionEvent.obtain(now, now, action, button.width / 2f, button.height / 2f, 0)
+                    button.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            // Blank units: the click stores nothing and the screen is built again with the cause.
+            await(scenario, "units rejected") { text(it, "basal:form:rejected") == BasalText.rejected(BasalEditing.UNITS_INVALID) }
+            scenario.onActivity { assertEquals("basal:form:save", org.bolusai.next.ui.PressFeedback.replayedTag) }
+        }
+    }
+
     @Test fun theChartDrawsTheLastTwentyFourHoursWithoutTargetLines() {
         val from = at - PresentGlucoseChart.BASAL_WINDOW_MS
         val asked = mutableListOf<Long>()

@@ -208,6 +208,7 @@ import org.bolusai.next.supplies.SupplyStorageGuard
 import org.bolusai.next.supplies.UnavailableSupplyStore
 import org.bolusai.next.ui.BodyMapScreen
 import org.bolusai.next.ui.InjectionSiteModel
+import org.bolusai.next.ui.PressFeedback
 import org.bolusai.next.ui.ReminderCard
 import org.bolusai.next.ui.ReminderChange
 import org.bolusai.next.ui.ReminderModel
@@ -313,6 +314,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var sites: InjectionSiteModel
     /** Folded rows of the site pickers; not saved. */
     private val siteFolds = mutableMapOf<String, Boolean>()
+    /** ADR 0077: set by «Calcular bolo» so the next repaint brings the result into view. */
+    private var showResult = false
     /** ADR 0052: the stock of supplies and its form. */
     private lateinit var supplies: SupplyModel
     /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
@@ -1162,7 +1165,9 @@ class MainActivity : ComponentActivity() {
     private fun renderBasalPart(part: BasalPart) {
         val zone = java.time.ZoneId.systemDefault()
         if (basal.state == null) basal.load()
-        if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
+        // ADR 0077: entering Basal, the form starts with the units of the latest dose in force, when the log has one.
+        if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone,
+            (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state?.latest)
         // ADR 0049: the check-in starts from the latest reading; an untouched blank form takes it once it is read.
         val wake = basal.checkIn
         if (wake == null || (wake.prefill == null && wake.value.isBlank() &&
@@ -1207,8 +1212,9 @@ class MainActivity : ComponentActivity() {
                             useNeedle(form.eventId)
                             sites.formChoice.remove(InsulinKind.BASAL)
                             syncReminder()
-                            // The next dose is a new intent: a new id and the instant of now.
-                            basal.form = null
+                            // The next dose is a new intent: a new id and the instant of now. Its units start blank
+                            // (ADR 0077), so a second touch of «Guardar» cannot note the dose twice.
+                            basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
                             basal.saved = true
                         } else basal.saved = false
                         repaint()
@@ -1604,14 +1610,18 @@ class MainActivity : ComponentActivity() {
             calculate = {
                 calculateBolus(recalculated = false)
                 rememberScroll()
+                // ADR 0077: the total and, under it, where to inject come into view; the button was above them.
+                showResult = true
                 render()
             },
             changed = { rememberScroll(); render() },
             segmentMinute = TestCalculation.segmentMinute(profile.gate, clock(), testCalculation.form),
             afterResult = ::renderWithBolus,
             coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)),
+            afterTotal = ::renderDoseRegister,
         ).render()
-        renderDoseRegister()
+        // Without a result only the cause of a note that was not stored is left to say.
+        if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
     }
 
     /**
@@ -1814,7 +1824,7 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    private fun renderDoseRegister() {
+    private fun renderDoseRegister(parent: LinearLayout) {
         val result = testCalculation.result
         val request = testCalculation.request
         // ADR 0038: with a dual delivery the dose noted now is its first part; the second stays as a pending plan.
@@ -1865,7 +1875,7 @@ class MainActivity : ComponentActivity() {
             else if (mealsStarted) MealLogText.WITH_DOSE else MealLogText.WITH_DOSE_NOT_STARTED
         val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
             .joinToString("\n").ifEmpty { null }
-        DoseRegisterScreen(this, findViewById(R.id.screen_content), doseHistory, total, totalNote,
+        DoseRegisterScreen(this, parent, doseHistory, total, totalNote,
             amountKey = "${testCalculation.calculatedAtEpochMs}:$total",
             registerTotal = register@{ typed ->
                 val calculated = checkNotNull(total)
@@ -2169,10 +2179,37 @@ class MainActivity : ComponentActivity() {
         if (destination != Destination.BOLUS) focusCalculationUntil = 0L
         val focus = android.os.SystemClock.uptimeMillis() < focusCalculationUntil &&
             meals.selection is org.bolusai.meals.MealSelection.Reviewed
+        val result = showResult && destination == Destination.BOLUS
+        showResult = false
         findViewById<ScrollView>(R.id.screen_scroll).apply {
             if (focus) doOnPreDraw { if (navigation.current == Destination.BOLUS) scrollToCalculation(this) }
+            else if (result) doOnPreDraw { if (navigation.current == Destination.BOLUS) scrollToResult(this) }
             else post { scrollTo(0, scrollPositions[destination.route] ?: 0) }
         }
+        // ADR 0077: every button answers a touch, also the ones this repaint has just built again.
+        PressFeedback.install(findViewById(R.id.app_shell))
+    }
+
+    /** The distance from the top of the content of [scroll] to [view]. */
+    private fun topIn(scroll: ScrollView, view: View): Int {
+        var y = 0
+        var current: View? = view
+        while (current != null && current !== scroll) {
+            y += current.top
+            current = current.parent as? View
+        }
+        return y
+    }
+
+    /**
+     * ADR 0077, after «Calcular bolo»: the result goes to the top of the screen, so the total and the injection site
+     * under it are in view. Scrolling only.
+     */
+    private fun scrollToResult(scroll: ScrollView) {
+        val card = findViewById<LinearLayout>(R.id.screen_content).findViewWithTag<View>("test_calc:card:result") ?: return
+        val margin = (12 * resources.displayMetrics.density).toInt()
+        scroll.scrollTo(0, (topIn(scroll, card) - margin).coerceAtLeast(0))
+        scrollPositions[Destination.BOLUS.route] = scroll.scrollY
     }
 
     /**
@@ -2183,15 +2220,7 @@ class MainActivity : ComponentActivity() {
         val content = findViewById<LinearLayout>(R.id.screen_content)
         val button = content.findViewWithTag<View>("test_calc:run") ?: return
         val meal = content.findViewWithTag<View>("selection:card") ?: button
-        fun top(view: View): Int {
-            var y = 0
-            var current: View? = view
-            while (current != null && current !== scroll) {
-                y += current.top
-                current = current.parent as? View
-            }
-            return y
-        }
+        fun top(view: View) = topIn(scroll, view)
         val margin = (16 * resources.displayMetrics.density).toInt()
         val buttonBottom = top(button) + button.height + margin
         val mealTop = (top(meal) - margin).coerceAtLeast(0)

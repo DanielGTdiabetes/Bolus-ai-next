@@ -220,7 +220,8 @@ petición del propietario («Apliquemos lo en la app»):
 - Inicio y Predicción: la tarjeta «Glucosa futura» dibuja la línea desde la
   lectura actual con el margen de 8 de cada 10 veces y debajo dice solo la
   estimación (el propietario, al verla: «con que diga la estimación el resto
-  sobra»). Sin línea, la banda de la fase 3 y la causa.
+  sobra»; desde el 2026-12-06, ADR 0077, sin las cifras del margen). Sin
+  línea, la banda de la fase 3 y la causa.
 - Diagnóstico: el ajuste de cada plazo y la línea medida en el último cuarto
   del periodo, que su ajuste no ve, junto a «se queda igual».
 - No anuncia hipoglucemias ni simula un bolo: la decisión 8 no cambia.

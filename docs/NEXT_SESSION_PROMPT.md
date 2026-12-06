@@ -339,6 +339,12 @@ y Predicción dibuja la línea con su margen; sin línea, la banda de antes y la
 causa. Diagnóstico enseña el ajuste y su medida en el último cuarto del
 periodo. Informativa, no entra en ningún cálculo. Pendiente: releer esa medida
 cuando Next tenga varias semanas de lecturas.
+USO EN EL PIXEL (2026-12-06, ADR 0077): en Bolo el punto de inyección con el
+mapa y el botón que anota la dosis van justo bajo el total y «Calcular bolo»
+sube el resultado; «Anotar basal» empieza con la última dosis del registro (en
+blanco tras guardar); `PressFeedback` da vibración, rebote y onda a todo botón
+tocado, también tras reconstruirse la pantalla; bajo la línea de tendencia solo
+«Hacia dónde va: a las 2 h, alrededor de N mg/dL.».
 Lectura del NAS por Portainer: exec en `bolus_db` SIN terminal (`Tty:false`),
 `psql -X -A -t -P pager=off ... </dev/null` y `PGOPTIONS` de solo lectura; con
 terminal se queda colgado en el paginador (pasó dos veces).

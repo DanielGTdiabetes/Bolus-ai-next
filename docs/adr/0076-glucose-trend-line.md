@@ -112,6 +112,11 @@ hipoglucemias; todo eso pasa a Diagnóstico. Un corte por salirse de la escala
 se marca en la propia gráfica. Es una decisión de presentación: no cambia el
 motor ni lo que la línea es.
 
+Decisión del propietario del 2026-12-06 (ADR 0077): tampoco se dice el margen
+(«8 de cada 10 veces ha quedado entre A y B… no aporta nada»). El texto queda
+en «Hacia dónde va: a las 2 h, alrededor de N mg/dL.»; el margen sigue
+dibujado y en Diagnóstico.
+
 Cuando no la hay, la tarjeta es la banda del ADR 0057, sin cambios, más una
 línea con la causa («Sin línea de tendencia: …»). La causa no se repite si la
 banda ya la nombra. Sin avisos de política (decisión del 2026-11-28).

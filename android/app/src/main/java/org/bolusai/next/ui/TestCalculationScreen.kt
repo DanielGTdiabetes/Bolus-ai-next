@@ -383,6 +383,11 @@ internal class TestCalculationScreen(
     private val afterResult: ((LinearLayout) -> Unit)? = null,
     /** ADR 0064: «Total / Ya cubiertos / Nuevos» of the chosen imported meal, shown under the carbohydrate source. */
     private val coverageLines: List<String> = emptyList(),
+    /**
+     * ADR 0077: draws what notes the dose (injection site, amount given, button) right under the total, before the
+     * breakdown, inside the same container, so editing a field removes it with the result it was drawn for.
+     */
+    private val afterTotal: ((LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -583,6 +588,7 @@ internal class TestCalculationScreen(
                 DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))),
                 size = 12f, ink = R.color.secondary_text)
         }
+        afterTotal?.invoke(parent)
 
         val details = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
