@@ -47,4 +47,6 @@ enum class ProfileFailure(val code: String) {
     CONFIRMATION_INCOMPLETE("profile.confirmation.incomplete"),
     CONFIRMATION_ALREADY_ACTIVE("profile.confirmation.already_active"),
     CONFIRMATION_NOT_ACTIVE("profile.confirmation.not_active"),
+    /** The maximum bolus is not a whole number of rounding steps (ADR 0085, owner decision of 2026-12-06). */
+    MAX_BOLUS_NOT_ON_STEP("profile.edit.max_bolus_not_on_step"),
 }
