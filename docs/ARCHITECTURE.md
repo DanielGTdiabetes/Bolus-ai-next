@@ -287,7 +287,8 @@ El motor devuelve cómo se entrega el total (`CandidateResult.delivery`) y
 ambos como la web de Legacy. El plan de la segunda dosis vive en
 `shared/insulin-history` (`DualPlan.kt`) y en `doses/SqliteDualPlans`
 (`dual-plans.db` v1, append-only). `DualReminder` avisa a su hora con una
-alarma del sistema y una notificación local. La dosis prevista no es insulina
+alarma del sistema y una notificación local, una sola vez por plan; también
+comprueba con cada lectura de Dexcom y al abrir Next (ADR 0091). La dosis prevista no es insulina
 puesta: no entra en el IOB hasta que se anota en el registro de dosis.
 
 ## Importación de MyFitnessPal (ADR 0032)
