@@ -38,7 +38,7 @@ internal sealed interface StatsRangeChange {
  * showing a number.
  */
 internal object GlucoseStatsText {
-    const val HELP = "Como /stats del bot de bolus_ai: cada lectura de Dexcom guardada en este móvil cuenta una vez. " +
+    const val HELP = "Cada lectura de Dexcom guardada en este móvil cuenta una vez. " +
         "Los límites los escribes tú; sin ellos no se calcula la cifra que los necesita."
     const val RANGE_TITLE = "Límites"
     const val RANGE_HELP = "Se guardan solo en este móvil y solo sirven para estas cifras. En blanco: sin límite."

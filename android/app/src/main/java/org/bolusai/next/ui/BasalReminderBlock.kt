@@ -28,8 +28,8 @@ internal object ReminderText {
     const val FORM_TITLE = "Recordatorio de basal"
     const val TIME = "Hora del aviso (hh:mm)"
     const val HELP = "En blanco no hay recordatorio. A esa hora, si la basal del día no está anotada, Next avisa con una " +
-        "notificación y vuelve a avisar cada 3 horas hasta medianoche, como bolus_ai; «15 min» lo pospone y «Omitir hoy» " +
-        "lo calla hasta mañana."
+        "notificación y vuelve a avisar cada 3 horas hasta medianoche; «15 min» lo pospone y «Omitir hoy» lo calla " +
+        "hasta mañana."
     const val SAVE = "Guardar"
     const val SAVED = "Recordatorio guardado."
     const val OFF = "Sin recordatorio"

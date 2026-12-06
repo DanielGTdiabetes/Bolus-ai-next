@@ -719,6 +719,17 @@ try {
     if ($mfpForbidden.Count -gt 0) {
         throw "The app must not expose a JavaScript interface nor name Legacy, NAS, Render or private addresses (ADR 0032): $($mfpForbidden.Path -join ', ')"
     }
+    # ADR 0078: no text of the app names bolus_ai, Legacy or Hermes; someone else using it would not know what they are.
+    # Comments, identifiers and the origin a seed file declares (shown as data in Diagnostico) are not texts of the app.
+    $namedInCode = @(Get-ChildItem -LiteralPath $appMain -Recurse -File -Filter *.kt |
+        Select-String -CaseSensitive -Pattern '"[^"]*(bolus_ai|Legacy|Hermes)[^"]*"')
+    $appValues = Join-Path $repositoryRoot "android\app\src\main\res\values"
+    $namedInValues = @(Get-ChildItem -LiteralPath $appValues -File -Filter *.xml |
+        Select-String -CaseSensitive -Pattern '>[^<]*(bolus_ai|Legacy|Hermes)')
+    $named = @($namedInCode) + @($namedInValues)
+    if ($named.Count -gt 0) {
+        throw "No screen text may name bolus_ai, Legacy or Hermes (ADR 0078): $(($named | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')"
+    }
     $mfpSessionText = Get-Content -Raw -LiteralPath $mfpSessionSource
     if ($mfpSessionText -notmatch 'check\(!MfpLinkGuard\.active \|\| answers != null\)' -or
             $mfpSessionText -notmatch 'MfpHosts\.mainFrameAllowed\(url\) else MfpHosts\.resourceAllowed\(url\)' -or

@@ -52,7 +52,7 @@ internal object GlucoseAlertText {
     const val SAVE = "Guardar"
     const val SAVED = "Ajustes guardados."
     const val LOCAL = "Durante el descanso solo suenan los urgentes. Se evalúa en este móvil con cada lectura de " +
-        "Dexcom: no se envía nada a bolus_ai ni a Telegram."
+        "Dexcom: no se envía nada a ningún servicio."
 
     fun mode(mode: AlertMode): String = when (mode) {
         AlertMode.QUIET -> "Solo urgentes"

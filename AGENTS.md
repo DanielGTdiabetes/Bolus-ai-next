@@ -235,6 +235,23 @@ formulario propone al activar Autosens los que él usa allí (0,7, 1,2 y
 - `AutosensInputs.kt` es el único caso de uso que lee el registro de basal
   (excepción al ADR 0046, ADR 0074 §1).
 
+### Textos sin nombres propios del proyecto — 2026-12-06
+
+Decisión del propietario (ADR 0078): «debe de desaparecer toda referencia a
+bolus_ai; si la app la utilizara otra persona no se sabe de qué le estás
+hablando». Ningún texto de la app (pantallas, ayudas, avisos, notificaciones)
+nombra `bolus_ai`, «Legacy» ni «Hermes»: dice qué hace Next, no a qué se
+parece. `verify.ps1` lo comprueba.
+
+- Solo cambia la presentación: código, comentarios, documentación, trazabilidad
+  (SHA de origen, que en pantalla va como «ref.») y lo que se persiste no cambian.
+- Se conserva el dato que el texto daba: «se guarda solo en este móvil y no se
+  sincroniza con ninguna otra app» sigue diciéndose donde se decía.
+- Diagnóstico enseña como dato el origen que declara el archivo de siembra
+  importado; no es un texto de la app.
+- No cambia quién tiene la autoridad de tratamiento ni quién escribe en Dexcom
+  y Nightscout durante el uso en paralelo.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

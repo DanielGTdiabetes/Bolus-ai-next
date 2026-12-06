@@ -49,7 +49,7 @@
     <string name="foods_link">Alimentos</string>
     <string name="recent_activity">Actividad reciente</string>
     <string name="history_pending">Historial local pendiente</string>
-    <string name="history_detail">Todavía no se guardan ni se consultan bolos, comidas o tratamientos en Next. La actividad de Legacy no se ha importado.</string>
+    <string name="history_detail">Todavía no se guardan ni se consultan bolos, comidas o tratamientos en Next.</string>
     <string name="view_all">Ver todo</string>
     <string name="meal_title">¿Qué vas a comer?</string>
     <string name="macros_absent">Carbohidratos · sin dato\nGrasas · sin dato\nProteínas · sin dato\nFibra · sin dato\nFecha / hora · sin dato</string>
@@ -73,7 +73,7 @@
     <string name="check_isf">Comprobar ISF</string>
     <string name="forecast_band_title">Glucosa futura</string>
     <string name="basal_detail">Registro local de basal no disponible en esta vista.</string>
-    <string name="foods_detail">Catálogo de alimentos de bolus_ai, local y sin conexión.</string>
+    <string name="foods_detail">Catálogo de alimentos, local y sin conexión.</string>
     <string name="favorites_detail">Platos guardados en el móvil.</string>
     <string name="learning_detail">Patrones y absorción no disponibles todavía.</string>
     <string name="isf_check_detail">Compara tu sensibilidad (ISF) con lo que bajó la glucosa tras las correcciones de los últimos días.</string>
@@ -94,11 +94,11 @@
     <string name="supplies_detail">Agujas y sensores: inventario local pendiente. No se conocen existencias ni fechas de reposición.</string>
     <string name="local_operation">Navegación local disponible</string>
     <string name="local_detail">Las pantallas se abren en el móvil sin servicios externos. La glucosa de Dexcom, los ajustes, las comidas, el cálculo y el historial funcionan en local.</string>
-    <string name="authority_title">Uso en paralelo</string>
-    <string name="authority_detail">Next calcula y anota en este móvil para comparar con bolus_ai. No escribe en Dexcom ni en Nightscout: eso lo sigue haciendo bolus_ai.</string>
+    <string name="authority_title">Sin escritura externa</string>
+    <string name="authority_detail">Next calcula y anota en este móvil. No escribe en Dexcom ni en Nightscout.</string>
     <string name="sync_detail">Sincronización no implementada. No hay una cola local disponible para consultar ni se realizan envíos.</string>
     <string name="external_detail">Integración pendiente y sin conectar. No se consultan ni se envían datos a servicios externos.</string>
-    <string name="meals_detail">Importación y revisión local pendientes. No se han leído comidas de MyFitnessPal, Health Connect ni Legacy.</string>
+    <string name="meals_detail">Importación y revisión local pendientes. No se han leído comidas de MyFitnessPal ni de Health Connect.</string>
     <string name="mfp">MyFitnessPal</string>
     <string name="dexcom">Dexcom</string>
     <string name="glucose_sources">Fuentes glucosa</string>

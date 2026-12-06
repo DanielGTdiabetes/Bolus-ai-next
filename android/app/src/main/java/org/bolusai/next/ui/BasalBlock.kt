@@ -242,8 +242,8 @@ internal object BasalText {
     const val MORE = "Ver más antiguas"
     const val VOIDED = "anulada"
     const val CORRECTED = "corregida"
-    const val LOCAL = "Se guarda solo en este móvil: no entra en el IOB ni en el cálculo del bolo, no se sincroniza " +
-        "y no llega a bolus_ai."
+    const val LOCAL = "Se guarda solo en este móvil: no entra en el IOB ni en el cálculo del bolo y no se " +
+        "sincroniza con ninguna otra app."
     const val EDIT_HELP = "Guardar deja esta dosis corregida: la anterior se conserva en el registro y deja de contar."
     const val CONFIRM = "Confirmar"
 
@@ -259,10 +259,9 @@ internal object BasalText {
     const val WAKE_TITLE = "Glucosa al levantarme"
     const val WAKE_VALUE = "Glucosa (mg/dL)"
     const val WAKE_SAVED = "Glucosa al levantarme guardada."
-    const val WAKE_HELP = "Como «Al levantarme» de bolus_ai: cuenta la última anotada de cada día para comparar los " +
-        "cambios de dosis."
+    const val WAKE_HELP = "Cuenta la última anotada de cada día para comparar los cambios de dosis."
     const val IMPACT_TITLE = "Impacto cambios"
-    const val IMPACT_HELP = "Compara los días antes y después del último cambio de dosis con las reglas de bolus_ai: " +
+    const val IMPACT_HELP = "Compara los días antes y después del último cambio de dosis: " +
         "glucosa al levantarse y noches de 00:00 a 06:00 de Dexcom. El cambio cuenta desde el primer día de la dosis nueva."
 
     fun evaluateButton(days: Int) = "Evaluar ($days días)"
