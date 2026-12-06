@@ -1968,7 +1968,6 @@ class MainActivity : ComponentActivity() {
                 }
             },
             cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
-            recalculate = { open(Destination.BOLUS) },
             typed = doseHistory.given?.takeIf { it.first == "second:${plan.opened.eventId}" }?.second,
             typedChanged = { doseHistory.given = "second:${plan.opened.eventId}" to it },
         ).render()
