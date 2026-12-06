@@ -63,7 +63,8 @@ internal val menuSections = listOf(
 )
 
 internal enum class SettingsSection(val title: Int) {
-    NIGHTSCOUT(R.string.nightscout), GLUCOSE(R.string.glucose_sources), DEXCOM(R.string.dexcom),
+    // «Fuentes glucosa» drew the same screen as «Dexcom», the only source of Next, and is gone (owner report 2026-12-06).
+    NIGHTSCOUT(R.string.nightscout), DEXCOM(R.string.dexcom),
     CALCULATION(R.string.calc_settings), VISION(R.string.vision), ANALYSIS(R.string.analysis),
     // ADR 0077: «Logs» only linked Diagnóstico, which «Más» opens, and is gone.
     // LF-018 not ported (owner decision 2026-12-06): «Aprendizaje (ML)» only said «no disponible» and is gone.

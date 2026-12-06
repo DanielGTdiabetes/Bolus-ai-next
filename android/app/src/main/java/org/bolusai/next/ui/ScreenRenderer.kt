@@ -380,8 +380,10 @@ internal class ScreenRenderer(
             val lines = chart.lines.map(::resolve)
             chart.plot?.let { plot ->
                 box.addView(GlucoseChartCanvas(context).apply {
+                    // ADR 0080: each reading in red out of range and in orange near the limits.
                     show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text),
-                        color(R.color.lane_insulin), color(R.color.lane_carbs))
+                        color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.glucose_near),
+                        color(R.color.glucose_out))
                     tag = "glucose_chart_plot"
                     contentDescription = lines.joinToString(". ")
                     layoutParams = LinearLayout.LayoutParams(-1, dp(180)).apply { bottomMargin = dp(8) }
@@ -607,7 +609,7 @@ internal class ScreenRenderer(
                     disabled(R.string.save_profile_disabled, "save_profile")
                 }
             }
-            SettingsSection.GLUCOSE, SettingsSection.DEXCOM -> glucose(state)
+            SettingsSection.DEXCOM -> glucose(state)
             SettingsSection.NIGHTSCOUT -> info(R.string.nightscout, R.string.external_detail)
             // ADR 0059: bolus_ai's «Comprobar ISF», computed by the single engine from the local registers.
             SettingsSection.ANALYSIS -> renderIsfCheck?.invoke() ?: info(R.string.check_isf, R.string.isf_check_detail)

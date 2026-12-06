@@ -92,7 +92,6 @@
     <string name="meals_detail">Importación y revisión local pendientes. No se han leído comidas de MyFitnessPal ni de Health Connect.</string>
     <string name="mfp">MyFitnessPal</string>
     <string name="dexcom">Dexcom</string>
-    <string name="glucose_sources">Fuentes glucosa</string>
     <string name="calc_settings">Cálculo</string>
     <string name="vision">IA / Visión</string>
     <string name="analysis">Análisis</string>
