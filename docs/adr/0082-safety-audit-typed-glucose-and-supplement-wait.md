@@ -114,7 +114,9 @@ máximo ni con glucosa por debajo de 70 mg/dL. Los fallos estaban alrededor:
   múltiplo y Ajustes lo valida.
 - **El redondeo es al paso más cercano**, no hacia abajo, y la parte de ahora
   y la de después se redondean por separado. Como Legacy; el ADR 0085 lo
-  confirma como decisión del propietario.
+  confirma como decisión del propietario. Desde el
+  [ADR 0090](0090-trend-arrow-on-screen-and-directed-rounding.md), con
+  «Redondeo según la flecha» marcado, la parte de ahora sigue la flecha.
 - **La regla de fibra no es monótona**: con fibra mayor o igual que los
   hidratos no se descuenta nada. Como Legacy.
 - **El IOB escrito a mano** sigue permitido (sirve para comparar con
