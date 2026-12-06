@@ -9,7 +9,6 @@
     <string name="bolus">Bolo</string>
     <string name="bolus_title">Calcular Bolo</string>
     <string name="more">Más</string>
-    <string name="forecast">¿Y si…?</string>
     <string name="basal">Asistente basal</string>
     <string name="foods">Base de alimentos</string>
     <string name="favorites">Mis platos</string>
@@ -83,10 +82,6 @@
     <string name="theme_dark">Oscuro</string>
     <string name="appearance_save">Guardar</string>
     <string name="body_map_detail">Rotación de zonas de inyección pendiente. No hay zonas recomendadas ni registros locales.</string>
-    <string name="profile_account">Información de cuenta</string>
-    <string name="profile_account_detail">No hay una cuenta conectada. La navegación local no requiere iniciar sesión.</string>
-    <string name="sick_mode">Modo enfermedad</string>
-    <string name="sick_detail">Estado no disponible en Next. Su configuración y reglas están pendientes.</string>
     <string name="supplies_detail">Agujas y sensores: inventario local pendiente. No se conocen existencias ni fechas de reposición.</string>
     <string name="local_operation">Navegación local disponible</string>
     <string name="local_detail">Las pantallas se abren en el móvil sin servicios externos. La glucosa de Dexcom, los ajustes, las comidas, el cálculo y el historial funcionan en local.</string>
@@ -102,7 +97,6 @@
     <string name="vision">IA / Visión</string>
     <string name="analysis">Análisis</string>
     <string name="data">Datos</string>
-    <string name="bot">Bot</string>
     <string name="clinical_parameters">Parámetros clínicos</string>
     <string name="clinical_fields">Ratio (ICR) · sin dato\nSensibilidad (ISF) · sin dato\nObjetivo · sin dato\nDuración de insulina (DIA) · sin dato\nLímites y redondeo · pendientes de aprobación\nUnidades, horarios y versión · sin confirmar</string>
     <string name="settings_detail">La edición y persistencia de ajustes aún no están disponibles. No se han cargado parámetros predeterminados.</string>

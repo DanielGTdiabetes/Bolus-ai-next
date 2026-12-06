@@ -11,6 +11,7 @@ import org.bolusai.next.glucose.dexcom.PermissionGate
 import org.bolusai.next.glucose.dexcom.ReceptionGateStatus
 import org.bolusai.next.ui.CurrentGlucoseView
 import org.bolusai.next.ui.DexcomReadingBlock
+import org.bolusai.next.ui.GlucoseHeading
 import org.bolusai.next.ui.UiText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -42,6 +43,20 @@ class DexcomReadingBlockTest {
         // Exactly 10 minutes after the measurement it is still current.
         assertEquals(UiText(R.string.dexcom_reading_value, listOf(123)),
             DexcomReadingBlock.view(shown, utc, 3_600_000L + 600_000L).current.value)
+    }
+
+    /** ADR 0080: the current value is red out of range and orange near the limits the glucose alerts use. */
+    @Test fun theCurrentValueIsRedOutOfRangeAndOrangeNearTheLimits() {
+        assertEquals(GlucoseHeading.IN_RANGE, DexcomReadingBlock.view(shown, utc, 3_600_000L + 185_000L).current.heading)
+        mapOf(69 to GlucoseHeading.OUT_OF_RANGE, 70 to GlucoseHeading.NEAR_LIMIT, 90 to GlucoseHeading.NEAR_LIMIT,
+            91 to GlucoseHeading.IN_RANGE, 159 to GlucoseHeading.IN_RANGE, 160 to GlucoseHeading.NEAR_LIMIT,
+            179 to GlucoseHeading.NEAR_LIMIT, 180 to GlucoseHeading.OUT_OF_RANGE).forEach { (value, heading) ->
+            assertEquals("$value mg/dL", heading,
+                DexcomReadingBlock.view(shown.copy(valueMgDl = value), utc, 3_600_000L + 185_000L).current.heading)
+        }
+        // An expired reading shows no number, so it has no colour either.
+        assertEquals(GlucoseHeading.IN_RANGE,
+            DexcomReadingBlock.view(shown.copy(valueMgDl = 50), utc, 3_600_000L + 600_001L).current.heading)
     }
 
     @Test fun diagnosticsShowsTheStateWithoutNumberMeasurementTimeTrendOrTransmitter() {
