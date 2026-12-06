@@ -53,8 +53,41 @@ internal class MealDraftScreen(
             }
             is MealRead.Loaded -> {
                 if (result.records.isEmpty()) ui.help(content, s(R.string.draft_empty), "meal:empty")
-                result.records.forEach { card(it) }
+                else listed(kind, MealListing.view(result.records, model.search[kind],
+                    model.shownResults[kind] ?: MealListing.PAGE))
             }
+        }
+    }
+
+    /**
+     * ADR 0081: the newest meals only, and a search by name for the rest. Typing only updates the model, so the field
+     * keeps its focus; «Buscar» applies it.
+     */
+    private fun listed(kind: MealKind, view: MealListView) {
+        if (view.total > RecentList.SIZE || view.searched) search(kind, view)
+        view.query?.takeIf { view.matching == 0 }?.let { ui.help(content, s(R.string.meal_search_none, it), "meal:search:none") }
+        view.records.forEach { card(it) }
+        val query = view.query
+        when {
+            query != null && view.hidden -> {
+                ui.help(content, s(R.string.meal_search_page, view.records.size, view.matching, query), "meal:page")
+                ui.secondary(content, s(R.string.meal_search_more), "meal:more", !model.busy) { model.moreResults(kind) }
+            }
+            query == null && view.hidden ->
+                ui.help(content, s(R.string.meal_list_recent, view.records.size, view.total), "meal:page")
+        }
+    }
+
+    /** The search by name, shown once the list holds more than it draws (ADR 0081). */
+    private fun search(kind: MealKind, view: MealListView) {
+        val kit = FormKit(context)
+        kit.field(content, s(R.string.meal_search_hint), "meal:search:text", model.typedSearch[kind].orEmpty()) {
+            model.typedSearch[kind] = it
+        }.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        val row = ui.horizontal(content)
+        ui.primary(kit.cell(row), s(R.string.meal_search), "meal:search", !model.busy) { model.search(kind) }
+        if (view.searched) ui.secondary(kit.cell(row), s(R.string.meal_search_clear), "meal:search:clear", !model.busy) {
+            model.clearSearch(kind)
         }
     }
 

@@ -54,6 +54,21 @@ class SqliteMealRepositoryDeviceTest {
         }
     }
 
+    /** ADR 0081: a list reads last saved first, so the screen can show only the newest; nothing stored changes. */
+    @Test fun mealsAreReadLastSavedFirst() = withDatabase { name ->
+        SqliteMealRepository(context, name).use { repository ->
+            val a = (repository.save(MealRecord("b-first", 0, MealKind.DRAFT, MealContent())) as MealSave.Saved).record
+            repository.save(MealRecord("a-second", 0, MealKind.DRAFT, MealContent()))
+            repository.save(MealRecord("c-third", 0, MealKind.DRAFT, MealContent()))
+            assertEquals(listOf("c-third", "a-second", "b-first"),
+                (repository.read(MealKind.DRAFT) as MealRead.Loaded).records.map { it.id })
+            // Saving again moves a meal to the top.
+            repository.save(a.copy(content = MealContent(name = draftField("otra vez"))))
+            assertEquals(listOf("b-first", "c-third", "a-second"),
+                (repository.read(MealKind.DRAFT) as MealRead.Loaded).records.map { it.id })
+        }
+    }
+
     @Test fun unknownPreVersionedDatabaseFailsClosedInsteadOfPretendingEmpty() = withDatabase { name ->
         SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(name), null).use {
             it.execSQL("CREATE TABLE unknown_legacy_table(value TEXT)")

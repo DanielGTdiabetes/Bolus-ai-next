@@ -40,8 +40,12 @@ internal sealed interface HistoryView {
     /** The ledger is unread or unreadable: the history is unknown, not empty. */
     data class Unavailable(val line: String) : HistoryView
     data object NotStarted : HistoryView
+    /**
+     * [pages] is true for a chosen period, whose results page with «Ver más antiguas»; «Últimos 7 días» lists only the
+     * [RecentList.SIZE] newest entries and sends to «Elegir fechas» for the rest (ADR 0081).
+     */
     data class Loaded(val since: String, val period: String, val meals: String, val days: List<HistoryDay>,
-                      val shown: Int, val total: Int) : HistoryView
+                      val shown: Int, val total: Int, val pages: Boolean = false) : HistoryView
 }
 
 /**
@@ -51,8 +55,8 @@ internal sealed interface HistoryView {
  * estimated, and no total claims a period the logs do not cover.
  */
 internal object HistoryText {
-    /** Entries per page; a display size, not a clinical window. */
-    const val PAGE = 50
+    /** Entries per page of a search by dates; a display size, not a clinical window (ADR 0081). */
+    const val PAGE = RecentList.SIZE
     const val NOT_STARTED = "Registros de dosis y de comidas sin empezar. Se empiezan arriba, en «Anotar dosis» y " +
         "«Anotar comida»; desde entonces, cada dosis y cada comida anotada aparece aquí."
     const val DOSES_NOT_STARTED = "Registro de dosis sin empezar"
@@ -60,6 +64,7 @@ internal object HistoryText {
     const val DAY_NOT_TRACKED = "dosis sin registrar ese día"
     const val EMPTY = "Sin dosis ni comidas anotadas"
     const val MORE = "Ver más antiguas"
+    const val FIND_OTHERS = "Para ver otras, elige fechas."
     const val CALCULATION = "Ver u ocultar el cálculo"
     const val VOIDED = "anulada"
     const val CORRECTED = "corregida"
@@ -214,9 +219,12 @@ internal object HistoryText {
                 HistoryKind.MEAL)
             val items = read.state.doses.map { dose(it, false) } + read.state.voided.map { dose(it, true) } +
                 mealState?.meals.orEmpty().map { meal(it, false) } + mealState?.voided.orEmpty().map { meal(it, true) }
-            // The last seven days add up a week but list everything page by page; a chosen period lists only itself.
+            // ADR 0081: the last seven days add up a week but list only the newest entries, never an endless page;
+            // a chosen period is the search: it lists only itself, page by page.
             val all = items.filter { period == HistoryPeriod.LastWeek || range.covers(it.atEpochMs) }
                 .sortedByDescending { it.atEpochMs }
+            val pages = period is HistoryPeriod.Dates
+            val shown = minOf(if (pages) limit else minOf(limit, RecentList.SIZE), all.size)
             // Day totals count every active dose and meal of the day, also those beyond the page.
             val activeDoses = read.state.doses.groupBy { date(it.takenAtEpochMs) }
             val activeMeals = mealState?.meals.orEmpty().groupBy { date(it.takenAtEpochMs) }
@@ -229,7 +237,7 @@ internal object HistoryText {
                 val partial = if (since > start) " desde las ${CLOCK.format(Instant.ofEpochMilli(since).atZone(zone))}" else ""
                 return "${counted.size} dosis · ${total(counted)} U$partial"
             }
-            val days = all.take(limit).groupBy { date(it.atEpochMs) }.map { (date, entries) ->
+            val days = all.take(shown).groupBy { date(it.atEpochMs) }.map { (date, entries) ->
                 val eaten = activeMeals[date]
                 HistoryDay("${day(date, today)} · ${doses(date)}" +
                     (eaten?.let { " · ${carbs(it)} g HC" } ?: ""), entries.map { item ->
@@ -239,7 +247,7 @@ internal object HistoryText {
             }
             HistoryView.Loaded(since?.let { DoseHistoryText.since(it, zone) } ?: DOSES_NOT_STARTED,
                 since?.let { doseTotal(range, it, read.state.doses, zone) } ?: DOSES_NOT_STARTED,
-                mealTotal(range, meals, zone), days, minOf(limit, all.size), all.size)
+                mealTotal(range, meals, zone), days, shown, all.size, pages)
         }
     }
 }
@@ -334,7 +342,9 @@ internal class HistoryScreen(
         }
         if (view.shown < view.total) {
             label(HistoryText.page(view.shown, view.total), "history:page", 13f, ink = R.color.secondary_text)
-            button(HistoryText.MORE, "history:more", more)
+            // ADR 0081: only a search by dates pages; the last seven days send to it for the rest.
+            if (view.pages) button(HistoryText.MORE, "history:more", more)
+            else label(HistoryText.FIND_OTHERS, "history:find", 13f, ink = R.color.secondary_text)
         }
     }
 

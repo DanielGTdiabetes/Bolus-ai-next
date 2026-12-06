@@ -216,7 +216,14 @@ internal data class BasalDay(val header: String, val entries: List<BasalEntry>)
 internal sealed interface BasalView {
     /** The log is unread or unreadable: unknown, not empty. */
     data class Unavailable(val line: String) : BasalView
-    data class Loaded(val latest: String, val days: List<BasalDay>, val shown: Int, val total: Int) : BasalView
+    /**
+     * [period] names the dates searched, or is null for the default list of the [RecentList.SIZE] newest entries;
+     * only a search pages with «Ver más antiguas» (ADR 0081).
+     */
+    data class Loaded(val latest: String, val days: List<BasalDay>, val shown: Int, val total: Int,
+                      val period: String? = null) : BasalView {
+        val pages: Boolean get() = period != null
+    }
 }
 
 /**
@@ -225,8 +232,8 @@ internal sealed interface BasalView {
  * they have no approved rule. «Impacto cambios» shows the candidate rule of ADR 0049 with its evidence.
  */
 internal object BasalText {
-    /** Entries per page; a display size, not a clinical window. */
-    const val PAGE = 30
+    /** Entries per page of a search by dates; a display size, not a clinical window (ADR 0081). */
+    const val PAGE = RecentList.SIZE
     const val FORM_TITLE = "Anotar basal"
     const val UNITS = "Dosis (U)"
     const val WHEN = "Fecha y hora (dd/mm/aaaa hh:mm)"
@@ -240,6 +247,13 @@ internal object BasalText {
     const val HISTORY = "Historial de basal"
     const val EMPTY = "Sin basal anotada"
     const val MORE = "Ver más antiguas"
+    const val RECENT = "Más recientes"
+    const val CHOOSE_DATES = "Elegir fechas"
+    const val FROM = "Desde (dd/mm/aaaa)"
+    const val TO = "Hasta (dd/mm/aaaa)"
+    const val SEARCH = "Buscar"
+    const val FIND_OTHERS = "Para ver otras, elige fechas."
+    const val NONE_IN_PERIOD = "Sin basal anotada en esas fechas"
     const val VOIDED = "anulada"
     const val CORRECTED = "corregida"
     const val LOCAL = "Se guarda solo en este móvil: no entra en el IOB ni en el cálculo del bolo y no se " +
@@ -350,6 +364,10 @@ internal object BasalText {
 
     fun page(shown: Int, total: Int) = "Se muestran las $shown anotaciones más recientes de $total."
 
+    /** The dates searched, named as in Historial. */
+    fun period(dates: HistoryPeriod.Dates): String =
+        if (dates.from == dates.to) "El ${DATE.format(dates.from)}" else "Del ${DATE.format(dates.from)} al ${DATE.format(dates.to)}"
+
     fun voidQuestion(dose: BasalEvent.Dose, zone: ZoneId) =
         "¿Anular la basal de ${DoseHistoryText.units(dose.unitsText)} U del " +
             "${HistoryEditing.whenText(dose.takenAtEpochMs, zone)}? Queda en el registro marcada como anulada."
@@ -360,6 +378,8 @@ internal object BasalText {
         BasalEditing.NOTE_INVALID, BasalLogCodes.INVALID_NOTE -> "La nota es demasiado larga o tiene saltos de línea"
         HistoryEditing.TIME_INVALID -> "Escribe la fecha y hora como dd/mm/aaaa hh:mm"
         HistoryEditing.TIME_AMBIGUOUS -> "Esa hora no existe o se repite por el cambio de hora; elige otra"
+        HistoryEditing.DATES_INVALID -> "Escribe las dos fechas como dd/mm/aaaa"
+        HistoryEditing.DATES_REVERSED -> "La fecha «Desde» es posterior a «Hasta»"
         BasalLogCodes.OCCURRED_AFTER_NOTE -> "La hora no puede ser posterior a ahora"
         BasalLogCodes.UNITS_NOT_CANONICAL -> "La dosis tiene demasiadas cifras"
         else -> "No se ha guardado"
@@ -382,7 +402,13 @@ internal object BasalText {
         "Última basal: ${DoseHistoryText.units(dose.unitsText)} U · ${DATE.format(LocalDate.parse(dose.effectiveDate))} " +
             CLOCK.format(Instant.ofEpochMilli(dose.takenAtEpochMs).atZone(zone))
 
-    fun view(read: BasalLogRead?, zone: ZoneId, atEpochMs: Long, limit: Int): BasalView = when (read) {
+    /**
+     * The log by day, newest first. Without [dates] only the [RecentList.SIZE] newest entries are listed; with them,
+     * the doses of those days (by the day they count for), [limit] at a time (ADR 0081). Day totals always count every
+     * dose in force of the day.
+     */
+    fun view(read: BasalLogRead?, zone: ZoneId, atEpochMs: Long, limit: Int,
+             dates: HistoryPeriod.Dates? = null): BasalView = when (read) {
         null -> BasalView.Unavailable(unavailable("basal_log.read_pending"))
         is BasalLogRead.Failed -> BasalView.Unavailable(unavailable(read.code))
         is BasalLogRead.Available -> {
@@ -393,15 +419,19 @@ internal object BasalText {
             val items = (state.doses.map { it to false } + state.voided.map { it to true })
                 .sortedWith(compareByDescending<Pair<BasalEvent.Dose, Boolean>> { it.first.effectiveDate }
                     .thenByDescending { it.first.takenAtEpochMs })
+                .filter { (dose, _) ->
+                    dates == null || LocalDate.parse(dose.effectiveDate).let { !it.isBefore(dates.from) && !it.isAfter(dates.to) }
+                }
+            val shown = minOf(if (dates != null) limit else minOf(limit, RecentList.SIZE), items.size)
             val counted = state.doses.groupBy { it.effectiveDate }
-            val days = items.take(limit).groupBy { it.first.effectiveDate }.map { (date, entries) ->
+            val days = items.take(shown).groupBy { it.first.effectiveDate }.map { (date, entries) ->
                 val inForce = counted[date].orEmpty()
                 BasalDay("${day(LocalDate.parse(date), today)} · ${total(inForce)} U", entries.map { (dose, voided) ->
                     BasalEntry(dose.eventId, "${CLOCK.format(Instant.ofEpochMilli(dose.takenAtEpochMs).atZone(zone))} · " +
                         "${DoseHistoryText.units(dose.unitsText)} U" + marks(dose, voided), voided, !voided)
                 })
             }
-            BasalView.Loaded(latest(state.latest, zone), days, minOf(limit, items.size), items.size)
+            BasalView.Loaded(latest(state.latest, zone), days, shown, items.size, dates?.let(::period))
         }
     }
 }
@@ -417,6 +447,14 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
     var form: BasalForm? = null
     var edit: BasalForm? = null
     var shown = BasalText.PAGE
+    /** ADR 0081: the dates searched in the history of basal; null lists the newest entries. */
+    var dates: HistoryPeriod.Dates? = null
+    /** Whether the two date fields of the search are shown, with what is typed in them. */
+    var choosingDates = false
+    var fromText = ""
+    var toText = ""
+    /** The stable code of the last rejected search, shown with its sentence until the next action. */
+    var searchRejection: String? = null
     /** The stable code of the last rejected action, shown with its sentence until the next action. */
     var rejection: String? = null
     /** «Dosis guardada.» after a stored new dose, until the next action. */
@@ -446,6 +484,11 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
         form = null
         edit = null
         shown = BasalText.PAGE
+        dates = null
+        choosingDates = false
+        fromText = ""
+        toText = ""
+        searchRejection = null
         rejection = null
         saved = false
         checkIn = null
@@ -485,6 +528,10 @@ internal class BasalScreen(
     private val nowEpochMs: Long = 0L,
     /** ADR 0050: the injection site of the new dose, drawn inside the form before «Guardar». */
     private val beforeSave: ((LinearLayout) -> Unit)? = null,
+    /** ADR 0081: back to the newest entries, open the two dates, and search them. */
+    private val recent: () -> Unit = {},
+    private val chooseDates: () -> Unit = {},
+    private val search: () -> Unit = {},
 ) {
     private val kit = FormKit(context)
 
@@ -576,6 +623,12 @@ internal class BasalScreen(
             is BasalView.Unavailable -> label(view.line, "basal:state", ink = R.color.error_text)
             is BasalView.Loaded -> {
                 label(view.latest, "basal:latest", bold = true)
+                // ADR 0081: the search appears once the log holds more than the list draws.
+                if (view.pages || model.choosingDates || view.total > RecentList.SIZE) searchChooser()
+                view.period?.let { label(it, "basal:period", bold = true) }
+                if (view.pages && view.total == 0) {
+                    label(BasalText.NONE_IN_PERIOD, "basal:period:empty", 13f, ink = R.color.secondary_text)
+                }
                 view.days.forEachIndexed { index, day ->
                     label(day.header, "basal:day:$index", 16f, bold = true)
                     day.entries.forEach { entry ->
@@ -590,7 +643,9 @@ internal class BasalScreen(
                 }
                 if (view.shown < view.total) {
                     label(BasalText.page(view.shown, view.total), "basal:page", 13f, ink = R.color.secondary_text)
-                    Button(context).apply {
+                    // ADR 0081: only a search by dates pages; the newest entries send to it for the rest.
+                    if (!view.pages) label(BasalText.FIND_OTHERS, "basal:find", 13f, ink = R.color.secondary_text)
+                    else Button(context).apply {
                         text = BasalText.MORE
                         tag = "basal:more"
                         isAllCaps = false
@@ -600,6 +655,39 @@ internal class BasalScreen(
                 }
             }
         }
+    }
+
+    /** «Más recientes» or two dates, as the period of Historial; the chosen one is the primary button (ADR 0081). */
+    private fun searchChooser() {
+        val row = kit.views.horizontal(content)
+        val newest = model.dates == null && !model.choosingDates
+        val left = kit.cell(row)
+        val right = kit.cell(row)
+        if (newest) kit.views.primary(left, BasalText.RECENT, "basal:search:recent", true, recent)
+        else kit.views.secondary(left, BasalText.RECENT, "basal:search:recent", true, recent)
+        if (newest) kit.views.secondary(right, BasalText.CHOOSE_DATES, "basal:search:dates", true, chooseDates)
+        else kit.views.primary(right, BasalText.CHOOSE_DATES, "basal:search:dates", true, chooseDates)
+        if (!model.choosingDates) return
+        val dates = kit.columns(content)
+        val from = kit.cell(dates)
+        val to = kit.cell(dates)
+        val kind = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE
+        kit.field(from, BasalText.FROM, "basal:search:from", model.fromText) { model.fromText = it }.asText(kind)
+        kit.views.inline(from, BasalText.CALENDAR, "basal:search:from:pick", true) { pickDay(model.fromText) { model.fromText = it } }
+        kit.field(to, BasalText.TO, "basal:search:to", model.toText) { model.toText = it }.asText(kind)
+        kit.views.inline(to, BasalText.CALENDAR, "basal:search:to:pick", true) { pickDay(model.toText) { model.toText = it } }
+        model.searchRejection?.let { label(BasalText.rejected(it), "basal:search:rejected", ink = R.color.error_text) }
+        kit.views.primary(content, BasalText.SEARCH, "basal:search", true, search)
+    }
+
+    /** The system date picker, opened on the typed day when it can be read, else on today. */
+    private fun pickDay(typed: String, set: (String) -> Unit) {
+        val start = runCatching { LocalDate.parse(typed.trim(), DateTimeFormatter.ofPattern("dd/MM/uuuu")) }.getOrNull()
+            ?: LocalDate.now(zone)
+        DatePickerDialog(context, { _, year, month, dayOfMonth ->
+            set(HistoryEditing.dayText(LocalDate.of(year, month + 1, dayOfMonth)))
+            refresh()
+        }, start.year, start.monthValue - 1, start.dayOfMonth).show()
     }
 
     /** The correction of one dose, under it, as every form of Next: tap, change, one «Guardar». */

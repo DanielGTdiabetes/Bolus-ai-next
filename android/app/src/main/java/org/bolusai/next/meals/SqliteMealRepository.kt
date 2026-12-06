@@ -150,10 +150,14 @@ internal class SqliteMealRepository(context: Context, name: String? = "meal-draf
         db.rawQuery("SELECT * FROM meal_revisions WHERE id = ? ORDER BY revision DESC LIMIT 1",
             arrayOf(id)).use { if (it.moveToFirst()) decode(it) else null }
 
+    /**
+     * The current revision of each meal of [kind], last saved first (ADR 0081): a save appends a row, so the newest
+     * rowid is the latest save. Only the order of the reading; nothing stored changes.
+     */
     override fun read(kind: MealKind): MealRead = try {
         val records = helper.readableDatabase.rawQuery("""
             SELECT * FROM meal_revisions m WHERE kind = ? AND revision =
-                (SELECT MAX(revision) FROM meal_revisions WHERE id = m.id) ORDER BY id
+                (SELECT MAX(revision) FROM meal_revisions WHERE id = m.id) ORDER BY rowid DESC
         """.trimIndent(), arrayOf(kind.name)).use { cursor ->
             buildList { while (cursor.moveToNext()) add(decode(cursor)) }
         }

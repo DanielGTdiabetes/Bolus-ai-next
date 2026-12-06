@@ -9,6 +9,13 @@
     <string name="draft_retry">Reintentar lectura</string>
     <string name="draft_empty">Todavía no hay nada guardado aquí.</string>
     <string name="draft_unnamed">Sin nombre</string>
+    <string name="meal_search_hint">Buscar por nombre</string>
+    <string name="meal_search">Buscar</string>
+    <string name="meal_search_clear">Más recientes</string>
+    <string name="meal_search_none">Nada con «%1$s» en el nombre.</string>
+    <string name="meal_search_page">Con «%3$s» se muestran %1$d de %2$d.</string>
+    <string name="meal_search_more">Ver más</string>
+    <string name="meal_list_recent">Se muestran %1$d de %2$d, las últimas guardadas. Para ver el resto, busca por nombre.</string>
     <string name="meal_card_summary">Hidratos: %1$s · Grasa: %2$s · Proteína: %3$s · Fibra: %4$s</string>
     <string name="meal_card_incomplete">Faltan datos</string>
     <string name="meal_card_open">Abrir %1$s para editarlo</string>

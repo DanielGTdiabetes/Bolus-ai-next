@@ -1207,7 +1207,7 @@ class MainActivity : ComponentActivity() {
             repaint()
         }
         BasalScreen(this, findViewById(R.id.screen_content),
-            BasalText.view(basal.state, zone, clock(), basal.shown), basal, zone,
+            BasalText.view(basal.state, zone, clock(), basal.shown, basal.dates), basal, zone,
             save = save@{
                 val form = basal.form ?: return@save
                 basal.edit = null
@@ -1286,6 +1286,32 @@ class MainActivity : ComponentActivity() {
             },
             nowEpochMs = clock(),
             beforeSave = { box -> SitePicker.formRow(this, box, InsulinKind.BASAL, sites, "basal:site", siteFolds, ::repaint) },
+            // ADR 0081: the history lists the newest entries; older ones are searched by dates, as in Historial.
+            recent = {
+                basal.dates = null
+                basal.choosingDates = false
+                basal.searchRejection = null
+                basal.shown = BasalText.PAGE
+                repaint()
+            },
+            chooseDates = {
+                if (!basal.choosingDates) {
+                    val today = java.time.Instant.ofEpochMilli(clock()).atZone(zone).toLocalDate()
+                    basal.fromText = HistoryEditing.dayText(basal.dates?.from ?: today.minusDays(6))
+                    basal.toText = HistoryEditing.dayText(basal.dates?.to ?: today)
+                    basal.choosingDates = true
+                }
+                repaint()
+            },
+            search = {
+                val (dates, code) = HistoryEditing.dates(basal.fromText, basal.toText)
+                basal.searchRejection = code
+                if (dates != null) {
+                    basal.dates = dates
+                    basal.shown = BasalText.PAGE
+                }
+                repaint()
+            },
         ).render(part)
     }
 
@@ -2216,6 +2242,7 @@ class MainActivity : ComponentActivity() {
                 loadDualPlans()
             }
             history.reset()
+            meals.resetSearch()
             whatIf.reset()
             basal.reset()
             sites.reset()
