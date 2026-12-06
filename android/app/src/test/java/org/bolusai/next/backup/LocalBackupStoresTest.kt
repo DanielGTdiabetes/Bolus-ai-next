@@ -59,6 +59,8 @@ class LocalBackupStoresTest {
         "meal-log" to ("meal-log.db" to JvmStore(mapOf(1 to MealLogSchema.V1, 2 to MealLogSchema.V2))),
         "basal-doses" to ("basal-doses.db" to JvmStore(mapOf(1 to BasalLogSchema.V1, 2 to BasalLogSchema.V2_ADDED))),
         "basal-reminder" to ("basal-reminder.db" to JvmStore(mapOf(1 to BasalReminderSchema.V1))),
+        "temporary-modes" to ("temporary-modes.db" to
+            JvmStore(mapOf(1 to org.bolusai.next.modes.TemporaryModeSchema.V1))),
         "injection-sites" to ("injection-sites.db" to JvmStore(mapOf(1 to InjectionSiteSchema.V1))),
         "supplies" to ("supplies.db" to JvmStore(mapOf(1 to SupplySchema.V1))),
         "glucose-alerts" to ("glucose-alerts.db" to JvmStore(mapOf(1 to GlucoseAlertSchema.V1))),
@@ -99,6 +101,9 @@ class LocalBackupStoresTest {
                 "VALUES (2, 's2', 2000, 'w', 'supplies_needles', 'use', 'e-dose', 'local_inventory_not_clinical')",
             "INSERT INTO supply_events (seq, event_id, at_ms, writer, item, kind, quantity, day, status) " +
                 "VALUES (3, 's3', 3000, 'w', 'supplies_sensors', 'notice', 1, '2026-12-05', 'local_inventory_not_clinical')",
+        ),
+        "temporary-modes" to listOf(
+            "INSERT INTO temporary_modes (id, sick_since_ms, alcohol_since_ms) VALUES (1, 1000, NULL)",
         ),
         "basal-reminder" to listOf(
             "INSERT INTO reminder_settings (id, minute_of_day) VALUES (1, 1290)",

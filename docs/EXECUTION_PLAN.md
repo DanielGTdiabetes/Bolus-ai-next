@@ -1094,6 +1094,23 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Modo enfermo y modo alcohol — 2026-12-06
+
+[ADR 0079](adr/0079-sick-and-alcohol-modes.md): Bolo tiene los interruptores
+«Modo enfermo» y «Alcohol», e Inicio dice cuáles están activos. Con el modo
+enfermo y cetonas de 1,5 a 3,0 (o más de 3,0) con glucosa por encima de
+11 mmol/L, la corrección se sustituye por el 10 % (o el 20 %) de la dosis
+diaria, como mucho cada 2 horas, con sus avisos, consejos y un recordatorio
+cada 2 horas; las cetonas son un test externo de sangre o de orina, y «sin
+medir» nunca es 0: sin medidor y con glucosa por encima de 216 mg/dL se pone una
+dosis extra del 10 % una vez por episodio. Todo en mg/dL; con ajustes en mmol/L
+el modo enfermo no calcula. Con el modo alcohol, durante
+24 horas no se suma corrección positiva. Las dosis y comidas anotadas con un
+modo lo llevan y quedan fuera de «Comprobar ISF» y Autosens. Reglas candidatas
+de guías publicadas (Legacy no cambia ninguna dosis); con los modos
+desactivados el cálculo y su auditoría son los de antes byte a byte.
+Registros: `insulin-doses.db` v4, `meal-log.db` v3 y `temporary-modes.db` v1.
+
 ### Textos sin nombrar bolus_ai — 2026-12-06
 
 [ADR 0078](adr/0078-no-project-names-on-screen.md): ningún texto de la app

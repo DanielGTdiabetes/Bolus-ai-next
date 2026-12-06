@@ -99,6 +99,13 @@
             android:name=".suggestions.IsfSuggestionReceiver"
             android:exported="false" />
         <!--
+            ADR 0079: the alarm of the sick-mode reminder every two hours. Only Next's own explicit intent reaches it:
+            not exported, without an intent filter and without a permission.
+        -->
+        <receiver
+            android:name=".modes.SickReminderReceiver"
+            android:exported="false" />
+        <!--
             ADR 0035: tells Next that the user left the MyFitnessPal app, so today's diary is read then. Android runs
             it only after the user enables it in the accessibility settings, and only the system can bind to it. It
             receives window state changes and cannot retrieve window content. It does nothing unless the link and its

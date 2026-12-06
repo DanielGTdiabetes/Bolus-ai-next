@@ -8,6 +8,9 @@ import org.bolusai.engine.autosens.LocalAutosensOutcome
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.SensitivityAdjustment
 import org.bolusai.engine.candidate.StepOutcome
+import org.bolusai.engine.candidate.KetoneMeasure
+import org.bolusai.engine.candidate.TemporaryModeCodes
+import org.bolusai.engine.candidate.TemporaryModeRules
 import org.bolusai.engine.iob.IobCodec
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobRequest
@@ -28,8 +31,10 @@ import java.security.MessageDigest
  * history it covered. Since v3 (ADR 0069) the record ends with the pre-bolus wait notice shown with the result: its rule
  * set, input fingerprint and stable code. Since v4 (ADR 0074) a calculation made with Autosens on ends with its block:
  * the ratio and reason the bolus used, the hybrid state, its causes and the identity of the hybrid, local and TDD
- * results, so a stored calculation explains its ratio. A calculation without Autosens is still written as v3, byte for
- * byte. Records already stored stay as they were written: nothing in the app or in tools parses any version, the text
+ * results, so a stored calculation explains its ratio. Since v5 (ADR 0079) a calculation made with a temporary mode on
+ * ends with the block of the modes: the rule set, the sick-day decision with its ketones, fraction, TDD and its origin,
+ * the supplement and when the next is possible, and the correction alcohol mode withheld. A calculation without
+ * Autosens and without modes is still written as v3, byte for byte; one with Autosens only, as v4. Records already stored stay as they were written: nothing in the app or in tools parses any version, the text
  * is only kept and shown.
  */
 internal object CalculationAudit {
@@ -42,6 +47,7 @@ internal object CalculationAudit {
     const val AUTOSENS_MISMATCH = "calculation_audit.autosens_does_not_match_request"
     const val RESULT_CODEC = "bolus-ai-next/calculation-audit-result/v3"
     const val RESULT_CODEC_AUTOSENS = "bolus-ai-next/calculation-audit-result/v4"
+    const val RESULT_CODEC_MODES = "bolus-ai-next/calculation-audit-result/v5"
 
     fun record(request: CandidateRequest, result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?,
                preBolus: PreBolusResult? = null, autosens: AutosensRun? = null): CalculationRecord {
@@ -69,7 +75,11 @@ internal object CalculationAudit {
                 outcome.facts.forEach { line("$key.fact.${it.key}", it.value) }
             }
         }
-        line("codec", if (autosens == null) RESULT_CODEC else RESULT_CODEC_AUTOSENS)
+        line("codec", when {
+            result.sickDay != null || result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE) -> RESULT_CODEC_MODES
+            autosens == null -> RESULT_CODEC
+            else -> RESULT_CODEC_AUTOSENS
+        })
         line("engine", result.engineVersion)
         line("rule_set", result.ruleSetId)
         line("legacy_sha", result.legacySha)
@@ -133,6 +143,29 @@ internal object CalculationAudit {
             preBolus.warnings.forEach { line("pre_bolus.warning", it) }
         }
         if (autosens != null) autosensLines(autosens, ::line)
+        if (result.sickDay != null || result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE)) modeLines(result, ::line)
+    }
+
+    /** ADR 0079: what explains the sick-day supplement or the withheld correction; nothing here is computed again. */
+    private fun modeLines(result: CandidateResult, line: (String, Any) -> Unit) {
+        line("modes.rule_set", TemporaryModeRules.ID)
+        line("modes.validation", TemporaryModeRules.VALIDATION)
+        result.sickDay?.let { sick ->
+            line("modes.sick.decision", sick.decision)
+            line("modes.sick.ketones", when (val k = sick.ketones) {
+                null -> "none"
+                is KetoneMeasure.Blood -> "blood_mmol_l:${k.mmolPerL.text}"
+                is KetoneMeasure.Urine -> "urine:${k.level.code}"
+            })
+            sick.ketonesCode?.let { line("modes.sick.ketones_code", it) }
+            sick.fraction?.let { line("modes.sick.fraction", it) }
+            sick.tdd?.let { line("modes.sick.tdd", "${it.units}:${it.origin}:days=${it.daysCounted}") }
+            sick.supplementUnits?.let { line("modes.sick.supplement_u", it) }
+            sick.supplementPossibleAtEpochMs?.let { line("modes.sick.supplement_possible_at_ms", it) }
+        }
+        if (result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE)) {
+            line("modes.alcohol.withheld_correction_u", result.alcoholWithheldCorrectionUnits ?: "none")
+        }
     }
 
     /** ADR 0074: everything that explains the Autosens ratio of the calculation; nothing here is computed again. */

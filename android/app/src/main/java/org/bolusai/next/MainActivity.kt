@@ -322,6 +322,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
+    /** ADR 0079: the sick and alcohol modes, switched in Bolo and shown in Inicio. */
+    private lateinit var modes: org.bolusai.next.ui.TemporaryModeModel
     /** ADR 0061: the summary of the night and the form of its notice. */
     private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
@@ -492,6 +494,11 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = ReminderModel(reminderStore(applicationContext)) as T
         })[ReminderModel::class.java]
+        modes = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.TemporaryModeModel(temporaryModeStore(applicationContext)) as T
+        })[org.bolusai.next.ui.TemporaryModeModel::class.java]
         morning = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -569,7 +576,7 @@ class MainActivity : ComponentActivity() {
         }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
             { settingsSection = it; profileDetailsOpen = false; themeDraft = null; photo.closeForm(); render() }, ::renderMeals, ::renderSelection, ::renderProfile,
-            ::renderTestCalculation, ::renderMfp, ::renderHistory, ::renderSecondDose, ::renderFoods, ::renderBasal,
+            ::renderTestCalculation, ::renderMfp, ::renderHistory, { renderModesStatus(); renderSecondDose() }, ::renderFoods, ::renderBasal,
             ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
             renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
@@ -613,6 +620,8 @@ class MainActivity : ComponentActivity() {
             DualReminder.ACTION_OPEN_HOME -> open(Destination.HOME)
             // ADR 0051 and ADR 0052: the basal reminder opens Basal and the low-stock notice Suministros.
             BasalReminder.ACTION_OPEN_BASAL -> open(Destination.BASAL)
+            // ADR 0079: the reminder of sick mode opens Bolo, where the ketones are typed.
+            org.bolusai.next.modes.SickReminder.ACTION_OPEN_BOLUS -> open(Destination.BOLUS)
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
@@ -693,6 +702,10 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
+        // ADR 0079: the reminder of sick mode is set again (it is lost when the phone restarts).
+        modes.load()
+        org.bolusai.next.modes.SickReminder.sync(this, clock(), modes.state ?: org.bolusai.next.application.TemporaryModeRead.Failed(
+            org.bolusai.next.application.TemporaryModeStoreCodes.READ_PENDING))
         // ADR 0061: the same for the morning summary; a notice of today not shown yet is shown now.
         syncMorning()
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
@@ -1583,6 +1596,7 @@ class MainActivity : ComponentActivity() {
     private fun renderTestCalculation() {
         if (doseHistory.state == null) doseHistory.load()
         if (mealLog.state == null) mealLog.load()
+        if (modes.state == null) modes.load()
         // ADR 0039: Bolo starts from Dexcom and from the dose ledger when they can answer, until the user chooses.
         testCalculation.preselect(
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
@@ -1595,9 +1609,11 @@ class MainActivity : ComponentActivity() {
             })
         // Owner decision 2026-12-05: a result whose reading, meal, doses or settings changed is not left discarded for
         // the user to ask again; Bolo calculates again with what is current, and the result says so.
+        val modeState = org.bolusai.next.application.TemporaryModeInputs.state(modes.state)
         if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
                 dexcomReading.state, testCalculation.form, doseHistory.state,
-                AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state)))) {
+                AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState?.activeAt(clock()),
+                sickTdd(clock(), modeState)))) {
             calculateBolus(recalculated = true)
         }
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
@@ -1619,6 +1635,9 @@ class MainActivity : ComponentActivity() {
             afterResult = ::renderWithBolus,
             coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)),
             afterTotal = ::renderDoseRegister,
+            modes = org.bolusai.next.ui.ModesSection(modes.state, modes.rejection, java.time.ZoneId.systemDefault(),
+                setSick = { on -> switchMode { modes.setSick(on, it) } },
+                setAlcohol = { on -> switchMode { modes.setAlcohol(on, it) } }),
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
@@ -1640,18 +1659,62 @@ class MainActivity : ComponentActivity() {
             basal.load()
             AutosensInputs.run(now, profile.gate, doses, mealLog.state, basal.state, autosensChart(now))
         } else null
+        // ADR 0079: the modes are read now; unknown modes calculate nothing, the cause is shown by the switches.
+        modes.load()
+        val modeState = org.bolusai.next.application.TemporaryModeInputs.state(modes.state) ?: run {
+            modes.rejection = org.bolusai.next.application.TemporaryModeInputs.unknownCause(modes.state)
+            testCalculation.discard()
+            return
+        }
+        val sickTdd = sickTdd(now, modeState)
+        val temporaryModes = org.bolusai.next.application.TemporaryModeInputs.modes(now, modeState, testCalculation.form,
+            { checkNotNull(sickTdd) }, doses)
         val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
-            testCalculation.form, doses, AutosensInputs.adjustment(autosens))
+            testCalculation.form, doses, AutosensInputs.adjustment(autosens), temporaryModes)
         val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
             TestCalculation.iobRequest(now, profile.gate, doses)
         } else null
         val result = TestCalculation.calculate(request)
         testCalculation.store(result, now, TestCalculation.dependencies(
             profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses,
-            AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state)),
+            AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState.activeAt(now), sickTdd),
             iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
             // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
             TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens)
+    }
+
+    /**
+     * ADR 0079: the TDD of a sick-day supplement with sick mode on, from the settings or the dose and basal logs read
+     * now; null with sick mode off, when nothing more is read.
+     */
+    private fun sickTdd(now: Long, state: org.bolusai.next.application.TemporaryModeState?):
+        org.bolusai.engine.candidate.Input<org.bolusai.engine.candidate.SickDayTdd>? {
+        if (state?.sickOn != true) return null
+        if (basal.state == null) basal.load()
+        return AutosensInputs.sickDayTdd(now, profile.gate, doseHistory.state, basal.state)
+    }
+
+    /**
+     * ADR 0079: a switch of Bolo is stored at once; then the reminder of sick mode follows it and Bolo calculates again
+     * if it had a result. Its cause, if it could not be stored, is shown next to the switches.
+     */
+    private fun switchMode(change: (Long) -> Boolean) {
+        val now = clock()
+        val stored = change(now)
+        modes.state?.let { org.bolusai.next.modes.SickReminder.sync(this, now, it) }
+        if (stored && testCalculation.result != null) calculateBolus(recalculated = true)
+        rememberScroll()
+        render()
+    }
+
+    /** ADR 0079: Inicio says which mode is on and since or until when; a touch opens Bolo, where they are switched. */
+    private fun renderModesStatus() {
+        modes.load()
+        val content = findViewById<LinearLayout>(R.id.screen_content)
+        org.bolusai.next.ui.TemporaryModeText.homeLines(modes.state, clock(), java.time.ZoneId.systemDefault())
+            .forEach { (tag, line) ->
+                org.bolusai.next.ui.FormKit(this).views.secondary(content, line, tag, true) { open(Destination.BOLUS) }
+            }
     }
 
     /** ADR 0074: the readings Autosens reads, as the Dexcom chart shows them: its 24 h and 15 min. */
@@ -1716,7 +1779,7 @@ class MainActivity : ComponentActivity() {
                         val eventId = doseEventIds()
                         confirmed(DoseHistoryText.noteQuestion(parsed.value.text)) {
                             if (doseHistory.applied(doseHistory.log.noteDose(eventId, parsed.value.text, DoseOrigin.USER_NOTE,
-                                    null))) doseHistory.typedUnits = ""
+                                    null, modes = doseModesNow()))) doseHistory.typedUnits = ""
                         }
                     }
                     else -> {
@@ -1740,7 +1803,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val eventId = mealEventIds()
                     confirmed(MealLogText.noteQuestion(note)) {
-                        if (mealLog.applied(mealLog.log.noteMeal(eventId, note))) mealLog.clearTyped()
+                        if (mealLog.applied(mealLog.log.noteMeal(eventId, note, modes = mealModesNow()))) mealLog.clearTyped()
                     }
                 }
             },
@@ -1806,7 +1869,7 @@ class MainActivity : ComponentActivity() {
                     is GivenDose.Parsed.Valid -> confirmed(DualText.giveQuestion(parsed.unitsText)) {
                         val doseId = doseEventIds()
                         val noted = doseHistory.log.noteDose(doseId, parsed.unitsText, DoseOrigin.USER_NOTE, null,
-                            calculatedUnitsText = plan.opened.laterUnitsText)
+                            calculatedUnitsText = plan.opened.laterUnitsText, modes = doseModesNow())
                         // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
                         if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
                         else {
@@ -1822,6 +1885,19 @@ class MainActivity : ComponentActivity() {
             typed = doseHistory.given?.takeIf { it.first == "second:${plan.opened.eventId}" }?.second,
             typedChanged = { doseHistory.given = "second:${plan.opened.eventId}" to it },
         ).render()
+    }
+
+    /** ADR 0079: the modes on now, for a dose or a meal noted outside a calculation; none when they cannot be read. */
+    private fun doseModesNow(): Set<org.bolusai.insulin.DoseMode> {
+        modes.load()
+        return org.bolusai.next.application.TemporaryModeInputs.doseModes(
+            org.bolusai.next.application.TemporaryModeInputs.state(modes.state), clock())
+    }
+
+    private fun mealModesNow(): Set<org.bolusai.meallog.MealMode> {
+        modes.load()
+        return org.bolusai.next.application.TemporaryModeInputs.mealModes(
+            org.bolusai.next.application.TemporaryModeInputs.state(modes.state), clock())
     }
 
     private fun renderDoseRegister(parent: LinearLayout) {
@@ -1895,8 +1971,15 @@ class MainActivity : ComponentActivity() {
                     is MealCoverageState.Known -> MealCoverage.link(coverage, calculation, outcome, calculated.toDouble())
                         ?: run { doseHistory.reject(MealCoverage.LINK_UNAVAILABLE); repaint(); return@register }
                 }
+                // ADR 0079: the dose carries the modes of its calculation and, if it added one, the sick-day supplement.
+                val doseModes = buildSet {
+                    if (calculation.modes.sick is org.bolusai.engine.candidate.SickDayMode.On) add(org.bolusai.insulin.DoseMode.SICK)
+                    if (calculation.modes.alcohol is org.bolusai.engine.candidate.AlcoholMode.On) add(org.bolusai.insulin.DoseMode.ALCOHOL)
+                }
+                val supplement = org.bolusai.next.application.TemporaryModeInputs.supplementText(outcome.sickDay?.supplementUnits)
                 confirmed(DoseHistoryText.noteQuestion(units), coverage,
-                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link) }) { doseEventId ->
+                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link, doseModes,
+                        supplement) }) { doseEventId ->
                     // ADR 0050 and ADR 0052: the site shown and one needle, as bolus_ai when a bolus is saved.
                     noteSite(InsulinKind.RAPID, SiteText.formChoice(InsulinKind.RAPID, sites.formChoice, sites.state),
                         doseEventId, clock())
@@ -1904,7 +1987,10 @@ class MainActivity : ComponentActivity() {
                     useNeedle(doseEventId)
                     // The dose is stored. The meal is a second, separate note: if it fails, its code is shown.
                     if (mealNote != null && mealsStarted) {
-                        mealLog.applied(mealLog.log.noteMeal("m-$doseEventId", mealNote, doseEventId))
+                        mealLog.applied(mealLog.log.noteMeal("m-$doseEventId", mealNote, doseEventId, buildSet {
+                            if (org.bolusai.insulin.DoseMode.SICK in doseModes) add(org.bolusai.meallog.MealMode.SICK)
+                            if (org.bolusai.insulin.DoseMode.ALCOHOL in doseModes) add(org.bolusai.meallog.MealMode.ALCOHOL)
+                        }))
                     }
                     // The plan of the second dose is a third, separate note, made once the first dose is stored.
                     if (dual != null) {
@@ -2358,6 +2444,14 @@ class MainActivity : ComponentActivity() {
         var dualPlanFactory: ((Context) -> ClosableDualPlans)? = null
 
         /** The record the activity uses; during instrumentation a missing synthetic one is unavailable, never empty. */
+        /** Process-local test seam for the temporary modes (ADR 0079); production uses the app database. */
+        var temporaryModeStoreFactory: ((Context) -> org.bolusai.next.application.TemporaryModeStore)? = null
+
+        internal fun temporaryModeStore(context: Context): org.bolusai.next.application.TemporaryModeStore =
+            temporaryModeStoreFactory?.invoke(context) ?: if (org.bolusai.next.modes.TemporaryModeGuard.active) {
+                org.bolusai.next.modes.UnavailableTemporaryModeStore
+            } else org.bolusai.next.modes.SqliteTemporaryModeStore(context)
+
         internal fun dualPlanStore(context: Context): ClosableDualPlans =
             dualPlanFactory?.invoke(context) ?: if (DualPlanStorageGuard.active) UnavailableDualPlans
             else SqliteDualPlans(context)

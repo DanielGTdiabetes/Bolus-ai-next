@@ -310,6 +310,8 @@ public data class CandidateRequest(
     public val dualDelivery: Boolean = false,
     /** Autosens (ADR 0071). [SensitivityAdjustment.Off] leaves every result and fingerprint as before. */
     public val sensitivityAdjustment: SensitivityAdjustment = SensitivityAdjustment.Off,
+    /** Sick and alcohol modes (ADR 0079). [TemporaryModes.OFF] leaves every result and fingerprint as before. */
+    public val modes: TemporaryModes = TemporaryModes.OFF,
 ) {
     init {
         val minute = (localMinuteOfDay as? Input.Provided)?.value

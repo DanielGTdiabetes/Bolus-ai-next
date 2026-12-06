@@ -119,4 +119,21 @@ class MealLogTest {
         assertEquals(MealAppendOutcome.Rejected(MealLogCodes.ALREADY_VOIDED),
             log.correctMeal("c4", original, MealNote("40"), 1_000, null))
     }
+
+    /** ADR 0079: a meal carries the modes on when it was noted and a correction keeps them. */
+    @Test fun aMealCarriesItsModesAndACorrectionKeepsThem() {
+        log.startTracking("t1")
+        now = 2_000
+        assertEquals(MealAppendOutcome.Appended, log.noteMeal("m1", MealNote("40"), modes = setOf(MealMode.ALCOHOL)))
+        val original = state().meals.single()
+        assertEquals(setOf(MealMode.ALCOHOL), original.modes)
+        now = 3_000
+        assertEquals(MealAppendOutcome.Appended, log.correctMeal("c1", original, MealNote("30"), 2_000, null))
+        assertEquals(setOf(MealMode.ALCOHOL), state().meals.single().modes)
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_DOSE_MISMATCH), store.append(
+            MealEvent.Meal("c2", 3_000, "w", "20", null, null, null, null, null, 2_000, null, "c1")))
+        assertEquals("sick,alcohol", MealMode.encode(setOf(MealMode.ALCOHOL, MealMode.SICK)))
+        assertEquals(setOf(MealMode.SICK), MealMode.decode("sick"))
+        listOf("", "alcohol,sick", "sport").forEach { assertNull(MealMode.decode(it), it) }
+    }
 }

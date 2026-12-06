@@ -17,6 +17,8 @@ internal object BolusLayout {
     const val IOB = "test_calc:card:iob"
     const val EXERCISE = "test_calc:card:exercise"
     const val DELIVERY = "test_calc:card:delivery"
+    /** ADR 0079: the sick and alcohol switches. */
+    const val MODES = "test_calc:card:modes"
     const val MEAL_TIME = "test_calc:card:meal_time"
     const val SELECTION_DETAILS = "selection:details"
 

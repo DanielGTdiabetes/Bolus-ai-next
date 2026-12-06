@@ -10,6 +10,7 @@ import org.bolusai.meallog.MealHistoryLog
 import org.bolusai.meallog.MealLogCodes
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.meallog.MealLogState
+import org.bolusai.meallog.MealMode
 import org.bolusai.meallog.MealNote
 import org.bolusai.next.MainActivity
 import org.junit.After
@@ -115,7 +116,7 @@ class SqliteMealLogDeviceTest {
         }
         context.deleteDatabase(name)
         store().use { log(it).startTracking("t1") }
-        raw().use { it.version = 3 }
+        raw().use { it.version = 4 }
         store().use { assertEquals(MealLogRead.Failed(MealLogCodes.UNSUPPORTED_SCHEMA), it.read()) }
     }
 
@@ -144,12 +145,46 @@ class SqliteMealLogDeviceTest {
             assertEquals(listOf("m1"), state.replaced.map { it.eventId })
         }
         raw().use { db ->
-            assertEquals(2, db.version)
+            assertEquals(3, db.version)
             try {
                 db.execSQL("INSERT INTO meal_events (event_id, kind, at_ms, writer, carbs, replaces, status) VALUES " +
                     "('c2', 'meal', 6000, 'w', '1', 'm1', '${MealLogCodes.STATUS}')")
                 fail("a meal is replaced at most once")
             } catch (_: android.database.SQLException) {
+            }
+        }
+    }
+
+    /** ADR 0079: a v2 file gains the modes column in place; its rows read without modes and a new meal keeps them. */
+    @Test fun aVersionTwoFileIsUpgradedInPlaceAndANewMealKeepsItsModes() {
+        raw().use { db ->
+            (MealLogSchema.V1 + MealLogSchema.V2).forEach(db::execSQL)
+            db.execSQL("INSERT INTO meal_events (event_id, kind, at_ms, writer, status) VALUES " +
+                "('t1', 'tracking_started', 1000, 'test/synthetic', '${MealLogCodes.STATUS}')")
+            db.execSQL("INSERT INTO meal_events (event_id, kind, at_ms, writer, carbs, note, status) VALUES " +
+                "('m1', 'meal', 2000, 'test/synthetic', '40', 'nota', '${MealLogCodes.STATUS}')")
+            db.version = 2
+        }
+        store().use { s ->
+            assertEquals(MealEvent.Meal("m1", 2_000, "test/synthetic", "40", null, null, null, null, null, note = "nota"),
+                state(s).meals.single())
+            now = 5_000
+            assertEquals(MealAppendOutcome.Appended, log(s).noteMeal("m2", MealNote("30"), modes = setOf(MealMode.SICK)))
+        }
+        store().use { s -> assertEquals(listOf(emptySet<MealMode>(), setOf(MealMode.SICK)), state(s).meals.map { it.modes }) }
+        raw().use { db ->
+            assertEquals(3, db.version)
+            for (sql in listOf(
+                "INSERT INTO meal_events (event_id, kind, at_ms, writer, carbs, modes, status) VALUES " +
+                    "('m8', 'meal', 6000, 'w', '1', 'sport', '${MealLogCodes.STATUS}')",
+                "INSERT INTO meal_events (event_id, kind, at_ms, writer, modes, status) VALUES " +
+                    "('t9', 'tracking_started', 6000, 'w', 'sick', '${MealLogCodes.STATUS}')",
+            )) {
+                try {
+                    db.execSQL(sql)
+                    fail(sql)
+                } catch (_: android.database.SQLException) {
+                }
             }
         }
     }

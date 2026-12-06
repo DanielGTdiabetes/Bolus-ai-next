@@ -19,6 +19,8 @@ import org.bolusai.engine.autosens.TddBolus
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.SegmentValue
 import org.bolusai.engine.candidate.SensitivityAdjustment
+import org.bolusai.engine.candidate.SickDayTdd
+import org.bolusai.engine.candidate.SickDayTddRule
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.profile.AutosensProfile
@@ -266,6 +268,32 @@ internal object AutosensInputs {
     }
 
     const val ISF_NOT_CONFIGURED = "autosens.advisor.isf_not_configured"
+
+    /**
+     * ADR 0079: the TDD a sick-day supplement is a percentage of, read whatever the Autosens switch says: the usual
+     * daily dose of Ajustes → Cálculo when declared, else the mean of the last seven days of the dose ledger and the
+     * basal log, bucketed as the dynamic ISF does ([SickDayTddRule]). This is the basal reading of ADR 0074 §1 for one
+     * more consumer, still inside this file. The register causes take the `sick.tdd` prefix; nothing is filled in.
+     */
+    fun sickDayTdd(nowEpochMs: Long, profile: ProfileGateState?, doses: LedgerRead?, basal: BasalLogRead?): Input<SickDayTdd> {
+        val usual: Input<Double?> = when (profile) {
+            null, ProfileGateState.ReadPending -> Input.Unavailable("profile.read.pending")
+            is ProfileGateState.Unreadable -> Input.Unavailable("profile.unreadable")
+            is ProfileGateState.Missing -> Input.Unavailable("profile.missing")
+            is ProfileGateState.Evaluated -> when (val tdd = AutosensSettings.typicalDailyDose(profile.latest.content)) {
+                is SettingRead.Provided -> Input.Provided(tdd.value.text.toDouble())
+                // Not declared, or a version saved before the field existed: the week's mean decides.
+                is SettingRead.Unavailable -> if (tdd.cause.endsWith(".not_configured") || tdd.cause.endsWith(".not_in_schema")) {
+                    Input.Provided(null)
+                } else Input.Unavailable(tdd.cause)
+            }
+        }
+        return when (val resolved = SickDayTddRule.resolve(nowEpochMs, usual, boluses(nowEpochMs, doses),
+            basalByDaysAgo(nowEpochMs, IsfCheckInputs.zone(profile), basal))) {
+            is Input.Provided -> resolved
+            is Input.Unavailable -> Input.Unavailable(resolved.cause.replaceFirst(Regex("^$CAUSE_PREFIX\\."), "sick.tdd."))
+        }
+    }
 
     private fun ratio(text: String): Input<Double> = Input.Provided(text.toDouble())
 }

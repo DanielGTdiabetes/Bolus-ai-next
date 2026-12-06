@@ -112,6 +112,13 @@ internal object BackupRegistry {
         DatabaseSpec("morning-summary", SqliteMorningSummaryStore.DATABASE_NAME, MorningSummarySchema.VERSION) { context, name ->
             SqliteMorningSummaryStore(context, name).use { if (it.read() is MorningSummaryRead.Failed) refuse("morning-summary") }
         },
+        // ADR 0079: the sick and alcohol modes switched on, so a restored phone keeps them and their reminder.
+        DatabaseSpec("temporary-modes", org.bolusai.next.modes.SqliteTemporaryModeStore.DATABASE_NAME,
+            org.bolusai.next.modes.TemporaryModeSchema.VERSION) { context, name ->
+            org.bolusai.next.modes.SqliteTemporaryModeStore(context, name).use {
+                if (it.read() is org.bolusai.next.application.TemporaryModeRead.Failed) refuse("temporary-modes")
+            }
+        },
         // ADR 0073 and ADR 0074: the ISF suggestions of «Comprobar ISF» and of the Autosens advisor, with what the user
         // accepted or discarded; a restored phone does not offer again a suggestion already decided.
         DatabaseSpec("isf-suggestions", org.bolusai.next.suggestions.SqliteIsfSuggestionStore.DATABASE_NAME,

@@ -252,6 +252,24 @@ parece. `verify.ps1` lo comprueba.
 - No cambia quién tiene la autoridad de tratamiento ni quién escribe en Dexcom
   y Nightscout durante el uso en paralelo.
 
+### Modo enfermo y modo alcohol — 2026-12-06
+
+Decisión del propietario (ADR 0079): «propon segun informacion que encuentres
+de datos fiables como deberian de actuar de vrrdad esos modos y lo
+implemnetas». Como `bolus_ai` no cambia ninguna dosis en esos modos, sus
+reglas vienen de guías publicadas citadas en el ADR (DAFNE, TREND-UK, NHS
+Scotland, Leeds, HSE): suplemento del 10 o 20 % de la dosis diaria en lugar de
+la corrección según cetonas y glucosa, y corrección positiva retenida 24 h con
+alcohol.
+
+- Cetonas en blanco son «sin medir», nunca `0`; una dosis diaria, unas
+  cetonas, un último suplemento o una tienda de modos desconocidos bloquean
+  con su causa.
+- Desactivados, el bolo, su huella y su auditoría son los de antes, byte a
+  byte; nunca se activan por defecto.
+- Las reglas son candidatas (`usableForTreatment = false`); los consejos son
+  solo texto y Next sigue sin autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
