@@ -216,7 +216,10 @@ class ClinicalProfileDeviceTest {
             gate(scenario, R.string.profile_form_not_in_use)
             scenario.onActivity {
                 assertNotNull(viewOrNull(it, "profile:limits:not_in_schema"))
-                ProfileLimit.entries.forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
+                // The Autosens switch is a checkbox whose text is its label (ADR 0072): it starts unchecked.
+                ProfileLimit.entries.filter { limit -> limit != ProfileLimit.AUTOSENS_ENABLED }
+                    .forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
+                assertFalse((view(it, "profile:limit:${ProfileLimit.AUTOSENS_ENABLED.code}") as android.widget.CheckBox).isChecked)
                 assertEquals(s(R.string.profile_preview_unknown), text(it, "profile:preview:limit:round_step"))
                 // Untouched values do not repeat themselves.
                 assertFalse(isShown(it, "profile:preview:limit:round_step"))
