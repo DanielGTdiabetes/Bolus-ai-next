@@ -73,4 +73,11 @@ class AppNavigationTest {
         assertEquals(5, Destination.primary.size)
         assertEquals(Destination.entries.size, Destination.entries.map { it.route }.distinct().size)
     }
+
+    @Test fun savedRouteOfANotPortedScreenRestoresInicio() {
+        // LF-018 not ported (owner decision 2026-12-06): «Aprendizaje» and «Sugerencias» are gone.
+        assertTrue(Destination.entries.none { it.route == "/learning" || it.route == "/suggestions" })
+        assertEquals(listOf("/"), AppNavigation(listOf("/", "/learning")).save())
+        assertEquals(listOf("/"), AppNavigation(listOf("/", "/suggestions")).save())
+    }
 }
