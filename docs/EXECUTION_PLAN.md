@@ -1111,6 +1111,46 @@ preselección; el motor, la huella y la auditoría no cambian. Pruebas:
 en dispositivo, escritas y sin ejecutar, `ClinicalProfileDualAutoDeviceTest` y
 `ClinicalProfileDeviceTest`.
 
+### Recordatorio de bolo olvidado — 2026-12-06
+
+[ADR 0086](adr/0086-missed-bolus-reminder.md): capacidad nueva, sin
+equivalente en `bolus_ai`. Una comida anotada de 15 g de hidratos o más sin
+dosis anotada da, 30 minutos después de comer, una notificación local que solo
+dice la comida y su hora y pide comprobar si la insulina ya se puso; abre
+Historial y se puede deslizar. «Sin dosis anotada»: sin dosis enlazada, sin
+dosis puesta desde la hora de la comida y sin dosis anotada después de la
+comida; un registro de dosis ilegible o sin empezar no avisa. Una vez por
+comida (también corregida), guardado en `missed-bolus.db` v1. Cifras del
+propietario; límites conocidos: el prebolo anotado aparte y antes no cuenta, y
+el aviso no caduca (decisión pendiente). Reglas en `shared/missed-bolus`; sin
+cambios en el motor.
+
+### Avisos de seguridad en Bolo — 2026-12-06
+
+[ADR 0087](adr/0087-bolus-safety-warnings.md): junto al resultado de Bolo, la
+comprobación de bajada rápida en sus tres estados (con aviso desde 2 mg/dL por
+minuto, sin aviso, o sin comprobar con su causa) con la pendiente de los
+avisos de glucosa, y la guía de hipoglucemia (regla del 15; nivel 2 bajo
+54 mg/dL) cuando Bolo se para por glucosa baja. Se recalculan en cada repintado,
+también con el tic de Bolo. Solo avisos: ni la dosis, ni su huella, ni su
+auditoría cambian, y nada bloquea el botón. Reglas `bolus-safety-warnings-v1`,
+candidatas; motor `0.12.0-candidate` sin cambios. El aviso de hipoglucemia
+prevista tras la dosis queda parado: ningún pronóstico del motor cuenta una
+dosis sin fórmula nueva.
+
+### Bolo máximo en el paso de redondeo — 2026-12-06
+
+[ADR 0085](adr/0085-max-bolus-on-the-step.md): un total recortado por el bolo
+máximo baja al mayor múltiplo del paso de redondeo que no lo supera (7,3 U con
+paso 0,5 U → 7,0 U), con aritmética decimal exacta; las partes de un reparto
+siguen sumando el total. Ajustes → Cálculo no guarda un bolo máximo fuera del
+paso y dice la causa en el campo; uno ya guardado no bloquea. El redondeo
+sigue al paso más cercano (decisión del propietario). Divergencia declarada
+de Legacy: reglas `legacy-backend-core-candidate-v7`, motor
+`0.13.0-candidate`; ningún vector capturado llega a ella y la repetición en
+sombra la clasifica como `DECLARED_DIVERGENCE`. Pendiente aparte: la regla de
+fibra con fibra mayor o igual que los hidratos, que analiza el propietario.
+
 ### Límites de Autosens alrededor de 1 y Bolo que se repinta solo — 2026-12-06
 
 [ADR 0084](adr/0084-autosens-bounds-around-one-and-bolus-self-refresh.md):

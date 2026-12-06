@@ -157,6 +157,13 @@ internal object AndroidStatusProviders {
                 }
                 switch to next
             },
+            // ADR 0086: the reminder of a meal noted without a dose has no switch; it is always on.
+            notice(app, "notice.missed_bolus", org.bolusai.next.missedbolus.MissedBolusText.TITLE,
+                org.bolusai.next.missedbolus.MissedBolusNotices.CHANNEL, DiagnosticSources.MISSED_BOLUS, true, clock, log,
+                limits) { _, _ ->
+                NoticeSwitch.On(org.bolusai.next.missedbolus.MissedBolusText.STATUS) to
+                    NextRun.OnEvent(org.bolusai.next.missedbolus.MissedBolusText.NEXT_RUN)
+            },
             notice(app, "notice.morning_summary", "Resumen de la noche", MorningSummaryNotices.CHANNEL,
                 DiagnosticSources.MORNING_SUMMARY, true, clock, log, limits) { now, _ ->
                 var next: NextRun = NextRun.Unknown

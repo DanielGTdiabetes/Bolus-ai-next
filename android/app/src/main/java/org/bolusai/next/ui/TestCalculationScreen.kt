@@ -422,6 +422,11 @@ internal class TestCalculationScreen(
     private val modes: ModesSection? = null,
     /** ADR 0084: the age of the latest Dexcom reading at an instant, so the glucose card says its value and age. */
     private val dexcomAge: (Long) -> org.bolusai.next.application.TestCalculation.DexcomGlucoseAge? = { null },
+    /**
+     * ADR 0087: the safety warnings at an instant for the result on screen, worked out at every repaint (also Bolo's
+     * tick); null draws none. They never change nor block the dose.
+     */
+    private val safety: ((Long) -> org.bolusai.engine.safety.BolusSafetyWarnings)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -679,6 +684,21 @@ internal class TestCalculationScreen(
                 label(card, "• $line", "test_calc:cause:$index", 15f, ink = R.color.error_text)
             }
         }
+        // ADR 0087: the guide when Bolo stopped for low glucose, level 2 the most prominent, then the rapid fall check in
+        // its three states. Next to the result, never instead of it: the dose above is the same with or without them.
+        val warnings = safety?.invoke(now())
+        warnings?.hypoGuide?.let { guide ->
+            val level2 = guide == org.bolusai.engine.safety.HypoGuide.LEVEL_2
+            BolusSafetyText.hypoGuide(guide).forEachIndexed { index, line ->
+                label(card, line, "test_calc:safety:hypo_guide:$index", if (level2 && index == 0) 18f else 16f,
+                    bold = true, ink = R.color.error_text)
+            }
+        }
+        warnings?.rapidFall?.let { check ->
+            val urgent = BolusSafetyText.urgent(check)
+            label(card, BolusSafetyText.rapidFall(check), "test_calc:safety:rapid_fall", if (urgent) 16f else 14f,
+                bold = urgent, ink = if (urgent) R.color.error_text else R.color.secondary_text)
+        }
         // ADR 0069: one discreet line, the wait or why none is advised; the dose above never depends on it.
         model.preBolus?.let {
             label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
@@ -732,6 +752,9 @@ internal class TestCalculationScreen(
         model.iob?.let { iob -> TestCalculationText.iob(iob).forEachIndexed { index, line ->
             label(breakdown, line, if (index == 0) "test_calc:iob_detail" else null, 13f, ink = R.color.secondary_text)
         } }
+        warnings?.let { BolusSafetyText.details(it) }?.forEachIndexed { index, line ->
+            label(breakdown, line, "test_calc:safety:detail:$index", 13f, ink = R.color.secondary_text)
+        }
         afterResult?.invoke(parent)
     }
 }

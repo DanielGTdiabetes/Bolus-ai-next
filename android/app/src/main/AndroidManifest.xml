@@ -106,6 +106,13 @@
             android:name=".modes.SickReminderReceiver"
             android:exported="false" />
         <!--
+            ADR 0086: the alarm of the reminder of a meal noted without a dose and the dismissal of its notices. Only
+            Next's own explicit intents reach it: not exported, without an intent filter and without a permission.
+        -->
+        <receiver
+            android:name=".missedbolus.MissedBolusReceiver"
+            android:exported="false" />
+        <!--
             ADR 0083: the home-screen widget of the current glucose. Not exported and without a permission: only the
             system's widget updates and Next's own alarm reach it. Its single intent filter is the widget update the
             system needs to list it. It reads the local log read-only and shows; it never writes or uses the network.

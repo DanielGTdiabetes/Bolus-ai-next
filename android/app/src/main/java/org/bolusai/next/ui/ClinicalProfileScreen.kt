@@ -823,7 +823,8 @@ internal class ClinicalProfileScreen(
 
     private fun previewText(field: ProfileEditorField): String {
         model.error(field.key)?.let { failure ->
-            return (AutosensForm.message(failure) ?: DualAutoForm.message(failure))?.let { s(it, failure.code) }
+            return (AutosensForm.message(failure) ?: CalculationLimitsForm.message(failure) ?: DualAutoForm.message(failure))
+                ?.let { s(it, failure.code) }
                 ?: s(R.string.profile_preview_error, failure.code)
         }
         val editor = model.editor ?: return ""

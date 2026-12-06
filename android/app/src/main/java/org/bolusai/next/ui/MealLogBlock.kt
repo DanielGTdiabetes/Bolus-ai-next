@@ -18,7 +18,12 @@ import java.time.ZoneId
  * State of the local meal log noted in Historial (ADR 0037, ADR 0047). It reads on demand and after every append; the log is the
  * source of truth, this model only caches the last read and the text being typed.
  */
-internal class MealLogModel(private val store: ClosableMealLog, val log: MealHistoryLog) : ViewModel() {
+internal class MealLogModel(
+    private val store: ClosableMealLog,
+    val log: MealHistoryLog,
+    /** ADR 0086: told after every read, which follows every append, so the missed-bolus reminder looks again. */
+    private val loaded: () -> Unit = {},
+) : ViewModel() {
     var state: MealLogRead? = null
         private set
     /** Stable code of the last rejected append, shown until the next action. */
@@ -31,6 +36,7 @@ internal class MealLogModel(private val store: ClosableMealLog, val log: MealHis
 
     fun load() {
         state = log.read()
+        loaded()
     }
 
     /** Applies the outcome of an append and reads the log again. Returns whether the event is stored. */

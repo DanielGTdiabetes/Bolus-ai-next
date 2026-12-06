@@ -446,6 +446,9 @@ internal class ClinicalProfileModel(
         // A refused save of the Autosens section is judged again on the next «Guardar» (ADR 0072).
         if (AutosensForm.isAutosensKey(key)) errors.values.removeAll { it in AutosensForm.SAVE_FAILURES }
         if (DualAutoForm.isDualAutoKey(key)) errors.values.removeAll { it in DualAutoForm.SAVE_FAILURES }
+
+        // So is the maximum bolus off the rounding step (ADR 0085), when either of the two fields changes.
+        if (CalculationLimitsForm.isRuleKey(key)) errors.values.removeAll { it in CalculationLimitsForm.SAVE_FAILURES }
         if (key == TIME_ZONE) {
             when (val zone = useCases.parseTimeZone(text)) {
                 is TimeZoneInput.Invalid -> errors[key] = zone.reason
@@ -536,11 +539,13 @@ internal class ClinicalProfileModel(
      * settings in use when they are complete and not in use yet. Incomplete settings are saved but never put in use.
      */
     fun saveAndUse() {
-        // ADR 0072: incoherent Autosens settings are refused before anything is written, with the cause on each field.
+        // ADR 0072: incoherent Autosens settings are refused before anything is written, with the cause on each field;
+        // ADR 0085: so is a maximum bolus that is not a whole number of rounding steps.
         val current = editor
         if (current != null && canSave) {
             // ADR 0089: so is an amount of 0 g of the automatic dual bolus.
-            val refused = AutosensForm.saveErrors(current) + DualAutoForm.saveErrors(current)
+            val refused = CalculationLimitsForm.saveErrors(current) + AutosensForm.saveErrors(current) +
+                DualAutoForm.saveErrors(current)
             if (refused.isNotEmpty()) {
                 errors.putAll(refused)
                 failure = refused.values.first()
