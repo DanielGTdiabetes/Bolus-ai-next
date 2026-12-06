@@ -91,6 +91,11 @@ class LocalAutosensTest {
         assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID), causes(b.copy(minRatio = Input.Provided(1.3))))
         assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID), causes(b.copy(minRatio = Input.Provided(0.0))))
         assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID), causes(b.copy(maxRatio = Input.Provided(Double.NaN))))
+        // ADR 0084: valid bounds that leave out the neutral ratio 1 are refused with their own cause.
+        assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL),
+            causes(b.copy(minRatio = Input.Provided(1.01), maxRatio = Input.Provided(1.2))))
+        assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL),
+            causes(b.copy(minRatio = Input.Provided(0.7), maxRatio = Input.Provided(0.99))))
         assertEquals(listOf(AutosensCauses.ABSORPTION_NOT_POSITIVE), causes(b.copy(carbAbsorptionMinutes = Input.Provided(0.0))))
         assertEquals(listOf(AutosensCauses.PROFILE_UNCONFIRMED), causes(b.copy(action = Input.Provided(action(confirmed = false)))))
         assertEquals(listOf(AutosensCauses.DIA_NOT_POSITIVE), causes(b.copy(action = Input.Provided(action(dia = "0")))))

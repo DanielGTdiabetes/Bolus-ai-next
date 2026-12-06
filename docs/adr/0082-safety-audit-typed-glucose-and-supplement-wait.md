@@ -107,7 +107,8 @@ máximo ni con glucosa por debajo de 70 mg/dL. Los fallos estaban alrededor:
 
 - **Autosens neutral fuera de los límites.** Con hipo reciente o sin datos, el
   ratio es 1,0 aunque los límites configurados no contengan el 1 (máximo
-  menor que 1). Solo ocurre con una configuración que no abarca «sin ajuste».
+  menor que 1). Solo ocurre con una configuración que no abarca «sin ajuste». Corregido en el
+  [ADR 0084](0084-autosens-bounds-around-one-and-bolus-self-refresh.md).
 - **El bolo máximo puede dejar un total que no es múltiplo del paso** (máximo
   7,3 U con paso 0,5 U). Como Legacy. Cambiado por el ADR 0085: baja al
   múltiplo y Ajustes lo valida.
@@ -119,7 +120,8 @@ máximo ni con glucosa por debajo de 70 mg/dL. Los fallos estaban alrededor:
 - **El IOB escrito a mano** sigue permitido (sirve para comparar con
   `bolus_ai`); ya no sobrevive a la dosis.
 - **Bolo no se repinta solo**: un resultado en pantalla no se recalcula hasta
-  que se toca algo. La caducidad se comprueba al calcular y al repintar.
+  que se toca algo. La caducidad se comprueba al calcular y al repintar. Corregido en el
+  [ADR 0084](0084-autosens-bounds-around-one-and-bolus-self-refresh.md).
 
 ## Pruebas
 
