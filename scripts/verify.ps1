@@ -190,8 +190,25 @@ try {
                 $alertReceivers[0].SelectNodes("*").Count -ne 0 -or $alertReceivers[0].HasAttribute("permission", $androidNs)) {
             throw "The glucose alert receiver must be declared once, not exported and without filters (ADR 0053): $manifest"
         }
+        # ADR 0083: the home-screen widget. Not exported, no permission, one intent filter with only the widget update
+        # the system needs to list it, and its provider description.
+        $widgetName = "org.bolusai.next.widget.GlucoseWidgetProvider"
+        $widgetReceivers = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $widgetName })
+        $widgetFilters = @(if ($widgetReceivers.Count -eq 1) { $widgetReceivers[0].SelectNodes("intent-filter") })
+        $widgetFilterChildren = @(if ($widgetFilters.Count -eq 1) { $widgetFilters[0].SelectNodes("*") })
+        $widgetMeta = @(if ($widgetReceivers.Count -eq 1) { $widgetReceivers[0].SelectNodes("meta-data") })
+        if ($widgetReceivers.Count -ne 1 -or $widgetReceivers[0].GetAttribute("exported", $androidNs) -cne "false" -or
+                $widgetReceivers[0].HasAttribute("permission", $androidNs) -or
+                $widgetReceivers[0].SelectNodes("*").Count -ne 2 -or
+                $widgetFilters.Count -ne 1 -or $widgetFilterChildren.Count -ne 1 -or
+                $widgetFilterChildren[0].LocalName -cne "action" -or
+                $widgetFilterChildren[0].GetAttribute("name", $androidNs) -cne "android.appwidget.action.APPWIDGET_UPDATE" -or
+                $widgetMeta.Count -ne 1 -or
+                $widgetMeta[0].GetAttribute("name", $androidNs) -cne "android.appwidget.provider") {
+            throw "The glucose widget must be declared once, not exported, without a permission and with only the widget update filter (ADR 0083): $manifest"
+        }
         $receivers = @($allReceivers | Where-Object { $reminderNames -cnotcontains $_.GetAttribute("name", $androidNs) -and
-            $_.GetAttribute("name", $androidNs) -cne $alertName })
+            $_.GetAttribute("name", $androidNs) -cne $alertName -and $_.GetAttribute("name", $androidNs) -cne $widgetName })
         $dexcomValues = @($manifestXml.SelectNodes("//@*[starts-with(., 'com.dexcom.')]"))
         $dexcomRequests = @($manifestXml.SelectNodes("/manifest/uses-permission") |
             Where-Object { $_.GetAttribute("name", $androidNs).StartsWith("com.dexcom.") })
@@ -350,7 +367,11 @@ try {
         # the tests use its schema statements with synthetic rows only.
         "android\app\src\main\java\org\bolusai\next\backup\BackupRegistry.kt",
         "android\app\src\main\java\org\bolusai\next\ui\LocalBackupBlock.kt",
-        "android\app\src\test\java\org\bolusai\next\backup\LocalBackupStoresTest.kt"
+        "android\app\src\test\java\org\bolusai\next\backup\LocalBackupStoresTest.kt",
+        # ADR 0083: the home-screen widget composes the presentation Inicio reads; its tests use synthetic readings only.
+        "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidget.kt",
+        "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidgetBlock.kt",
+        "android\app\src\test\java\org\bolusai\next\widget\GlucoseWidgetBlockTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
     $dexcomParserConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android"), (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($dexcomParserRoot + [IO.Path]::DirectorySeparatorChar) } |
