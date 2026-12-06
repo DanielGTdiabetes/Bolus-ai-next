@@ -70,6 +70,7 @@ class LocalBackupStoresTest {
         "morning-summary" to ("morning-summary.db" to JvmStore(mapOf(1 to MorningSummarySchema.V1))),
         "isf-suggestions" to ("isf-suggestions.db" to
             JvmStore(mapOf(1 to org.bolusai.next.suggestions.IsfSuggestionSchema.V1))),
+        "missed-bolus" to ("missed-bolus.db" to JvmStore(mapOf(1 to org.bolusai.next.missedbolus.MissedBolusSchema.V1))),
     )
 
     /** Synthetic rows that satisfy every check and trigger of their store; ids out of order where order matters. */
@@ -101,6 +102,11 @@ class LocalBackupStoresTest {
                 "VALUES (2, 's2', 2000, 'w', 'supplies_needles', 'use', 'e-dose', 'local_inventory_not_clinical')",
             "INSERT INTO supply_events (seq, event_id, at_ms, writer, item, kind, quantity, day, status) " +
                 "VALUES (3, 's3', 3000, 'w', 'supplies_sensors', 'notice', 1, '2026-12-05', 'local_inventory_not_clinical')",
+        ),
+        "missed-bolus" to listOf(
+            "INSERT INTO reminder_start (id, started_at_ms) VALUES (1, 1000)",
+            "INSERT INTO reminder_meals (meal_id, status, at_ms) VALUES ('m-b', 'notified', 3000)",
+            "INSERT INTO reminder_meals (meal_id, status, at_ms) VALUES ('m-a', 'dismissed', 2000)",
         ),
         "temporary-modes" to listOf(
             "INSERT INTO temporary_modes (id, sick_since_ms, alcohol_since_ms) VALUES (1, 1000, NULL)",

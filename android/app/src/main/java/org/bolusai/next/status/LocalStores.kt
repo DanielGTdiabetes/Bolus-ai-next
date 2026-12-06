@@ -56,11 +56,14 @@ internal object LocalStores {
     /** ADR 0079: the sick and alcohol modes switched on. */
     val MODES = StoreSpec(org.bolusai.next.modes.SqliteTemporaryModeStore.DATABASE_NAME, "Modo enfermo y alcohol",
         org.bolusai.next.modes.TemporaryModeSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0086: the meals the reminder of a meal without a dose already reminded or that were dismissed. */
+    val MISSED_BOLUS = StoreSpec(org.bolusai.next.missedbolus.SqliteMissedBolusStore.DATABASE_NAME,
+        "Avisos de comida sin dosis", org.bolusai.next.missedbolus.MissedBolusSchema.VERSION, StoreKind.SETTINGS)
     val TECHNICAL_LOG = StoreSpec(SqliteDiagnosticLog.DATABASE_NAME, "Registro técnico", DiagnosticLogSchema.VERSION,
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, FORECAST_SEED, TECHNICAL_LOG)
+        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, FORECAST_SEED, TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */
     val clearable: Set<String> get() = all.filter { it.kind == StoreKind.TECHNICAL }.map { it.file }.toSet()
