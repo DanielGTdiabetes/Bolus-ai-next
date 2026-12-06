@@ -256,8 +256,8 @@ internal object BasalText {
     const val NONE_IN_PERIOD = "Sin basal anotada en esas fechas"
     const val VOIDED = "anulada"
     const val CORRECTED = "corregida"
-    const val LOCAL = "Se guarda solo en este móvil: no entra en el IOB ni en el cálculo del bolo y no se " +
-        "sincroniza con ninguna otra app."
+    const val LOCAL = "Se guarda en este móvil: no entra en el IOB ni en el cálculo del bolo. Solo se anota en " +
+        "Dexcom si lo activas en Ajustes → Dexcom; nunca va a Nightscout."
     const val EDIT_HELP = "Guardar deja esta dosis corregida: la anterior se conserva en el registro y deja de contar."
     const val CONFIRM = "Confirmar"
 
@@ -532,6 +532,8 @@ internal class BasalScreen(
     private val recent: () -> Unit = {},
     private val chooseDates: () -> Unit = {},
     private val search: () -> Unit = {},
+    /** ADR 0092: where an entry went (Dexcom), drawn under it; nothing without external writes. */
+    private val sync: ((BasalEntry, LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -634,6 +636,7 @@ internal class BasalScreen(
                     day.entries.forEach { entry ->
                         label(entry.line, "basal:entry:${entry.eventId}",
                             ink = if (entry.voided) R.color.secondary_text else R.color.primary_text)
+                        sync?.invoke(entry, content)
                         val editing = model.edit
                         if (editing != null && editing.targetId == entry.eventId) editForm(editing)
                         else if (entry.editable) kit.views.inline(content, BasalText.EDIT, "basal:edit:${entry.eventId}", true) {

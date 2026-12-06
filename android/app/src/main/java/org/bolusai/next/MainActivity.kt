@@ -351,6 +351,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
     private lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+    /** ADR 0092: the switches, the outbox and the forms of the external writes. */
+    private lateinit var externalSync: org.bolusai.next.ui.ExternalSyncModel
     private lateinit var scale: org.bolusai.next.ui.ScaleModel
     /** The scale screen on display, repainted in place as weights arrive (ADR 0075); null on any other screen. */
     private var scaleScreen: org.bolusai.next.ui.ScaleScreen? = null
@@ -483,6 +485,8 @@ class MainActivity : ComponentActivity() {
                 val ledger = doseLedger(applicationContext)
                 return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) {
                     org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                    // ADR 0092: a pass of the external writes after every read, which follows every append.
+                    org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
                 } as T
             }
         })[DoseHistoryModel::class.java]
@@ -492,13 +496,15 @@ class MainActivity : ComponentActivity() {
                 val store = mealLogStore(applicationContext)
                 return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) {
                     org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                    org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
                 } as T
             }
         })[MealLogModel::class.java]
         basal = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val store = basalLog(applicationContext)
+                // ADR 0092: every append of the Basal screen asks for a pass of the external writes.
+                val store = org.bolusai.next.externalsync.SchedulingBasalLog(basalLog(applicationContext), applicationContext)
                 return BasalModel(store, BasalDoseLog(store, BasalClock { clock() }, writer())) as T
             }
         })[BasalModel::class.java]
@@ -584,6 +590,13 @@ class MainActivity : ComponentActivity() {
                     { UUID.randomUUID().toString() }) as T
         })[org.bolusai.next.ui.PhotoEstimateModel::class.java]
         photo.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
+        externalSync = ViewModelProvider(this)[org.bolusai.next.ui.ExternalSyncModel::class.java]
+        externalSync.changed = {
+            runOnUiThread {
+                if (!isFinishing && showsExternalSync()) { rememberScroll(); render() }
+            }
+        }
+        org.bolusai.next.externalsync.ExternalSync.afterPass = { externalSync.load(applicationContext) }
         scale = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -607,7 +620,8 @@ class MainActivity : ComponentActivity() {
             renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
-            renderScale = ::renderScale)
+            renderScale = ::renderScale, renderNightscout = ::renderNightscout, renderDexcomWrites = ::renderDexcomWrites,
+            renderExternalDiagnostics = ::renderExternalDiagnostics)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -743,6 +757,9 @@ class MainActivity : ComponentActivity() {
         syncMorning()
         // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
         org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+        // ADR 0092: opening Next runs a pass of the external writes (a retry that waits comes back here too).
+        org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
+        if (showsExternalSync()) externalSync.load(applicationContext)
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
@@ -1139,6 +1156,10 @@ class MainActivity : ComponentActivity() {
                 }
             },
             refresh = ::repaint,
+            sync = { entry, parent ->
+                renderEntrySync(entry.eventId, if (entry.kind == HistoryKind.DOSE) org.bolusai.next.ui.ExternalSyncTargets.dose(entry.eventId)
+                    else org.bolusai.next.ui.ExternalSyncTargets.meal(entry.eventId, mealLog.state), !entry.voided, parent)
+            },
         ).render()
     }
 
@@ -1349,6 +1370,9 @@ class MainActivity : ComponentActivity() {
                     basal.shown = BasalText.PAGE
                 }
                 repaint()
+            },
+            sync = { entry, parent ->
+                renderEntrySync(entry.eventId, org.bolusai.next.ui.ExternalSyncTargets.basal(entry.eventId), !entry.voided, parent)
             },
         ).render(part)
     }
@@ -2247,6 +2271,51 @@ class MainActivity : ComponentActivity() {
             repaint = { rememberScroll(); render() },
             weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null,
         ).render()
+    }
+
+    /** ADR 0092: the screens that show the external writes repaint when a pass or a tap changes them. */
+    private fun showsExternalSync(): Boolean = navigation.current == Destination.HISTORY ||
+        navigation.current == Destination.BASAL || navigation.current == Destination.DIAGNOSTICS ||
+        (navigation.current == Destination.SETTINGS &&
+            (settingsSection == SettingsSection.NIGHTSCOUT || settingsSection == SettingsSection.DEXCOM))
+
+    /** ADR 0092: where one entry went, with «Enviar a …» or «Reintentar» when there is something to do. */
+    private fun renderEntrySync(eventId: String, targets: List<Pair<org.bolusai.externalsync.DeliveryKind, List<String>>>,
+                                inForce: Boolean, parent: android.widget.LinearLayout) {
+        if (!externalSync.loaded) { externalSync.load(applicationContext); return }
+        val lines = org.bolusai.next.ui.ExternalSyncText.entry(eventId, targets, externalSync.settings(), externalSync.snapshot,
+            inForce, java.time.ZoneId.systemDefault(), externalSync.results)
+        org.bolusai.next.ui.ExternalSyncEntryViews.render(this, parent, lines) { line ->
+            val action = line.action ?: return@render
+            val kind = when (action) {
+                is org.bolusai.next.ui.EntryAction.Send -> action.kind
+                is org.bolusai.next.ui.EntryAction.Retry -> targets.firstOrNull { action.key in it.second }?.first ?: return@render
+            }
+            externalSync.act(applicationContext, eventId, kind, action)
+        }
+    }
+
+    private fun renderNightscout() {
+        if (!externalSync.loaded) externalSync.load(applicationContext)
+        org.bolusai.next.ui.NightscoutSettingsScreen(this, findViewById(R.id.screen_content), externalSync,
+            java.time.ZoneId.systemDefault(),
+            save = { externalSync.saveNightscout(applicationContext, clock()); rememberScroll(); render() },
+            test = { externalSync.test(applicationContext); rememberScroll(); render() },
+            repaint = { rememberScroll(); render() }).render()
+    }
+
+    private fun renderDexcomWrites() {
+        if (!externalSync.loaded) externalSync.load(applicationContext)
+        org.bolusai.next.ui.DexcomWritesScreen(this, findViewById(R.id.screen_content), externalSync,
+            java.time.ZoneId.systemDefault(),
+            save = { externalSync.saveDexcom(applicationContext, clock()); rememberScroll(); render() },
+            repaint = { rememberScroll(); render() }).render()
+    }
+
+    private fun renderExternalDiagnostics() {
+        if (!externalSync.loaded) externalSync.load(applicationContext)
+        org.bolusai.next.ui.ExternalSyncDiagnostics.render(this, findViewById(R.id.screen_content), externalSync,
+            java.time.ZoneId.systemDefault())
     }
 
     private fun renderPhotoSettings() {

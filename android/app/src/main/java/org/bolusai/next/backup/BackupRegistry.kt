@@ -134,6 +134,13 @@ internal object BackupRegistry {
                 if (it.read() is org.bolusai.next.missedbolus.MissedBolusRead.Failed) refuse("missed-bolus")
             }
         },
+        // ADR 0092: what was already sent to Dexcom and Nightscout, so a restored phone never sends it again.
+        DatabaseSpec("external-sync", org.bolusai.next.externalsync.SqliteExternalSyncStore.DATABASE_NAME,
+            org.bolusai.next.externalsync.ExternalSyncSchema.VERSION) { context, name ->
+            org.bolusai.next.externalsync.SqliteExternalSyncStore(context, name).use {
+                if (it.read() is org.bolusai.next.externalsync.ExternalSyncRead.Failed) refuse("external-sync")
+            }
+        },
     )
 
     val preferences: List<PreferencesSpec> = listOf(
@@ -161,6 +168,9 @@ internal object BackupRegistry {
             "elsewhere and are never exported; the user types provider, model and key again.",
         org.bolusai.next.status.SqliteDiagnosticLog.DATABASE_NAME to "Technical log of «Estado» (ADR 0065): when the " +
             "background jobs of this phone ran and how they ended. It describes this installation, not the user's data.",
+        org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE to "Switches and Nightscout settings of the " +
+            "external writes (ADR 0092): the API secret is encrypted under a key of this phone's Android Keystore that never " +
+            "leaves it, and a restored phone starts with every write off until the user turns it on again.",
         LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",
         org.bolusai.next.doses.PreferencesDualReminderRecord.FILE to "Id of the last dual plan whose second-dose notice " +
             "was shown (ADR 0091). A plan is pending for six hours at most: on a restored phone a pending plan is " +

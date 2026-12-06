@@ -69,6 +69,8 @@ dependencies {
     implementation(project(":shared:local-backup"))
     // ADR 0086: the reminder of a meal noted without a dose; it reads the two logs and writes neither.
     implementation(project(":shared:missed-bolus"))
+    // ADR 0092: the outbox planner and the contracts of the Dexcom notes and Nightscout; the app sends.
+    implementation(project(":shared:external-sync"))
 
     testImplementation("junit:junit:4.13.2")
     // ADR 0070: real SQLite files in the JVM tests of the backup (round trip, migrations, failures). Tests only.
