@@ -1687,7 +1687,7 @@ class MainActivity : ComponentActivity() {
             modes = org.bolusai.next.ui.ModesSection(modes.state, modes.rejection, java.time.ZoneId.systemDefault(),
                 setSick = { on -> switchMode { modes.setSick(on, it) } },
                 setAlcohol = { on -> switchMode { modes.setAlcohol(on, it) } }),
-            dexcom = dexcomReading.state,
+            dexcomAge = { TestCalculation.dexcomGlucoseAge(dexcomReading.state, it) },
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))

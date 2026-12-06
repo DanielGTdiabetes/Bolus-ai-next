@@ -442,6 +442,17 @@ internal object TestCalculation {
     /** The typed glucose has been there longer than [MANUAL_GLUCOSE_MAX_AGE_MS], or was typed after the calculation. */
     const val MANUAL_GLUCOSE_EXPIRED: String = "glucose.manual.expired"
 
+    /**
+     * ADR 0084: the latest Dexcom reading as Bolo's glucose card says it at an instant: its value, how old it is and
+     * whether it is still current (ADR 0023 C5). Null when there is no reading to age (still reading, withheld, none).
+     */
+    data class DexcomGlucoseAge(val valueMgDl: Int, val ageMs: Long, val current: Boolean)
+
+    fun dexcomGlucoseAge(presentation: LatestReadingPresentation?, atEpochMs: Long): DexcomGlucoseAge? =
+        (presentation as? LatestReadingPresentation.Reading)?.let {
+            DexcomGlucoseAge(it.valueMgDl, atEpochMs - it.measuredAtEpochMs, it.freshnessAt(atEpochMs) == ReadingFreshness.CURRENT)
+        }
+
     /** How old a typed glucose is at an instant and whether it can still be used. */
     data class ManualGlucoseAge(val ageMs: Long, val usable: Boolean)
 

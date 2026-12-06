@@ -118,7 +118,7 @@ class BolusRefreshTest {
 
         val refresh = BolusRefresh(model, { now }, ::dependencies, typing, reread = { rereads++ },
             recalculate = { calculate(recalculated = true) },
-            repaint = { painted += BolusLayout.glucoseSummary(model.form, now, reading) })
+            repaint = { painted += BolusLayout.glucoseSummary(model.form, now, TestCalculation.dexcomGlucoseAge(reading, now)) })
         val ticker = ScreenTicker(scheduler, BolusRefresh.INTERVAL_MS) { refresh.tick() }
 
         init { calculate(recalculated = false) }
@@ -210,7 +210,7 @@ class BolusRefreshTest {
     /** The other mandatory case: the age on screen moves with the clock and nothing is touched. */
     @Test fun theAgeShownChangesWithTheClockWithoutInteraction() {
         val bolo = Bolo(dexcomForm)
-        assertEquals("Dexcom · 190 mg/dL · hace 2 min", BolusLayout.glucoseSummary(bolo.model.form, now, reading))
+        assertEquals("Dexcom · 190 mg/dL · hace 2 min", BolusLayout.glucoseSummary(bolo.model.form, now, TestCalculation.dexcomGlucoseAge(reading, now)))
         bolo.ticker.start()
         bolo.scheduler.advanceBy(3 * minute)
         assertEquals(6, bolo.painted.size)
@@ -265,6 +265,6 @@ class BolusRefreshTest {
         // Without an instant, the freshness of the read is kept, as before ADR 0084.
         assertTrue(TestCalculation.dependencies(state, null, reading, dexcomForm).dexcom is Input.Provided)
         // Without a reading the card names the source only; the Dexcom block above says why.
-        assertEquals("Dexcom", BolusLayout.glucoseSummary(dexcomForm, at, null))
+        assertEquals("Dexcom", BolusLayout.glucoseSummary(dexcomForm, at, TestCalculation.dexcomGlucoseAge(null, at)))
     }
 }

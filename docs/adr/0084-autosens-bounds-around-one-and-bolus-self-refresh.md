@@ -110,6 +110,10 @@ una de las opciones permitidas.
   dice ahora también la de Dexcom: «Dexcom · 190 mg/dL · hace 3 min» y, caducada,
   «Dexcom · caducada · hace 12 min», sin el número, como la tarjeta «Glucosa
   actual». Sin lectura dice «Dexcom» y la causa la da el bloque de Dexcom.
+  La antigüedad la calcula `TestCalculation.dexcomGlucoseAge` (consumidor ya
+  permitido de la presentación de Dexcom); `BolusLayout` y la pantalla solo
+  reciben ese dato propio de Next. `verify.ps1` añade `BolusRefreshTest` a la
+  lista de pruebas que usan lecturas presentadas sintéticas.
 
 ## Lo que no cambia
 
