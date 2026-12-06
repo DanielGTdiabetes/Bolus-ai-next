@@ -182,7 +182,8 @@ class DualDeliveryTest {
         val empty = TestCalculationForm()
         val result = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, empty, null))
         // ADR 0039: blank amounts are none and no glucose is no correction; only the unknown IOB stops the total.
-        assertEquals(listOf("Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"),
+        // ADR 0088: blank, the IOB keeps the real cause the ledger gives, here the insulin action not configured.
+        assertEquals(listOf("Falta o no vale un valor de Ajustes → Cálculo (profile.insulin_curve.not_configured)"),
             org.bolusai.next.ui.TestCalculationText.blockedCauses(result))
         // With the IOB stated an empty form is a computed total of nothing, with the absence of glucose said.
         val nothing = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null,

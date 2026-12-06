@@ -17,7 +17,6 @@ import org.bolusai.engine.candidate.GlucoseOrigin
 import org.bolusai.engine.candidate.GlucoseUnitCode
 import org.bolusai.engine.candidate.GlucoseValue
 import org.bolusai.engine.candidate.Input
-import org.bolusai.engine.candidate.IobValue
 import org.bolusai.engine.candidate.LastBolus
 import org.bolusai.engine.candidate.MealNutrition
 import org.bolusai.engine.candidate.NutritionRules
@@ -75,7 +74,8 @@ internal data class TestCalculationDependencies(
     val mealNutrition: MealNutrition? = null,
     /**
      * The local dose ledger as read. The IOB from the history and the stacking warning (ADR 0033) both read it, so a
-     * new dose discards the result whatever the IOB choice is.
+     * new dose discards the result wherever the IOB came from; a ledger that starts or stops computing the IOB moves
+     * Bolo between the ledger and the typed fallback (ADR 0088).
      */
     val doses: LedgerRead? = null,
     /**
@@ -105,9 +105,6 @@ internal data class TestCalculationDependencies(
     val manualGlucoseUsable: Boolean? = null,
 )
 
-/** Where the test calculation takes the IOB from. Nothing is chosen automatically. */
-internal enum class IobChoice { MANUAL, DOSE_HISTORY }
-
 /** Where the test calculation takes glucose from. Nothing is chosen automatically. */
 internal enum class GlucoseChoice { MANUAL, DEXCOM }
 
@@ -133,7 +130,10 @@ internal data class TestCalculationForm(
     val glucoseMgDl: String = "",
     /** When the manual glucose text was last edited; part of the input, never replaced by the calculation time. */
     val glucoseEnteredAtEpochMs: Long? = null,
-    val iobChoice: IobChoice = IobChoice.MANUAL,
+    /**
+     * ADR 0088: the IOB typed as a fallback. Used only while the dose ledger cannot compute the IOB ([FallbackIob]);
+     * blank keeps it unknown, never `0`.
+     */
     val iobUnits: String = "",
     /** Dual delivery (ADR 0038). Null follows the profile default (ADR 0056); the user's choice overrides it. */
     val dual: Boolean? = null,
@@ -207,10 +207,8 @@ internal object TestCalculation {
             GlucoseChoice.MANUAL -> manualGlucose(form, atEpochMs)
             GlucoseChoice.DEXCOM -> dexcomGlucose(dexcom, atEpochMs)
         },
-        iob = when (form.iobChoice) {
-            IobChoice.MANUAL -> quantity(form.iobUnits, "iob.manual", absent = "iob.unknown").map { IobValue(it) }
-            IobChoice.DOSE_HISTORY -> iob(atEpochMs, profile, doses).asCandidateInput()
-        },
+        // ADR 0088: the ledger IOB whenever it computes; the typed one only as its fallback.
+        iob = FallbackIob.input(FallbackIob.source(atEpochMs, profile, doses), form.iobUnits),
         nutrition = nutrition,
         warsawStrategy = warsawStrategy(profile),
         exercise = exercise(form),

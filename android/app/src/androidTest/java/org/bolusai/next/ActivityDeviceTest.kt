@@ -339,8 +339,8 @@ class ActivityDeviceTest {
             type(scenario, "test_calc:carbs", "60")
             listOf("fiber", "fat", "protein").forEach { type(scenario, "test_calc:$it", "0") }
             type(scenario, "test_calc:glucose", "190")
-            click(scenario, "test_calc:iob:manual")
-            type(scenario, "test_calc:iob", "0")
+            // ADR 0088: the ledger started 30 h ago without doses gives the IOB, 0 U; there is nothing to type.
+            await(scenario, "ledger IOB") { view(it, "test_calc:iob:ledger") != null && view(it, "test_calc:iob") == null }
             click(scenario, "test_calc:run")
             await(scenario, "amount field") { view(it, "doses:given_units") != null }
             scenario.onActivity { activity ->

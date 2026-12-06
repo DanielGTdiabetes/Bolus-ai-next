@@ -130,6 +130,61 @@ class TestCalculationDeviceTest {
     }
 
     /**
+     * ADR 0088: without a ledger IOB the card says why and offers the fallback field. A typed glucose outside
+     * 40–400 mg/dL is asked about before the result is shown, and a total above 12 U before its dose can be noted; each
+     * question has «Sí, es correcto» and «Corregir».
+     */
+    @Test fun implausibleValuesAreAskedAboutAndTheIobIsTypedOnlyAsAFallback() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openAndFill(scenario)
+            scenario.onActivity {
+                assertNotNull(view(it, "test_calc:iob:unavailable"))
+                assertNull(view(it, "test_calc:iob:manual"))
+                assertNull(view(it, "test_calc:iob:history"))
+            }
+            enter(scenario, "iob", "0")
+            enter(scenario, "glucose", "35")
+            click(scenario, "test_calc:run")
+            await(scenario, "glucose question") { view(it, "test_calc:question:glucose") != null }
+            scenario.onActivity {
+                assertNull(view(it, "test_calc:total"))
+                assertEquals(org.bolusai.next.ui.EntryCheckText.question(
+                    org.bolusai.next.application.EntryChecks.Question.Glucose("35", at)),
+                    (view(it, "test_calc:question:glucose:text") as TextView).text.toString())
+            }
+            // «Corregir»: no result, the glucose stays typed to be corrected.
+            click(scenario, "test_calc:question:glucose:fix")
+            await(scenario, "glucose question gone") { view(it, "test_calc:question:glucose") == null }
+            scenario.onActivity {
+                assertNull(view(it, "test_calc:total"))
+                assertEquals("35", (view(it, "test_calc:glucose") as EditText).text.toString())
+            }
+            // «Sí, es correcto»: the result of before, with the confirmation said under it.
+            click(scenario, "test_calc:run")
+            click(scenario, "test_calc:question:glucose:yes")
+            await(scenario, "result after the answer") { view(it, "test_calc:total") != null }
+            scenario.onActivity { assertNotNull(view(it, "test_calc:declared:0")) }
+
+            // 125 g and 190 mg/dL: 12,5 + 2 = 14,5 U, above 12 U.
+            enter(scenario, "glucose", "190")
+            enter(scenario, "carbs", "125")
+            click(scenario, "test_calc:run")
+            await(scenario, "dose question") { view(it, "test_calc:question:dose") != null }
+            scenario.onActivity {
+                assertEquals(it.getString(R.string.test_calc_total, "14,5"), (view(it, "test_calc:total") as TextView).text.toString())
+                assertNull(view(it, "doses:register_total"))
+            }
+            click(scenario, "test_calc:question:dose:yes")
+            await(scenario, "dose question answered") { view(it, "test_calc:question:dose") == null }
+            scenario.onActivity { assertNotNull(view(it, "test_calc:declared:0")) }
+            click(scenario, "test_calc:run")
+            await(scenario, "asked again for a new result") { view(it, "test_calc:question:dose") != null }
+            click(scenario, "test_calc:question:dose:fix")
+            await(scenario, "result dropped") { view(it, "test_calc:total") == null }
+        }
+    }
+
+    /**
      * ADR 0066: «Hora de la comida». «Ahora» names the ratio segment in use; «Otra hora» without an hour blocks, and
      * with one the result says which hour chose the segments.
      */
