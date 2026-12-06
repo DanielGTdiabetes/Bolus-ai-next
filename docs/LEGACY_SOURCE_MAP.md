@@ -960,3 +960,14 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
 | Fuente | Símbolo o contrato | Afirmación que sustenta |
 |---|---|---|
 | `frontend/src/pages/BolusPage.jsx` | efecto de las líneas 252–275, `hasMacroTrigger` (línea 261): `(macroHints.fat \|\| 0) >= 15 \|\| (macroHints.protein \|\| 0) >= 20`, `autoDualApplied` | la web marca el dual una vez con grasa ≥ 15 g o proteína ≥ 20 g, salvo en solo corrección o sin hidratos, y respeta que la persona lo desmarque; Next toma 15 y 20 solo como propuesta del formulario, no como valor del código; no se portan los disparos por la pista de aprendizaje ni por el escáner |
+
+## 39. Valores poco plausibles e IOB manual — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-06). Sustenta el
+[ADR 0088](adr/0088-implausible-values-confirmation-and-fallback-iob.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `backend/app/bot/llm/prompt.py:83-86` | regla 10 del prompt del bot: «Si el cálculo sugiere >12U en un solo bolo, advierte: "Esta dosis es alta. ¿Confirmas los carbohidratos?"»; «>20U» y glucosa <50 / >350 mg/dL tienen otros avisos | la cifra de 12 U (estrictamente por encima) con la que Next pregunta por la dosis; los demás avisos no forman parte de la decisión |
+| `backend/app/services/bolus_calc_service.py:399-455` | `IOB_UNAVAILABLE_CONFIRM_REQUIRED`, `IOB_STALE_CONFIRM_REQUIRED`; `manual_iob_u` solo con `iob_info.status` `unavailable` o `stale`, marcado `IOB_MANUAL_OVERRIDE`; sin él, `IOB_UNCERTAIN` («no asumir 0.0») | el IOB escrito solo como respaldo del calculado, marcado, y nunca 0 supuesto |

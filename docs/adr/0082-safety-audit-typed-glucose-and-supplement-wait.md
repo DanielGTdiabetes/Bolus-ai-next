@@ -118,7 +118,9 @@ máximo ni con glucosa por debajo de 70 mg/dL. Los fallos estaban alrededor:
 - **La regla de fibra no es monótona**: con fibra mayor o igual que los
   hidratos no se descuenta nada. Como Legacy.
 - **El IOB escrito a mano** sigue permitido (sirve para comparar con
-  `bolus_ai`); ya no sobrevive a la dosis.
+  `bolus_ai`); ya no sobrevive a la dosis. Desde el
+  [ADR 0088](0088-implausible-values-confirmation-and-fallback-iob.md) solo se
+  escribe cuando el registro no puede calcularlo.
 - **Bolo no se repinta solo**: un resultado en pantalla no se recalcula hasta
   que se toca algo. La caducidad se comprueba al calcular y al repintar. Corregido en el
   [ADR 0084](0084-autosens-bounds-around-one-and-bolus-self-refresh.md).

@@ -127,6 +127,34 @@ class BolusSafetyScreenTest {
         assertNull(warnings("190").second.hypoGuide)
     }
 
+    /**
+     * ADR 0088 with 0087: a typed 35 mg/dL is asked about, and the warnings Bolo draws under the question are those of
+     * the stored result; confirming changes neither them nor the dose. «Corregir» drops the result they were for.
+     */
+    @Test fun aLowGlucoseBeingAskedAboutKeepsItsWarningsBeforeAndAfterTheAnswer() {
+        val model = TestCalculationModel()
+        model.update(form("35"))
+        val request = TestCalculation.request(at, state, null, reading, model.form)
+        val result = TestCalculation.calculate(request)
+        model.store(result, at, TestCalculation.dependencies(state, null, null, model.form, atEpochMs = at), request = request)
+        val question = model.pendingQuestion()
+        assertTrue(question is org.bolusai.next.application.EntryChecks.Question.Glucose)
+        val asked = BolusSafetyInputs.evaluate(at, chart(72), model.request, model.result)
+        assertEquals(HypoGuide.LEVEL_2, asked.hypoGuide)
+        assertTrue(asked.rapidFall is RapidFallCheck.Falling)
+        assertTrue(model.confirm(question!!))
+        assertNull(model.pendingQuestion())
+        assertEquals(asked, BolusSafetyInputs.evaluate(at, chart(72), model.request, model.result))
+        assertEquals(0.0, (model.result!!.total as StepOutcome.Computed).units, 0.0)
+
+        model.store(result, at, TestCalculation.dependencies(state, null, null, model.form, atEpochMs = at), request = request)
+        assertTrue(model.correct(model.pendingQuestion()!!))
+        // No result left: no guide for a value the person is correcting, the rapid fall check still said.
+        val corrected = BolusSafetyInputs.evaluate(at, chart(72), model.request, model.result)
+        assertNull(corrected.hypoGuide)
+        assertTrue(corrected.rapidFall is RapidFallCheck.Falling)
+    }
+
     @Test fun theDoseIsTheSameWithOrWithoutARapidFall() {
         val request = TestCalculation.request(at, state, null, reading, form("190"))
         val result = TestCalculation.calculate(request)

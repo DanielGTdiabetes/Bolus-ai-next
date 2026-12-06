@@ -25,7 +25,8 @@ import org.bolusai.engine.iob.IobResult
 import org.bolusai.engine.prebolus.PreBolusCodes
 import org.bolusai.engine.prebolus.PreBolusOutcome
 import org.bolusai.engine.prebolus.PreBolusResult
-import org.bolusai.next.application.IobChoice
+import org.bolusai.next.application.EntryChecks
+import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.KetoneTest
 import org.bolusai.next.R
 import org.bolusai.next.application.AutosensRun
@@ -79,9 +80,16 @@ internal class TestCalculationModel : ViewModel() {
     /** ADR 0064: the coverage of the imported meal the stored result dosed, if any. */
     val coverage: org.bolusai.next.application.MealCoverageState
         get() = dependencies?.coverage ?: org.bolusai.next.application.MealCoverageState.NotApplicable
-    /** Whether the user picked the glucose or the IOB source; from then on Bolo no longer preselects it (ADR 0039). */
+    /** Whether the user picked the glucose source; from then on Bolo no longer preselects it (ADR 0039). */
     private var glucoseChosen = false
-    private var iobChosen = false
+    /** ADR 0088: the IOB typed as a fallback that [result] used, with why the ledger could not compute it. */
+    var typedIob: org.bolusai.next.application.FallbackIob.Typed? = null
+        private set
+    /**
+     * ADR 0088: the questions of [result] answered «Sí, es correcto», in the order they were asked. They belong to that
+     * result only: a new result, a recalculation included, or any change of the form asks again.
+     */
+    private val confirmed = mutableListOf<EntryChecks.Question>()
     /** Whether the user picked where the carbohydrates come from; until then Bolo follows the chosen meal. */
     private var carbsChosen = false
     /**
@@ -92,10 +100,11 @@ internal class TestCalculationModel : ViewModel() {
 
     /**
      * ADR 0039: until the user picks a source or types a manual value, Bolo starts from the Dexcom reading when there is
-     * a current one and from the dose ledger when it is started, as bolus_ai takes both by itself. It only preselects a
-     * choice: nothing is calculated here and a source that cannot answer still says so.
+     * a current one, as bolus_ai takes it by itself. It only preselects a choice: nothing is calculated here and a
+     * source that cannot answer still says so. The IOB is not chosen (ADR 0088): it comes from the dose ledger whenever
+     * the ledger computes it, and is typed only when it does not.
      */
-    fun preselect(dexcomCurrent: Boolean, ledgerStarted: Boolean, mealSelected: Boolean? = null) {
+    fun preselect(dexcomCurrent: Boolean, mealSelected: Boolean? = null) {
         var next = form
         // A chosen meal is what Bolo calculates from, as bolus_ai takes the meal it is given; the user's own pick of a
         // source always wins. [mealSelected] is null while the selection is being read: nothing changes then. A
@@ -105,9 +114,6 @@ internal class TestCalculationModel : ViewModel() {
         }
         if (!glucoseChosen && form.glucoseMgDl.isBlank()) {
             next = next.copy(glucoseChoice = if (dexcomCurrent) GlucoseChoice.DEXCOM else GlucoseChoice.MANUAL)
-        }
-        if (!iobChosen && form.iobUnits.isBlank()) {
-            next = next.copy(iobChoice = if (ledgerStarted) IobChoice.DOSE_HISTORY else IobChoice.MANUAL)
         }
         apply(next)
     }
@@ -125,7 +131,6 @@ internal class TestCalculationModel : ViewModel() {
     fun update(next: TestCalculationForm) {
         if (next.carbsChoice != form.carbsChoice) carbsChosen = true
         if (next.glucoseChoice != form.glucoseChoice) glucoseChosen = true
-        if (next.iobChoice != form.iobChoice) iobChosen = true
         apply(next)
     }
 
@@ -141,6 +146,8 @@ internal class TestCalculationModel : ViewModel() {
         preBolus = null
         autosens = null
         calculatedAtEpochMs = null
+        typedIob = null
+        confirmed.clear()
     }
 
     /** Drops the result after it was noted as an administered dose, so it cannot be noted twice. */
@@ -154,7 +161,41 @@ internal class TestCalculationModel : ViewModel() {
         calculatedAtEpochMs = null
         dependencies = null
         recalculated = false
+        typedIob = null
+        confirmed.clear()
     }
+
+    /**
+     * ADR 0088: the first question of [result] not answered yet, or null when there is none to ask. A glucose question
+     * hides the result until it is answered; a dose question stands where the dose would be noted.
+     */
+    fun pendingQuestion(): EntryChecks.Question? {
+        val request = request ?: return null
+        val result = result ?: return null
+        return EntryChecks.questions(request, result).firstOrNull { it !in confirmed }
+    }
+
+    /** «Sí, es correcto»: only the question pending now is confirmed, so a stale button confirms nothing. */
+    fun confirm(question: EntryChecks.Question): Boolean {
+        if (question != pendingQuestion()) return false
+        confirmed += question
+        return true
+    }
+
+    /**
+     * «Corregir»: the result is dropped, nothing is confirmed, and the card of the input to look at is unfolded (the
+     * glucose, or the carbohydrates for a high dose, as the question of a high dose is about them). The form keeps what
+     * was typed. A stale button does nothing.
+     */
+    fun correct(question: EntryChecks.Question): Boolean {
+        if (question != pendingQuestion()) return false
+        discard()
+        folds[if (question is EntryChecks.Question.Glucose) BolusLayout.GLUCOSE else BolusLayout.CARBS] = true
+        return true
+    }
+
+    /** ADR 0088: what the person declared for [result], for its lines and its audit record. */
+    fun declared(): EntryChecks.Declared = EntryChecks.Declared(confirmed.toList(), typedIob)
 
     /**
      * The dose of this calculation was noted (ADR 0082). What was typed for it belonged to that meal and that instant:
@@ -166,7 +207,6 @@ internal class TestCalculationModel : ViewModel() {
         discard()
         form = TestCalculationForm()
         glucoseChosen = false
-        iobChosen = false
         carbsChosen = false
         invalidated = false
         detailsOpen = false
@@ -175,8 +215,12 @@ internal class TestCalculationModel : ViewModel() {
 
     fun store(result: CandidateResult, atEpochMs: Long, dependencies: TestCalculationDependencies, iob: IobResult? = null,
               request: CandidateRequest? = null, iobRequest: IobRequest? = null, recalculated: Boolean = false,
-              preBolus: PreBolusResult? = null, autosens: AutosensRun? = null) {
+              preBolus: PreBolusResult? = null, autosens: AutosensRun? = null,
+              typedIob: org.bolusai.next.application.FallbackIob.Typed? = null) {
         this.recalculated = recalculated
+        // ADR 0088: a new result is asked about again, also when Bolo recalculated it with the same values.
+        confirmed.clear()
+        this.typedIob = typedIob
         this.autosens = autosens
         this.result = result
         this.preBolus = preBolus
@@ -204,6 +248,8 @@ internal class TestCalculationModel : ViewModel() {
         dependencies = null
         invalidated = true
         recalculated = false
+        typedIob = null
+        confirmed.clear()
         return true
     }
 }
@@ -354,7 +400,7 @@ internal object TestCalculationText {
         code == "glucose.manual.entry_time_unknown" -> "No se sabe cuándo se escribió la glucosa: escríbela otra vez"
         code == "glucose.dexcom_presentation.expired" -> "La lectura de Dexcom tiene más de 10 minutos"
         code.startsWith("glucose.") -> "No hay una lectura de Dexcom utilizable ($code)"
-        code == "iob.unknown" -> "Falta el IOB (pon 0 si no hay insulina activa, o elige «Del registro»)"
+        code == "iob.unknown" -> "Falta el IOB"
         code == "iob.manual.invalid" -> "El IOB no es un número válido"
         code == "iob.history.tracking_not_started" -> "El registro de dosis está sin empezar"
         code.startsWith("iob.") -> "No se puede calcular el IOB del registro ($code)"
@@ -422,6 +468,8 @@ internal class TestCalculationScreen(
     private val modes: ModesSection? = null,
     /** ADR 0084: the age of the latest Dexcom reading at an instant, so the glucose card says its value and age. */
     private val dexcomAge: (Long) -> org.bolusai.next.application.TestCalculation.DexcomGlucoseAge? = { null },
+    /** ADR 0088: whether the dose ledger computes the IOB now; only when it does not is a typed IOB offered. */
+    private val iobSource: FallbackIob.Source,
     /**
      * ADR 0087: the safety warnings at an instant for the result on screen, worked out at every repaint (also Bolo's
      * tick); null draws none. They never change nor block the dose.
@@ -517,15 +565,7 @@ internal class TestCalculationScreen(
             BolusLayout.glucoseExpiredHelp(form, now())?.let { kit.views.help(glucose, it, "test_calc:glucose_expired") }
         }
 
-        val iob = fold("Insulina activa (IOB)", BolusLayout.iobSummary(form), BolusLayout.IOB, BolusLayout.iobOpen(form))
-        kit.choices(iob, listOf(
-            option("A mano", "test_calc:iob:manual", form.iobChoice == IobChoice.MANUAL) { model.form.copy(iobChoice = IobChoice.MANUAL) },
-            option("Del registro", "test_calc:iob:history", form.iobChoice == IobChoice.DOSE_HISTORY) {
-                model.form.copy(iobChoice = IobChoice.DOSE_HISTORY)
-            }))
-        if (form.iobChoice == IobChoice.MANUAL) {
-            field(iob, R.string.test_calc_iob, "test_calc:iob", form.iobUnits, result) { model.form.copy(iobUnits = it) }
-        }
+        renderIob(form, result)
 
         val exercise = fold("Ejercicio", BolusLayout.exerciseSummary(form), BolusLayout.EXERCISE,
             BolusLayout.exerciseOpen(form))
@@ -591,7 +631,46 @@ internal class TestCalculationScreen(
         content.addView(result, LinearLayout.LayoutParams(-1, -2))
         if (model.invalidated) label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
         if (model.recalculated && model.result != null) label(result, s(R.string.test_calc_recalculated), "test_calc:recalculated")
-        model.result?.let { renderResult(result, it) }
+        // ADR 0088: a typed glucose that is hard to believe is asked about before the result is shown.
+        val pending = model.pendingQuestion()
+        if (pending is EntryChecks.Question.Glucose) renderQuestion(result, pending)
+        else model.result?.let { renderResult(result, it) }
+    }
+
+    /**
+     * ADR 0088: the IOB card. With the dose ledger computing the IOB there is nothing to type; without it, the real
+     * cause and the fallback field. Blank stays unknown and blocks; nothing is assumed.
+     */
+    private fun renderIob(form: TestCalculationForm, result: LinearLayout) {
+        val iob = fold("Insulina activa (IOB)", BolusLayout.iobSummary(iobSource, form), BolusLayout.IOB,
+            BolusLayout.iobOpen(iobSource))
+        when (val source = iobSource) {
+            is FallbackIob.Source.Ledger -> kit.views.help(iob, EntryCheckText.IOB_LEDGER_HELP, "test_calc:iob:ledger")
+            is FallbackIob.Source.Unavailable -> {
+                label(iob, EntryCheckText.iobUnavailable(source), "test_calc:iob:unavailable", 14f, ink = R.color.error_text)
+                field(iob, R.string.test_calc_iob, "test_calc:iob", form.iobUnits, result) { model.form.copy(iobUnits = it) }
+                kit.views.help(iob, EntryCheckText.IOB_FALLBACK_HELP, "test_calc:iob:help")
+            }
+        }
+    }
+
+    /**
+     * ADR 0088: a question about a value of the calculation, with its two answers. It is drawn from the model on every
+     * paint, so Bolo's tick paints the same question again and never closes it; a new result asks its own question.
+     */
+    private fun renderQuestion(parent: LinearLayout, question: EntryChecks.Question) {
+        val kind = if (question is EntryChecks.Question.Glucose) "glucose" else "dose"
+        val card = kit.views.card(parent, "test_calc:question:$kind", R.color.accent_surface)
+        label(card, EntryCheckText.title(question), "test_calc:question:$kind:title", 17f, true)
+        label(card, EntryCheckText.question(question), "test_calc:question:$kind:text")
+        // ADR 0087 with 0088: the dose waits for the answer, the safety warnings do not.
+        if (question is EntryChecks.Question.Glucose) renderSafety(card, safety?.invoke(now()))
+        kit.views.primary(card, EntryCheckText.YES, "test_calc:question:$kind:yes", true) {
+            if (model.confirm(question)) changed()
+        }
+        kit.views.secondary(card, EntryCheckText.FIX, "test_calc:question:$kind:fix", true) {
+            if (model.correct(question)) changed()
+        }
     }
 
     /**
@@ -665,6 +744,26 @@ internal class TestCalculationScreen(
         }
     }
 
+    /**
+     * ADR 0087: the guide when Bolo stopped for low glucose, level 2 the most prominent, then the rapid fall check in its
+     * three states. ADR 0088: also drawn under a pending glucose question, so a real low is never left without its guide
+     * while the person answers; they never change nor block the dose.
+     */
+    private fun renderSafety(card: LinearLayout, warnings: org.bolusai.engine.safety.BolusSafetyWarnings?) {
+        warnings?.hypoGuide?.let { guide ->
+            val level2 = guide == org.bolusai.engine.safety.HypoGuide.LEVEL_2
+            BolusSafetyText.hypoGuide(guide).forEachIndexed { index, line ->
+                label(card, line, "test_calc:safety:hypo_guide:$index", if (level2 && index == 0) 18f else 16f,
+                    bold = true, ink = R.color.error_text)
+            }
+        }
+        warnings?.rapidFall?.let { check ->
+            val urgent = BolusSafetyText.urgent(check)
+            label(card, BolusSafetyText.rapidFall(check), "test_calc:safety:rapid_fall", if (urgent) 16f else 14f,
+                bold = urgent, ink = if (urgent) R.color.error_text else R.color.secondary_text)
+        }
+    }
+
     private fun renderResult(parent: LinearLayout, result: CandidateResult) {
         val card = kit.views.card(parent, "test_calc:card:result", R.color.accent_surface)
         label(card, when (val total = result.total) {
@@ -684,21 +783,9 @@ internal class TestCalculationScreen(
                 label(card, "• $line", "test_calc:cause:$index", 15f, ink = R.color.error_text)
             }
         }
-        // ADR 0087: the guide when Bolo stopped for low glucose, level 2 the most prominent, then the rapid fall check in
-        // its three states. Next to the result, never instead of it: the dose above is the same with or without them.
+        // ADR 0087: next to the result, never instead of it: the dose above is the same with or without them.
         val warnings = safety?.invoke(now())
-        warnings?.hypoGuide?.let { guide ->
-            val level2 = guide == org.bolusai.engine.safety.HypoGuide.LEVEL_2
-            BolusSafetyText.hypoGuide(guide).forEachIndexed { index, line ->
-                label(card, line, "test_calc:safety:hypo_guide:$index", if (level2 && index == 0) 18f else 16f,
-                    bold = true, ink = R.color.error_text)
-            }
-        }
-        warnings?.rapidFall?.let { check ->
-            val urgent = BolusSafetyText.urgent(check)
-            label(card, BolusSafetyText.rapidFall(check), "test_calc:safety:rapid_fall", if (urgent) 16f else 14f,
-                bold = urgent, ink = if (urgent) R.color.error_text else R.color.secondary_text)
-        }
+        renderSafety(card, warnings)
         // ADR 0069: one discreet line, the wait or why none is advised; the dose above never depends on it.
         model.preBolus?.let {
             label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
@@ -724,7 +811,12 @@ internal class TestCalculationScreen(
                 DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))),
                 size = 12f, ink = R.color.secondary_text)
         }
-        afterTotal?.invoke(parent)
+        // ADR 0088: what the person declared for this result, and a high dose asked about before it can be noted.
+        EntryCheckText.declaredLines(model.declared()).forEachIndexed { index, line ->
+            label(card, line, "test_calc:declared:$index", 14f, ink = R.color.secondary_text)
+        }
+        val pending = model.pendingQuestion()
+        if (pending is EntryChecks.Question.Dose) renderQuestion(parent, pending) else afterTotal?.invoke(parent)
 
         val details = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
