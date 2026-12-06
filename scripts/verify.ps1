@@ -337,6 +337,9 @@ try {
         "android\app\src\androidTest\java\org\bolusai\next\TestCalculationDeviceTest.kt",
         # ADR 0084: Bolo's tick ages a synthetic Dexcom reading with an injected clock.
         "android\app\src\test\java\org\bolusai\next\BolusRefreshTest.kt",
+        # ADR 0087: Bolo's safety warnings read the readings of the presented chart; their tests use synthetic charts only.
+        "android\app\src\main\java\org\bolusai\next\application\BolusSafetyInputs.kt",
+        "android\app\src\test\java\org\bolusai\next\BolusSafetyScreenTest.kt",
         # ADR 0053: the glucose alerts read the readings Inicio's chart reads; their tests use synthetic charts only.
         "android\app\src\main\java\org\bolusai\next\alerts\GlucoseAlerts.kt",
         "android\app\src\test\java\org\bolusai\next\alerts\GlucoseAlertInputsTest.kt",
@@ -446,7 +449,9 @@ try {
             # ADR 0071: local Autosens, dynamic ISF by TDD and their hybrid combination are candidate rules.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\LocalAutosens.kt"; Rules = "LocalAutosensRules" },
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\DynamicIsf.kt"; Rules = "DynamicIsfRules" },
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\HybridAutosens.kt"; Rules = "HybridAutosensRules" })) {
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\HybridAutosens.kt"; Rules = "HybridAutosensRules" },
+            # ADR 0087: Bolo's safety warnings are warnings only and enter no dose.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\safety\BolusSafetyWarnings.kt"; Rules = "BolusSafetyRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
         if (-not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public val usableForTreatment: Boolean get() = false') -or
                 -not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public const val VALIDATION: String = "pending"') -or

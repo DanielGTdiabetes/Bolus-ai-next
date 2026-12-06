@@ -288,6 +288,22 @@ la máxima seguridad con el cálculo»):
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Avisos de seguridad en Bolo — 2026-12-06
+
+Decisiones del propietario (ADR 0087), con fuentes publicadas: aviso de
+glucosa bajando rápido desde 2 mg/dL por minuto («una flecha o más», guía del
+Dexcom G7), con la pendiente de los avisos de glucosa; y, cuando Bolo se para
+por glucosa baja, la guía de la regla del 15 (15 g y volver a medir en
+15 minutos; bajo 54 mg/dL, ayuda o glucagón; ADA 2026 §6, SEEN 2020).
+
+- Solo avisos: la dosis, su huella y su auditoría no cambian y nada bloquea el
+  botón; las reglas son candidatas (`usableForTreatment = false`).
+- Sin lecturas suficientes, vigentes, sin huecos ni duplicadas, el aviso dice
+  «sin comprobar» y su causa; nunca «sin bajada» por defecto.
+- El aviso de hipoglucemia prevista tras la dosis (menos de 70 o 54 mg/dL en
+  30 minutos) está parado: ningún pronóstico del motor cuenta la dosis y no se
+  inventa una fórmula para ello.
+
 ### Bolo máximo en el paso — 2026-12-06
 
 Decisión del propietario (ADR 0085), «Bajar al múltiplo y validar»:
