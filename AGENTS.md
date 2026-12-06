@@ -431,6 +431,24 @@ externa de §7 y de «Uso en paralelo sin bloqueos de pantalla»:
 - No aprueba reglas clínicas ni concede autoridad de tratamiento: el motor no
   cambia y `usableForTreatment` sigue en `false`.
 
+### Segunda dosis y botones de los avisos — 2026-12-06
+
+Decisión tomada con el informe del propietario (ADR 0091): «no es correcto
+que vuelva a calcular un bolo como si lo hiciera de inicio […] si no
+eliminamos el botón».
+
+- La tarjeta de la segunda dosis no ofrece «Recalcular»: cantidad editable,
+  «Poner X U ahora» y «Cancelar». No se calcula de nuevo la segunda parte: no
+  hay regla aprobada para ello.
+- El aviso de la segunda dosis se comprueba con la alarma, con cada lectura de
+  Dexcom y al abrir Next, y se muestra una sola vez por plan; sin permisos
+  nuevos ni alarmas exactas.
+- Un botón pulsado en un aviso lo quita en el acto, aunque guardar la
+  respuesta falle (que se anota en el registro técnico); Compañero no ofrece
+  «Entendido» para un episodio ya entendido.
+- No cambian umbrales, episodios, reparto del dual ni el motor; no concede
+  autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

@@ -251,6 +251,8 @@ open class DexcomG7Receiver : BroadcastReceiver() {
                 org.bolusai.next.alerts.GlucoseAlerts.check(application)
                 // ADR 0086: so is the reminder of a meal without a dose, which this way also comes back after a restart.
                 org.bolusai.next.missedbolus.MissedBolusNotices.check(application)
+                // ADR 0091: and the reminder of a second dose, so a deferred or lost alarm is made up within one reading.
+                org.bolusai.next.doses.DualReminder.check(application)
                 // ADR 0083: the home-screen widget redraws on its own worker; it only reads what was just stored.
                 org.bolusai.next.widget.GlucoseWidget.refresh(application)
                 // ADR 0092: a new reading may complete a Dexcom note that waits for one, carries the glucose upload

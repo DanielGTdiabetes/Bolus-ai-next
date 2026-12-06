@@ -92,6 +92,9 @@ Fuera de la copia, con su motivo (`BackupRegistry.excluded`):
 - `forecast-seed.txt`: archivo de entrada de la semilla, que se borra al
   importarse en `forecast-seed.db` (que sí entra).
 - `local-backup` (preferencias): fecha de la última copia y nota tras restaurar.
+- `dual-reminder` (preferencias, ADR 0091): identificador del último bolo dual
+  cuyo aviso de segunda dosis se mostró. Un plan dura como mucho 6 horas: tras
+  restaurar, un plan pendiente se avisaría a lo sumo una vez más.
 - Estado del sistema: receptor de Dexcom habilitado, permisos, alarmas
   programadas, servicio de accesibilidad. Se reconstruyen en el teléfono nuevo.
 - No hay claves de API ni Keystore en Next; si apareciera alguna, quedaría fuera.

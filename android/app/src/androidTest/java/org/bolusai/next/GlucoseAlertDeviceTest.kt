@@ -145,6 +145,8 @@ class GlucoseAlertDeviceTest {
             await(scenario, "snoozed") { text(it, "alerts:episode:e1:since")?.contains("pospuesto") == true }
             assertEquals(AlertStatus.SNOOZED, stored().episodes.single().status)
             assertEquals(at + 30 * 60_000L, stored().episodes.single().snoozedUntilEpochMs)
+            // ADR 0091: a postponed episode no longer offers «30 min» again.
+            scenario.onActivity { assertNull(view(it, "alerts:episode:e1:snooze")) }
             click(scenario, "alerts:episode:e1:dismiss")
             await(scenario, "dismissed") { view(it, "alerts:none") != null }
             assertEquals(AlertStatus.DISMISSED, stored().episodes.single().status)
