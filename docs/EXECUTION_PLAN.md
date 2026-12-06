@@ -1094,6 +1094,21 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Valores poco plausibles e IOB de respaldo — 2026-12-06
+
+[ADR 0088](adr/0088-implausible-values-confirmation-and-fallback-iob.md),
+decisiones del propietario «Glucosa y dosis» y «Solo como respaldo». Bolo
+pregunta «¿Es correcta la glucosa?» por una glucosa escrita fuera de
+40–400 mg/dL antes de enseñar el resultado y «¿Es correcta esta dosis?» por un
+total de más de 12 U antes de poder anotarlo, con «Sí, es correcto» y
+«Corregir»; la respuesta vale para ese resultado y un recálculo vuelve a
+preguntar. El IOB ya no se elige: es el del registro siempre que el motor lo
+calcula, y solo cuando no puede Bolo dice la causa y ofrece escribirlo; un
+número escrito queda marcado con `iob.typed_fallback`. Lo confirmado y el IOB
+escrito van al resultado y a la auditoría (códec v6 solo entonces). Motor sin
+cambios; sin nada que declarar, petición, huella y auditoría son las de antes.
+Pendiente: cifras para hidratos e IOB, y la glucosa con perfil en mmol/L.
+
 ### Bolo dual automático por grasa y proteína — 2026-12-06
 
 [ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md), modifica el
