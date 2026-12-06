@@ -209,6 +209,31 @@ class ClinicalProfileDeviceTest {
         assertTrue(v1.writer.startsWith("android/"))
     }
 
+    /**
+     * Owner report of 2026-12-06: the clock face would not take 16:00 for a time slot. Every time picker of Next is a
+     * wheel of hours 00–23 and minutes, set once in the theme; an afternoon hour is the hour it shows.
+     */
+    @Test fun theTimePickerIsAWheelOfTwentyFourHours() {
+        launch().use { scenario ->
+            scenario.onActivity { activity ->
+                val dialog = android.app.TimePickerDialog(activity, null, 16, 0, true)
+                dialog.show()
+                val pickers = ArrayList<android.widget.NumberPicker>()
+                fun collect(view: View) {
+                    if (view is android.widget.NumberPicker && view.isShown) pickers += view
+                    if (view is android.view.ViewGroup) (0 until view.childCount).forEach { collect(view.getChildAt(it)) }
+                }
+                collect(dialog.window!!.decorView)
+                val hours = pickers.firstOrNull { it.maxValue == 23 }
+                assertNotNull("a wheel of hours 0–23, not a clock face", hours)
+                assertEquals(0, hours!!.minValue)
+                assertEquals(16, hours.value)
+                assertTrue(pickers.any { it.maxValue == 59 })
+                dialog.dismiss()
+            }
+        }
+    }
+
     @Test fun limitsAreTypedOnceSavedInANewVersionAndOlderVersionsStayUnknown() {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->

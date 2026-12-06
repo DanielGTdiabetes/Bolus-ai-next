@@ -9,5 +9,11 @@
         <item name="android:navigationBarColor">@color/page_background</item>
         <item name="android:statusBarColor">@color/page_background</item>
         <item name="android:windowBackground">@color/page_background</item>
+        <!-- Every time picker is a wheel of hours 00-23 and minutes, not a clock face (owner report 2026-12-06). -->
+        <item name="android:timePickerDialogTheme">@style/TimeWheelDialog</item>
+    </style>
+    <style name="TimeWheelDialog" parent="android:style/Theme.Material.Dialog">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:timePickerStyle">@style/TimeWheel</item>
     </style>
 </resources>
