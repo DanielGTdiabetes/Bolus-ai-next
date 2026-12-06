@@ -2,6 +2,7 @@ package org.bolusai.next.application
 
 import org.bolusai.engine.candidate.AlcoholMode
 import org.bolusai.engine.candidate.Input
+import org.bolusai.engine.candidate.KetoneMeasure
 import org.bolusai.engine.candidate.KetoneReading
 import org.bolusai.engine.candidate.LastSupplement
 import org.bolusai.engine.candidate.Quantity
@@ -39,6 +40,9 @@ internal data class TemporaryModeState(val sickSinceEpochMs: Long?, val alcoholS
         val OFF = TemporaryModeState(null, null)
     }
 }
+
+/** ADR 0079: the external ketone test of Bolo. Next has no ketone meter of its own. */
+internal enum class KetoneTest { NOT_MEASURED, BLOOD, URINE }
 
 internal sealed interface TemporaryModeRead {
     data class Available(val state: TemporaryModeState) : TemporaryModeRead
@@ -115,11 +119,22 @@ internal object TemporaryModeInputs {
         alcohol = if (state.alcoholOnAt(atEpochMs)) AlcoholMode.On(state.alcoholSinceEpochMs!!) else AlcoholMode.Off,
     )
 
-    /** The ketone field: blank is not measured; its instant is when it was typed, as the typed glucose (ADR 0024). */
-    fun ketones(form: TestCalculationForm): Input<KetoneReading> = when (val parsed = DecimalInputs.parse(form.ketones)) {
-        DecimalInput.Blank -> Input.Unavailable(TemporaryModeCodes.KETONES_NOT_MEASURED)
-        is DecimalInput.Invalid -> Input.Unavailable(KETONES_INVALID)
-        is DecimalInput.Valid -> form.ketonesEnteredAtEpochMs?.let { Input.Provided(KetoneReading(Quantity(parsed.value.text), it)) }
+    /**
+     * The ketone test: «not measured», a blank blood value or an unread strip are not measured; its instant is when it
+     * was entered, as the typed glucose (ADR 0024).
+     */
+    fun ketones(form: TestCalculationForm): Input<KetoneReading> {
+        val notMeasured = Input.Unavailable(TemporaryModeCodes.KETONES_NOT_MEASURED)
+        val measure: KetoneMeasure = when (form.ketoneTest) {
+            KetoneTest.NOT_MEASURED -> return notMeasured
+            KetoneTest.URINE -> KetoneMeasure.Urine(form.urineKetones ?: return notMeasured)
+            KetoneTest.BLOOD -> when (val parsed = DecimalInputs.parse(form.ketones)) {
+                DecimalInput.Blank -> return notMeasured
+                is DecimalInput.Invalid -> return Input.Unavailable(KETONES_INVALID)
+                is DecimalInput.Valid -> KetoneMeasure.Blood(Quantity(parsed.value.text))
+            }
+        }
+        return form.ketonesEnteredAtEpochMs?.let { Input.Provided(KetoneReading(measure, it)) }
             ?: Input.Unavailable(KETONES_TIME_UNKNOWN)
     }
 

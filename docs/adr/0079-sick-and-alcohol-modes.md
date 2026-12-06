@@ -8,7 +8,11 @@
 - Responsables de decisión: el propietario. Preguntado cómo debían funcionar
   los modos temporales, respondió el 2026-12-06: «propon segun informacion que
   encuentres de datos fiables como deberian de actuar de vrrdad esos modos y lo
-  implemnetas». Claude, la propuesta a partir de las guías citadas y lo técnico
+  implemnetas». Claude, la propuesta a partir de las guías citadas y lo técnico.
+  Después, el mismo día: «ten encuenta que no medinmos cetonas ( si no son con
+  un test externo) y no trabajamos con nmo/L utilizamos mg/dL» y «realmente hay
+  un selector de mg/dL a mmol/L en ajustes pero nosotros siempre lo tenemos en
+  mg/dL (estamos en España)» (sección «Sin medidor de cetonas, orina y mg/dL»)
 - Evidencia clínica requerida: las guías publicadas de la sección «Fuentes».
   Las reglas son **candidatas** con validación pendiente
   (`guideline-sick-day-alcohol-candidate-v1`, `validation=pending`); todo
@@ -85,7 +89,15 @@ Leídas el 2026-12-06:
    actualizada el 2025-04-11:
    <https://mydiabetesmyway.scot.nhs.uk/resources/internal/sick-day-guidance-for-type-1-diabetes/>.
    Ejemplo: TDD 20 + 4 + 6 + 8 = 38 U; 10 % = 3,8 → 4 U; 20 % = 7,6 → 8 U;
-   «esperar siempre 2 horas entre dosis».
+   «esperar siempre 2 horas entre dosis». Su tabla 1 equipara las tiras de
+   orina a las bandas de sangre. Su apartado «Advice if you have no way to
+   measure ketones» (página actualizada el 11-04-2025), para quien se pone
+   cuatro o más inyecciones al día: con glucosa por encima de 12 mmol/L
+   (216 mg/dL), una dosis STAT extra del 10 % de la TDD, al menos 2 h después
+   de la última insulina rápida; si la glucosa sigue alta, correcciones en las
+   comidas o cada unas 4 h; medir la glucosa cada 2–4 h, pedir consejo médico
+   para medir cetonas y urgencias si hay vómitos, dolor abdominal fuerte o
+   deshidratación.
 4. ISPAD 2022, cap. 13, Phelan et al., Pediatr Diabetes 2022;23:912-925,
    doi:10.1111/pedi.13415, tabla 2 (**pediátrica**; solo como apoyo): con
    cetonas y glucosa normal o baja, hidratos y líquidos con el bolo habitual y
@@ -112,17 +124,21 @@ Leídas el 2026-12-06:
    que se activó, guardado en `temporary-modes.db`; sigue activo hasta que se
    desactiva. Inicio muestra «Modo enfermo activado desde …» y el botón lleva
    a Bolo.
-2. Con el modo activo, Bolo muestra el campo «Cetonas en sangre (mmol/L)».
-   **En blanco es «sin medir», nunca 0**: no hay suplemento y, con glucosa
-   utilizable por encima de 11 mmol/L, aparece «mide las cetonas». El instante
-   de la medida es el momento en que se escribe el valor, como la glucosa
-   escrita a mano (ADR 0024); una lectura de más de 2 h o posterior al cálculo
-   cuenta como sin medir. Un valor que no es un número bloquea la corrección
-   con su causa.
-3. Cetonas < 1,5: cálculo habitual (comida + corrección por ISF), sin nada
+2. Con el modo activo, Bolo pregunta por un test externo de cetonas:
+   «Sin medir» (por defecto), «En sangre» (valor en mmol/L, la unidad de los
+   medidores de cetonas) o «En orina (tira)» («Negativo o trazas», «+», «++»,
+   «+++», «++++»). **Sin medir nunca es 0**. Con glucosa utilizable por encima
+   de 198 mg/dL aparece «si tienes tiras o medidor, mide las cetonas». El
+   instante de la medida es el momento en que se anota, como la glucosa escrita
+   a mano (ADR 0024); un test de más de 2 h o posterior al cálculo cuenta como
+   sin medir. Un valor de sangre que no es un número bloquea la corrección con
+   su causa. Sin medir, se aplica la sección «Sin medidor de cetonas».
+3. Cetonas < 1,5 en sangre, u orina negativa o con trazas: cálculo habitual (comida + corrección por ISF), sin nada
    añadido (DAFNE, enfermedad leve).
-4. Cetonas de 1,5 a 3,0 con glucosa utilizable **por encima** de 11 mmol/L:
-   suplemento del 10 % de la TDD; cetonas por encima de 3,0: 20 %. En esas
+4. Cetonas de 1,5 a 3,0 en sangre, u orina «+» o «++», con glucosa
+   utilizable **por encima** de 198 mg/dL (11 mmol/L): suplemento del 10 % de
+   la TDD; por encima de 3,0, u orina «+++» o «++++»: 20 % (DAFNE 2018 y
+   NHS Scotland, tabla 1). En esas
    bandas el suplemento **sustituye** a la corrección por ISF; la parte de la
    comida no cambia. El IOB no reduce el suplemento; el paso de redondeo y el
    bolo máximo del perfil sí se aplican (el aviso del máximo es el de
@@ -132,14 +148,14 @@ Leídas el 2026-12-06:
    anotada desde Bolo guarda el suplemento que llevaba
    (`insulin-doses.db` v4, columna `sick_supplement`) y cuenta en el IOB como
    cualquier bolo.
-6. Cetonas ≥ 1,5 con glucosa ≤ 11 mmol/L o sin glucosa utilizable: sin
+6. Cetonas ≥ 1,5 (u orina «+» o más) con glucosa ≤ 198 mg/dL o sin glucosa utilizable: sin
    suplemento, con el consejo «toma hidratos y líquidos para poder ponerte
    insulina» (ISPAD 2022, tabla 2, pediátrica). Sin glucosa utilizable el
    suplemento no se calcula (fail closed).
-7. Avisos: cetonas de 3,0 o más, «Riesgo alto de cetoacidosis: busca ayuda
-   urgente» (TREND-UK, «3 mmol/L or higher»; el 20 % sigue empezando por
-   encima de 3,0, como en DAFNE); de 1,5 a menos de 3,0, «contacta con tu
-   equipo» (TREND-UK). TDD por encima de 54 U: el
+7. Avisos: cetonas de 3,0 o más en sangre, u orina «+++» o «++++», «Riesgo
+   alto de cetoacidosis: busca ayuda urgente» (TREND-UK, «3 mmol/L or higher»;
+   el 20 % en sangre sigue empezando por encima de 3,0, como en DAFNE); de 1,5
+   a menos de 3,0, u orina «+» o «++», «contacta con tu equipo» (TREND-UK). TDD por encima de 54 U: el
    suplemento es el porcentaje de DAFNE y se avisa de confirmarlo con el
    equipo (la tabla de TREND-UK acaba en 54 U).
 8. TDD: la «dosis diaria habitual» de Ajustes → Cálculo (la misma de
@@ -158,6 +174,46 @@ Leídas el 2026-12-06:
     el modo, mientras siga activo (canal «Modo enfermo»; una alarma inexacta
     sin permisos nuevos; abrir el aviso lleva a Bolo; abrir Next vuelve a
     programarlo tras un reinicio del teléfono).
+
+### Sin medidor de cetonas, orina y mg/dL
+
+El propietario no mide cetonas salvo con un test externo y trabaja en mg/dL
+(decisión citada arriba). Por eso:
+
+1. **Sin medidor** (test «Sin medir»), con glucosa utilizable estrictamente
+   por encima de 216 mg/dL (12 mmol/L × 18): una dosis STAT del 10 % de la TDD
+   sustituye a la corrección por ISF (NHS Scotland, «no way to measure
+   ketones»), solo si la última insulina rápida de cualquier tipo del registro
+   de dosis fue hace al menos 2 h (el mismo dato de «último bolo» del aviso de
+   apilamiento, ADR 0033). Último bolo desconocido: retenida con su causa,
+   nunca supuesta; registro empezado hace menos de 2 h y sin dosis: calcula con
+   lo que tiene (ADR 0055). El IOB no la reduce; el bolo máximo sí se aplica;
+   la comida no cambia.
+2. Se pone **una vez por episodio**: si ya hay un suplemento anotado desde que
+   se activó el modo enfermo, vuelve la corrección habitual por ISF (con su
+   IOB) y el aviso de que ya se puso (la guía: «take additional insulin as
+   correction doses»). Último suplemento desconocido: retenida con su causa.
+3. Consejo de este camino: medir la glucosa cada 2–4 h, pedir que midan las
+   cetonas y urgencias si hay vómitos, dolor fuerte de barriga o
+   deshidratación. Entre 198 y 216 mg/dL sin cetonas: corrección habitual y
+   «si tienes tiras o medidor, mide las cetonas».
+4. Códigos: `sick.no_meter.stat_applied`, `sick.no_meter.stat_already_given`,
+   `sick.no_meter.last_dose_too_recent`, `sick.no_meter.last_dose_unknown` y
+   `sick.advice.no_meter`. La dosis STAT se guarda como suplemento en
+   `insulin-doses.db`, que es lo que marca el episodio.
+5. **Orina**: las bandas de arriba; misma validez de 2 h, mismo intervalo de
+   2 h entre suplementos y misma condición de glucosa por encima de
+   198 mg/dL. La petición (`sick.ketones=blood:<valor>` o
+   `urine:<nivel>`) y la auditoría (`modes.sick.ketones=blood_mmol_l:<valor>`,
+   `urine:<nivel>` o `none`) dicen qué test y qué valor se usaron.
+6. **mg/dL**: ninguna glucosa se muestra en mmol/L en los textos de los modos;
+   solo el valor de cetonas en sangre lleva mmol/L. Los umbrales de 198 y
+   216 mg/dL se comparan solo con glucosa en mg/dL y nunca se convierten, como
+   Autosens y «Comprobar ISF». Si la glucosa o el perfil están en mmol/L, el
+   modo enfermo bloquea la corrección con `sick.glucose_unit_not_mg_dl` y la
+   pantalla dice «Los ajustes están en mmol/L: el modo enfermo no convierte
+   unidades». El modo alcohol no usa umbral y no cambia (con mmol/L la
+   corrección ya se bloquea sin modos, como antes).
 
 ### Modo alcohol
 
@@ -223,6 +279,23 @@ Leídas el 2026-12-06:
 10. El suplemento guardado en el registro es el importe antes de redondear.
 11. Modos de la tienda desconocidos: Bolo no calcula (fail closed), en lugar
     de calcular como si estuvieran desactivados.
+12. 12 mmol/L se escribe como 216 mg/dL (12 × 18), estrictamente por encima.
+13. El camino sin medidor solo se aplica con «Sin medir» (o un valor en blanco
+    o una tira sin leer); un test de más de 2 h o posterior al cálculo pide un
+    test nuevo y deja la corrección habitual, porque quien lo hizo tiene con qué
+    medir.
+14. «Una vez por episodio»: la guía da una sola dosis STAT y después
+    correcciones; el episodio empieza al activar el modo enfermo y lo marca un
+    suplemento anotado desde entonces.
+15. Con la dosis STAT retenida por la última insulina rápida (menos de 2 h),
+    no se suma corrección: la guía pide esperar 2 h desde esa dosis.
+16. Con alcohol activo, la dosis STAT también se retiene, como el suplemento.
+17. Con glucosa o perfil en mmol/L, el modo enfermo bloquea la corrección (no
+    la retiene a 0): sin modos esa corrección ya se bloquea por la unidad, y
+    retenerla a 0 calcularía un total que hoy no se calcula.
+18. La equivalencia de las tiras de orina («+»/«++» = 1,5–3,0 y
+    «+++»/«++++» = más de 3,0) es la de DAFNE 2018 y la tabla 1 de NHS
+    Scotland; las trazas cuentan como negativo.
 
 ## Pruebas
 
@@ -230,7 +303,9 @@ Leídas el 2026-12-06:
   ejemplo de NHS Scotland, filas de TREND-UK, límites 1,5 / 3,0 / 198 mg/dL,
   cetonas en blanco, antiguas, futuras e ilegibles, glucosa no utilizable, TDD
   ausente, intervalo, alcohol con corrección positiva y negativa, 24 h,
-  códec v8 y `SickDayTddRule`).
+  códec v8, `SickDayTddRule`, dosis STAT sin medidor (216 mg/dL, 2 h desde la
+  última insulina, último bolo desconocido, una por episodio, TDD, alcohol,
+  test antiguo), tiras de orina y glucosa en mmol/L).
 - Registros: `DoseLedgerTest` y `MealLogTest` (modos y suplemento, corrección
   que los conserva); `SqliteDoseLedgerDeviceTest` (v4, migración desde v1, v2
   y v3) y `SqliteMealLogDeviceTest` (v3, desde v1 y v2).

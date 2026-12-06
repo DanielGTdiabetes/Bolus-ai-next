@@ -185,11 +185,13 @@ class TestCalculationDeviceTest {
                     assertNull(view(it, "test_calc:ketones"))
                 }
                 click(scenario, "test_calc:sick:on")
-                await(scenario, "ketone field") { view(it, "test_calc:ketones") != null }
+                await(scenario, "ketone test choice") { view(it, "test_calc:ketones:none") != null }
+                click(scenario, "test_calc:ketones:blood")
+                await(scenario, "blood ketone field") { view(it, "test_calc:ketones") != null }
                 assertEquals(org.bolusai.next.application.TemporaryModeRead.Available(
                     org.bolusai.next.application.TemporaryModeState(at, at - 3_600_000L)), store.read())
                 click(scenario, "test_calc:sick:off")
-                await(scenario, "ketone field gone") { view(it, "test_calc:ketones") == null }
+                await(scenario, "ketone test gone") { view(it, "test_calc:ketones:none") == null }
             }
         } finally {
             MainActivity.temporaryModeStoreFactory = previous

@@ -49,6 +49,19 @@ public object TemporaryModeRules {
     /** TREND-UK: its table stops at 54 U a day; above it says «contact your diabetes team». */
     public const val TREND_TABLE_MAX_TDD_U: Double = 54.0
 
+    /**
+     * NHS Scotland «Advice if you have no way to measure ketones» (four or more injections a day): «If your blood glucose
+     * is above 12mmol/L … take an extra 10% of your total daily dose of insulin as a STAT dose». 12 mmol/L is written as
+     * 216 mg/dL (12 × 18), as [GLUCOSE_ABOVE_MG_DL]; glucose must be strictly above it.
+     */
+    public const val NO_METER_GLUCOSE_ABOVE_MG_DL: Double = 216.0
+
+    /** NHS Scotland, no meter: the STAT dose is 10 % of the TDD. */
+    public const val NO_METER_STAT_FRACTION: Double = 0.10
+
+    /** NHS Scotland, no meter: «ensure it is at least 2 hours since your last quick-acting insulin injection». */
+    public const val NO_METER_LAST_DOSE_MINUTES: Int = 120
+
     /** Leeds and HSE Ireland: the risk of a late hypo lasts up to 24 hours after drinking. */
     public const val ALCOHOL_DURATION_MS: Long = 24L * 60 * 60 * 1000
 
@@ -91,11 +104,48 @@ public object TemporaryModeCodes {
     public const val TDD_NO_HISTORY: String = "sick.tdd.no_history"
     public const val TDD_BASAL_MISSING: String = "sick.tdd.basal_missing_days"
 
+    /**
+     * NHS Scotland, no way to measure ketones: one STAT dose of 10 % of the TDD replaced the ISF correction, or why not.
+     * Once one was given since sick mode was switched on, the ordinary correction follows («take additional insulin as
+     * correction doses»).
+     */
+    public const val NO_METER_STAT_APPLIED: String = "sick.no_meter.stat_applied"
+    public const val NO_METER_STAT_ALREADY_GIVEN: String = "sick.no_meter.stat_already_given"
+    public const val NO_METER_LAST_DOSE_TOO_RECENT: String = "sick.no_meter.last_dose_too_recent"
+    public const val NO_METER_LAST_DOSE_UNKNOWN: String = "sick.no_meter.last_dose_unknown"
+
+    /**
+     * The glucose or the profile is not in mg/dL: the sick-mode thresholds (198 and 216 mg/dL) are never converted
+     * (as Autosens and «Comprobar ISF»), so the correction component is blocked with this cause.
+     */
+    public const val GLUCOSE_UNIT_NOT_MG_DL: String = "sick.glucose_unit_not_mg_dl"
+
+    /** NHS Scotland, no meter: recheck glucose every 2–4 h, get ketones checked, emergency signs. */
+    public const val NO_METER_ADVICE: String = "sick.advice.no_meter"
+
     public const val ALCOHOL_CORRECTION_WITHHELD: String = "alcohol.correction_withheld"
 }
 
-/** A blood ketone value typed for this calculation and when it was measured. */
-public data class KetoneReading(public val mmolPerL: Quantity, public val measuredAtEpochMs: Long)
+/**
+ * A urine ketone strip reading (DAFNE 2018 and NHS Scotland Table 1). Negative or trace is below the supplement band;
+ * «+» and «++» are the 10 % band (blood 1.5–3.0); «+++» and «++++» the 20 % band with the urgent notice.
+ */
+public enum class UrineKetoneLevel(public val code: String) {
+    NEGATIVE_OR_TRACE("negative_or_trace"), PLUS_1("plus_1"), PLUS_2("plus_2"), PLUS_3("plus_3"), PLUS_4("plus_4");
+
+    public companion object {
+        public fun fromCode(code: String): UrineKetoneLevel? = entries.firstOrNull { it.code == code }
+    }
+}
+
+/** What an external ketone test said: a blood meter in mmol/L, or a urine strip. */
+public sealed interface KetoneMeasure {
+    public data class Blood(public val mmolPerL: Quantity) : KetoneMeasure
+    public data class Urine(public val level: UrineKetoneLevel) : KetoneMeasure
+}
+
+/** An external ketone test entered for this calculation and when it was measured. */
+public data class KetoneReading(public val measure: KetoneMeasure, public val measuredAtEpochMs: Long)
 
 /**
  * The total daily dose a sick-day supplement is a percentage of, and where it comes from: [USUAL] is the usual daily

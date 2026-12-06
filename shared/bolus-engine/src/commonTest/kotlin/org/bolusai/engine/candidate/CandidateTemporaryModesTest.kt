@@ -26,7 +26,10 @@ class CandidateTemporaryModesTest {
         GlucoseOrigin.MANUAL_ENTRY, at - minute, measurementTimeVerified = false, sourceReference = "manual"))
 
     private fun ketones(mmol: String, ageMinutes: Long = 10): Input<KetoneReading> =
-        Input.Provided(KetoneReading(q(mmol), at - ageMinutes * minute))
+        Input.Provided(KetoneReading(KetoneMeasure.Blood(q(mmol)), at - ageMinutes * minute))
+
+    private fun urine(level: UrineKetoneLevel, ageMinutes: Long = 10): Input<KetoneReading> =
+        Input.Provided(KetoneReading(KetoneMeasure.Urine(level), at - ageMinutes * minute))
 
     private fun tdd(units: Double): Input<SickDayTdd> = Input.Provided(SickDayTdd(units, SickDayTdd.USUAL, 0))
 
@@ -110,8 +113,9 @@ class CandidateTemporaryModesTest {
     @Test
     fun theSupplementReplacesTheCorrectionKeepsTheMealAndIgnoresIob() {
         // 60 g at 10 g/U = 6 U meal; 250 mg/dL against 110 at 40 would be 3.5 U of correction, minus 2 U of IOB.
-        val plain = run(sickOnly(sick()), iob = "2")
-        assertEquals(6.0 + 1.5, units(plain.total), 1e-9)
+        // Blank ketones at 210 mg/dL (not above the 216 of the no-meter dose): the ordinary correction, 2.5 − 2 U.
+        val plain = run(sickOnly(sick()), glucose = glucose("210"), iob = "2")
+        assertEquals(6.0 + 0.5, units(plain.total), 1e-9)
         val supplemented = run(sickOnly(sick(ketones("2.4"), tdd(38.0))), iob = "2")
         assertEquals(3.8, units(supplemented.step(CandidateStep.CORRECTION)), 1e-12)
         // Not limited by the maximum correction (5 U in the profile) nor reduced by the IOB.
@@ -160,11 +164,13 @@ class CandidateTemporaryModesTest {
 
     @Test
     fun blankKetonesAreNeverZeroAndAskForAMeasureAboveEleven() {
-        val blank = run(sickOnly(sick()))
+        // 210 mg/dL: above 198 (measure ketones) but not above 216 (no-meter dose): the ordinary correction.
+        val blank = run(sickOnly(sick()), glucose = glucose("210"))
         assertEquals(TemporaryModeCodes.KETONES_NOT_MEASURED, blank.sickDay?.decision)
-        assertNull(blank.sickDay?.ketonesMmolL)
+        assertNull(blank.sickDay?.ketones)
         assertTrue(TemporaryModeCodes.MEASURE_KETONES in blank.warnings)
-        assertEquals(6.0 + 3.5, units(blank.total), 1e-9)
+        assertFalse(TemporaryModeCodes.NO_METER_ADVICE in blank.warnings)
+        assertEquals(6.0 + 2.5, units(blank.total), 1e-9)
         assertFalse(TemporaryModeCodes.MEASURE_KETONES in run(sickOnly(sick()), glucose = glucose("150")).warnings)
         // Older than the 2-hour recheck, or measured after the calculation: as not measured.
         val old = run(sickOnly(sick(ketones("2.5", ageMinutes = 121))))
@@ -256,7 +262,9 @@ class CandidateTemporaryModesTest {
         val text = CandidateCodec.encode(request().copy(modes = TemporaryModes(sick(ketones("2")), AlcoholMode.On(5L))))
         assertTrue(text.startsWith("codec=bolus-ai-next/candidate-request/v8\n"))
         assertTrue("modes_rule_set=${TemporaryModeRules.ID}" in text)
-        assertTrue("sick.ketones=2:measured_ms=" in text)
+        assertTrue("sick.ketones=blood:2:measured_ms=" in text)
+        val urine = CandidateCodec.encode(request().copy(modes = sickOnly(sick(urine(UrineKetoneLevel.PLUS_2)))))
+        assertTrue("sick.ketones=urine:plus_2:measured_ms=" in urine)
         assertTrue("sick.tdd=" in text && ":usual_daily_dose:days=0" in text)
         assertTrue("alcohol_mode=on:started_ms=5" in text)
         assertNotEquals(CandidateEngine.calculate(request()).inputFingerprintSha256,
@@ -280,5 +288,120 @@ class CandidateTemporaryModesTest {
             SickDayTddRule.resolve(now, Input.Provided(null), Input.Provided(emptyList()), Input.Provided(emptyMap())))
         assertEquals(Input.Unavailable("autosens.doses.unreadable"),
             SickDayTddRule.resolve(now, Input.Provided(null), Input.Unavailable("autosens.doses.unreadable"), Input.Provided(emptyMap())))
+    }
+    private fun lastDose(minutes: Int): Input<LastBolus> = Input.Provided(LastBolus.MinutesAgo(minutes))
+
+    private fun runWithLastDose(modes: TemporaryModes, last: Input<LastBolus>, glucose: Input<GlucoseValue> = glucose("250"),
+                                iob: String = "0"): CandidateResult =
+        CandidateEngine.calculate(request(carbs = "60", glucose = glucose, iob = iob).copy(calculationAtEpochMs = at,
+            modes = modes, lastBolus = last))
+
+    @Test
+    fun withoutAMeterOneStatDoseOfTenPercentReplacesTheCorrectionAbove216() {
+        // NHS Scotland, no way to measure ketones: glucose above 12 mmol/L (216 mg/dL), 2 h after the last dose.
+        val stat = runWithLastDose(sickOnly(sick()), lastDose(150), iob = "2")
+        assertEquals(TemporaryModeCodes.NO_METER_STAT_APPLIED, stat.sickDay?.decision)
+        assertEquals(3.8, stat.sickDay?.supplementUnits!!, 1e-12)
+        assertEquals(0.10, stat.sickDay?.fraction)
+        assertEquals(1.0, fact(stat, CandidateStep.CORRECTION, "sick_no_meter_stat"))
+        // Not reduced by the 2 U of IOB: 6 U meal + 3.8 U.
+        assertEquals(9.8, units(stat.total), 1e-9)
+        assertTrue(TemporaryModeCodes.NO_METER_ADVICE in stat.warnings)
+        assertTrue(TemporaryModeCodes.MEASURE_KETONES in stat.warnings)
+        // Strictly above 216: at 216 the ordinary correction ((216 − 110) / 40 = 2.65 U).
+        val at216 = runWithLastDose(sickOnly(sick()), lastDose(150), glucose = glucose("216"))
+        assertEquals(TemporaryModeCodes.KETONES_NOT_MEASURED, at216.sickDay?.decision)
+        assertEquals(2.65, units(at216.step(CandidateStep.CORRECTION)), 1e-9)
+        assertEquals(TemporaryModeCodes.NO_METER_STAT_APPLIED,
+            runWithLastDose(sickOnly(sick()), lastDose(150), glucose = glucose("217")).sickDay?.decision)
+    }
+
+    @Test
+    fun theStatDoseWaitsTwoHoursAfterAnyQuickDoseAndNeverAssumesTheLastOne() {
+        val recent = runWithLastDose(sickOnly(sick()), lastDose(90))
+        assertEquals(TemporaryModeCodes.NO_METER_LAST_DOSE_TOO_RECENT, recent.sickDay?.decision)
+        assertEquals(at + 30 * minute, recent.sickDay?.supplementPossibleAtEpochMs)
+        assertEquals(6.0, units(recent.total), 1e-9)
+        assertEquals(TemporaryModeCodes.NO_METER_STAT_APPLIED, runWithLastDose(sickOnly(sick()), lastDose(120)).sickDay?.decision)
+        val unknown = runWithLastDose(sickOnly(sick()), Input.Unavailable("last_bolus.history.unreadable"))
+        assertEquals(TemporaryModeCodes.NO_METER_LAST_DOSE_UNKNOWN, unknown.sickDay?.decision)
+        assertTrue(TemporaryModeCodes.NO_METER_LAST_DOSE_UNKNOWN in unknown.warnings)
+        assertEquals(6.0, units(unknown.total), 1e-9)
+        // A ledger started less than 2 hours ago without doses computes with what it has (ADR 0055).
+        assertEquals(TemporaryModeCodes.NO_METER_STAT_APPLIED,
+            runWithLastDose(sickOnly(sick()), Input.Provided(LastBolus.NoneInLast(30))).sickDay?.decision)
+    }
+
+    @Test
+    fun theStatDoseIsGivenOncePerEpisodeThenTheOrdinaryCorrection() {
+        // The mode was switched on 60 min before [at]; a supplement 30 min ago is of this episode.
+        val again = runWithLastDose(sickOnly(sick(last = Input.Provided(LastSupplement.MinutesAgo(150)))), lastDose(150),
+            iob = "1")
+        // 150 min ago is before the mode was switched on: a STAT is still due.
+        assertEquals(TemporaryModeCodes.NO_METER_STAT_APPLIED, again.sickDay?.decision)
+        val given = runWithLastDose(sickOnly(sick(last = Input.Provided(LastSupplement.MinutesAgo(30)))), lastDose(150),
+            iob = "1")
+        assertEquals(TemporaryModeCodes.NO_METER_STAT_ALREADY_GIVEN, given.sickDay?.decision)
+        assertNull(given.sickDay?.supplementUnits)
+        // Ordinary correction with IOB: 3.5 − 1 U, plus the 6 U meal.
+        assertEquals(6.0 + 2.5, units(given.total), 1e-9)
+        assertTrue(TemporaryModeCodes.NO_METER_STAT_ALREADY_GIVEN in given.warnings)
+        val unknownSupplement = runWithLastDose(sickOnly(sick(last = Input.Unavailable("sick.last_supplement.unreadable"))),
+            lastDose(150))
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN, unknownSupplement.sickDay?.decision)
+        assertEquals(6.0, units(unknownSupplement.total), 1e-9)
+    }
+
+    @Test
+    fun theStatDoseNeedsTheTddAndIsWithheldByAlcohol() {
+        val noTdd = runWithLastDose(sickOnly(sick(tdd = Input.Unavailable(TemporaryModeCodes.TDD_NO_HISTORY))), lastDose(150))
+        assertEquals(listOf(TemporaryModeCodes.TDD_NO_HISTORY), causes(noTdd.step(CandidateStep.CORRECTION)))
+        val alcohol = runWithLastDose(TemporaryModes(sick(), AlcoholMode.On(at - minute)), lastDose(150))
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL, alcohol.sickDay?.decision)
+        assertEquals(6.0, units(alcohol.total), 1e-9)
+        // A stale blood test is not «no meter»: it asks for a new test and keeps the ordinary correction.
+        val stale = runWithLastDose(sickOnly(sick(ketones("2.5", ageMinutes = 121))), lastDose(150))
+        assertEquals(TemporaryModeCodes.KETONES_NOT_MEASURED, stale.sickDay?.decision)
+        assertFalse(TemporaryModeCodes.NO_METER_ADVICE in stale.warnings)
+    }
+
+    @Test
+    fun urineStripsMapToTheBandsOfDafneAndNhsScotland() {
+        val trace = run(sickOnly(sick(urine(UrineKetoneLevel.NEGATIVE_OR_TRACE))))
+        assertEquals(TemporaryModeCodes.KETONES_BELOW_SUPPLEMENT, trace.sickDay?.decision)
+        assertEquals(6.0 + 3.5, units(trace.total), 1e-9)
+        for (level in listOf(UrineKetoneLevel.PLUS_1, UrineKetoneLevel.PLUS_2)) {
+            val r = run(sickOnly(sick(urine(level))))
+            assertEquals(0.10, r.sickDay?.fraction)
+            assertTrue(TemporaryModeCodes.CONTACT_TEAM in r.warnings)
+            assertFalse(TemporaryModeCodes.URGENT_HELP in r.warnings)
+            assertEquals(KetoneMeasure.Urine(level), r.sickDay?.ketones)
+        }
+        for (level in listOf(UrineKetoneLevel.PLUS_3, UrineKetoneLevel.PLUS_4)) {
+            val r = run(sickOnly(sick(urine(level))))
+            assertEquals(0.20, r.sickDay?.fraction)
+            assertTrue(TemporaryModeCodes.URGENT_HELP in r.warnings)
+            assertEquals(level.ordinal.toDouble(), fact(r, CandidateStep.CORRECTION, "ketones_urine_level"))
+        }
+        // Same glucose condition and validity as blood.
+        assertEquals(TemporaryModeCodes.SUPPLEMENT_GLUCOSE_NOT_ABOVE,
+            run(sickOnly(sick(urine(UrineKetoneLevel.PLUS_2))), glucose = glucose("198")).sickDay?.decision)
+        assertEquals(TemporaryModeCodes.KETONES_OLDER_THAN_RECHECK,
+            run(sickOnly(sick(urine(UrineKetoneLevel.PLUS_4, ageMinutes = 121)))).sickDay?.ketonesCode)
+        assertEquals(UrineKetoneLevel.PLUS_3, UrineKetoneLevel.fromCode("plus_3"))
+        assertNull(UrineKetoneLevel.fromCode("+++"))
+    }
+
+    @Test
+    fun aGlucoseInMmolPerLitreIsNeverConvertedAndBlocksTheSickRules() {
+        val mmol: Input<GlucoseValue> = Input.Provided(GlucoseValue(q("14"), GlucoseUnitCode.MMOL_L,
+            GlucoseOrigin.MANUAL_ENTRY, at - minute, measurementTimeVerified = false, sourceReference = "manual"))
+        for (mode in listOf(sick(), sick(ketones("2.5")), sick(urine(UrineKetoneLevel.PLUS_3)))) {
+            val r = runWithLastDose(sickOnly(mode), lastDose(150), glucose = mmol)
+            assertEquals(TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL, r.sickDay?.decision)
+            assertEquals(listOf(TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL), causes(r.step(CandidateStep.CORRECTION)))
+            assertTrue(TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL in r.warnings)
+            assertNull(r.sickDay?.supplementUnits)
+        }
     }
 }

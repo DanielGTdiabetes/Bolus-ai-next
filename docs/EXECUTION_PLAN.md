@@ -1101,7 +1101,10 @@ gráfica que ya está en Inicio. Sin cambios en el motor.
 enfermo y cetonas de 1,5 a 3,0 (o más de 3,0) con glucosa por encima de
 11 mmol/L, la corrección se sustituye por el 10 % (o el 20 %) de la dosis
 diaria, como mucho cada 2 horas, con sus avisos, consejos y un recordatorio
-cada 2 horas; las cetonas en blanco son «sin medir». Con el modo alcohol, durante
+cada 2 horas; las cetonas son un test externo de sangre o de orina, y «sin
+medir» nunca es 0: sin medidor y con glucosa por encima de 216 mg/dL se pone una
+dosis extra del 10 % una vez por episodio. Todo en mg/dL; con ajustes en mmol/L
+el modo enfermo no calcula. Con el modo alcohol, durante
 24 horas no se suma corrección positiva. Las dosis y comidas anotadas con un
 modo lo llevan y quedan fuera de «Comprobar ISF» y Autosens. Reglas candidatas
 de guías publicadas (Legacy no cambia ninguna dosis); con los modos

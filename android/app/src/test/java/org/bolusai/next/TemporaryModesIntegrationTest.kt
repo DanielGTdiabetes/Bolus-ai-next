@@ -5,7 +5,10 @@ import org.bolusai.basal.BasalLogState
 import org.bolusai.engine.candidate.AlcoholMode
 import org.bolusai.engine.candidate.CandidateCodec
 import org.bolusai.engine.candidate.Input
+import org.bolusai.engine.candidate.KetoneMeasure
 import org.bolusai.engine.candidate.KetoneReading
+import org.bolusai.engine.candidate.UrineKetoneLevel
+import org.bolusai.engine.candidate.LastBolus
 import org.bolusai.engine.candidate.LastSupplement
 import org.bolusai.engine.candidate.Quantity
 import org.bolusai.engine.candidate.SickDayMode
@@ -26,6 +29,7 @@ import org.bolusai.next.application.AutosensInputs
 import org.bolusai.next.application.CalculationAudit
 import org.bolusai.next.application.InMemoryTemporaryModeStore
 import org.bolusai.next.application.IsfCheckInputs
+import org.bolusai.next.application.KetoneTest
 import org.bolusai.next.application.SickReminderRules
 import org.bolusai.next.application.TemporaryModeInputs
 import org.bolusai.next.application.TemporaryModeRead
@@ -120,7 +124,7 @@ class TemporaryModesIntegrationTest {
         ledger.startTracking("t")
         val doses = ledger.read()
         val state = TemporaryModeState(now - hour, null)
-        val typed = form.copy(ketones = "2,4", ketonesEnteredAtEpochMs = now - 5 * minute)
+        val typed = form.copy(ketoneTest = KetoneTest.BLOOD, ketones = "2,4", ketonesEnteredAtEpochMs = now - 5 * minute)
         val gate = profile(ProfileLimit.TDD_TYPICAL to "38")
         val modes = TemporaryModeInputs.modes(now, state, typed, { AutosensInputs.sickDayTdd(now, gate, doses, null) }, doses)
         val request = TestCalculation.request(now, gate, null, null, typed, doses, modes = modes)
@@ -162,14 +166,24 @@ class TemporaryModesIntegrationTest {
     @Test fun ketonesAreNeverZeroAndTheirInstantIsWhenTyped() {
         assertEquals(Input.Unavailable(TemporaryModeCodes.KETONES_NOT_MEASURED), TemporaryModeInputs.ketones(form))
         assertEquals(Input.Unavailable(TemporaryModeInputs.KETONES_INVALID),
-            TemporaryModeInputs.ketones(form.copy(ketones = "alto", ketonesEnteredAtEpochMs = now)))
-        assertEquals(Input.Unavailable(TemporaryModeInputs.KETONES_TIME_UNKNOWN), TemporaryModeInputs.ketones(form.copy(ketones = "2")))
-        assertEquals(Input.Provided(KetoneReading(Quantity("1.5"), now)),
-            TemporaryModeInputs.ketones(form.copy(ketones = "1,5", ketonesEnteredAtEpochMs = now)))
+            TemporaryModeInputs.ketones(form.copy(ketoneTest = KetoneTest.BLOOD, ketones = "alto", ketonesEnteredAtEpochMs = now)))
+        assertEquals(Input.Unavailable(TemporaryModeInputs.KETONES_TIME_UNKNOWN), TemporaryModeInputs.ketones(form.copy(ketoneTest = KetoneTest.BLOOD, ketones = "2")))
+        assertEquals(Input.Provided(KetoneReading(KetoneMeasure.Blood(Quantity("1.5")), now)),
+            TemporaryModeInputs.ketones(form.copy(ketoneTest = KetoneTest.BLOOD, ketones = "1,5", ketonesEnteredAtEpochMs = now)))
+        // Blood typed but «Sin medir» chosen, a blank blood value or an unread strip: not measured.
+        assertEquals(Input.Unavailable(TemporaryModeCodes.KETONES_NOT_MEASURED),
+            TemporaryModeInputs.ketones(form.copy(ketones = "2", ketonesEnteredAtEpochMs = now)))
+        assertEquals(Input.Unavailable(TemporaryModeCodes.KETONES_NOT_MEASURED),
+            TemporaryModeInputs.ketones(form.copy(ketoneTest = KetoneTest.BLOOD, ketonesEnteredAtEpochMs = now)))
+        assertEquals(Input.Unavailable(TemporaryModeCodes.KETONES_NOT_MEASURED),
+            TemporaryModeInputs.ketones(form.copy(ketoneTest = KetoneTest.URINE, ketonesEnteredAtEpochMs = now)))
+        assertEquals(Input.Provided(KetoneReading(KetoneMeasure.Urine(UrineKetoneLevel.PLUS_2), now)),
+            TemporaryModeInputs.ketones(form.copy(ketoneTest = KetoneTest.URINE, urineKetones = UrineKetoneLevel.PLUS_2,
+                ketonesEnteredAtEpochMs = now)))
         // An unreadable value blocks the correction with its cause, in plain words on screen.
         val result = TestCalculation.calculate(TestCalculation.request(now, profile(), null, null,
-            form.copy(ketones = "alto", ketonesEnteredAtEpochMs = now), modes = TemporaryModes(
-                SickDayMode.On(now - hour, TemporaryModeInputs.ketones(form.copy(ketones = "alto", ketonesEnteredAtEpochMs = now)),
+            form.copy(ketoneTest = KetoneTest.BLOOD, ketones = "alto", ketonesEnteredAtEpochMs = now), modes = TemporaryModes(
+                SickDayMode.On(now - hour, TemporaryModeInputs.ketones(form.copy(ketoneTest = KetoneTest.BLOOD, ketones = "alto", ketonesEnteredAtEpochMs = now)),
                     Input.Provided(SickDayTdd(40.0, SickDayTdd.USUAL, 0)), Input.Provided(LastSupplement.NoneInLast(60))))))
         assertTrue(result.total is StepOutcome.Blocked)
         assertEquals(listOf("Las cetonas no son un número válido"), TestCalculationText.blockedCauses(result))
@@ -255,5 +269,43 @@ class TemporaryModesIntegrationTest {
         assertTrue(texts.none { Regex("bolus_ai|Legacy|Hermes", RegexOption.IGNORE_CASE).containsMatchIn(it) })
         assertEquals("Riesgo alto de cetoacidosis: busca ayuda urgente", TemporaryModeText.warning(TemporaryModeCodes.URGENT_HELP))
         assertTrue(CandidateCodec.encode(TestCalculation.request(now, profile(), null, null, form)).contains("v7"))
+    }
+    @Test fun aUrineStripAndTheNoMeterDoseAreTracedInTheAudit() {
+        val gate = profile(ProfileLimit.TDD_TYPICAL to "38")
+        val state = TemporaryModeState(now - hour, null)
+        val strip = form.copy(ketoneTest = KetoneTest.URINE, urineKetones = UrineKetoneLevel.PLUS_3,
+            ketonesEnteredAtEpochMs = now - minute)
+        val ledger = DoseHistoryLog(InMemoryDoseLedger(), { now - 10 * hour }, "test/synthetic")
+        ledger.startTracking("t")
+        val doses = ledger.read()
+        val urine = TestCalculation.request(now, gate, null, null, strip, doses, modes = TemporaryModeInputs.modes(now,
+            state, strip, { AutosensInputs.sickDayTdd(now, gate, doses, null) }, doses))
+        val urineResult = TestCalculation.calculate(urine)
+        assertEquals(7.6, urineResult.sickDay?.supplementUnits!!, 1e-9)
+        assertTrue("modes.sick.ketones=urine:plus_3\n" in CalculationAudit.record(urine, urineResult, null, null).resultText)
+        // The ledger has no dose in its 10 hours: the no-meter STAT of 10 % applies once.
+        val blank = form.copy(ketonesEnteredAtEpochMs = null)
+        val stat = TestCalculation.request(now, gate, null, null, blank, doses, modes = TemporaryModeInputs.modes(now,
+            state, blank, { AutosensInputs.sickDayTdd(now, gate, doses, null) }, doses))
+        assertEquals(LastBolus.NoneInLast(600), (stat.lastBolus as Input.Provided).value)
+        val statResult = TestCalculation.calculate(stat)
+        assertEquals(TemporaryModeCodes.NO_METER_STAT_APPLIED, statResult.sickDay?.decision)
+        assertEquals(listOf("Dosis extra sin medir cetonas: 3,8 U (10 % de la dosis diaria) en lugar de la corrección"),
+            TemporaryModeText.resultLines(statResult, ZoneId.of("Europe/Madrid")))
+        val audit = CalculationAudit.record(stat, statResult, null, null).resultText
+        assertTrue("modes.sick.decision=${TemporaryModeCodes.NO_METER_STAT_APPLIED}\n" in audit)
+        assertTrue("modes.sick.ketones=none\n" in audit)
+    }
+
+    @Test fun glucoseOnScreenIsInMgDlAndAnMmolProfileSaysTheModesDoNotConvert() {
+        val sickTexts = listOf(TemporaryModeCodes.MEASURE_KETONES, TemporaryModeCodes.NO_METER_ADVICE,
+            TemporaryModeCodes.CARBS_AND_FLUIDS).map { TemporaryModeText.warning(it)!! }
+        assertTrue(sickTexts.none { "mmol" in it })
+        assertEquals("Glucosa por encima de 198 mg/dL: si tienes tiras o medidor, mide las cetonas",
+            TemporaryModeText.warning(TemporaryModeCodes.MEASURE_KETONES))
+        assertEquals("Los ajustes están en mmol/L: el modo enfermo no convierte unidades",
+            TemporaryModeText.cause(TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL))
+        assertEquals(TemporaryModeText.cause(TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL),
+            TemporaryModeText.warning(TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL))
     }
 }

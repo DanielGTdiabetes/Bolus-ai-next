@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import org.bolusai.engine.candidate.CandidateResult
 import org.bolusai.engine.candidate.SickDayTdd
 import org.bolusai.engine.candidate.TemporaryModeCodes
+import org.bolusai.engine.candidate.UrineKetoneLevel
 import org.bolusai.next.application.TemporaryModeInputs
 import org.bolusai.next.application.TemporaryModeRead
 import org.bolusai.next.application.TemporaryModeState
@@ -52,7 +53,24 @@ internal object TemporaryModeText {
     const val ALCOHOL_OFF = "Sin alcohol"
     const val ALCOHOL_ON = "Alcohol"
     const val KETONES_HINT = "Cetonas en sangre (mmol/L)"
-    const val KETONES_HELP = "En blanco = sin medir. Se toman como medidas al escribirlas y valen 2 horas."
+    const val KETONES_HELP = "Con un test externo de sangre o de orina. Sin medir no es 0. Se toman como medidas al " +
+        "anotarlas y valen 2 horas."
+    const val KETONES_NOT_MEASURED = "Sin medir"
+    const val KETONES_BLOOD = "En sangre"
+    const val KETONES_URINE = "En orina (tira)"
+
+    /** The urine strip choices, as the strips print them (DAFNE 2018, NHS Scotland Table 1). */
+    val URINE_LEVELS = listOf(
+        UrineKetoneLevel.NEGATIVE_OR_TRACE to "Negativo o trazas", UrineKetoneLevel.PLUS_1 to "+",
+        UrineKetoneLevel.PLUS_2 to "++", UrineKetoneLevel.PLUS_3 to "+++", UrineKetoneLevel.PLUS_4 to "++++",
+    )
+
+    /** NHS Scotland, no way to measure ketones: advice only. */
+    val NO_METER_ADVICE = listOf(
+        "Sin medir cetonas: mide la glucosa cada 2–4 horas.",
+        "Pide consejo médico para que te midan las cetonas.",
+        "Urgencias si vomitas, tienes dolor fuerte de barriga o estás deshidratado.",
+    )
 
     /** Advice only: none of these lines changes a dose. Sources in ADR 0079. */
     val SICK_ADVICE = listOf(
@@ -74,10 +92,11 @@ internal object TemporaryModeText {
     private val warnings = mapOf(
         TemporaryModeCodes.SICK_ACTIVE to "Modo enfermo activado",
         TemporaryModeCodes.ALCOHOL_ACTIVE to "Modo alcohol activado",
-        TemporaryModeCodes.MEASURE_KETONES to "Glucosa por encima de 11 mmol/L (198 mg/dL): mide las cetonas en sangre",
+        TemporaryModeCodes.MEASURE_KETONES to "Glucosa por encima de 198 mg/dL: si tienes tiras o medidor, mide las cetonas",
         TemporaryModeCodes.CARBS_AND_FLUIDS to "Cetonas altas sin glucosa alta: toma hidratos y líquidos para poder " +
             "ponerte insulina. No se añade suplemento",
-        TemporaryModeCodes.CONTACT_TEAM to "Cetonas de 1,5 a menos de 3,0 mmol/L: contacta con tu equipo",
+        TemporaryModeCodes.CONTACT_TEAM to "Cetonas moderadas (en sangre de 1,5 a menos de 3,0 mmol/L, en orina + o ++): " +
+            "contacta con tu equipo",
         TemporaryModeCodes.URGENT_HELP to "Riesgo alto de cetoacidosis: busca ayuda urgente",
         TemporaryModeCodes.TDD_ABOVE_TREND_TABLE to "Dosis diaria por encima de 54 U: confirma el suplemento con tu equipo",
         TemporaryModeCodes.SUPPLEMENT_APPLIED to "Suplemento por cetonas en lugar de la corrección; el IOB no lo reduce",
@@ -85,6 +104,16 @@ internal object TemporaryModeText {
         TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN to "Sin suplemento: no se sabe cuándo fue el anterior",
         TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL to "Sin suplemento por cetonas con el modo alcohol activado",
         TemporaryModeCodes.ALCOHOL_CORRECTION_WITHHELD to "Modo alcohol: no se suma corrección por glucosa alta",
+        TemporaryModeCodes.NO_METER_ADVICE to "Sin medir cetonas y glucosa por encima de 216 mg/dL: mide la glucosa " +
+            "cada 2–4 horas y pide que te midan las cetonas. Urgencias si vomitas, tienes dolor fuerte de barriga o " +
+            "estás deshidratado",
+        TemporaryModeCodes.NO_METER_STAT_APPLIED to "Dosis extra del 10 % de la dosis diaria en lugar de la corrección, " +
+            "una vez en este episodio; el IOB no la reduce",
+        TemporaryModeCodes.NO_METER_STAT_ALREADY_GIVEN to "La dosis extra ya se puso en este episodio: corrección habitual",
+        TemporaryModeCodes.NO_METER_LAST_DOSE_TOO_RECENT to "Sin dosis extra: la última insulina rápida fue hace menos de " +
+            "2 horas",
+        TemporaryModeCodes.NO_METER_LAST_DOSE_UNKNOWN to "Sin dosis extra: no se sabe cuándo fue la última insulina rápida",
+        TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL to "Los ajustes están en mmol/L: el modo enfermo no convierte unidades",
     )
 
     /** The sentence of a mode warning, or null when [code] is not one. */
@@ -95,6 +124,7 @@ internal object TemporaryModeText {
 
     /** The cause of a blocked step or a store that could not be used, or null when [code] is not of the modes. */
     fun cause(code: String): String? = when {
+        code == TemporaryModeCodes.GLUCOSE_UNIT_NOT_MG_DL -> "Los ajustes están en mmol/L: el modo enfermo no convierte unidades"
         code == TemporaryModeInputs.KETONES_INVALID -> "Las cetonas no son un número válido"
         code == TemporaryModeInputs.KETONES_TIME_UNKNOWN -> "No se sabe cuándo se midieron las cetonas: escríbelas de nuevo"
         code == TemporaryModeCodes.TDD_NO_HISTORY -> "Falta la dosis diaria para el suplemento: anota la dosis diaria " +
@@ -139,11 +169,16 @@ internal object TemporaryModeText {
     /** The lines of the result card: the supplement or why there is none, and the correction alcohol withheld. */
     fun resultLines(result: CandidateResult, zone: ZoneId): List<String> = buildList {
         result.sickDay?.let { sick ->
+            val noMeter = sick.decision == TemporaryModeCodes.NO_METER_STAT_APPLIED ||
+                sick.decision == TemporaryModeCodes.NO_METER_LAST_DOSE_TOO_RECENT
             sick.supplementUnits?.let { units ->
-                add("Suplemento por cetonas: ${TestCalculationText.units(units)} U " +
+                add((if (noMeter) "Dosis extra sin medir cetonas: " else "Suplemento por cetonas: ") +
+                    "${TestCalculationText.units(units)} U " +
                     "(${((sick.fraction ?: 0.0) * 100).toInt()} % de la dosis diaria) en lugar de la corrección")
             }
-            sick.supplementPossibleAtEpochMs?.let { add("Siguiente suplemento posible a las ${time(it, zone)}") }
+            sick.supplementPossibleAtEpochMs?.let {
+                add((if (noMeter) "Dosis extra posible a las " else "Siguiente suplemento posible a las ") + time(it, zone))
+            }
         }
         result.alcoholWithheldCorrectionUnits?.let {
             add("Corrección no sumada por el modo alcohol: ${TestCalculationText.units(it)} U")

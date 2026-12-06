@@ -8,6 +8,7 @@ import org.bolusai.engine.autosens.LocalAutosensOutcome
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.SensitivityAdjustment
 import org.bolusai.engine.candidate.StepOutcome
+import org.bolusai.engine.candidate.KetoneMeasure
 import org.bolusai.engine.candidate.TemporaryModeCodes
 import org.bolusai.engine.candidate.TemporaryModeRules
 import org.bolusai.engine.iob.IobCodec
@@ -151,7 +152,11 @@ internal object CalculationAudit {
         line("modes.validation", TemporaryModeRules.VALIDATION)
         result.sickDay?.let { sick ->
             line("modes.sick.decision", sick.decision)
-            line("modes.sick.ketones_mmol_l", sick.ketonesMmolL ?: "none")
+            line("modes.sick.ketones", when (val k = sick.ketones) {
+                null -> "none"
+                is KetoneMeasure.Blood -> "blood_mmol_l:${k.mmolPerL.text}"
+                is KetoneMeasure.Urine -> "urine:${k.level.code}"
+            })
             sick.ketonesCode?.let { line("modes.sick.ketones_code", it) }
             sick.fraction?.let { line("modes.sick.fraction", it) }
             sick.tdd?.let { line("modes.sick.tdd", "${it.units}:${it.origin}:days=${it.daysCounted}") }

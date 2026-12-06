@@ -137,9 +137,13 @@ internal data class TestCalculationForm(
     val mealTimeDeclared: Boolean = false,
     /** The declared hour as typed, `hh:mm`. Blank or unreadable blocks the segments; it never falls back to now. */
     val mealTime: String = "",
-    /** ADR 0079: blood ketones in mmol/L, only with sick mode on. Blank means not measured, never 0. */
+    /** ADR 0079: which external ketone test, only with sick mode on. «Not measured» by default, never 0. */
+    val ketoneTest: KetoneTest = KetoneTest.NOT_MEASURED,
+    /** Blood ketones in mmol/L (the unit of blood ketone meters). Blank means not measured. */
     val ketones: String = "",
-    /** When the ketone text was last edited: the instant they count as measured, as the typed glucose. */
+    /** The urine strip reading; null means not read yet, as not measured. */
+    val urineKetones: org.bolusai.engine.candidate.UrineKetoneLevel? = null,
+    /** When the ketone test was last entered: the instant it counts as measured, as the typed glucose. */
     val ketonesEnteredAtEpochMs: Long? = null,
 )
 

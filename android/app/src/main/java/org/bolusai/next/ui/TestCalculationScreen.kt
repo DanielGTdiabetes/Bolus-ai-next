@@ -26,6 +26,7 @@ import org.bolusai.engine.prebolus.PreBolusCodes
 import org.bolusai.engine.prebolus.PreBolusOutcome
 import org.bolusai.engine.prebolus.PreBolusResult
 import org.bolusai.next.application.IobChoice
+import org.bolusai.next.application.KetoneTest
 import org.bolusai.next.R
 import org.bolusai.next.application.AutosensRun
 import org.bolusai.next.application.CarbsChoice
@@ -596,15 +597,37 @@ internal class TestCalculationScreen(
         if (sickOn) {
             label(card, "Modo enfermo desde ${TemporaryModeText.dayTime(state!!.sickSinceEpochMs!!, section.zone)}",
                 "test_calc:sick:since", 14f, ink = R.color.secondary_text)
-            kit.field(card, TemporaryModeText.KETONES_HINT, "test_calc:ketones", form.ketones) { text ->
-                val hadResult = model.result != null
-                model.update(model.form.copy(ketones = text, ketonesEnteredAtEpochMs = now()))
-                if (hadResult) {
-                    result.removeAllViews()
-                    label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
-                }
-            }.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            // ADR 0079: an external test, blood or urine; «Sin medir» by default, never 0.
+            kit.choices(card, listOf(
+                option(TemporaryModeText.KETONES_NOT_MEASURED, "test_calc:ketones:none",
+                    form.ketoneTest == KetoneTest.NOT_MEASURED) { model.form.copy(ketoneTest = KetoneTest.NOT_MEASURED) },
+                option(TemporaryModeText.KETONES_BLOOD, "test_calc:ketones:blood", form.ketoneTest == KetoneTest.BLOOD) {
+                    model.form.copy(ketoneTest = KetoneTest.BLOOD, ketonesEnteredAtEpochMs = now())
+                },
+                option(TemporaryModeText.KETONES_URINE, "test_calc:ketones:urine", form.ketoneTest == KetoneTest.URINE) {
+                    model.form.copy(ketoneTest = KetoneTest.URINE, ketonesEnteredAtEpochMs = now())
+                }))
+            if (form.ketoneTest == KetoneTest.BLOOD) {
+                kit.field(card, TemporaryModeText.KETONES_HINT, "test_calc:ketones", form.ketones) { text ->
+                    val hadResult = model.result != null
+                    model.update(model.form.copy(ketones = text, ketonesEnteredAtEpochMs = now()))
+                    if (hadResult) {
+                        result.removeAllViews()
+                        label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
+                    }
+                }.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            }
+            if (form.ketoneTest == KetoneTest.URINE) {
+                kit.choices(card, TemporaryModeText.URINE_LEVELS.map { (level, text) ->
+                    option(text, "test_calc:ketones:urine:${level.code}", form.urineKetones == level) {
+                        model.form.copy(urineKetones = level, ketonesEnteredAtEpochMs = now())
+                    }
+                })
+            }
             kit.views.help(card, TemporaryModeText.KETONES_HELP, "test_calc:ketones:help")
+            if (form.ketoneTest == KetoneTest.NOT_MEASURED) {
+                kit.views.help(card, TemporaryModeText.NO_METER_ADVICE.joinToString("\n") { "• $it" }, "test_calc:sick:no_meter")
+            }
             kit.views.help(card, TemporaryModeText.SICK_ADVICE.joinToString("\n") { "• $it" }, "test_calc:sick:advice")
         }
         if (alcoholOn) {
