@@ -1,9 +1,10 @@
 # ADR 0090: flecha de tendencia en pantalla y redondeo según la flecha
 
 - Estado: **aceptado e implementado el 2026-12-06** (pruebas de dispositivo
-  escritas y compiladas, sin ejecutar en el Pixel). **Decisión pendiente del
-  propietario:** el múltiplo exacto que baja un paso con la flecha bajando
-  (ver «Decisión pendiente del propietario»), conservado por paridad
+  ejecutadas en el Pixel, 34 de 34). **Decisión del propietario
+  (2026-12-06):** el múltiplo exacto que baja un paso con la flecha bajando se
+  deja «como bolus_ai» (ver «Decisión del propietario: un múltiplo exacto que
+  baja un paso»)
 - Fecha: 2026-12-06
 - Fase: 7. Uso en paralelo con `bolus_ai`
 - Responsables de decisión: el propietario; Claude lo técnico. Citas literales:
@@ -124,15 +125,17 @@ Literales trazados de Legacy (no valores de Next): 100 mg/dL
 4. **Alcohol.** En Next es el modo del ADR 0079, que además retiene la
    corrección positiva; para el redondeo actúa igual que Legacy.
 
-## Decisión pendiente del propietario: un múltiplo exacto que baja un paso (no cambiado)
+## Decisión del propietario: un múltiplo exacto que baja un paso (se deja como Legacy)
 
 Con la flecha hacia abajo, un valor sin redondear que ya es un múltiplo exacto
 puede bajar un paso por la representación binaria, igual en Legacy: 2,4 / 0,1 =
 23,999… y `floor` da 2,3 U. Con paso 0,1 afecta a 0,3, 0,6, 0,7, 1,2, 1,4, 1,9,
 2,3, 2,4…; con 0,05 a 0,15, 0,3…; con 0,5 a ninguno; nunca hacia arriba. Se
 conserva por paridad y la prueba lo fija
-(`CandidateTrendRoundingTest`). Corregirlo (aritmética decimal exacta) es una
-decisión pendiente del propietario.
+(`CandidateTrendRoundingTest`). Preguntado si corregirlo con aritmética decimal
+exacta, el propietario decidió el 2026-12-06: «Múltiplo exacto con flecha
+bajando: dejarlo como bolus_ai». No se corrige; cambiarlo exigiría una nueva
+decisión suya.
 
 ## Versiones
 
