@@ -251,8 +251,6 @@ internal class ScreenRenderer(
                 renderBasal.invoke(BasalPart.TIMELINE)
                 renderBasal.invoke(BasalPart.HISTORY)
             } else info(R.string.basal, R.string.basal_detail)
-            Destination.LEARNING -> info(R.string.learning, R.string.learning_detail)
-            Destination.SUGGESTIONS -> info(R.string.suggestions, R.string.suggestions_detail)
             // ADR 0050: bolus_ai's body map of the last and next injection sites, composed elsewhere.
             Destination.BODY_MAP -> renderBodyMap?.invoke() ?: info(R.string.body_map, R.string.body_map_detail)
             Destination.PROFILE -> {
@@ -612,7 +610,6 @@ internal class ScreenRenderer(
             SettingsSection.NIGHTSCOUT -> info(R.string.nightscout, R.string.external_detail)
             // ADR 0059: bolus_ai's «Comprobar ISF», computed by the single engine from the local registers.
             SettingsSection.ANALYSIS -> renderIsfCheck?.invoke() ?: info(R.string.check_isf, R.string.isf_check_detail)
-            SettingsSection.LEARNING -> info(R.string.learning, R.string.learning_detail)
             // ADR 0036: the doses stored in this phone are listed in Historial.
             // ADR 0070: the local backup; the link to Historial stays below it.
             SettingsSection.DATA -> {

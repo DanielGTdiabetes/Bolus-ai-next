@@ -14,8 +14,6 @@
     <string name="foods">Base de alimentos</string>
     <string name="favorites">Mis platos</string>
     <string name="history">Historial</string>
-    <string name="learning">Aprendizaje</string>
-    <string name="suggestions">Sugerencias</string>
     <string name="body_map">Mapa corporal</string>
     <string name="profile">Mi perfil</string>
     <string name="supplies">Suministros</string>
@@ -68,14 +66,13 @@
     <string name="menu_intro">Todo en un solo sitio</string>
     <string name="menu_detail">Lo que no está en las pestañas ni en sus pantallas.</string>
     <string name="group_android">Integraciones Android</string>
-    <string name="group_history">Aprendizaje y registro</string>
+    <string name="group_history">Registro y análisis</string>
     <string name="group_account">Configuración y sistema</string>
     <string name="check_isf">Comprobar ISF</string>
     <string name="forecast_band_title">Glucosa futura</string>
     <string name="basal_detail">Registro local de basal no disponible en esta vista.</string>
     <string name="foods_detail">Catálogo de alimentos de bolus_ai, local y sin conexión.</string>
     <string name="favorites_detail">Platos guardados en el móvil.</string>
-    <string name="learning_detail">Patrones y absorción no disponibles todavía.</string>
     <string name="isf_check_detail">Compara tu sensibilidad (ISF) con lo que bajó la glucosa tras las correcciones de los últimos días.</string>
     <string name="appearance">Apariencia</string>
     <string name="alert_settings">Avisos</string>
@@ -85,7 +82,6 @@
     <string name="theme_light">Claro</string>
     <string name="theme_dark">Oscuro</string>
     <string name="appearance_save">Guardar</string>
-    <string name="suggestions_detail">Recomendaciones para revisar no disponibles. Next todavía no genera ni aplica sugerencias.</string>
     <string name="body_map_detail">Rotación de zonas de inyección pendiente. No hay zonas recomendadas ni registros locales.</string>
     <string name="profile_account">Información de cuenta</string>
     <string name="profile_account_detail">No hay una cuenta conectada. La navegación local no requiere iniciar sesión.</string>
@@ -105,7 +101,6 @@
     <string name="calc_settings">Cálculo</string>
     <string name="vision">IA / Visión</string>
     <string name="analysis">Análisis</string>
-    <string name="learning_ml">Aprendizaje (ML)</string>
     <string name="data">Datos</string>
     <string name="bot">Bot</string>
     <string name="clinical_parameters">Parámetros clínicos</string>

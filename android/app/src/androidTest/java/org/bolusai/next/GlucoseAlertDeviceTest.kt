@@ -102,7 +102,7 @@ class GlucoseAlertDeviceTest {
             scenario.onActivity { activity ->
                 assertNull(view(activity, "alerts:form"))
                 assertNull(view(activity, "alerts:form:save"))
-                listOf("/forecast", "/basal", "/suggestions", "/profile", "/supplies").forEach {
+                listOf("/forecast", "/basal", "/profile", "/supplies").forEach {
                     assertNull(view(activity, "link:$it"))
                 }
             }

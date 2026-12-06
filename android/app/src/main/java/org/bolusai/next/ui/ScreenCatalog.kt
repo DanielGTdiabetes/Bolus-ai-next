@@ -15,8 +15,6 @@ internal val Destination.title: Int
         Destination.FOODS -> R.string.foods
         Destination.FAVORITES -> R.string.favorites
         Destination.HISTORY -> R.string.history
-        Destination.LEARNING -> R.string.learning
-        Destination.SUGGESTIONS -> R.string.suggestions
         Destination.BODY_MAP -> R.string.body_map
         Destination.PROFILE -> R.string.profile
         Destination.SUPPLIES -> R.string.supplies
@@ -41,7 +39,7 @@ internal data class MenuSection(val title: Int, val tone: Int, val links: List<M
  * natural way, to reach (ADR 0058). Entries that a tab or a tab's screen already opens are left out: Compañero,
  * Escanear and Bolo are tabs; Báscula, Alimentos, Favoritos and Historial are on Inicio. Owner decision 2026-12-05
  * (ADR 0058, «Compañero solo con avisos»): Compañero holds the pending alerts only, so Predicción (Inicio already
- * draws it), Sugerencias, Basal, Suministros and Perfil are opened from here, the last three next to Ajustes.
+ * draws it), Basal, Suministros and Perfil are opened from here, the last three next to Ajustes.
  * «Comprobar ISF» only opened Ajustes: it lives in Ajustes →
  * Análisis (ADR 0059) and is not listed twice. Every destination stays reachable: NavigationDeviceTest walks them all from Inicio.
  */
@@ -53,8 +51,8 @@ internal val menuSections = listOf(
     MenuSection(R.string.group_history, R.color.tone_violet, listOf(
         // ADR 0060: «Estadísticas» (bolus_ai's `/stats`) is reached only from here.
         // ADR 0061: «Resumen de la noche» was linked from Compañero, which now holds the alerts only.
-        MenuLink(Destination.FORECAST), MenuLink(Destination.MORNING), MenuLink(Destination.LEARNING),
-        MenuLink(Destination.SUGGESTIONS),
+        // LF-018 not ported (owner decision 2026-12-06): no «Aprendizaje» or «Sugerencias» placeholder.
+        MenuLink(Destination.FORECAST), MenuLink(Destination.MORNING),
         MenuLink(Destination.BODY_MAP), MenuLink(Destination.STATISTICS),
     )),
     MenuSection(R.string.group_account, R.color.tone_amber, listOf(
@@ -67,7 +65,8 @@ internal enum class SettingsSection(val title: Int) {
     NIGHTSCOUT(R.string.nightscout), GLUCOSE(R.string.glucose_sources), DEXCOM(R.string.dexcom),
     CALCULATION(R.string.calc_settings), VISION(R.string.vision), ANALYSIS(R.string.analysis),
     // ADR 0077: «Logs» only linked Diagnóstico, which «Más» opens, and is gone.
-    LEARNING(R.string.learning_ml), DATA(R.string.data), BOT(R.string.bot),
+    // LF-018 not ported (owner decision 2026-12-06): «Aprendizaje (ML)» only said «no disponible» and is gone.
+    DATA(R.string.data), BOT(R.string.bot),
     /** ADR 0058: «Sistema / Claro / Oscuro», a plain form with one «Guardar». */
     APPEARANCE(R.string.appearance),
     /** Owner decision 2026-12-05: the preferences of the glucose alerts (ADR 0053), out of Compañero. */
