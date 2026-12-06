@@ -108,8 +108,9 @@ manual cuando el suyo no está disponible
 - El IOB escrito sigue sin sobrevivir a la anotación de la dosis (ADR 0082).
 
 El IOB ya no se elige: desaparecen `IobChoice`, el selector «A mano» / «Del
-registro» y su preselección (ADR 0039). La decisión es `FallbackIob` (capa de
-aplicación): calcula el IOB del registro con el motor único y, solo si queda
+registro» y su preselección (ADR 0039). La decisión es `FallbackIob`, en
+`TestCalculation.kt` (capa de aplicación; es el único caso de uso que puede
+llamar al IOB candidato, ADR 0026 y 0028, comprobado por `verify.ps1`): calcula el IOB del registro con el motor único y, solo si queda
 bloqueado, usa lo escrito.
 
 ### 3. Códigos estables, resultado y auditoría

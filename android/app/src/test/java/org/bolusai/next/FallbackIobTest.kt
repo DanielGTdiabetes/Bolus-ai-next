@@ -5,7 +5,6 @@ import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.IobValue
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.Warnings
-import org.bolusai.engine.iob.IobWarnings
 import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.InMemoryDoseLedger
@@ -108,7 +107,8 @@ class FallbackIobTest {
         log.startTracking("t1")
         val source = FallbackIob.source(at, profile(), log.read())
         assertTrue(source is FallbackIob.Source.Ledger)
-        assertTrue(IobWarnings.HISTORY_SHORTER_THAN_ACTION in source.result.warnings)
+        // The stable code of ADR 0055 (IobWarnings.HISTORY_SHORTER_THAN_ACTION); only the test calculation imports the IOB.
+        assertTrue("iob.history.shorter_than_action" in source.result.warnings)
         assertEquals(request(""), request("3"))
         assertEquals(8.0, (TestCalculation.calculate(request("3")).total as StepOutcome.Computed).units, 0.0)
     }

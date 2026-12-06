@@ -1,6 +1,5 @@
 package org.bolusai.next.ui
 
-import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.next.application.EntryChecks
 import org.bolusai.next.application.FallbackIob
 
@@ -46,7 +45,7 @@ internal object EntryCheckText {
     /** The header of the IOB card: the ledger value, or what was typed instead of it. */
     fun iobSummary(source: FallbackIob.Source, typed: String): String = when (source) {
         is FallbackIob.Source.Ledger -> "Del registro · " +
-            TestCalculationText.units((source.result.outcome as IobOutcome.Computed).units) + " U"
+            TestCalculationText.units(source.units) + " U"
         is FallbackIob.Source.Unavailable -> "A mano · " + if (typed.isBlank()) "en blanco" else "${typed.trim()} U"
     }
 
