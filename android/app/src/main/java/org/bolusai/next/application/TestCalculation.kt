@@ -412,12 +412,17 @@ internal object TestCalculation {
         /** ADR 0079: the modes on now ([TemporaryModeState.activeAt]), null with both off. */
         modes: TemporaryModeState? = null,
         sickTdd: Input<SickDayTdd>? = null,
-        /** ADR 0082: the instant of this paint or calculation, to know whether a typed glucose is still usable. */
+        /**
+         * ADR 0082: the instant of this paint or calculation, to know whether a typed glucose is still usable; ADR 0084:
+         * also whether the Dexcom reading is still current.
+         */
         atEpochMs: Long? = null,
     ) = TestCalculationDependencies(
         profile(profile),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealCarbs(meal, doses) else null,
-        if (form.glucoseChoice == GlucoseChoice.DEXCOM) dexcomGlucose(dexcom) else null,
+        // ADR 0084: with an instant, the reading is current or expired at that instant, as the request sees it, so a
+        // result whose reading expires while Bolo stays open is discarded by the next repaint.
+        if (form.glucoseChoice == GlucoseChoice.DEXCOM) dexcomGlucose(dexcom, atEpochMs) else null,
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) mealNutrition(meal, doses) else null,
         doses ?: LedgerRead.Failed("iob.history.read_pending"),
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION) MealCoverage.state(meal, doses) else MealCoverageState.NotApplicable,

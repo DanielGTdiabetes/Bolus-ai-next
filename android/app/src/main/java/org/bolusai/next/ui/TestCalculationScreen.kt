@@ -420,6 +420,8 @@ internal class TestCalculationScreen(
     private val afterTotal: ((LinearLayout) -> Unit)? = null,
     /** ADR 0079: the sick and alcohol switches, which act on the calculation; null draws no card. */
     private val modes: ModesSection? = null,
+    /** ADR 0084: the latest Dexcom reading, so the glucose card says its value and age at [now]. */
+    private val dexcom: org.bolusai.dexcomg7.LatestReadingPresentation? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -492,7 +494,7 @@ internal class TestCalculationScreen(
             }
         }
 
-        val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form, now()), BolusLayout.GLUCOSE,
+        val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form, now(), dexcom), BolusLayout.GLUCOSE,
             BolusLayout.glucoseOpen(form))
         kit.choices(glucose, listOf(
             option(s(R.string.test_calc_glucose_manual), "test_calc:glucose:manual", form.glucoseChoice == GlucoseChoice.MANUAL) {

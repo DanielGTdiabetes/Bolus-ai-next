@@ -1,5 +1,7 @@
 package org.bolusai.next.ui
 
+import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.dexcomg7.ReadingFreshness
 import org.bolusai.engine.candidate.ExerciseIntensity
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
@@ -60,10 +62,18 @@ internal object BolusLayout {
 
     /**
      * ADR 0082: a typed glucose always carries how long ago it was typed, and says so once it is no longer used.
-     * [nowEpochMs] null is a caller without a clock: only the value is named.
+     * ADR 0084: the Dexcom reading too, «Dexcom · 123 mg/dL · hace 3 min», and once expired its age without the number,
+     * as the «Glucosa actual» card. [nowEpochMs] null is a caller without a clock: only the source and value are named;
+     * without a reading (still reading, withheld or none) the Dexcom block above says why.
      */
-    fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null): String = when (form.glucoseChoice) {
-        GlucoseChoice.DEXCOM -> "Dexcom"
+    fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null,
+                       dexcom: LatestReadingPresentation? = null): String = when (form.glucoseChoice) {
+        GlucoseChoice.DEXCOM -> listOfNotNull("Dexcom", (dexcom as? LatestReadingPresentation.Reading)?.let { reading ->
+            nowEpochMs?.let {
+                val age = age(it - reading.measuredAtEpochMs)
+                if (reading.freshnessAt(it) == ReadingFreshness.CURRENT) "${reading.valueMgDl} mg/dL · $age" else "caducada · $age"
+            }
+        }).joinToString(" · ")
         GlucoseChoice.MANUAL -> listOfNotNull("A mano", typed(form.glucoseMgDl, "mg/dL"),
             nowEpochMs?.let { TestCalculation.manualGlucoseAge(form, it) }?.let {
                 if (it.usable) age(it.ageMs) else "caducada · ${age(it.ageMs)}"
