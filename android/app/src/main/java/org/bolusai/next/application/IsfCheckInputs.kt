@@ -88,15 +88,25 @@ internal object IsfCheckInputs {
         val withDose = log.meals.filter { it.doseEventId in doseIds }.groupBy { it.doseEventId }
         val fromDoses = ledger.doses.map { dose ->
             val carbs = withDose[dose.eventId]?.let { linked -> linked.fold(0.0) { sum, meal -> sum + meal.carbsText.toDouble() } }
-            IsfTreatment(dose.eventId, dose.takenAtEpochMs, minute(dose.takenAtEpochMs), dose.unitsText.toDouble(), carbs, dose.note)
+            IsfTreatment(dose.eventId, dose.takenAtEpochMs, minute(dose.takenAtEpochMs), dose.unitsText.toDouble(), carbs,
+                notes(dose.note, dose.modes.map { it.code }))
         }
         val doseAt = ledger.doses.associate { it.eventId to it.takenAtEpochMs }
         val fromMeals = log.meals.filter { it.doseEventId !in doseIds || doseAt[it.doseEventId] != it.takenAtEpochMs }.map { meal ->
             IsfTreatment("meal:${meal.eventId}", meal.takenAtEpochMs, minute(meal.takenAtEpochMs), null,
-                meal.carbsText.toDouble(), meal.note)
+                meal.carbsText.toDouble(), notes(meal.note, meal.modes.map { it.code }))
         }
         return Input.Provided((fromDoses + fromMeals).sortedByDescending { it.atEpochMs })
     }
+
+    /**
+     * ADR 0079: the note of a record and the codes of the temporary modes it was noted under (`sick`, `alcohol`). They
+     * are the very words Legacy looks for in its notes, so a record of a sick or alcohol day is left out of «Comprobar
+     * ISF» and Autosens by the rules the engine already ports, without a rule of its own. Without modes the note is
+     * exactly the user's.
+     */
+    fun notes(note: String?, modes: List<String>): String? =
+        if (modes.isEmpty()) note else (listOfNotNull(note) + modes).joinToString(" ")
 
     /** The readings the chart shows: conflicts and values outside the producer interval are already left out. */
     fun glucose(chart: GlucoseChartPresentation): Input<List<IsfGlucose>> = when (chart) {

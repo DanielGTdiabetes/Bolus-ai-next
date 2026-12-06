@@ -236,4 +236,37 @@ class DoseLedgerTest {
         assertEquals(LedgerState(1, listOf(correction), emptyList(), listOf(dose)),
             LedgerState.fold(listOf(start, dose, correction)))
     }
+
+    /** ADR 0079: a dose carries the modes on when it was noted and, from a sick-day calculation, its supplement. */
+    @Test fun aDoseCarriesItsModesAndSupplementAndACorrectionKeepsThem() {
+        log.startTracking("t1")
+        now = 5_000
+        val sick = setOf(DoseMode.SICK)
+        assertEquals(AppendOutcome.Appended, log.noteDose("d1", "8", DoseOrigin.TEST_CALCULATION, sha, "8",
+            modes = sick + DoseMode.ALCOHOL, sickSupplementUnitsText = "3.8"))
+        val dose = state().doses.single()
+        assertEquals(setOf(DoseMode.SICK, DoseMode.ALCOHOL), dose.modes)
+        assertEquals("3.8", dose.sickSupplementUnitsText)
+        now = 6_000
+        assertEquals(AppendOutcome.Appended, log.correctDose("c1", dose, "7", 5_000, null))
+        assertEquals(dose.modes to "3.8", state().doses.single().let { it.modes to it.sickSupplementUnitsText })
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.CORRECTION_ORIGIN_MISMATCH), ledger.append(
+            DoseEvent.Dose("c2", 6_000, "w", "7", DoseOrigin.TEST_CALCULATION, sha, 5_000, null, "c1", "8",
+                modes = sick, sickSupplementUnitsText = "3.8")))
+        // A supplement needs sick mode, a calculation and canonical positive units.
+        for (bad in listOf(
+            DoseEvent.Dose("x1", 6_000, "w", "2", DoseOrigin.TEST_CALCULATION, sha, sickSupplementUnitsText = "1"),
+            DoseEvent.Dose("x2", 6_000, "w", "2", DoseOrigin.USER_NOTE, null, modes = sick, sickSupplementUnitsText = "1"),
+            DoseEvent.Dose("x3", 6_000, "w", "2", DoseOrigin.TEST_CALCULATION, sha, modes = sick, sickSupplementUnitsText = "0"),
+            DoseEvent.Dose("x4", 6_000, "w", "2", DoseOrigin.TEST_CALCULATION, sha, modes = sick, sickSupplementUnitsText = "1,5"),
+        )) assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.INVALID_SICK_SUPPLEMENT), ledger.append(bad))
+    }
+
+    @Test fun modesHaveAStrictStorageText() {
+        assertNull(DoseMode.encode(emptySet()))
+        assertEquals("sick,alcohol", DoseMode.encode(setOf(DoseMode.ALCOHOL, DoseMode.SICK)))
+        assertEquals(setOf(DoseMode.SICK, DoseMode.ALCOHOL), DoseMode.decode("sick,alcohol"))
+        assertEquals(emptySet(), DoseMode.decode(null))
+        listOf("", "alcohol,sick", "sick,sick", "sport", "sick,").forEach { assertNull(DoseMode.decode(it), it) }
+    }
 }

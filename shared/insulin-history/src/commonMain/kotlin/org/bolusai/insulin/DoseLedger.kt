@@ -26,6 +26,30 @@ enum class DoseOrigin(val code: String) {
     }
 }
 
+/**
+ * ADR 0079: a temporary mode that was on when a dose was noted. It travels with the dose so later analyses (the
+ * ISF check and Autosens) leave it out, as they leave out notes that say it.
+ */
+enum class DoseMode(val code: String) {
+    SICK("sick"),
+    ALCOHOL("alcohol"),
+    ;
+
+    companion object {
+        fun fromCode(code: String): DoseMode? = entries.firstOrNull { it.code == code }
+
+        /** Storage text: the codes in declaration order, comma separated; null for none. */
+        fun encode(modes: Set<DoseMode>): String? = entries.filter { it in modes }.joinToString(",") { it.code }.ifEmpty { null }
+
+        /** Strict inverse of [encode]: null when the text is not exactly what [encode] writes. */
+        fun decode(text: String?): Set<DoseMode>? {
+            if (text == null) return emptySet()
+            val modes = text.split(",").map { fromCode(it) ?: return null }.toSet()
+            return if (modes.isNotEmpty() && encode(modes) == text) modes else null
+        }
+    }
+}
+
 /** Stable codes of the ledger. They never carry values. */
 object DoseLedgerCodes {
     const val STATUS = "local_note_not_treatment_authority"
@@ -48,6 +72,7 @@ object DoseLedgerCodes {
     const val INVALID_NOTE = "dose_ledger.invalid_note"
     const val INVALID_CALCULATED_UNITS = "dose_ledger.invalid_calculated_units"
     const val INVALID_MEAL_LINK = "dose_ledger.invalid_meal_link"
+    const val INVALID_SICK_SUPPLEMENT = "dose_ledger.invalid_sick_supplement"
     const val EVENT_ID_CONFLICT = "dose_ledger.event_id_conflict"
     const val WRITE_FAILED = "dose_ledger.write_failed"
     const val READ_FAILED = "dose_ledger.read_failed"
@@ -120,6 +145,13 @@ sealed interface DoseEvent {
         val calculatedUnitsText: String? = null,
         /** ADR 0064: the imported meal the dose was calculated for, or null. */
         val meal: MealLink? = null,
+        /** ADR 0079: the temporary modes on when the dose was noted. */
+        val modes: Set<DoseMode> = emptySet(),
+        /**
+         * ADR 0079: the sick-day supplement the calculation of this dose added, when it added one. It marks the dose as a
+         * supplement for the two-hour interval; only a dose of a calculation in sick mode carries it.
+         */
+        val sickSupplementUnitsText: String? = null,
     ) : DoseEvent {
         /** The instant the insulin was given: the one IOB, totals, days and marks use. */
         val takenAtEpochMs: Long get() = occurredAtEpochMs ?: atEpochMs
@@ -177,6 +209,9 @@ object DoseEvents {
                 event.calculatedUnitsText != null && !UNITS.matches(event.calculatedUnitsText) ->
                     DoseLedgerCodes.INVALID_CALCULATED_UNITS
                 event.meal != null && !mealLink(event.meal) -> DoseLedgerCodes.INVALID_MEAL_LINK
+                event.sickSupplementUnitsText != null && (!UNITS.matches(event.sickSupplementUnitsText) ||
+                    event.sickSupplementUnitsText == "0" || event.origin != DoseOrigin.TEST_CALCULATION ||
+                    DoseMode.SICK !in event.modes) -> DoseLedgerCodes.INVALID_SICK_SUPPLEMENT
                 else -> null
             }
         }
@@ -288,7 +323,7 @@ object DoseLedgerRules {
 
     /**
      * A correction replaces a dose in force and keeps its origin, calculation record, calculated units and meal
-     * (ADR 0064): only what was given, when and the note change.
+     * (ADR 0064), and its modes and sick-day supplement (ADR 0079): only what was given, when and the note change.
      */
     private fun correction(state: LedgerState, event: DoseEvent.Dose): AppendOutcome {
         val target = event.replacesEventId
@@ -298,7 +333,8 @@ object DoseLedgerRules {
             else -> DoseLedgerCodes.UNKNOWN_DOSE
         })
         return if (original.origin != event.origin || original.calculation != event.calculation ||
-            original.calculatedUnitsText != event.calculatedUnitsText || original.meal != event.meal) {
+            original.calculatedUnitsText != event.calculatedUnitsText || original.meal != event.meal ||
+            original.modes != event.modes || original.sickSupplementUnitsText != event.sickSupplementUnitsText) {
             AppendOutcome.Rejected(DoseLedgerCodes.CORRECTION_ORIGIN_MISMATCH)
         } else AppendOutcome.Appended
     }
@@ -316,12 +352,15 @@ class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseCloc
 
     /**
      * ADR 0064: [unitsText] is what the user says was given; [calculatedUnitsText] what the calculation proposed and
-     * [meal] the imported meal it was calculated for, when there are.
+     * [meal] the imported meal it was calculated for, when there are. ADR 0079: [modes] the temporary modes on now and
+     * [sickSupplementUnitsText] the sick-day supplement of its calculation, if any.
      */
     fun noteDose(eventId: String, unitsText: String, origin: DoseOrigin, calculation: CalculationRecord?,
-                 calculatedUnitsText: String? = null, meal: MealLink? = null): AppendOutcome =
+                 calculatedUnitsText: String? = null, meal: MealLink? = null, modes: Set<DoseMode> = emptySet(),
+                 sickSupplementUnitsText: String? = null): AppendOutcome =
         ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, origin, calculation,
-            calculatedUnitsText = calculatedUnitsText, meal = meal))
+            calculatedUnitsText = calculatedUnitsText, meal = meal, modes = modes,
+            sickSupplementUnitsText = sickSupplementUnitsText))
 
     fun voidDose(eventId: String, doseEventId: String): AppendOutcome =
         ledger.append(DoseEvent.Void(eventId, clock.nowEpochMs(), writer, doseEventId))
@@ -332,7 +371,8 @@ class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseCloc
      */
     fun correctDose(eventId: String, original: DoseEvent.Dose, unitsText: String, takenAtEpochMs: Long, note: String?):
         AppendOutcome = ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, original.origin,
-            original.calculation, takenAtEpochMs, note, original.eventId, original.calculatedUnitsText, original.meal))
+            original.calculation, takenAtEpochMs, note, original.eventId, original.calculatedUnitsText, original.meal,
+            original.modes, original.sickSupplementUnitsText))
 }
 
 /** In-memory ledger for tests and previews. Not durable. */

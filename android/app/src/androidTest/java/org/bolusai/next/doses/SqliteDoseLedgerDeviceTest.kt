@@ -9,6 +9,7 @@ import org.bolusai.insulin.CalculationRecord
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseLedgerCodes
+import org.bolusai.insulin.DoseMode
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.insulin.LedgerState
@@ -127,7 +128,7 @@ class SqliteDoseLedgerDeviceTest {
 
     @Test fun aNewerFileVersionIsUnsupported() {
         ledger().use { log(it).startTracking("t1") }
-        raw().use { it.version = 4 }
+        raw().use { it.version = 5 }
         ledger().use { assertEquals(LedgerRead.Failed(DoseLedgerCodes.UNSUPPORTED_SCHEMA), it.read()) }
     }
 
@@ -154,7 +155,7 @@ class SqliteDoseLedgerDeviceTest {
             assertEquals(listOf("d1"), state.replaced.map { it.eventId })
         }
         raw().use { db ->
-            assertEquals(3, db.version)
+            assertEquals(4, db.version)
             db.rawQuery("SELECT COUNT(*) FROM dose_events", null).use { assertTrue(it.moveToFirst()); assertEquals(3L, it.getLong(0)) }
         }
     }
@@ -183,13 +184,56 @@ class SqliteDoseLedgerDeviceTest {
             assertEquals(meal, noted.meal)
         }
         raw().use { db ->
-            assertEquals(3, db.version)
+            assertEquals(4, db.version)
             // The meal columns go together and only a dose row may carry them.
             for (sql in listOf(
                 "INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, meal_id, status) VALUES " +
                     "('d8', 'dose', 6000, 'w', '1', 'user_note', 'mfp:x', '${DoseLedgerCodes.STATUS}')",
                 "INSERT INTO dose_events (event_id, kind, at_ms, writer, calculated_units, status) VALUES " +
                     "('t9', 'tracking_started', 6000, 'w', '1', '${DoseLedgerCodes.STATUS}')",
+            )) {
+                try {
+                    db.execSQL(sql)
+                    fail(sql)
+                } catch (_: android.database.SQLException) {
+                }
+            }
+        }
+    }
+
+    /** ADR 0079: a v3 file gains the mode columns in place; its rows read without modes and a new dose keeps them. */
+    @Test fun aVersionThreeFileIsUpgradedInPlaceWithoutRewritingRows() {
+        raw().use { db ->
+            (DoseLedgerSchema.V1 + DoseLedgerSchema.V2 + DoseLedgerSchema.V3).forEach(db::execSQL)
+            db.execSQL("INSERT INTO dose_events (event_id, kind, at_ms, writer, status) VALUES " +
+                "('t1', 'tracking_started', 1000, 'test/synthetic', '${DoseLedgerCodes.STATUS}')")
+            db.execSQL("INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, calculated_units, status) " +
+                "VALUES ('d1', 'dose', 2000, 'test/synthetic', '2.5', 'user_note', '3', '${DoseLedgerCodes.STATUS}')")
+            db.version = 3
+        }
+        ledger().use { l ->
+            assertEquals(listOf(DoseEvent.Dose("d1", 2_000, "test/synthetic", "2.5", DoseOrigin.USER_NOTE, null,
+                calculatedUnitsText = "3")), state(l).doses)
+            now = 5_000
+            assertEquals(AppendOutcome.Appended, log(l).noteDose("d2", "8", DoseOrigin.TEST_CALCULATION, sha, "8",
+                modes = setOf(DoseMode.SICK, DoseMode.ALCOHOL), sickSupplementUnitsText = "3.8"))
+        }
+        ledger().use { l ->
+            val noted = state(l).doses.last()
+            assertEquals(setOf(DoseMode.SICK, DoseMode.ALCOHOL), noted.modes)
+            assertEquals("3.8", noted.sickSupplementUnitsText)
+            assertEquals(emptySet<DoseMode>(), state(l).doses.first().modes)
+        }
+        raw().use { db ->
+            assertEquals(4, db.version)
+            // Only a dose row carries modes, with known codes; a supplement only on a calculation in sick mode.
+            for (sql in listOf(
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, modes, status) VALUES " +
+                    "('d8', 'dose', 6000, 'w', '1', 'user_note', 'sport', '${DoseLedgerCodes.STATUS}')",
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, units, origin, modes, sick_supplement, status) " +
+                    "VALUES ('d9', 'dose', 6000, 'w', '1', 'user_note', 'sick', '1', '${DoseLedgerCodes.STATUS}')",
+                "INSERT INTO dose_events (event_id, kind, at_ms, writer, modes, status) VALUES " +
+                    "('t9', 'tracking_started', 6000, 'w', 'sick', '${DoseLedgerCodes.STATUS}')",
             )) {
                 try {
                     db.execSQL(sql)

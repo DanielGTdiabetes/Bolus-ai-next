@@ -14,6 +14,30 @@ package org.bolusai.meallog
  * replaced meal stays stored and leaves every total and COB. A meal may declare when it was eaten
  * ([MealEvent.Meal.occurredAtEpochMs]), never after the instant it is noted and never before the log started.
  */
+/**
+ * ADR 0079: a temporary mode that was on when a meal was noted. It travels with the meal so later analyses (the ISF
+ * check and Autosens) leave it out, as they leave out notes that say it.
+ */
+enum class MealMode(val code: String) {
+    SICK("sick"),
+    ALCOHOL("alcohol"),
+    ;
+
+    companion object {
+        fun fromCode(code: String): MealMode? = entries.firstOrNull { it.code == code }
+
+        /** Storage text: the codes in declaration order, comma separated; null for none. */
+        fun encode(modes: Set<MealMode>): String? = entries.filter { it in modes }.joinToString(",") { it.code }.ifEmpty { null }
+
+        /** Strict inverse of [encode]: null when the text is not exactly what [encode] writes. */
+        fun decode(text: String?): Set<MealMode>? {
+            if (text == null) return emptySet()
+            val modes = text.split(",").map { fromCode(it) ?: return null }.toSet()
+            return if (modes.isNotEmpty() && encode(modes) == text) modes else null
+        }
+    }
+}
+
 object MealLogCodes {
     const val STATUS = "local_note_not_treatment_authority"
     const val INVALID_EVENT_ID = "meal_log.invalid_event_id"
@@ -72,6 +96,8 @@ sealed interface MealEvent {
         val note: String? = null,
         /** The meal this one corrects (ADR 0045), or null. */
         val replacesEventId: String? = null,
+        /** ADR 0079: the temporary modes on when the meal was noted; a correction keeps them. */
+        val modes: Set<MealMode> = emptySet(),
     ) : MealEvent {
         /** The instant it was eaten: the one COB, totals, days and marks use. */
         val takenAtEpochMs: Long get() = occurredAtEpochMs ?: atEpochMs
@@ -226,7 +252,7 @@ object MealLogRules {
         }
     }
 
-    /** A correction replaces a meal in force and keeps the dose it was noted with. */
+    /** A correction replaces a meal in force and keeps the dose it was noted with and its modes (ADR 0079). */
     private fun correction(state: MealLogState, event: MealEvent.Meal): MealAppendOutcome {
         val target = event.replacesEventId
         val original = state.meals.firstOrNull { it.eventId == target } ?: return MealAppendOutcome.Rejected(when {
@@ -234,7 +260,9 @@ object MealLogRules {
             state.replaced.any { it.eventId == target } -> MealLogCodes.ALREADY_REPLACED
             else -> MealLogCodes.UNKNOWN_MEAL
         })
-        return if (original.doseEventId != event.doseEventId) MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_DOSE_MISMATCH)
+        return if (original.doseEventId != event.doseEventId || original.modes != event.modes) {
+            MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_DOSE_MISMATCH)
+        }
         else MealAppendOutcome.Appended
     }
 }
@@ -258,9 +286,10 @@ class MealHistoryLog(private val log: MealLog, private val clock: MealClock, pri
     fun startTracking(eventId: String): MealAppendOutcome =
         log.append(MealEvent.TrackingStarted(eventId, clock.nowEpochMs(), writer))
 
-    fun noteMeal(eventId: String, note: MealNote, doseEventId: String? = null): MealAppendOutcome =
-        log.append(MealEvent.Meal(eventId, clock.nowEpochMs(), writer, note.carbsText, note.fiberText, note.fatText,
-            note.proteinText, note.name, doseEventId))
+    /** ADR 0079: [modes] are the temporary modes on now. */
+    fun noteMeal(eventId: String, note: MealNote, doseEventId: String? = null, modes: Set<MealMode> = emptySet()):
+        MealAppendOutcome = log.append(MealEvent.Meal(eventId, clock.nowEpochMs(), writer, note.carbsText, note.fiberText,
+            note.fatText, note.proteinText, note.name, doseEventId, modes = modes))
 
     fun voidMeal(eventId: String, mealEventId: String): MealAppendOutcome =
         log.append(MealEvent.Void(eventId, clock.nowEpochMs(), writer, mealEventId))
@@ -271,7 +300,8 @@ class MealHistoryLog(private val log: MealLog, private val clock: MealClock, pri
      */
     fun correctMeal(eventId: String, original: MealEvent.Meal, meal: MealNote, takenAtEpochMs: Long, note: String?):
         MealAppendOutcome = log.append(MealEvent.Meal(eventId, clock.nowEpochMs(), writer, meal.carbsText, meal.fiberText,
-            meal.fatText, meal.proteinText, meal.name, original.doseEventId, takenAtEpochMs, note, original.eventId))
+            meal.fatText, meal.proteinText, meal.name, original.doseEventId, takenAtEpochMs, note, original.eventId,
+            original.modes))
 }
 
 /** In-memory log for tests and previews. Not durable. */
