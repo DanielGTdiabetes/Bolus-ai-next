@@ -106,6 +106,11 @@ internal object AndroidStatusProviders {
                 listOf(MfpStatus.watch(MainActivity.mfpSwitch(app).readOnExit, MfpExitWatchService.enabledBySystem(app),
                     MfpExitWatchService.connected))
             },
+            // ADR 0092: the external writes, from the stored switches and the outbox; looking never creates the file.
+            FunctionProvider(org.bolusai.next.ui.ExternalSyncText.STATUS_ID, StatusGroup.SOURCES,
+                org.bolusai.next.ui.ExternalSyncText.STATUS_TITLE) {
+                org.bolusai.next.ui.ExternalSyncStatus.items(app, java.time.ZoneId.systemDefault())
+            },
             FunctionProvider(NoticeStatus.SYSTEM_ID, StatusGroup.NOTICES, NoticeStatus.SYSTEM_TITLE) {
                 listOf(NoticeStatus.system(limits()))
             },

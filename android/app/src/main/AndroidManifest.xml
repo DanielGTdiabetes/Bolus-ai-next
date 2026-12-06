@@ -16,7 +16,11 @@
          The network security configuration makes the system enforce the same hosts: no certificate is trusted
          anywhere else, whatever route a request takes (redirect, web socket, service worker).
          ADR 0062: the photo estimate also uses it, only when the user presses «Enviar», only to the provider chosen in
-         Ajustes (two fixed HTTPS hosts, or a compatible server checked to be in the local network). -->
+         Ajustes (two fixed HTTPS hosts, or a compatible server checked to be in the local network).
+         ADR 0092: the external writes send to the user's own Nightscout, only with its switches on in Ajustes, over
+         HTTPS with the system authorities (or plain HTTP to a server checked to be in the local network). -->
+    <!-- ADR 0092: the Dexcom notes go to the Dexcom app by an explicit broadcast; QUERY_ALL_PACKAGES above already lets
+         Next see whether its receiver is installed. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- ADR 0035: the local notice that asks to review a meal read on leaving MyFitnessPal. It replaces the review
          message Legacy sends through Telegram and never leaves the phone. Without it the drafts are saved all the same. -->

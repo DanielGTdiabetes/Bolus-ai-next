@@ -273,6 +273,8 @@ internal class HistoryScreen(
     private val toDish: () -> Unit,
     /** Repaints after a picker filled a field. */
     private val refresh: () -> Unit,
+    /** ADR 0092: where an entry went (Dexcom, Nightscout), drawn under it; nothing without external writes. */
+    private val sync: ((HistoryEntry, LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -324,6 +326,7 @@ internal class HistoryScreen(
             day.entries.forEach { entry ->
                 label(entry.line, "history:entry:${entry.eventId}",
                     ink = if (entry.voided) R.color.secondary_text else R.color.primary_text)
+                sync?.invoke(entry, content)
                 entry.calculation?.let { calculation ->
                     // The stored record of the calculation as it was written (ADR 0028): folded technical detail.
                     val detail = label(calculation, "history:calc:${entry.eventId}", 12f, ink = R.color.secondary_text)

@@ -55,6 +55,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.status.LocalStatusGuard.activateForInstrumentation()
         // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.
         org.bolusai.next.backup.LocalBackupGuard.activateForInstrumentation()
+        // ADR 0092: no test opens external-sync.db or the Nightscout secret, sends a Dexcom note or opens a connection.
+        org.bolusai.next.externalsync.ExternalSyncGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }

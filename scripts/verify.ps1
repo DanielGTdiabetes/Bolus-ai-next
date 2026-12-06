@@ -122,7 +122,11 @@ try {
         throw "The network security configuration must trust nothing by default and the system authorities only for the hosts of MfpHosts.kt (ADR 0032). Found:`n$securityShape"
     }
     # Overriding a certificate error would undo that limit: production code never handles one.
+    # ADR 0092: the Nightscout transport is the one exception, and only to trust the authorities the system ships for
+    # the address the user saved; its exact shape is checked with the rest of the external writes.
+    $nightscoutTransportSource = Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\externalsync\NightscoutTransport.kt"
     $certificateOverrides = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main") -Recurse -File -Include *.kt, *.java |
+        Where-Object { $_.FullName -ne $nightscoutTransportSource } |
         Select-String -Pattern 'onReceivedSslError|SslErrorHandler|TrustManager|HostnameVerifier|SSLContext' -List)
     if ($certificateOverrides.Count -gt 0) {
         throw "Production code must not handle certificate errors nor build its own trust (ADR 0032): $($certificateOverrides.Path -join ', ')"
@@ -377,7 +381,10 @@ try {
         "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidgetBlock.kt",
         "android\app\src\test\java\org\bolusai\next\widget\GlucoseWidgetBlockTest.kt",
         # ADR 0090: the arrow of the presented reading on Inicio, Bolo and the widget; its test uses synthetic readings only.
-        "android\app\src\test\java\org\bolusai\next\TrendRoundingAppTest.kt"
+        "android\app\src\test\java\org\bolusai\next\TrendRoundingAppTest.kt",
+        # ADR 0092: the external writes read the stored readings, read-only, for the glucose of a Dexcom note and the
+        # upload to Nightscout; the planner never sees the parser.
+        "android\app\src\main\java\org\bolusai\next\externalsync\ExternalSyncSources.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
     $dexcomParserConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android"), (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($dexcomParserRoot + [IO.Path]::DirectorySeparatorChar) } |
@@ -751,13 +758,14 @@ try {
     $appMain = Join-Path $repositoryRoot "android\app\src\main\java"
     $mfpSessionSource = Join-Path $appMain "org\bolusai\next\mfp\MfpWebSession.kt"
     $mfpHostsSource = Join-Path $appMain "org\bolusai\next\mfp\MfpHosts.kt"
-    # ADR 0062: the photo transport is the second and last class that opens connections.
+    # ADR 0062: the photo transport is the second class that opens connections; ADR 0092: the Nightscout transport the
+    # third and last.
     $photoTransportSource = Join-Path $appMain "org\bolusai\next\mealphoto\PhotoHttpTransport.kt"
     $networkUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
-        Where-Object { $_.FullName -ne $mfpSessionSource -and $_.FullName -ne $photoTransportSource } |
+        Where-Object { $_.FullName -ne $mfpSessionSource -and $_.FullName -ne $photoTransportSource -and $_.FullName -ne $nightscoutTransportSource } |
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|CookieManager|WebStorage|loadUrl|evaluateJavascript|DownloadManager' -List)
     if ($networkUsers.Count -gt 0) {
-        throw "Only the MyFitnessPal session and the photo transport may open connections (ADR 0032, ADR 0062): $($networkUsers.Path -join ', ')"
+        throw "Only the MyFitnessPal session, the photo transport and the Nightscout transport may open connections (ADR 0032, ADR 0062, ADR 0092): $($networkUsers.Path -join ', ')"
     }
     $addressUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
         Where-Object { $_.FullName -ne $mfpHostsSource } |
@@ -838,6 +846,71 @@ try {
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'MealPhotoGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the photo estimate barrier (ADR 0062)"
+    }
+    # ADR 0092: the external writes. The planner module is pure and self-contained; only the Nightscout transport opens
+    # a connection and only the Dexcom emitter sends a broadcast, to the Dexcom app alone; every switch is born off;
+    # instrumentation reaches neither the stored settings nor the network nor the Dexcom app; no log, register or
+    # other shared module knows the outbox.
+    $externalSyncRoot = Join-Path $repositoryRoot "shared\external-sync"
+    $externalSyncReferences = @(Get-ChildItem -LiteralPath $externalSyncRoot -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|profileunavailability|meals|dexcomg7|basal|mfp|mealphoto|next)|^import (android|androidx|java|javax|platform)\.' -List)
+    if ($externalSyncReferences.Count -gt 0) {
+        throw "The external-sync module must stay self-contained (ADR 0092): $($externalSyncReferences.Path -join ', ')"
+    }
+    $externalSyncNetwork = @(Get-ChildItem -LiteralPath (Join-Path $externalSyncRoot "src\commonMain") -Recurse -File |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|ContentResolver|sendBroadcast' -List)
+    if ($externalSyncNetwork.Count -gt 0) {
+        throw "The external-sync module must not open connections nor send broadcasts (ADR 0092): $($externalSyncNetwork.Path -join ', ')"
+    }
+    $externalSyncKnownBy = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($externalSyncRoot + "\") } |
+        Select-String -Pattern 'org\.bolusai\.externalsync|external-sync' -List)
+    if ($externalSyncKnownBy.Count -gt 0) {
+        throw "No other shared module may know the external writes (ADR 0092): $($externalSyncKnownBy.Path -join ', ')"
+    }
+    $dexcomEmitterSource = Join-Path $appMain "org\bolusai\next\externalsync\DexcomEventEmitter.kt"
+    $broadcastSenders = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
+        Where-Object { $_.FullName -ne $dexcomEmitterSource } |
+        Select-String -Pattern 'EventInjectorReceiver|ADD_INSULIN_EVENT|ADD_MEAL_EVENT|DexcomContract\.(PACKAGE|RECEIVER|ACTION_)' -List)
+    if ($broadcastSenders.Count -gt 0) {
+        throw "Only the Dexcom emitter may address the Dexcom app (ADR 0092): $($broadcastSenders.Path -join ', ')"
+    }
+    $externalSyncSendBroadcast = @(Get-ChildItem -LiteralPath (Join-Path $appMain "org\bolusai\next\externalsync") -File |
+        Where-Object { $_.FullName -ne $dexcomEmitterSource } | Select-String -Pattern 'sendBroadcast' -List)
+    $emitterText = Get-Content -Raw -LiteralPath $dexcomEmitterSource
+    if ($externalSyncSendBroadcast.Count -gt 0 -or
+            ([regex]::Matches($emitterText, 'sendBroadcast\(')).Count -ne 1 -or
+            -not $emitterText.Contains('if (ExternalSyncGuard.active)') -or
+            -not $emitterText.Contains('setClassName(DexcomContract.PACKAGE, DexcomContract.RECEIVER)') -or
+            $emitterText -match 'sendOrderedBroadcast|sendStickyBroadcast|Log\.|println') {
+        throw "The Dexcom emitter must be the only sender, send one explicit broadcast to the Dexcom receiver, refuse under instrumentation and never log (ADR 0092)"
+    }
+    $nightscoutTransportText = Get-Content -Raw -LiteralPath $nightscoutTransportSource
+    if (-not $nightscoutTransportText.Contains('if (ExternalSyncGuard.active) return NsExchange.Refused(ExternalSyncCodes.UNAVAILABLE_IN_INSTRUMENTATION)') -or
+            -not $nightscoutTransportText.Contains('connection.instanceFollowRedirects = false') -or
+            -not $nightscoutTransportText.Contains('addresses.any { !LocalNetwork.isLocal(it.address) }') -or
+            -not $nightscoutTransportText.Contains('KeyStore.getInstance("AndroidCAStore")') -or
+            -not $nightscoutTransportText.Contains('.filter { it.startsWith(SYSTEM_ALIAS) }') -or
+            -not $nightscoutTransportText.Contains('TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(system) }') -or
+            ([regex]::Matches($nightscoutTransportText, 'SSLContext\.getInstance')).Count -ne 1 -or
+            $nightscoutTransportText -match 'X509TrustManager|HostnameVerifier|hostnameVerifier|checkServerTrusted|onReceivedSslError|SslErrorHandler|ALLOW_ALL|setDefault|Log\.|println|printStackTrace') {
+        throw "The Nightscout transport must refuse under instrumentation, trust only the system authorities, keep the hostname verification, never follow redirects, reach plain HTTP only on checked local addresses and never log (ADR 0092)"
+    }
+    $externalSettingsText = Get-Content -Raw -LiteralPath (Join-Path $appMain "org\bolusai\next\externalsync\ExternalSyncSettingsStore.kt")
+    if (-not $externalSettingsText.Contains('val on = getBoolean(ON + name, false)') -or
+            $externalSettingsText -match 'Log\.|println') {
+        throw "Every external write must be off by default and the settings must never be logged (ADR 0092)"
+    }
+    $externalSyncKnownByLogs = @(Get-ChildItem -LiteralPath (Join-Path $appMain "org\bolusai\next\doses"), (Join-Path $appMain "org\bolusai\next\meallog"),
+            (Join-Path $appMain "org\bolusai\next\basal") -Recurse -File |
+        Select-String -Pattern 'externalsync|sendBroadcast|java\.net\.' -List)
+    if ($externalSyncKnownByLogs.Count -gt 0) {
+        throw "The dose, meal and basal stores must not know the external writes (ADR 0092): $($externalSyncKnownByLogs.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'ExternalSyncGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the external writes barrier (ADR 0092)"
     }
     if (Select-String -LiteralPath (Join-Path $appMain "org\bolusai\next\application\ImportPhotoEstimate.kt") -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation' -Quiet) {
         throw "The photo estimate must only write meal drafts (ADR 0062)"

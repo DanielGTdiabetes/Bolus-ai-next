@@ -298,6 +298,14 @@ class NavigationDeviceTest {
                         // ADR 0070: the local copy and its restore live here.
                         assertFalse(generic)
                         assertNotNull(root.findViewWithTag<View>("backup:export"))
+                    } else if (section == SettingsSection.NIGHTSCOUT) {
+                        // ADR 0092: the Nightscout form of the external writes lives here.
+                        assertFalse(generic)
+                        assertNotNull(root.findViewWithTag<View>("nightscout:about"))
+                    } else if (section == SettingsSection.DEXCOM) {
+                        // ADR 0092: below the reading state, the notes Next writes in the Dexcom app.
+                        assertFalse(generic)
+                        assertNotNull(root.findViewWithTag<View>("dexcom_writes:about"))
                     } else {
                         assertTrue(section.name, generic)
                     }

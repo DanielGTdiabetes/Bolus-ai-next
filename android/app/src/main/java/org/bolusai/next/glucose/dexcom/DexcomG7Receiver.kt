@@ -253,6 +253,9 @@ open class DexcomG7Receiver : BroadcastReceiver() {
                 org.bolusai.next.missedbolus.MissedBolusNotices.check(application)
                 // ADR 0083: the home-screen widget redraws on its own worker; it only reads what was just stored.
                 org.bolusai.next.widget.GlucoseWidget.refresh(application)
+                // ADR 0092: a new reading may complete a Dexcom note that waits for one, carries the glucose upload
+                // and brings back a delayed retry; the pass runs on its own worker and never blocks the intake.
+                org.bolusai.next.externalsync.ExternalSync.schedule(application)
             } finally {
                 pending.finish()
             }
