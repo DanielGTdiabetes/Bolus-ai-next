@@ -249,6 +249,8 @@ open class DexcomG7Receiver : BroadcastReceiver() {
                     holderSnapshot(application), wallClock) { intent.readDexcomPayload() })
                 // ADR 0053: the glucose alerts evaluate on their own worker; nothing of theirs runs or fails here.
                 org.bolusai.next.alerts.GlucoseAlerts.check(application)
+                // ADR 0083: the home-screen widget redraws on its own worker; it only reads what was just stored.
+                org.bolusai.next.widget.GlucoseWidget.refresh(application)
             } finally {
                 pending.finish()
             }

@@ -1151,6 +1151,17 @@ dice «ref.» ante el SHA de origen y la tarjeta de «lo que suele pasar» habla
 «datos importados». `verify.ps1` impide que vuelvan. Sin cambios en el motor ni
 en lo que se persiste.
 
+### Widget de la pantalla de inicio — 2026-12-06
+
+[ADR 0083](adr/0083-home-screen-glucose-widget.md): un widget de Android con la
+glucosa actual de la tarjeta de Inicio (misma lectura, vigencia de 10 minutos,
+causas y color), su antigüedad y hora de medida, la hora de su propio dibujo y
+el botón «Bolo»; tocar la glucosa abre Inicio. Caducada o ausente, no hay
+número: se dice la causa. Se repinta con cada mensaje Dexcom, con una alarma
+inexacta que no despierta el teléfono cada minuto (antes si la cifra caduca) y
+cada 30 minutos por el sistema. No calcula, no muestra dosis, no usa la red ni
+escribe. `GlucoseWidgetBlockTest` en JVM; sin probar todavía en el Pixel.
+
 ### Listas acotadas: pocas a la vista y el resto se busca — 2026-12-06
 
 [ADR 0081](adr/0081-bounded-lists.md): Historial («Últimos 7 días»), el
