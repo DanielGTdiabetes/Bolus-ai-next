@@ -135,7 +135,10 @@ internal data class TestCalculationForm(
     val glucoseEnteredAtEpochMs: Long? = null,
     val iobChoice: IobChoice = IobChoice.MANUAL,
     val iobUnits: String = "",
-    /** Dual delivery (ADR 0038). Null follows the profile default (ADR 0056); the user's choice overrides it. */
+    /**
+     * Dual delivery (ADR 0038). Null follows what Bolo preselects from the profile and the meal (ADR 0089); the user's
+     * choice overrides it and is kept until the form is emptied.
+     */
     val dual: Boolean? = null,
     /**
      * ADR 0066: the hour the meal is for, when it is not the hour of the calculation. Declared by the person, as the
@@ -176,8 +179,12 @@ internal object TestCalculation {
         autosens: SensitivityAdjustment = SensitivityAdjustment.Off,
         /** ADR 0079: [TemporaryModeInputs.modes]; both off is [TemporaryModes.OFF], the request of before. */
         modes: TemporaryModes = TemporaryModes.OFF,
-    ): CandidateRequest {
-        val nutrition = when (form.carbsChoice) {
+    ): CandidateRequest =
+        request(atEpochMs, profile, meal, dexcom, form, doses, nutrition(form, meal, doses), autosens, modes)
+
+    /** Fibre, fat and protein of the request, from the source the form chose. */
+    private fun nutrition(form: TestCalculationForm, meal: MealSelection?, doses: LedgerRead?): MealNutrition =
+        when (form.carbsChoice) {
             // ADR 0039, as Legacy defaults them: an amount left blank in the manual form is none, a declaration of the
             // person typing. An invalid amount still blocks, and a chosen meal keeps its unknown amounts unknown.
             CarbsChoice.MANUAL -> MealNutrition(quantity(form.fiber, "meal.fiber", blankIsZero = true),
@@ -185,12 +192,25 @@ internal object TestCalculation {
             CarbsChoice.MEAL_SELECTION -> mealNutrition(meal, doses)
             CarbsChoice.CORRECTION -> MealNutrition(NONE, NONE, NONE)
         }
-        return request(atEpochMs, profile, meal, dexcom, form, doses, nutrition, autosens, modes)
-    }
 
-    /** Whether the calculation runs with dual delivery: the choice of the form, or what Bolo preselects (ADR 0038). */
-    fun dual(profile: ProfileGateState?, form: TestCalculationForm): Boolean =
-        form.dual ?: DualDelivery.preselected(DualDelivery.settings(profile))
+    /** Carbohydrates of the request, from the source the form chose. */
+    private fun carbs(form: TestCalculationForm, meal: MealSelection?, doses: LedgerRead?): Input<CarbsValue> =
+        when (form.carbsChoice) {
+            CarbsChoice.MANUAL -> quantity(form.carbs, "meal.carbs", blankIsZero = true).map { CarbsValue(it, CarbsOrigin.MANUAL_ENTRY) }
+            CarbsChoice.MEAL_SELECTION -> mealCarbs(meal, doses)
+            CarbsChoice.CORRECTION -> Input.Provided(CarbsValue(Quantity("0"), CarbsOrigin.MANUAL_ENTRY))
+        }
+
+    /**
+     * Whether the calculation runs with dual delivery: the choice of the form, or what Bolo preselects (ADR 0038,
+     * ADR 0089) from the profile and the same meal the request uses. Once the user chooses, a repaint never changes it.
+     */
+    fun dual(profile: ProfileGateState?, form: TestCalculationForm, meal: MealSelection?, doses: LedgerRead?): Boolean =
+        dual(profile, form, carbs(form, meal, doses), nutrition(form, meal, doses))
+
+    private fun dual(profile: ProfileGateState?, form: TestCalculationForm, carbs: Input<CarbsValue>,
+                     nutrition: MealNutrition): Boolean = form.dual ?: DualDelivery.preselected(DualDelivery.settings(profile),
+        DualDelivery.autoAmounts(profile), warsawStrategy(profile), carbs, nutrition)
 
     private fun request(atEpochMs: Long, profile: ProfileGateState?, meal: MealSelection?, dexcom: LatestReadingPresentation?,
                         form: TestCalculationForm, doses: LedgerRead?, nutrition: MealNutrition,
@@ -198,11 +218,7 @@ internal object TestCalculation {
         calculationAtEpochMs = atEpochMs,
         localMinuteOfDay = segmentMinute(profile, atEpochMs, form),
         profile = profile(profile),
-        carbs = when (form.carbsChoice) {
-            CarbsChoice.MANUAL -> quantity(form.carbs, "meal.carbs", blankIsZero = true).map { CarbsValue(it, CarbsOrigin.MANUAL_ENTRY) }
-            CarbsChoice.MEAL_SELECTION -> mealCarbs(meal, doses)
-            CarbsChoice.CORRECTION -> Input.Provided(CarbsValue(Quantity("0"), CarbsOrigin.MANUAL_ENTRY))
-        },
+        carbs = carbs(form, meal, doses),
         glucose = when (form.glucoseChoice) {
             GlucoseChoice.MANUAL -> manualGlucose(form, atEpochMs)
             GlucoseChoice.DEXCOM -> dexcomGlucose(dexcom, atEpochMs)
@@ -215,7 +231,8 @@ internal object TestCalculation {
         warsawStrategy = warsawStrategy(profile),
         exercise = exercise(form),
         lastBolus = lastBolus(atEpochMs, doses),
-        dualDelivery = dual(profile, form),
+        // ADR 0089: the same carbohydrates and nutrients as this request, so the preselection never reads another meal.
+        dualDelivery = dual(profile, form, carbs(form, meal, doses), nutrition),
         sensitivityAdjustment = autosens,
         modes = modes,
     )

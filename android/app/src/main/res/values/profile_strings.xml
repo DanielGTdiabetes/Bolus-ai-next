@@ -49,6 +49,12 @@
     <string name="profile_dual_percent_now">Porcentaje ahora</string>
     <string name="profile_dual_after">Minutos hasta la segunda dosis</string>
     <string name="profile_dual_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual)</string>
+    <string name="profile_dual_auto_enabled">Bolo dual automático por grasa y proteína</string>
+    <string name="profile_dual_auto_help">Si la comida llega a la grasa o a la proteína indicadas, Bolo empieza con «Bolo dual»; en cada bolo puedes cambiarlo. Al marcarlo se proponen 15 g de grasa y 20 g de proteína: súbelos si quieres y pulsa «Guardar». Vacío: esa cantidad no activa nada. No se activa sin los ajustes de arriba, con la estrategia Warsaw «Factor simple» o sin elegir, en un bolo sin hidratos ni con grasa o proteína desconocidas.</string>
+    <string name="profile_dual_auto_fat">Grasa a partir de</string>
+    <string name="profile_dual_auto_protein">Proteína a partir de</string>
+    <string name="profile_dual_auto_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual automático)</string>
+    <string name="profile_dual_auto_error_not_positive">Debe ser mayor que 0; déjalo vacío para que no active nada · %1$s</string>
     <string name="profile_pre_bolus_title">Espera antes de comer</string>
     <string name="profile_pre_bolus_explanation">Bolo dice cuántos minutos esperar entre ponerte la insulina y empezar a comer. No se aconseja esperar con la glucosa por debajo del valor que pongas, con tendencia a la baja, sin tendencia o con una lectura más antigua que el máximo. La glucosa va en la unidad de tus ajustes. Vacío: Bolo dice que la espera no está configurada; la dosis no cambia nunca.</string>
     <string name="profile_pre_bolus_not_in_schema_notice">Los ajustes guardados no tienen espera antes de comer: sigue desconocida hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>

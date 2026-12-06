@@ -951,3 +951,12 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
 | Fuente | Símbolo o contrato | Afirmación que sustenta |
 |---|---|---|
 | `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`: `const [dose, setDose] = useState('')`, `setDose('')` tras guardar, `setDose(String(calcResult.u))` desde el cálculo de dosis tardía | en `bolus_ai` la dosis de basal empieza en blanco y solo la rellena el cálculo de dosis tardía; Next la rellena con la última dosis del registro por decisión del propietario |
+
+## 38. Fuente del bolo dual automático por grasa y proteína — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
+[ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `frontend/src/pages/BolusPage.jsx` | efecto de las líneas 252–275, `hasMacroTrigger` (línea 261): `(macroHints.fat \|\| 0) >= 15 \|\| (macroHints.protein \|\| 0) >= 20`, `autoDualApplied` | la web marca el dual una vez con grasa ≥ 15 g o proteína ≥ 20 g, salvo en solo corrección o sin hidratos, y respeta que la persona lo desmarque; Next toma 15 y 20 solo como propuesta del formulario, no como valor del código; no se portan los disparos por la pista de aprendizaje ni por el escáner |
