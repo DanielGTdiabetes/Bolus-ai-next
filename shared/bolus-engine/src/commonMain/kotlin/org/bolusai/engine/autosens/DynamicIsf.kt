@@ -149,10 +149,31 @@ public object DynamicIsf {
         line("max_ratio", inputText(request.maxRatio, AutosensCodec::double))
     }
 
-    private fun compute(
-        now: Long, allBoluses: List<TddBolus>, real: Map<Int, Double>, scheduleBasal: Double, tddU: Double?,
-        bounds: Pair<Double, Double>,
-    ): DynamicIsfOutcome.Computed {
+    /**
+     * The insulin of each of the last seven days as Legacy buckets it (`daily_bolus`, `daily_basal` and the basal
+     * source): bolus by `(now_utc - dt).days`, basal from the real doses, else the schedule, else the typical dose,
+     * else 0. Shared by the dynamic ISF and the sick-day TDD (ADR 0079), so the daily dose is computed in one place.
+     */
+    internal class DailyTotals(
+        val bolus: LinkedHashMap<Int, Double>,
+        val basal: LinkedHashMap<Int, Double>,
+        val source: String,
+        val rows: List<TddBolus>,
+    ) {
+        /** Legacy `sum_7d / day_count` over the days whose insulin is above 0, and those days; null without any. */
+        fun weekAverage(): Pair<Double, List<Int>>? {
+            var sum7d = 0.0
+            val days = mutableListOf<Int>()
+            for (d in 0 until DynamicIsfRules.HISTORY_DAYS) {
+                val total = (bolus[d] ?: 0.0) + (basal[d] ?: 0.0)
+                if (total > 0) { sum7d += total; days += d }
+            }
+            return if (days.isEmpty()) null else sum7d / days.size to days
+        }
+    }
+
+    internal fun dailyTotals(now: Long, allBoluses: List<TddBolus>, real: Map<Int, Double>, scheduleBasal: Double,
+                             tddU: Double?): DailyTotals {
         val start7d = now - DynamicIsfRules.HISTORY_DAYS * MS_PER_DAY
         val rows = allBoluses.filter { it.atEpochMs >= start7d }
 
@@ -183,6 +204,18 @@ public object DynamicIsf {
                 }
             }
         }
+        return DailyTotals(dailyBolus, dailyBasal, source, rows)
+    }
+
+    private fun compute(
+        now: Long, allBoluses: List<TddBolus>, real: Map<Int, Double>, scheduleBasal: Double, tddU: Double?,
+        bounds: Pair<Double, Double>,
+    ): DynamicIsfOutcome.Computed {
+        val totals = dailyTotals(now, allBoluses, real, scheduleBasal, tddU)
+        val rows = totals.rows
+        val dailyBolus = totals.bolus
+        val dailyBasal = totals.basal
+        val source = totals.source
 
         fun debug(
             recent: Double = 0.0, week: Double = 0.0, weighted: Double = 0.0, baseline: Double = 0.0, final: Double = 1.0,
@@ -190,14 +223,8 @@ public object DynamicIsf {
         ) = TddDebug(dailyBolus.toMap(), dailyBasal.toMap(), source, recent, week, weighted, baseline, final,
             safety != null, safety)
 
-        var sum7d = 0.0
-        var dayCount = 0
-        for (d in 0 until DynamicIsfRules.HISTORY_DAYS) {
-            val total = (dailyBolus[d] ?: 0.0) + (dailyBasal[d] ?: 0.0)
-            if (total > 0) { sum7d += total; dayCount += 1 }
-        }
-        if (dayCount == 0) return DynamicIsfOutcome.Computed(1.0, debug(safety = DynamicIsfRules.SAFETY_NO_HISTORY))
-        val week = sum7d / dayCount
+        val week = totals.weekAverage()?.first
+            ?: return DynamicIsfOutcome.Computed(1.0, debug(safety = DynamicIsfRules.SAFETY_NO_HISTORY))
 
         // Legacy `sum(...)` in row order (Python 3.11, left to right).
         var recentBolus = 0.0

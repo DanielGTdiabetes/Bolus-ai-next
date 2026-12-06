@@ -116,6 +116,10 @@ public data class CandidateResult(
     public val delivery: DeliveryOutcome,
     /** The Autosens input echoed for the screen and the audit (ADR 0071); facts carry the base and adjusted ratios. */
     public val sensitivityAdjustment: SensitivityAdjustment = SensitivityAdjustment.Off,
+    /** What the sick mode decided (ADR 0079); null with the mode off. */
+    public val sickDay: SickDayOutcome? = null,
+    /** The positive correction the alcohol mode did not apply (ADR 0079); null with the mode off or nothing withheld. */
+    public val alcoholWithheldCorrectionUnits: Double? = null,
 ) {
     public val usableForTreatment: Boolean get() = false
     public val ruleValidation: String get() = CandidateRuleSet.VALIDATION
@@ -137,6 +141,25 @@ public sealed interface DeliveryOutcome {
 }
 
 /**
+ * What the sick mode decided for one calculation (ADR 0079). [ketonesMmolL] is the value used, null when not measured
+ * or no longer usable ([ketonesCode] says why). [decision] is one of the `sick.*` codes of [TemporaryModeCodes].
+ * [supplementUnits] is the unrounded percentage of the TDD that replaced the ISF correction, only when applied.
+ * [supplementPossibleAtEpochMs] is when the next supplement may be given, when the 2-hour interval withheld it.
+ */
+public data class SickDayOutcome(
+    public val ketonesMmolL: Double?,
+    public val ketonesCode: String?,
+    public val decision: String,
+    public val fraction: Double?,
+    public val tdd: SickDayTdd?,
+    public val supplementUnits: Double?,
+    public val supplementPossibleAtEpochMs: Long?,
+) {
+    public val ruleSetId: String get() = TemporaryModeRules.ID
+    public val ruleValidation: String get() = TemporaryModeRules.VALIDATION
+}
+
+/**
  * Single implementation of the candidate calculation (ADR 0024). Deterministic and pure: same request, same result.
  * It does not decide freshness, does not convert units and never turns an absent input into zero. An absence
  * blocks only the steps that need it.
@@ -147,6 +170,11 @@ public object CandidateEngine {
         // ADR 0071: Autosens divides both ratios; Off changes nothing at all, not even the facts.
         val autosens = request.sensitivityAdjustment as? SensitivityAdjustment.Applied
         if (autosens != null) warnings += Warnings.AUTOSENS_APPLIED
+        // ADR 0079: the temporary modes. Off adds nothing at all: no warning, fact, field or codec line.
+        val sick = request.modes.sick as? SickDayMode.On
+        val alcohol = request.modes.alcohol as? AlcoholMode.On
+        if (sick != null) warnings += TemporaryModeCodes.SICK_ACTIVE
+        if (alcohol != null) warnings += TemporaryModeCodes.ALCOHOL_ACTIVE
         val profile = request.profile
         val minute = request.localMinuteOfDay
 
@@ -328,7 +356,25 @@ public object CandidateEngine {
         // set does not trace still blocks.
         val noGlucose = glucose is Input.Unavailable
         if (noGlucose) warnings += Warnings.NO_GLUCOSE_NO_CORRECTION
+        // ADR 0079: what the sick mode does with the correction. Null: the ordinary correction.
+        val sickDay: SickDayOutcome? = sick?.let { sickDay(request, it, glucoseMgDl, alcohol != null, warnings) }
+        val sickCorrection: StepOutcome? = when {
+            sickDay == null -> null
+            sickDay.supplementUnits != null -> StepOutcome.Computed(sickDay.supplementUnits, listOf(
+                Fact("sick_supplement_u", sickDay.supplementUnits), Fact("ketones_mmol_l", sickDay.ketonesMmolL ?: 0.0),
+                Fact("sick_supplement_fraction", sickDay.fraction ?: 0.0), Fact("tdd_u", sickDay.tdd?.units ?: 0.0),
+                Fact("tdd_from_usual_daily_dose", if (sickDay.tdd?.origin == SickDayTdd.USUAL) 1.0 else 0.0)))
+            sickDay.decision in WITHHELD -> StepOutcome.Computed(0.0, listOfNotNull(
+                Fact("sick_supplement_withheld", 1.0), Fact("ketones_mmol_l", sickDay.ketonesMmolL ?: 0.0),
+                sickDay.supplementPossibleAtEpochMs?.let { Fact("sick_supplement_possible_at_ms", it.toDouble()) }))
+            else -> null
+        }
+        // The TDD the supplement needs is unknown: the correction component is blocked with the producer's cause.
+        val sickBlocked: String? = if (sickDay?.decision == SICK_TDD_BLOCKED) (sick?.tdd as? Input.Unavailable)?.cause else null
+        var alcoholWithheld: Double? = null
         val correction: StepOutcome = run {
+            if (sickBlocked != null) return@run blocked(sickBlocked)
+            if (sickCorrection != null) return@run sickCorrection
             if (noGlucose) return@run StepOutcome.Computed(0.0, listOf(Fact("glucose_known", 0.0)))
             val causes = mutableListOf<String>()
             if (glucoseMgDl is Input.Unavailable) causes += glucoseMgDl.cause
@@ -354,11 +400,23 @@ public object CandidateEngine {
                 facts += Fact("sensitivity_base_mg_dl_per_u", baseIsf)
                 facts += Fact("autosens_ratio", autosens.ratio)
             }
-            StepOutcome.Computed((bg - tgt) / isf, facts)
+            val raw = (bg - tgt) / isf
+            // ADR 0079, Leeds: «Never use a correction dose after alcohol». A negative correction still applies.
+            if (alcohol != null && raw > 0.0) {
+                alcoholWithheld = raw
+                warnings += TemporaryModeCodes.ALCOHOL_CORRECTION_WITHHELD
+                return@run StepOutcome.Computed(0.0, facts + listOf(Fact("alcohol_withheld_correction_u", raw)))
+            }
+            StepOutcome.Computed(raw, facts)
         }
         steps += StepResult(CandidateStep.CORRECTION, correction)
+        val supplementing = sickDay?.supplementUnits != null
 
         val limited: StepOutcome = after(correction, CandidateStep.CORRECTION) { raw ->
+            // ADR 0079: a sick-day supplement is a percentage of the TDD, not an ISF correction: the guidance limits it
+            // by nothing but the maximum bolus, which still applies after rounding. A withheld one is 0.
+            if (sickCorrection != null) return@after StepOutcome.Computed(raw, listOf(Fact("sick_mode", 1.0),
+                Fact("limited", 0.0)))
             // No correction to limit: the maximum correction is not needed, as in Legacy.
             if (noGlucose) return@after StepOutcome.Computed(0.0, listOf(Fact("glucose_known", 0.0)))
             val limit = when (val m = maxCorrection) {
@@ -384,11 +442,13 @@ public object CandidateEngine {
             val iobU = (iob as Input.Provided).value.unitsValue
             val positive = max(corrU, 0.0)
             val lowAdjustment = min(corrU, 0.0)
-            val afterIob = max(positive - iobU, 0.0)
+            // ADR 0079: DAFNE and TREND-UK give the sick-day supplement on top of the insulin on board.
+            val afterIob = if (supplementing) positive else max(positive - iobU, 0.0)
             val applied = positive - afterIob
             StepOutcome.Computed(max(0.0, mealU + lowAdjustment + afterIob), listOf(
                 Fact("iob_u", iobU), Fact("iob_applied_to_correction_u", applied),
-                Fact("correction_after_iob_u", afterIob), Fact("low_glucose_adjustment_u", lowAdjustment)))
+                Fact("correction_after_iob_u", afterIob), Fact("low_glucose_adjustment_u", lowAdjustment)) +
+                if (supplementing) listOf(Fact("sick_supplement_not_reduced_by_iob", 1.0)) else emptyList())
         }
         steps += StepResult(CandidateStep.IOB, upfront)
 
@@ -557,10 +617,81 @@ public object CandidateEngine {
                 else CandidateRuleSet.NOT_APPLIED.filterNot { it == "autosens" },
             delivery = delivery,
             sensitivityAdjustment = request.sensitivityAdjustment,
+            sickDay = sickDay,
+            alcoholWithheldCorrectionUnits = alcoholWithheld,
         )
     }
 
     private fun blocked(cause: String) = StepOutcome.Blocked(listOf(cause))
+
+    /** Internal decision: the supplement needs a TDD that is unknown; the producer's cause blocks the correction. */
+    internal const val SICK_TDD_BLOCKED: String = "sick.supplement.tdd_unavailable"
+
+    private val WITHHELD = setOf(TemporaryModeCodes.SUPPLEMENT_INTERVAL, TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN,
+        TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL)
+
+    /**
+     * ADR 0079: the sick-day rules of DAFNE and TREND-UK for one calculation. Ketones below 1.5 mmol/L, not measured or
+     * too old: the ordinary calculation. 1.5 or more with glucose above 11 mmol/L: 10 % of the TDD (20 % above 3.0)
+     * replaces the ISF correction, at most every 2 hours. 1.5 or more otherwise: no supplement and the ISPAD advice.
+     * The notices go to [warnings]; nothing here is ever filled in.
+     */
+    private fun sickDay(request: CandidateRequest, mode: SickDayMode.On, glucoseMgDl: Input<Double>, alcohol: Boolean,
+                        warnings: MutableSet<String>): SickDayOutcome {
+        val at = request.calculationAtEpochMs
+        val glucoseAbove: Boolean? = (glucoseMgDl as? Input.Provided)?.value?.let { it > TemporaryModeRules.GLUCOSE_ABOVE_MG_DL }
+        var ketonesCode: String? = null
+        val ketones: Double? = when (val k = mode.ketones) {
+            is Input.Unavailable -> { ketonesCode = k.cause; null }
+            is Input.Provided -> when {
+                k.value.measuredAtEpochMs > at -> { ketonesCode = TemporaryModeCodes.KETONES_IN_THE_FUTURE; null }
+                at - k.value.measuredAtEpochMs > TemporaryModeRules.KETONES_RECHECK_MINUTES * 60_000L ->
+                    { ketonesCode = TemporaryModeCodes.KETONES_OLDER_THAN_RECHECK; null }
+                else -> k.value.mmolPerL.value
+            }
+        }
+        fun outcome(decision: String, fraction: Double? = null, tdd: SickDayTdd? = null, units: Double? = null,
+                    possibleAt: Long? = null) = SickDayOutcome(ketones, ketonesCode, decision, fraction, tdd, units, possibleAt)
+        if (ketones == null) {
+            if (glucoseAbove == true) warnings += TemporaryModeCodes.MEASURE_KETONES
+            return outcome(TemporaryModeCodes.KETONES_NOT_MEASURED)
+        }
+        if (ketones < TemporaryModeRules.KETONES_SUPPLEMENT_FROM_MMOL_L) return outcome(TemporaryModeCodes.KETONES_BELOW_SUPPLEMENT)
+        val high = ketones > TemporaryModeRules.KETONES_HIGH_ABOVE_MMOL_L
+        warnings += if (high) TemporaryModeCodes.URGENT_HELP else TemporaryModeCodes.CONTACT_TEAM
+        if (glucoseAbove != true) {
+            warnings += TemporaryModeCodes.CARBS_AND_FLUIDS
+            return outcome(if (glucoseAbove == false) TemporaryModeCodes.SUPPLEMENT_GLUCOSE_NOT_ABOVE
+                else TemporaryModeCodes.SUPPLEMENT_GLUCOSE_UNAVAILABLE)
+        }
+        if (alcohol) {
+            warnings += TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL
+            return outcome(TemporaryModeCodes.SUPPLEMENT_WITHHELD_BY_ALCOHOL)
+        }
+        when (val last = mode.lastSupplement) {
+            is Input.Unavailable -> {
+                warnings += TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN
+                return outcome(TemporaryModeCodes.SUPPLEMENT_LAST_UNKNOWN)
+            }
+            is Input.Provided -> when (val known = last.value) {
+                // A ledger younger than 2 hours holds no supplement: it computes with what it has (ADR 0055).
+                is LastSupplement.NoneInLast -> Unit
+                is LastSupplement.MinutesAgo -> if (known.minutes < TemporaryModeRules.SUPPLEMENT_INTERVAL_MINUTES) {
+                    warnings += TemporaryModeCodes.SUPPLEMENT_INTERVAL
+                    return outcome(TemporaryModeCodes.SUPPLEMENT_INTERVAL, possibleAt = at +
+                        (TemporaryModeRules.SUPPLEMENT_INTERVAL_MINUTES - known.minutes) * 60_000L)
+                }
+            }
+        }
+        val tdd = when (val t = mode.tdd) {
+            is Input.Unavailable -> return outcome(SICK_TDD_BLOCKED)
+            is Input.Provided -> t.value
+        }
+        if (tdd.units > TemporaryModeRules.TREND_TABLE_MAX_TDD_U) warnings += TemporaryModeCodes.TDD_ABOVE_TREND_TABLE
+        val fraction = if (high) TemporaryModeRules.SUPPLEMENT_FRACTION_HIGH else TemporaryModeRules.SUPPLEMENT_FRACTION_MODERATE
+        warnings += TemporaryModeCodes.SUPPLEMENT_APPLIED
+        return outcome(TemporaryModeCodes.SUPPLEMENT_APPLIED, fraction, tdd, tdd.units * fraction)
+    }
 
     /** Legacy `calculate_exercise_reduction`, with its operation order. */
     internal fun exerciseReduction(minutes: Int, intensity: ExerciseIntensity): Double {
@@ -634,7 +765,8 @@ public object CandidateCodec {
         fun segments(key: String, list: List<SegmentValue>) = list.forEach { segment ->
             input("$key.${segment.startMinute}-${segment.endMinute}", segment.value) { it.text }
         }
-        line("codec", "bolus-ai-next/candidate-request/v7")
+        // ADR 0079: a request with a temporary mode on carries its lines under codec v8; any other is v7, byte for byte.
+        line("codec", if (request.modes.anyOn) "bolus-ai-next/candidate-request/v8" else "bolus-ai-next/candidate-request/v7")
         line("engine", EngineIdentity.VERSION)
         line("rule_set", CandidateRuleSet.ID)
         line("calculation_at_ms", request.calculationAtEpochMs.toString())
@@ -687,6 +819,27 @@ public object CandidateCodec {
             SensitivityAdjustment.Off -> Unit
             is SensitivityAdjustment.Applied -> line("autosens",
                 "${adjustment.ratio.toRawBits().toULong().toString(16).padStart(16, '0')}:${adjustment.reference}")
+        }
+        if (request.modes.anyOn) line("modes_rule_set", TemporaryModeRules.ID)
+        when (val sick = request.modes.sick) {
+            SickDayMode.Off -> Unit
+            is SickDayMode.On -> {
+                line("sick_mode", "on:started_ms=${sick.startedAtEpochMs}")
+                input("sick.ketones", sick.ketones) { "${it.mmolPerL.text}:measured_ms=${it.measuredAtEpochMs}" }
+                input("sick.tdd", sick.tdd) {
+                    "${it.units.toRawBits().toULong().toString(16).padStart(16, '0')}:${it.origin}:days=${it.daysCounted}"
+                }
+                input("sick.last_supplement", sick.lastSupplement) {
+                    when (it) {
+                        is LastSupplement.MinutesAgo -> "minutes_ago:${it.minutes}"
+                        is LastSupplement.NoneInLast -> "none_in_last:${it.minutes}"
+                    }
+                }
+            }
+        }
+        when (val alcohol = request.modes.alcohol) {
+            AlcoholMode.Off -> Unit
+            is AlcoholMode.On -> line("alcohol_mode", "on:started_ms=${alcohol.startedAtEpochMs}")
         }
     }
 }
