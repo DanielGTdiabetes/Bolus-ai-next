@@ -93,6 +93,13 @@ internal object GlucoseWidget {
     }
 
     /**
+     * ADR 0098: what the widget would show now, for the full screen of the risk of hypoglycaemia. The same read and
+     * composition, so that screen never shows a number without its age or an arrow the reading does not carry.
+     */
+    fun currentView(app: Context, now: Long): GlucoseWidgetView =
+        GlucoseWidgetBlock.view(read(app, now), ZoneId.systemDefault(), now)
+
+    /**
      * The latest reading as Inicio reads it. The chart window is not used by the widget: the shortest meaningful span,
      * the validity itself, keeps the read small.
      */

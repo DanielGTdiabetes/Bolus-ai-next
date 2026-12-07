@@ -17,19 +17,15 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.bolusai.dexcomg7.DexcomReadingValidity
-import org.bolusai.dexcomg7.LatestReadingPresentation
-import org.bolusai.dexcomg7.NoReadingCause
 import org.bolusai.engine.alerts.AlertAction
 import org.bolusai.next.R
-import org.bolusai.next.glucose.dexcom.readDexcomScreen
 import org.bolusai.next.ui.GlucoseAlertText
 import org.bolusai.next.ui.TrendArrows
 import org.bolusai.next.ui.UiText
+import org.bolusai.next.widget.GlucoseWidget
 import org.bolusai.next.widget.GlucoseWidgetBlock
 import org.bolusai.next.widget.GlucoseWidgetView
 import java.lang.ref.WeakReference
-import java.time.ZoneId
 import java.util.concurrent.Executors
 
 /**
@@ -176,13 +172,7 @@ class HypoAlertActivity : Activity() {
     private fun readGlucose() {
         val app = applicationContext
         worker.execute {
-            val now = System.currentTimeMillis()
-            val presentation = try {
-                readDexcomScreen(app, now, windowMs = DexcomReadingValidity.MAX_AGE_MS).latest
-            } catch (_: RuntimeException) {
-                LatestReadingPresentation.NoReading(NoReadingCause.LOG_UNREADABLE, "dexcom_presentation.read_failed")
-            }
-            val view = GlucoseWidgetBlock.view(presentation, ZoneId.systemDefault(), now)
+            val view = GlucoseWidget.currentView(app, System.currentTimeMillis())
             runOnUiThread { if (!isFinishing && !isDestroyed) show(view) }
         }
     }
