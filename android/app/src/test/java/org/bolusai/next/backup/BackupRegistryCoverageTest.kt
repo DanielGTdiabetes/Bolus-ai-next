@@ -31,6 +31,7 @@ class BackupRegistryCoverageTest {
         "org/bolusai/next/externalsync/ExternalSyncSettingsStore.kt" to
             mapOf("FILE" to org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE),
         "org/bolusai/next/doses/DualReminder.kt" to mapOf("FILE" to org.bolusai.next.doses.PreferencesDualReminderRecord.FILE),
+        "org/bolusai/next/alerts/HypoFullScreen.kt" to mapOf("FILE" to org.bolusai.next.alerts.StoredFullScreenAlertSwitch.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )

@@ -24,4 +24,7 @@
     <color name="tone_teal">#5EEAD4</color>
     <color name="tone_violet">#C4B5FD</color>
     <color name="tone_amber">#FCD34D</color>
+    <!-- ADR 0098: the full screen of the risk of hypoglycaemia is the same red in both themes. -->
+    <color name="hypo_alert_bright">#C62828</color>
+    <color name="hypo_alert_dark">#7F1010</color>
 </resources>

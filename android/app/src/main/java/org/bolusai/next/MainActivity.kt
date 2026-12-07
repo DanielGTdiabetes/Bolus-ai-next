@@ -546,7 +546,8 @@ class MainActivity : ComponentActivity() {
         alerts =ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext)) as T
+                org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext),
+                    org.bolusai.next.alerts.GlucoseAlerts.fullScreenSwitch(applicationContext)) as T
         })[org.bolusai.next.ui.GlucoseAlertModel::class.java]
         dualPlans = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -761,6 +762,8 @@ class MainActivity : ComponentActivity() {
         // ADR 0065: permissions and system settings may have changed while Next was away.
         if (navigation.current == Destination.STATUS) status.load()
         if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
+        // ADR 0098: the full-screen permission and the channel may have changed in the system settings.
+        if (navigation.current == Destination.SETTINGS && settingsSection == SettingsSection.ALERTS) { rememberScroll(); render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
         // ADR 0091: the second-dose reminder too, whatever screen opens: a due plan not yet reminded is shown now.
@@ -1233,8 +1236,10 @@ class MainActivity : ComponentActivity() {
                             alerts.saved = false
                             alerts.rejection = read.code
                         } else {
-                            alerts.rejection = null
-                            alerts.saved = true
+                            // ADR 0098: the full-screen switch goes with the same «Guardar», once the alerts are saved.
+                            val switched = alerts.fullScreen.set(form.fullScreen)
+                            alerts.rejection = if (switched) null else org.bolusai.next.ui.GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED
+                            alerts.saved = switched
                             org.bolusai.next.alerts.GlucoseAlerts.schedule(applicationContext, change.preferences.enabled)
                             org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
                                 runOnUiThread {
@@ -1250,6 +1255,18 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             refresh = ::repaint,
+            fullScreenAccess = { org.bolusai.next.alerts.HypoFullScreen.access(this) },
+            allowFullScreen = {
+                if (Build.VERSION.SDK_INT >= 34) {
+                    openSystemSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                        android.net.Uri.fromParts("package", packageName, null)))
+                }
+            },
+            openFullScreenChannel = {
+                openSystemSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, org.bolusai.next.alerts.HypoFullScreen.CHANNEL))
+            },
         )
         if (form) screen.renderForm() else screen.render()
     }

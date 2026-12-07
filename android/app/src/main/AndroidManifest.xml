@@ -35,6 +35,9 @@
          and is never written to storage; without the permission the gallery picker keeps working. The camera is not
          required, so a phone without one can still install Next. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- ADR 0098: the full-screen notice of the risk of hypoglycaemia, only with its switch on in Ajustes → Avisos. On
+         Android 14 and later the user can withdraw it; the notice then stays a heads-up notification. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application
         android:allowBackup="false"
@@ -56,6 +59,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!--
+            ADR 0098: the full screen of the risk of hypoglycaemia, opened only by the app's own notice: not exported and
+            without an intent filter. Its own task, out of the recent apps; it shows over the lock screen from its code.
+        -->
+        <activity
+            android:name=".alerts.HypoAlertActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity="" />
         <!--
             ADR 0022 R1 and ADR 0023 I-7: disabled by default; `adb shell run-as org.bolusai.next pm enable`
             turns it on during validation on the Pixel, whose Android build rejects shell-UID component changes.

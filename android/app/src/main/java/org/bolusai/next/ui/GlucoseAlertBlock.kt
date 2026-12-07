@@ -20,6 +20,8 @@ import org.bolusai.next.R
 import org.bolusai.next.alerts.GlucoseAlertData
 import org.bolusai.next.alerts.GlucoseAlertRead
 import org.bolusai.next.alerts.GlucoseAlertService
+import org.bolusai.next.alerts.FullScreenAlertSwitch
+import org.bolusai.next.alerts.HypoFullScreen
 import org.bolusai.next.navigation.Destination
 import java.time.Instant
 import java.time.LocalTime
@@ -51,6 +53,20 @@ internal object GlucoseAlertText {
     const val REPEAT_HIGH = "Repetir importantes cada (min)"
     const val SAVE = "Guardar"
     const val SAVED = "Ajustes guardados."
+    // ADR 0098: the full-screen notice of the risk of hypoglycaemia.
+    const val FULL_SCREEN = "Aviso a pantalla completa"
+    const val FULL_SCREEN_HELP = "Solo para el riesgo de hipoglucemia y con los avisos activados: con el móvil " +
+        "bloqueado o la pantalla apagada, la pantalla se enciende y parpadea en rojo, y el móvil vibra sin sonar."
+    const val FULL_SCREEN_DENIED = "Android no deja a Next abrir la pantalla completa: el aviso sale solo como " +
+        "notificación."
+    const val FULL_SCREEN_ALLOW = "Permitir la pantalla completa"
+    const val FULL_SCREEN_DND = "Con No molestar o el modo descanso, Android puede no enseñar la pantalla completa: " +
+        "este aviso no tiene permiso para saltárselo."
+    const val FULL_SCREEN_DND_OPEN = "Ajustes de este aviso"
+    const val FULL_SCREEN_CHANNEL_NAME = "Riesgo de hipoglucemia a pantalla completa"
+    const val FULL_SCREEN_CHANNEL_ABOUT = "Aviso de riesgo de hipoglucemia con la pantalla completa, con vibración y " +
+        "sin sonido"
+    const val FULL_SCREEN_READING = "Leyendo la última glucosa…"
     const val LOCAL = "Durante el descanso solo suenan los urgentes. Se evalúa en este móvil con cada lectura de " +
         "Dexcom: no se envía nada a ningún servicio."
 
@@ -162,6 +178,7 @@ internal object GlucoseAlertText {
         GlucoseAlertEditing.QUIET_INVALID -> "Escribe las horas del descanso como hh:mm"
         GlucoseAlertEditing.QUIET_EQUAL -> "El descanso debe empezar y acabar a horas distintas"
         GlucoseAlertEditing.REPEAT_INVALID -> "Escribe cada cuántos minutos repetir, un número entero mayor que cero"
+        GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED -> "Los avisos se han guardado, pero no el aviso a pantalla completa"
         else -> "No se ha guardado"
     } + " ($code)."
 
@@ -180,6 +197,8 @@ internal data class GlucoseAlertForm(
     val quietEnd: String = "",
     val repeatCritical: String = "",
     val repeatHigh: String = "",
+    /** ADR 0098: born off; shown as stored on this phone, off when nothing is stored. */
+    val fullScreen: Boolean = false,
 )
 
 internal sealed interface GlucoseAlertChange {
@@ -194,15 +213,17 @@ internal object GlucoseAlertEditing {
     const val QUIET_INVALID = "glucose_alerts.form.quiet_hours_invalid"
     const val QUIET_EQUAL = "glucose_alerts.form.quiet_hours_equal"
     const val REPEAT_INVALID = "glucose_alerts.form.repeat_invalid"
+    const val FULL_SCREEN_NOT_SAVED = "glucose_alerts.form.full_screen_not_saved"
 
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
 
     private fun clock(minute: Int) = CLOCK.format(LocalTime.of(minute / 60, minute % 60))
 
-    fun of(preferences: AlertPreferences?): GlucoseAlertForm = if (preferences == null) GlucoseAlertForm() else
+    fun of(preferences: AlertPreferences?, fullScreen: Boolean = false): GlucoseAlertForm =
+        if (preferences == null) GlucoseAlertForm(fullScreen = fullScreen) else
         GlucoseAlertForm(preferences.enabled, preferences.mode, clock(preferences.quietStartMinute),
             clock(preferences.quietEndMinute), preferences.repeatCriticalMinutes.toString(),
-            preferences.repeatHighMinutes.toString())
+            preferences.repeatHighMinutes.toString(), fullScreen)
 
     private fun minuteOfDay(text: String): Int? = try {
         LocalTime.parse(text.trim(), CLOCK).let { it.hour * 60 + it.minute }
@@ -225,7 +246,11 @@ internal object GlucoseAlertEditing {
 }
 
 /** What Compañero keeps while the activity lives: the last read, the form and the last message. */
-internal class GlucoseAlertModel(val service: GlucoseAlertService) : ViewModel() {
+internal class GlucoseAlertModel(
+    val service: GlucoseAlertService,
+    /** ADR 0098: the switch «Aviso a pantalla completa» of this phone. */
+    val fullScreen: FullScreenAlertSwitch,
+) : ViewModel() {
     var read: GlucoseAlertRead? = null
         private set
     var form: GlucoseAlertForm? = null
@@ -234,7 +259,8 @@ internal class GlucoseAlertModel(val service: GlucoseAlertService) : ViewModel()
 
     fun load() {
         read = service.read()
-        if (form == null) form = GlucoseAlertEditing.of((read as? GlucoseAlertRead.Available)?.data?.preferences)
+        if (form == null) form = GlucoseAlertEditing.of((read as? GlucoseAlertRead.Available)?.data?.preferences,
+            fullScreen.enabled)
     }
 
     fun applied(read: GlucoseAlertRead) {
@@ -270,6 +296,12 @@ internal class GlucoseAlertScreen(
     private val save: () -> Unit,
     /** Repaints after a choice; typing only updates the model so a field keeps its focus. */
     private val refresh: () -> Unit,
+    /** ADR 0098: what the system allows the full-screen notice; read only while the form shows it chosen. */
+    private val fullScreenAccess: () -> HypoFullScreen.Access = { HypoFullScreen.Access(true, true) },
+    /** Opens the system page of the full-screen permission (Android 14 and later). */
+    private val allowFullScreen: () -> Unit = {},
+    /** Opens the system settings of the channel of the full-screen notice. */
+    private val openFullScreenChannel: () -> Unit = {},
 ) {
     private val kit = FormKit(context)
 
@@ -376,7 +408,38 @@ internal class GlucoseAlertScreen(
         kit.field(box, GlucoseAlertText.REPEAT_HIGH, "alerts:form:repeat_high", form.repeatHigh) { v ->
             update({ it.copy(repeatHigh = v) }, false)
         }.inputType = InputType.TYPE_CLASS_NUMBER
+        fullScreen(box, form, ::update)
         kit.views.primary(box, GlucoseAlertText.SAVE, "alerts:form:save", true, save)
         kit.views.help(box, GlucoseAlertText.LOCAL, "alerts:form:local")
+    }
+
+    /**
+     * ADR 0098: the switch of the full-screen notice, part of the same form and of its one «Guardar». While it is chosen
+     * the form says what the system does not allow, with the way to change it; Next never changes it by itself.
+     */
+    private fun fullScreen(box: LinearLayout, form: GlucoseAlertForm,
+                           update: ((GlucoseAlertForm) -> GlucoseAlertForm, Boolean) -> Unit) {
+        label(GlucoseAlertText.FULL_SCREEN, "alerts:form:full_screen:label", box, 13f, ink = R.color.secondary_text)
+        kit.choices(box, listOf(
+            FormKit.Option(GlucoseAlertText.ON, "alerts:form:full_screen:on", form.fullScreen) {
+                update({ it.copy(fullScreen = true) }, true)
+            },
+            FormKit.Option(GlucoseAlertText.OFF, "alerts:form:full_screen:off", !form.fullScreen) {
+                update({ it.copy(fullScreen = false) }, true)
+            },
+        ))
+        kit.views.help(box, GlucoseAlertText.FULL_SCREEN_HELP, "alerts:form:full_screen:help")
+        if (!form.fullScreen) return
+        val access = fullScreenAccess()
+        if (!access.fullScreenAllowed) {
+            label(GlucoseAlertText.FULL_SCREEN_DENIED, "alerts:form:full_screen:denied", box, ink = R.color.error_text)
+            kit.views.secondary(box, GlucoseAlertText.FULL_SCREEN_ALLOW, "alerts:form:full_screen:allow", true,
+                allowFullScreen)
+        }
+        if (access.bypassesDnd == false) {
+            label(GlucoseAlertText.FULL_SCREEN_DND, "alerts:form:full_screen:dnd", box, ink = R.color.error_text)
+            kit.views.secondary(box, GlucoseAlertText.FULL_SCREEN_DND_OPEN, "alerts:form:full_screen:channel", true,
+                openFullScreenChannel)
+        }
     }
 }
