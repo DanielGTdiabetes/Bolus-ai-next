@@ -1049,6 +1049,19 @@ tarjeta dice lo mismo; solo se mueve la línea. Informativo
 (`usableForTreatment = false`), sin cambio de versión del motor; no cuenta
 dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un bolo.
 
+### Aviso de «Estado basal» y propuesta de ajuste de la basal — 2026-12-07
+
+[ADR 0096](adr/0096-basal-status-notice-and-adjustment-proposal.md), con el
+«Ambas» del propietario. Parte 1, implementada: notificación local «Revisa tu
+basal» cuando «Estado basal» (ADR 0054) encuentra hipoglucemias nocturnas o la
+glucosa al levantarse alta o baja, una vez por hallazgo, valorando el día de la
+última noche terminada; sin dosis, sin reglas nuevas y sin avisar si algo no se
+puede leer. `basal-status-notice.db` v1, fuera de la copia local. Parte 2,
+propuesta: sugerencia de texto de cuánto subir o bajar la basal según guías de
+DM1 (Osakidetza, DAFNE, NHS Tayside, CUH), con las decisiones del propietario
+(+2 U, −2 U, 130 mg/dL, subida nocturna de más de 27 mg/dL, Toujeo: 5 días),
+pendiente de implementar; nunca cambia la basal.
+
 ### Curva de absorción según la comida — 2026-12-07
 
 [ADR 0095](adr/0095-carb-absorption-curve-by-meal.md), con el «Ok» del
