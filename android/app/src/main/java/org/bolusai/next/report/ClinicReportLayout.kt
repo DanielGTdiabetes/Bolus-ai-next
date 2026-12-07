@@ -36,7 +36,7 @@ internal object ReportInk {
 }
 
 /**
- * Pure layout of the PDF of the clinic report (ADR 0085): every text, line and filled shape with its position on A4
+ * Pure layout of the PDF of the clinic report (ADR 0099): every text, line and filled shape with its position on A4
  * pages (595 × 842 pt), paginated, with the header of a table repeated on each page it continues on. The Android layer
  * only draws these instructions. Text widths are estimated from the font size, so long cells are cut with «…» and long
  * lines wrap on words; the CSV keeps every text whole.

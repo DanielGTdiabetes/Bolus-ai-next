@@ -17,7 +17,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** The period the user chooses for the clinic report (ADR 0085). */
+/** The period the user chooses for the clinic report (ADR 0099). */
 internal sealed interface ReportPeriodChoice {
     /** The [days] whole calendar days that end yesterday: today, still in progress, is left out. */
     data class LastDays(val days: Int) : ReportPeriodChoice
@@ -27,16 +27,16 @@ internal sealed interface ReportPeriodChoice {
 }
 
 /**
- * The choices of the period (ADR 0085). The lengths are technical options of a query, not clinical parameters.
+ * The choices of the period (ADR 0099). The lengths are technical options of a query, not clinical parameters.
  *
- * **Decisión pendiente 10** (ADR 0085): which period, if any, the report starts with, and its definitive content.
+ * **Decisión pendiente D1** (ADR 0099): which period, if any, the report starts with, and its definitive content.
  * Until the owner decides, [PRESELECTED] is null and nothing is chosen: the user picks a period before any file is
  * made. Fixing it is a change of this one line, with its test (`ClinicReportTest.nothingIsPreselected…`).
  */
 internal object ClinicReportPeriods {
     val LAST_DAYS: List<Int> = listOf(7, 14, 30, 90)
 
-    /** Decisión pendiente 10: null, no preselected period. */
+    /** Decisión pendiente D1: null, no preselected period. */
     val PRESELECTED: ReportPeriodChoice? = null
 
     /** Technical bound of a period chosen by dates, so a report is read and drawn in bounded time; not clinical. */
@@ -188,7 +188,7 @@ internal data class ClinicReport(
 )
 
 /**
- * Pure assembly of the clinic report (ADR 0085). The glucose figures are the shared statistics of «Estadísticas» with
+ * Pure assembly of the clinic report (ADR 0099). The glucose figures are the shared statistics of «Estadísticas» with
  * the limits the user declared there; the insulin and the meals are the local logs, summed exactly from the canonical
  * texts. An unread, unreadable or not started log, a day it did not cover and a nutrient that was not stated are
  * shown as such, never as «0».

@@ -14,7 +14,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * One figure of the report: [value] in [unit] computed over [base], or null with the [cause] that leaves it without
- * one. The PDF and the CSV say the same figures with the same words (ADR 0085).
+ * one. The PDF and the CSV say the same figures with the same words (ADR 0099).
  */
 internal data class ReportFigure(val key: String, val label: String, val value: String?, val unit: String, val base: String,
                                  val cause: String? = null)

@@ -344,9 +344,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var supplies: SupplyModel
     /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
-    /** ADR 0085: the report card of «Estadísticas»; the period starts unchosen (decisión pendiente 10). */
+    /** ADR 0099: the report card of «Estadísticas»; the period starts unchosen (decisión pendiente D1 del ADR 0099). */
     private val clinicReport = org.bolusai.next.ui.ClinicReportModel()
-    /** ADR 0085: the system's document picker; Next writes only the document the user creates there. */
+    /** ADR 0099: the system's document picker; Next writes only the document the user creates there. */
     private val reportPdf = registerForActivityResult(ActivityResultContracts.CreateDocument(
         org.bolusai.next.report.ReportFormat.PDF.mime)) { uri -> writeClinicReport(uri, org.bolusai.next.report.ReportFormat.PDF) }
     private val reportCsv = registerForActivityResult(ActivityResultContracts.CreateDocument(
@@ -1709,7 +1709,7 @@ class MainActivity : ComponentActivity() {
         renderClinicReport(::repaint)
     }
 
-    /** ADR 0085: «Informe para la consulta», below the figures. A save opens the system's document picker. */
+    /** ADR 0099: «Informe para la consulta», below the figures. A save opens the system's document picker. */
     private fun renderClinicReport(repaint: () -> Unit) {
         val zone = java.time.ZoneId.systemDefault()
         org.bolusai.next.ui.ClinicReportScreen(this, findViewById(R.id.screen_content), clinicReport, clock(), zone,
@@ -1737,7 +1737,7 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    /** ADR 0085: builds the report from the local reads at this instant and writes it into the picked document. */
+    /** ADR 0099: builds the report from the local reads at this instant and writes it into the picked document. */
     private fun writeClinicReport(uri: android.net.Uri?, format: org.bolusai.next.report.ReportFormat) {
         if (uri == null) return
         val choice = clinicReport.choice ?: run {

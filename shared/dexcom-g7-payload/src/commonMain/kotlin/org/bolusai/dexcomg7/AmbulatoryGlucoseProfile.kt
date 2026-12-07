@@ -1,7 +1,7 @@
 package org.bolusai.dexcomg7
 
 /**
- * Provenance of the ambulatory glucose profile of the clinic report (ADR 0085). The profile is the distribution of the
+ * Provenance of the ambulatory glucose profile of the clinic report (ADR 0099). The profile is the distribution of the
  * shown readings by hour of the day: for each of the 24 local hours, the 5th, 25th, 50th (median), 75th and 95th
  * percentiles of the readings measured in that hour, on any day of the period. Percentiles are the standard AGP set
  * (Bergenstal et al., Diabetes Technol Ther 2013;15:198-211; Battelino et al., Diabetes Care 2019;42:1593-1603).
@@ -73,7 +73,7 @@ public sealed interface AmbulatoryGlucoseProfile {
 }
 
 /**
- * Pure ambulatory glucose profile of the readings the chart presentation shows (ADR 0085). The hour of the day of an
+ * Pure ambulatory glucose profile of the readings the chart presentation shows (ADR 0099). The hour of the day of an
  * instant depends on the zone of the user; this module has no calendar, so the caller passes [hourOfDay], which must
  * answer 0 to 23. Nothing is read, filled, interpolated in time or converted.
  */
@@ -115,7 +115,7 @@ public object ComputeAmbulatoryGlucoseProfile {
 }
 
 /**
- * Glucose management indicator (ADR 0085): the HbA1c a mean sensor glucose corresponds to, GMI (%) =
+ * Glucose management indicator (ADR 0099): the HbA1c a mean sensor glucose corresponds to, GMI (%) =
  * 3.31 + 0.02392 × mean glucose in mg/dL (Bergenstal et al., Diabetes Care 2018;41:2275-2280). It is computed from the
  * exact mean of the counted readings, never from the rounded mean, and rounded to one decimal, ties to even, as the
  * other shares of the statistics. Informative only; no calculation reads it.

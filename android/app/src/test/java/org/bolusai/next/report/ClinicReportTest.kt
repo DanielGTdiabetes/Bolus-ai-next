@@ -34,14 +34,14 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** ADR 0085: the period, the content and the card of the clinic report. Synthetic data only. */
+/** ADR 0099: the period, the content and the card of the clinic report. Synthetic data only. */
 class ClinicReportTest {
     private fun d(day: Int) = LocalDate.of(2026, 12, day)
     private fun resolve(choice: ReportPeriodChoice, zone: ZoneId = ClinicReportFixtures.zone, at: Long = now) =
         ReportPeriod.resolve(choice, at, zone)
 
-    @Test fun nothingIsPreselectedUntilTheOwnerDecidesPendingDecision10() {
-        // Decisión pendiente 10: fixing a default period changes PRESELECTED and this assertion, nothing else.
+    @Test fun nothingIsPreselectedUntilTheOwnerDecidesPendingDecisionD1() {
+        // Decisión pendiente D1: fixing a default period changes PRESELECTED and this assertion, nothing else.
         assertNull(ClinicReportPeriods.PRESELECTED)
         assertNull(ClinicReportModel().choice)
         val model = ClinicReportModel().apply { choice = ReportPeriodChoice.LastDays(14); reset() }

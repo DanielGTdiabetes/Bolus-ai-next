@@ -132,10 +132,10 @@ public sealed interface GlucoseStatistics {
         val inRange: GlucoseStatsShare,
         val belowRange: GlucoseStatsCount,
         val veryHigh: GlucoseStatsCount,
-        /** Exact sum of the counted readings, for figures that need the unrounded mean (ADR 0085, the GMI). */
+        /** Exact sum of the counted readings, for figures that need the unrounded mean (ADR 0099, the GMI). */
         val sumMgDl: Long,
         /**
-         * Readings above the «hasta» of the declared range, `v > hasta` (ADR 0085, clinic report): the rest of the
+         * Readings above the «hasta» of the declared range, `v > hasta` (ADR 0099, clinic report): the rest of the
          * readings once those in range and those below it are counted, with the same declared range and no new limit.
          */
         val aboveRange: GlucoseStatsCount,
@@ -195,7 +195,7 @@ public object ComputeGlucoseStatistics {
 
     /**
      * The share of [count] in [readings] as a percentage with one decimal, the rule of the time in range (Legacy's
-     * `round(count / n * 100, 1)`); the clinic report uses it for every share of readings (ADR 0085).
+     * `round(count / n * 100, 1)`); the clinic report uses it for every share of readings (ADR 0099).
      */
     public fun percent(count: Int, readings: Int): Double {
         require(readings > 0 && count in 0..readings) { "glucose_stats.share_out_of_domain" }

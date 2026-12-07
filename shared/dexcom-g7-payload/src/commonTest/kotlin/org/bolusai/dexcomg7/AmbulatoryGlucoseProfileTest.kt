@@ -6,7 +6,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
-/** ADR 0085: the hourly profile, the GMI and the shares of the clinic report. Synthetic readings only. */
+/** ADR 0099: the hourly profile, the GMI and the shares of the clinic report. Synthetic readings only. */
 class AmbulatoryGlucoseProfileTest {
     private val hour = 3_600_000L
     private val day = 24 * hour

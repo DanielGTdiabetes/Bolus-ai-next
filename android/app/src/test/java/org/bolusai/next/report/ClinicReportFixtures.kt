@@ -18,7 +18,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** Synthetic logs and readings for the clinic report tests (ADR 0085). No real data. */
+/** Synthetic logs and readings for the clinic report tests (ADR 0099). No real data. */
 internal object ClinicReportFixtures {
     val zone: ZoneId = ZoneId.of("Europe/Madrid")
     val now: Long = at(2026, 12, 6, 10, 0)

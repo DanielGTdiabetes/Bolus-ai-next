@@ -12,7 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ADR 0085: the CSV and the PDF layout of the clinic report. Synthetic data only. */
+/** ADR 0099: the CSV and the PDF layout of the clinic report. Synthetic data only. */
 class ClinicReportFilesTest {
     /** RFC 4180 reading of the CSV with `;`, to check that every cell comes back whole. */
     private fun parse(text: String): List<List<String>> {

@@ -18,8 +18,8 @@ internal sealed interface ClinicReportOutcome {
 }
 
 /**
- * The report card of «Estadísticas» (ADR 0085): the chosen period, the typed dates and the outcome of the last save.
- * Decisión pendiente 10: it starts from [ClinicReportPeriods.PRESELECTED], which is null, so nothing is chosen.
+ * The report card of «Estadísticas» (ADR 0099): the chosen period, the typed dates and the outcome of the last save.
+ * Decisión pendiente D1: it starts from [ClinicReportPeriods.PRESELECTED], which is null, so nothing is chosen.
  */
 internal class ClinicReportModel {
     var choice: ReportPeriodChoice? = ClinicReportPeriods.PRESELECTED

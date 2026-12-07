@@ -16,7 +16,7 @@ import java.io.OutputStream
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** The two files of the clinic report (ADR 0085). */
+/** The two files of the clinic report (ADR 0099). */
 internal enum class ReportFormat(val mime: String, val extension: String) {
     PDF("application/pdf", "pdf"),
     CSV(ClinicReportCsv.MIME, "csv"),
@@ -71,7 +71,7 @@ internal object ClinicReportPdf {
 
 /**
  * Makes the clinic report from the local reads and writes it into the document the user created with the system's
- * document picker (ADR 0085, as the export of ADR 0065). Only that document is written: no storage permission, no
+ * document picker (ADR 0099, as the export of ADR 0065). Only that document is written: no storage permission, no
  * network, nothing sent. Nothing of the report goes to a log.
  */
 internal class ClinicReportExport(
