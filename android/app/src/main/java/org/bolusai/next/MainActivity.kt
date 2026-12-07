@@ -120,6 +120,7 @@ import org.bolusai.next.ui.DoseHistoryModel
 import org.bolusai.next.ui.DoseNotesScreen
 import org.bolusai.next.ui.DoseRegisterScreen
 import org.bolusai.next.ui.FormKit
+import org.bolusai.next.ui.CobDiagnosticText
 import org.bolusai.next.ui.DoseHistoryText
 import org.bolusai.next.ui.HistoryChange
 import org.bolusai.next.ui.HistoryEditing
@@ -968,9 +969,10 @@ class MainActivity : ComponentActivity() {
         val gate = insulinProfile()
         val now = clock()
         val doses = doseHistory.state
-        // ADR 0037: the COB is the candidate COB of the single engine from the local meal log.
+        // ADR 0037: the COB is the candidate COB of the single engine from the local meal log; ADR 0095: with the model
+        // the settings choose.
         return HomeSummaryText.compose(now, TestCalculation.iob(now, gate, doses),
-            TestCalculation.lastBolus(now, doses), doses, MealActivity.cob(now, mealLog.state), mealLog.state,
+            TestCalculation.lastBolus(now, doses), doses, MealActivity.cob(now, mealLog.state, gate), mealLog.state,
             java.time.ZoneId.systemDefault())
     }
 
@@ -984,7 +986,7 @@ class MainActivity : ComponentActivity() {
         val doses = doseHistory.state
         val meals = mealLog.state
         return ActivityLaneBlock.view(CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doses),
-            MealActivity.cobRequest(now, meals)), doses, meals, java.time.ZoneId.systemDefault())
+            MealActivity.cobRequest(now, meals, gate)), doses, meals, java.time.ZoneId.systemDefault())
     }
 
     /**
@@ -993,7 +995,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun hypotheticalLane(added: HypotheticalActivity, gate: org.bolusai.profile.ProfileGateState?) = clock().let { now ->
         CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doseHistory.state),
-            MealActivity.cobRequest(now, mealLog.state), added)
+            MealActivity.cobRequest(now, mealLog.state, gate), added)
     }
 
     /**
@@ -2173,6 +2175,11 @@ class MainActivity : ComponentActivity() {
             getString(R.string.test_calc_fingerprint, result.inputFingerprintSha256),
             getString(R.string.test_calc_not_applied, result.notApplied.joinToString(", ")))
         kit.views.text(card, lines.joinToString("\n"), "test_calc:identity", 12f, false, R.color.secondary_text)
+            .setTextIsSelectable(true)
+        // ADR 0095: the model of the COB of Inicio and the charts, and the curve of each meal still being absorbed.
+        kit.views.help(card, CobDiagnosticText.TITLE, null)
+        kit.views.text(card, CobDiagnosticText.lines(MealActivity.cob(clock(), mealLog.state, profile.gate), mealLog.state,
+            java.time.ZoneId.systemDefault()).joinToString("\n"), "test_calc:cob", 12f, false, R.color.secondary_text)
             .setTextIsSelectable(true)
     }
 

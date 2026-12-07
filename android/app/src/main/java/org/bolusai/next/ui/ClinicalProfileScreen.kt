@@ -246,6 +246,7 @@ internal class ClinicalProfileScreen(
         ProfileLimit.DUAL_AUTO_PROTEIN -> R.string.profile_dual_auto_protein
         ProfileLimit.TREND_ROUNDING_ENABLED -> R.string.profile_trend_rounding_enabled
         ProfileLimit.TREND_ROUNDING_MAX_CHANGE -> R.string.profile_trend_rounding_max_change
+        ProfileLimit.CARB_CURVE_ENABLED -> R.string.profile_carb_curve_enabled
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -601,6 +602,32 @@ internal class ClinicalProfileScreen(
         }
         limitFields(card, ProfileFieldGroup.NUTRITION_RULES, refresh)
         warsawStrategy(card, editor, refresh)
+        carbCurve(card, editor)
+    }
+
+    /**
+     * The switch of the carb curve of content schema 12 (ADR 0095): a box shown ticked only while the version declares
+     * `1`. Unticked or never chosen, the COB and its chart are the 4 h line of before. Stored only with «Guardar».
+     */
+    private fun carbCurve(card: LinearLayout, editor: ProfileEditor) {
+        val key = ClinicalProfileModel.limitKey(ProfileLimit.CARB_CURVE_ENABLED)
+        CheckBox(context).apply {
+            tag = "profile:limit:${ProfileLimit.CARB_CURVE_ENABLED.code}"
+            text = s(R.string.profile_carb_curve_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = CarbCurveForm.isOn(editor.content)
+            // Attached after the initial state so rendering never declares anything.
+            setOnCheckedChangeListener { _, checked -> model.setCarbCurveEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        ui.help(card, s(R.string.profile_carb_curve_help), "profile:carb_curve:help")
+        model.error(key)?.let {
+            ui.notice(card, previewText(ProfileEditorField.Limit(ProfileLimit.CARB_CURVE_ENABLED)), "profile:preview:$key")
+        }
     }
 
     /** Radio group of the Warsaw strategy (ADR 0048), built like the insulin curve: rendering never declares one. */
@@ -856,7 +883,7 @@ internal class ClinicalProfileScreen(
         model.error(field.key)?.let { failure ->
             return (
                 AutosensForm.message(failure) ?: CalculationLimitsForm.message(failure)
-                    ?: DualAutoForm.message(failure) ?: TrendRoundingForm.message(failure)
+                    ?: DualAutoForm.message(failure) ?: TrendRoundingForm.message(failure) ?: CarbCurveForm.message(failure)
                 )?.let { s(it, failure.code) }
                 ?: s(R.string.profile_preview_error, failure.code)
         }
@@ -886,6 +913,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.AUTOSENS -> R.string.profile_autosens_preview_unknown
                     ProfileFieldGroup.DUAL_AUTO -> R.string.profile_dual_auto_preview_unknown
                     ProfileFieldGroup.TREND_ROUNDING -> R.string.profile_trend_rounding_preview_unknown
+                    ProfileFieldGroup.CARB_CURVE -> R.string.profile_carb_curve_preview_unknown
                 })
             }
         }

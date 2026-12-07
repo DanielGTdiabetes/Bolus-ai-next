@@ -44,6 +44,8 @@ enum class ProfileFailure(val code: String) {
     TREND_ROUNDING_REQUIRED("profile.edit.trend_rounding_required"),
     /** Rounding by the sensor arrow on (ADR 0090): a maximum change of `0` would never let the arrow round. */
     TREND_ROUNDING_NOT_POSITIVE("profile.edit.trend_rounding_not_positive"),
+    /** Carb curve of the COB (ADR 0095): the switch is only `0` or `1`. */
+    CARB_CURVE_SWITCH_INVALID("profile.edit.carb_curve_switch_invalid"),
     /** Reserved (ADR 0012 P5, superseded by ADR 0013). Never produced again and never reused. */
     SEGMENTS_UI_UNAVAILABLE("profile.edit.segments_ui_unavailable"),
     SPLIT_OUT_OF_RANGE("profile.edit.split_out_of_range"),

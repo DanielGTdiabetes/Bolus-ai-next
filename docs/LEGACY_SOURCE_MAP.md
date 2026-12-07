@@ -553,7 +553,7 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | --- | --- | --- |
 | `backend/app/services/iob.py` | `compute_cob_linear` | cada entrada conserva `gramos × (1 − minutos/240)`; `0` desde la duración; hora futura cuenta entera; total no negativo |
 | `backend/app/services/iob.py` | `compute_cob_from_sources`, `COB_MODEL` (por defecto `linear`), `duration_hours=4.0` | modelo y duración en uso; fuentes (eventos locales, entradas extra, `treatments` de 6 h); orden por hora; fusión de duplicados; sin entradas no hay total |
-| `backend/app/services/iob.py` | `_carbcurves_remaining`, `compute_cob` | variante `carbcurves`, no activa por defecto y no portada |
+| `backend/app/services/iob.py` | `_carbcurves_remaining`, `compute_cob` | variante `carbcurves`, no activa por defecto; portada detrás de un interruptor por el [ADR 0095](adr/0095-carb-absorption-curve-by-meal.md) (§42) |
 | `backend/app/api/bolus.py` | `get_iob`, `cob_total = round(total_cob, 0)` | el COB se entrega en gramos enteros y no entra en el cálculo del bolo |
 | `frontend/src/pages/HomePage.jsx` | `iobData.cob_total ?? 0`, tesela «COB» | Inicio muestra el COB en gramos enteros |
 
@@ -1003,3 +1003,17 @@ transacción forzada a solo lectura; solo salieron agregados.
 | tabla `treatments` | `created_at` (sin zona, leído como UTC), `insulin`, `carbs`, `fat`, `protein`, `event_type` | comidas, su aislamiento y su grasa y proteína |
 | `treatments.calculation_trace` | `applied_ratios.cr_g_per_u`, `.effective_isf_mgdl_per_u`, `.target_mgdl`; `context.iob` | ratio, sensibilidad, objetivo e IOB que Legacy usó en cada cálculo; usados dentro de la base, sin sacarlos |
 | tabla `glucose_readings` | `measured_at` (con zona), `glucose_mgdl`, `validation_status` | glucosa en la comida y 4 h después: lecturas aceptadas, una por tramo de cinco minutos |
+
+## 42. Fuentes de la curva de absorción del COB — lote 2026-12-07
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-07). Sustentan el
+[ADR 0095](adr/0095-carb-absorption-curve-by-meal.md) y los vectores de
+`capture_cob_curve_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/iob.py` | `_carbcurves_remaining` | gramos que quedan: integración por pasos de 5 min hasta `max(120, min(360, 3·t_max_l))`, normalizada por el área total; fibra, grasa y proteína ausentes valen `0` |
+| `backend/app/services/iob.py` | `compute_cob_from_sources`, `COB_MODEL`, `missing_macros`, `COB_DEFAULT_DURATION_USED` | con `carbcurves`, si alguna comida no trae ninguno de los tres nutrientes, todo el COB pasa al lineal de 4 h |
+| `backend/app/services/math/curves.py` | `CarbCurves.get_biexponential_params`, `biexponential_absorption`, `hovorka_shape` | base `f` 0,7, picos 40 y 90 min; fibra desde 5 g resta `fibra/hidratos`; `grasa + 0,5·proteína` por encima de 10 resta `u/100` y suma `1,5·u` min; límites 0,2–0,9 y 60–240 min |
+| `backend/app/services/forecast_engine.py` | `_decide_absorption_profile` con `CarbCurves.get_dynamic_carb_params` | variante del pronóstico (perfiles rápido, medio y lento; cola sin final), distinta de la anterior; no portada |
