@@ -296,3 +296,68 @@ siembra no está en el repositorio.
 **Incidencia.** La primera versión de la consulta de siembra redirigía su
 salida a un archivo temporal dentro del contenedor. Se detectó antes de
 lanzarla y no se ejecutó: no se escribió nada en el contenedor.
+
+## 8. ¿La subida depende de los hidratos de esa comida? (cuarta lectura del día)
+
+El propietario, sobre el recorrido por franja: «me da la sensación que estamos
+haciendo una predicción postiza y falsa, para nada real del momento, le da
+igual que desayune un vaso de leche como si me como un plato de espaguetis».
+La implementación del §7 se paró sin integrar nada. Preguntado «¿Mido si el
+pico tras la comida depende de los hidratos de esa comida, o dejamos la
+gráfica como está?»: «Sí, mide el pico». `bolus_db` se arrancó solo y se
+volvió a parar (ningún contenedor del proyecto en marcha al terminar). Dos
+consultas `SELECT` con las condiciones del §2: la sexta y la séptima de
+`scripts/shadow/meal_response.sql`.
+
+### 8.1 Qué se midió
+
+333 comidas (hidratos mayores que cero) sin otra comida anotada en las 2 h
+anteriores ni en las 3 h siguientes, con lectura en la comida, 1 h y 2 h
+después y al menos 30 lecturas en esas 3 h. Subida máxima: la lectura más alta
+de las 3 h menos la de la comida.
+
+### 8.2 Por cantidad de hidratos
+
+| Hidratos | Comidas | Cambio a 1 h | Cambio a 2 h | Subida máxima | 8 de cada 10 veces |
+|---|---:|---:|---:|---:|---|
+| menos de 10 g | 65 | +7 | +14 | +21 | −1…+41 |
+| 10–20 g | 74 | −2 | +12 | +17 | −1…+32 |
+| 20–40 g | 170 | +8 | +8 | +26 | 0…+71 |
+| 40–60 g | 17 | +48 | +26 | +55 | +26…+83 |
+| 60 g o más | 7 | +51 | +74 | +81 | +49…+118 |
+
+Medianas en mg/dL. **Por debajo de 40 g la cantidad no se nota; por encima,
+sí, y mucho.** Pero solo 24 de las 333 comidas pasan de 40 g, y casi todas son
+del mediodía: el desayuno no pasa de 20 g (salvo una vez) y la cena está casi
+siempre entre 20 y 40 g. Con los mismos 20–40 g, la subida máxima mediana es
++57 al mediodía (82 comidas) y +9 en la cena (87): la franja pesa más que los
+gramos.
+
+### 8.3 ¿Predice en el mes que el ajuste no vio?
+
+Ajuste con el periodo A y medida con las 85 comidas del periodo B (27 del
+mediodía; 10 con 40 g o más, todas del mediodía). Base: por franja, una recta
+sobre la glucosa de la comida. Se le añade un término por los hidratos de más
+o de menos respecto a lo habitual de la franja. Error absoluto medio, mg/dL:
+
+| Qué se predice | Se queda igual | Franja y nivel | Más los hidratos | Solo comidas de 40 g o más: sin / con hidratos |
+|---|---:|---:|---:|---|
+| Cambio a 1 h | 19,9 | 13,7 | **13,1** | 28,1 / **22,4** |
+| Cambio a 2 h | 25,9 | 15,4 | 15,4 | 28,2 / 28,5 |
+| Subida máxima | 31,5 | 13,6 | 13,6 | 26,2 / 24,6 |
+
+- El término ajustado: **+5,9 mg/dL a 1 h por cada 10 g más de hidratos**
+  (+7,5 al mediodía), +1,6 a 2 h y +3,3 en la subida máxima.
+- A 1 h los hidratos de la comida sí ayudan: un 4 % en el conjunto, un 13 % al
+  mediodía (19,1 → 16,6) y un 20 % en las comidas de 40 g o más.
+- A 2 h no añaden nada.
+
+### 8.4 Conclusión y límites
+
+La objeción del propietario está fundada y los datos la confirman a medias: a
+1 h, una comida con muchos hidratos sube bastante más que una con pocos, y
+contarlo mejora la predicción; a 2 h ya no se distingue. La base es estrecha:
+24 comidas de 40 g o más en cuatro meses y 10 en el mes de medida. Solo se
+midió desde la hora de la comida, no en cada momento posterior, ni a 30 o
+90 min. No cuenta la dosis, la grasa ni la proteína, ni si la insulina se puso
+antes de comer.

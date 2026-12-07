@@ -218,3 +218,82 @@ SELECT 'path ' || slot || ' ' || (k * 30) || ' ' || h || ' ' || count(DISTINCT i
        round(sum(y)) || ' ' || round(sum(v)) || ' ' || round(sum(d15)) || ' ' || round(sum(d30))
 FROM x GROUP BY slot, k, h
 UNION ALL SELECT 'period ' || min(b) * 300000 || ' ' || max(b) * 300000 FROM an ORDER BY 1;
+
+-- 6. Does the rise depend on the carbs of that meal? Meals with no other meal logged in the two hours before or the
+--    three after, a reading at the meal, one and two hours later and at least 30 readings in those three hours.
+--    Per carb bin, per slot and bin, and correlations (x100) per slot: meals and medians of carbs, fat + protein,
+--    change at 1 h and 2 h, highest rise in three hours with its percentiles 10 and 90, and minutes to the peak.
+WITH g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+m AS (
+  SELECT t.id, floor(extract(epoch FROM t.created_at AT TIME ZONE 'UTC') / 300)::bigint mb,
+         extract(hour FROM (t.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr, t.carbs c,
+         coalesce(t.fat, 0) + coalesce(t.protein, 0) fp, coalesce(t.insulin, 0) u
+  FROM treatments t
+  WHERE t.created_at >= '2026-08-09' AND t.carbs > 0
+    AND NOT EXISTS (SELECT 1 FROM treatments o WHERE o.id <> t.id AND o.carbs > 0
+                      AND o.created_at > t.created_at - interval '120 min' AND o.created_at <= t.created_at + interval '180 min')),
+x AS (
+  SELECT m.*, CASE WHEN m.hr >= 5 AND m.hr < 11 THEN '1des' WHEN m.hr >= 11 AND m.hr < 17 THEN '2com' ELSE '3cen' END slot,
+         CASE WHEN m.c < 10 THEN 'a<10' WHEN m.c < 20 THEN 'b10-20' WHEN m.c < 40 THEN 'c20-40' WHEN m.c < 60 THEN 'd40-60' ELSE 'e60+' END bin,
+         g0.v bg0, g1.v - g0.v y60, g2.v - g0.v y120, p.mx - g0.v peak, p.tp
+  FROM m JOIN g g0 ON g0.b = m.mb JOIN g g1 ON g1.b = m.mb + 12 JOIN g g2 ON g2.b = m.mb + 24
+       CROSS JOIN LATERAL (SELECT max(q.v) mx, (array_agg(q.b ORDER BY q.v DESC))[1] - m.mb tp, count(*) n
+                           FROM g q WHERE q.b > m.mb AND q.b <= m.mb + 36) p
+  WHERE p.n >= 30)
+SELECT 'bin', bin, count(*), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY c)), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY fp)),
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY y60)), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY y120)),
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY peak)), round(percentile_cont(0.1) WITHIN GROUP (ORDER BY peak)),
+       round(percentile_cont(0.9) WITHIN GROUP (ORDER BY peak)), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY tp * 5))
+FROM x GROUP BY bin
+UNION ALL
+SELECT 'slotbin', slot || ' ' || bin, count(*), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY c)), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY fp)),
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY y60)), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY y120)),
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY peak)), round(percentile_cont(0.1) WITHIN GROUP (ORDER BY peak)),
+       round(percentile_cont(0.9) WITHIN GROUP (ORDER BY peak)), round(percentile_cont(0.5) WITHIN GROUP (ORDER BY tp * 5))
+FROM x GROUP BY slot, bin
+UNION ALL
+SELECT 'corr', coalesce(slot, 'ALL'), count(*), round((100 * corr(y60, c))::numeric), round((100 * corr(y120, c))::numeric),
+       round((100 * corr(peak, c))::numeric), round((100 * corr(peak, fp))::numeric), round((100 * corr(peak, u))::numeric),
+       round((100 * corr(peak, bg0))::numeric), round((100 * corr(y60, fp))::numeric), round((100 * corr(c, u))::numeric)
+FROM x GROUP BY ROLLUP(slot) ORDER BY 1, 2;
+
+-- 7. Whether those carbs predict on period B. Base, per slot and fitted on A: a line on the glucose of the meal.
+--    Added: a slope on the carbs above or below the slot's mean, on what the base leaves unexplained, pooled over
+--    the slots or per slot. Per target (change at 1 h, at 2 h, highest rise) and slot on B: meals, meals of 40 g
+--    or more, both slopes per 10 g, mean absolute error of "stays", the base, base plus pooled slope, base plus
+--    slot slope, and the last three on the meals of 40 g or more.
+WITH g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+m AS (
+  SELECT t.id, t.created_at t0, floor(extract(epoch FROM t.created_at AT TIME ZONE 'UTC') / 300)::bigint mb,
+         extract(hour FROM (t.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr, t.carbs c
+  FROM treatments t
+  WHERE t.created_at >= '2026-08-09' AND t.carbs > 0
+    AND NOT EXISTS (SELECT 1 FROM treatments o WHERE o.id <> t.id AND o.carbs > 0
+                      AND o.created_at > t.created_at - interval '120 min' AND o.created_at <= t.created_at + interval '180 min')),
+w AS (
+  SELECT m.*, CASE WHEN m.t0 < :split THEN 'A' ELSE 'B' END per,
+         CASE WHEN m.hr >= 5 AND m.hr < 11 THEN '1des' WHEN m.hr >= 11 AND m.hr < 17 THEN '2com' ELSE '3cen' END slot,
+         g0.v bg0, g1.v - g0.v y60, g2.v - g0.v y120, p.mx - g0.v peak
+  FROM m JOIN g g0 ON g0.b = m.mb JOIN g g1 ON g1.b = m.mb + 12 JOIN g g2 ON g2.b = m.mb + 24
+       CROSS JOIN LATERAL (SELECT max(q.v) mx, count(*) n FROM g q WHERE q.b > m.mb AND q.b <= m.mb + 36) p
+  WHERE p.n >= 30),
+x AS (
+  SELECT w.per, w.slot, w.c, w.bg0, o.what, o.y
+  FROM w CROSS JOIN LATERAL (VALUES ('1h', w.y60), ('2h', w.y120), ('peak', w.peak)) o(what, y)),
+f1 AS (SELECT slot, what, regr_slope(y, bg0) rs, regr_intercept(y, bg0) ri, avg(c) mc FROM x WHERE per = 'A' GROUP BY slot, what),
+r AS (SELECT x.*, f1.ri + f1.rs * x.bg0 p1, x.c - f1.mc dc FROM x JOIN f1 USING (slot, what)),
+f2 AS (SELECT what, regr_slope(y - p1, dc) s FROM r WHERE per = 'A' GROUP BY what),
+f3 AS (SELECT slot, what, regr_slope(y - p1, dc) s FROM r WHERE per = 'A' GROUP BY slot, what),
+z AS (SELECT r.*, f2.s sp, f3.s ss FROM r JOIN f2 USING (what) JOIN f3 USING (slot, what) WHERE r.per = 'B')
+SELECT what, coalesce(slot, 'ALL'), count(*), sum((c >= 40)::int), round((10 * max(sp))::numeric, 1),
+       CASE WHEN slot IS NOT NULL THEN round((10 * max(ss))::numeric, 1) END,
+       round(avg(abs(y))::numeric, 1), round(avg(abs(y - p1))::numeric, 1), round(avg(abs(y - p1 - sp * dc))::numeric, 1),
+       round(avg(abs(y - p1 - coalesce(ss, 0) * dc))::numeric, 1),
+       round((avg(abs(y - p1)) FILTER (WHERE c >= 40))::numeric, 1),
+       round((avg(abs(y - p1 - sp * dc)) FILTER (WHERE c >= 40))::numeric, 1),
+       round((avg(abs(y - p1 - coalesce(ss, 0) * dc)) FILTER (WHERE c >= 40))::numeric, 1)
+FROM z GROUP BY what, ROLLUP(slot) ORDER BY 1, 2;
