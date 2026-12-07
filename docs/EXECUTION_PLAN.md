@@ -1049,6 +1049,19 @@ tarjeta dice lo mismo; solo se mueve la línea. Informativo
 (`usableForTreatment = false`), sin cambio de versión del motor; no cuenta
 dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un bolo.
 
+### Aviso de «Estado basal» y propuesta de ajuste de la basal — 2026-12-07
+
+[ADR 0096](adr/0096-basal-status-notice-and-adjustment-proposal.md), con el
+«Ambas» del propietario. Parte 1, implementada: notificación local «Revisa tu
+basal» cuando «Estado basal» (ADR 0054) encuentra hipoglucemias nocturnas o la
+glucosa al levantarse alta o baja, una vez por hallazgo, valorando el día de la
+última noche terminada; sin dosis, sin reglas nuevas y sin avisar si algo no se
+puede leer. `basal-status-notice.db` v1, fuera de la copia local. Parte 2,
+propuesta: sugerencia de texto de cuánto subir o bajar la basal según guías de
+DM1 (Osakidetza, DAFNE, NHS Tayside, CUH), con las decisiones del propietario
+(+2 U, −2 U, 130 mg/dL, subida nocturna de más de 27 mg/dL, Toujeo: 5 días),
+pendiente de implementar; nunca cambia la basal.
+
 ### Curva de absorción según la comida — 2026-12-07
 
 [ADR 0095](adr/0095-carb-absorption-curve-by-meal.md), con el «Ok» del
@@ -1064,6 +1077,20 @@ y «¿Y si…?» siguen la curva; una comida con un nutriente sin anotar va en
 recta de 4 h, sola. Diagnóstico → «Cálculo de Bolo» dice el modelo y la curva
 de cada comida. Informativo (`usableForTreatment = false`): no entra en el
 bolo, el IOB, Autosens ni la línea de «Glucosa futura».
+
+### Curva Walsh: modelo exponencial publicado — 2026-12-07
+
+[ADR 0097](adr/0097-walsh-curve-published-exponential-model.md), con el «Sí,
+corrígela» del propietario. `InsulinCurves` da a `walsh` la insulina restante
+y la actividad del modelo exponencial de oref0 y Loop en lugar de las de
+Legacy, que actúan al máximo al ponerla e infravaloran el IOB. Afecta al IOB
+de Inicio y Bolo, a las gráficas «Lo que queda por actuar» y «¿Y si…?», a
+Autosens y a la comprobación de ISF; las demás curvas no cambian. Motor
+`0.14.0-candidate`. Los vectores de Legacy siguen comprobando su fórmula con
+`LegacyWalshReference` (solo pruebas); los que cambian quedan listados como
+divergencia declarada. En Ajustes la curva se llama «Exponencial (Walsh)», y la
+gráfica ya no monta la etiqueta de una hora sobre «Ahora». Candidata
+(`usableForTreatment = false`).
 
 ### Aviso de hipoglucemia a pantalla completa — 2026-12-07
 

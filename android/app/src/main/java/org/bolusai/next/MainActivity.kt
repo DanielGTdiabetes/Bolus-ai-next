@@ -776,6 +776,8 @@ class MainActivity : ComponentActivity() {
         syncMorning()
         // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
         org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+        // ADR 0096: the notice of «Estado basal» looks again.
+        org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
         // ADR 0092: opening Next runs a pass of the external writes (a retry that waits comes back here too).
         org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
         if (showsExternalSync()) externalSync.load(applicationContext)
@@ -1380,6 +1382,8 @@ class MainActivity : ComponentActivity() {
                         basal.checkInSaved = outcome !is BasalAppendOutcome.Rejected
                         // The next check-in is a new intent: a new id, from the reading of then.
                         if (basal.checkInSaved) basal.checkIn = null
+                        // ADR 0096: a noted waking glucose may change «Estado basal».
+                        if (basal.checkInSaved) org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
                     }
                 }
                 repaint()

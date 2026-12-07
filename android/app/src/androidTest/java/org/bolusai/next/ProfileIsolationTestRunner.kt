@@ -53,6 +53,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         MainActivity.temporaryModeStoreFactory = { org.bolusai.next.application.InMemoryTemporaryModeStore() }
         // ADR 0086: no test opens the app's own missed-bolus.db, runs the reminder, sets its alarm or shows its notice.
         org.bolusai.next.missedbolus.MissedBolusGuard.activateForInstrumentation()
+        // ADR 0096: no test opens the app's own basal-status-notice.db, evaluates «Estado basal» for it or shows it.
+        org.bolusai.next.basal.BasalStatusNoticeGuard.activateForInstrumentation()
         // ADR 0065: no test opens the app's own diagnostic-log.db, and «Estado» looks at no file of the app.
         org.bolusai.next.status.LocalStatusGuard.activateForInstrumentation()
         // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.

@@ -87,7 +87,7 @@ internal fun activityAction(action: Input<InsulinAction>, causes: MutableList<St
                     p.value <= 0 -> causes += AutosensCauses.PEAK_NOT_POSITIVE
                     duration > 0.0 && peak >= duration -> causes += AutosensCauses.PEAK_NOT_BEFORE_END
                     a.curve == InsulinCurve.WALSH && duration > 0.0 &&
-                        (InsulinCurves.walshTau(peak, duration) <= 0.0 || InsulinCurves.walshArea(peak, duration) == 0.0) ->
+                        !InsulinCurves.walshValid(peak, duration) ->
                         causes += AutosensCauses.WALSH_PEAK_INCOMPATIBLE
                 }
             }

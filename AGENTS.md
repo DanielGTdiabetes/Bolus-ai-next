@@ -466,6 +466,25 @@ el COB de Inicio y las gráficas de hidratos siguen la variante `carbcurves` de
   la regla es candidata (`usableForTreatment = false`) y no concede autoridad
   de tratamiento.
 
+### Curva Walsh: modelo exponencial publicado — 2026-12-07
+
+Decisión del propietario (ADR 0097), tras ver que el IOB de Inicio no cuadraba
+con lo que quedaba de su bolo: a «¿Corrijo la curva Walsh con la fórmula
+publicada […]?», «Sí, corrígela». La curva `walsh` de `bolus_ai` no tiene el
+factor `t` en la actividad: la insulina actúa al máximo al ponerla y el IOB
+sale por debajo del real (0,98 U en lugar de 2,23 U a los 97 min de 4 U, DIA
+5,5 h, pico 75 min).
+
+- `walsh` es el modelo exponencial de oref0 y Loop, con la misma `τ`, en el
+  IOB, las gráficas de lo que queda por actuar, Autosens y la comprobación de
+  ISF. Divergencia declarada de `bolus_ai`; los vectores de Legacy se
+  conservan y prueban su fórmula aparte.
+- Un pico desde la mitad de la DIA sigue bloqueando
+  (`iob.action.walsh_peak_incompatible`); nada se rellena ni se supone.
+- El código guardado sigue siendo `walsh`; en pantalla, «Exponencial
+  (Walsh)». Motor `0.14.0-candidate`.
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
 ### Aviso de hipoglucemia a pantalla completa — 2026-12-07
 
 Decisión del propietario (ADR 0098): «¿Se puede crear un aviso de alarma más

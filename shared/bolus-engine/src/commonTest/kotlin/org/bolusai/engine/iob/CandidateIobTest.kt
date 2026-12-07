@@ -53,6 +53,28 @@ class CandidateIobTest {
                 Input.Provided(history(doses, from = NOW - 12 * HOUR, maxExtended = maxExtended)),
             )
             val computed = result.outcome as? IobOutcome.Computed ?: error("${vector.name}: ${result.outcome}")
+            if (curve == InsulinCurve.WALSH) {
+                // ADR 0097: declared divergence. The vector still proves Legacy's formula, bit for bit; the engine
+                // gives each dose the published exponential model instead, and so a different total.
+                val dia = vector.diaHours.toDouble() * 60
+                val peak = vector.peakMinutes.toDouble()
+                // An extended dose is delivered in chunks by the calculator; its Legacy figures stay checked by total only.
+                val extended = vector.doses.any { it.extendedMinutes > CandidateIobRules.LEGACY_EXTENDED_ABOVE_MINUTES }
+                for (legacy in vector.doses.filter { !extended }) {
+                    val elapsed = legacy.secondsBefore / 60.0
+                    val expected = legacy.legacyContributionU
+                    val legacyValue = Quantity(legacy.units).value * LegacyWalshReference.remaining(elapsed, peak, dia)
+                    if (expected == null) assertTrue(legacyValue <= 0.01, "${vector.name}/${legacy.id} omitted by Legacy")
+                    else assertEquals(expected.toRawBits(), legacyValue.toRawBits(), "${vector.name}/${legacy.id} Legacy")
+                    val mine = computed.contributions.single { it.doseId == legacy.id }
+                    assertEquals(Quantity(legacy.units).value * InsulinCurves.remaining(InsulinCurve.WALSH, elapsed, dia, peak),
+                        mine.remainingUnits, 1e-12, "${vector.name}/${legacy.id}")
+                }
+                val partlyActive = vector.doses.any { it.secondsBefore > 0 && it.secondsBefore / 60.0 < dia }
+                if (partlyActive) assertNotEquals(vector.totalU, computed.units, "${vector.name} diverges from Legacy")
+                else assertEquals(vector.totalU, computed.units, vector.name)
+                continue
+            }
             assertEquals(vector.totalU.toRawBits(), computed.units.toRawBits(), "${vector.name} total ${computed.units}")
             for (legacy in vector.doses) {
                 val mine = computed.contributions.single { it.doseId == legacy.id }
