@@ -36,4 +36,7 @@
     <color name="ring_in">#4ADE80</color>
     <color name="ring_near">#FDBA74</color>
     <color name="ring_out">#FCA5A5</color>
+    <!-- ADR 0103: the icons of the bottom bar in green and the open one in orange (owner's choice). -->
+    <color name="tab_icon">#4ADE80</color>
+    <color name="tab_selected">#FDBA74</color>
 </resources>

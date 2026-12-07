@@ -260,11 +260,13 @@ internal class ScreenRenderer(
             minWidth = 0
             minimumWidth = 0
             isSelected = selected
-            // ADR 0058: the open tab in accent, the others quiet, so the colour says where you are.
-            val ink = color(if (selected) R.color.accent else R.color.secondary_text)
+            // ADR 0103 (owner's choice): the icons in green and the open tab, icon and label, in orange, so the colour
+            // says where you are; the other labels stay quiet.
+            val ink = color(if (selected) R.color.tab_selected else R.color.secondary_text)
             setTextColor(ink)
-            // ADR 0100: a vector icon over the label, with the accent pill behind the icon of the open tab only.
-            setCompoundDrawablesRelativeWithIntrinsicBounds(null, tabIcon(icon, selected, ink), null, null)
+            // ADR 0100: a vector icon over the label, with a pill behind the icon of the open tab only.
+            setCompoundDrawablesRelativeWithIntrinsicBounds(null,
+                tabIcon(icon, selected, color(if (selected) R.color.tab_selected else R.color.tab_icon)), null, null)
             compoundDrawablePadding = dp(4)
             elevation = 0f
             background = RippleDrawable(PressFeedback.ripple(context), null, shape(R.color.status_background))
@@ -280,7 +282,8 @@ internal class ScreenRenderer(
     private fun tabIcon(icon: Int, selected: Boolean, ink: Int): LayerDrawable {
         val glyph = checkNotNull(context.getDrawable(icon)).mutate().apply { setTint(ink) }
         val pill = GradientDrawable().apply {
-            setColor(if (selected) color(R.color.accent_surface) else Color.TRANSPARENT)
+            setColor(if (selected) androidx.core.graphics.ColorUtils.setAlphaComponent(color(R.color.tab_selected), 0x2E)
+                else Color.TRANSPARENT)
             cornerRadius = dp(16).toFloat()
         }
         return LayerDrawable(arrayOf(pill, glyph)).apply {
@@ -432,7 +435,13 @@ internal class ScreenRenderer(
                 val value = resolve(current.value)
                 // ADR 0103: on Inicio the arrow sits inside the validity ring instead.
                 val shown = if (arrowInRing) value else TrendArrows.withValue(value, current.trend)
-                text(box, shown, valueSize, true, current.heading.ink ?: ink).apply {
+                // On the blue card of Inicio the value takes the pale ink of its ring, which reads on blue.
+                val valueInk = if (arrowInRing) when (current.heading) {
+                    GlucoseHeading.IN_RANGE -> ink
+                    GlucoseHeading.NEAR_LIMIT -> R.color.ring_near
+                    GlucoseHeading.OUT_OF_RANGE -> R.color.ring_out
+                } else current.heading.ink ?: ink
+                text(box, shown, valueSize, true, valueInk).apply {
                     tag = "glucose_value"
                     contentDescription = TrendArrows.described(value, current.trend)
                 }

@@ -73,7 +73,9 @@ class PresentationTest {
             // ADR 0098: the white text of the full screen on both reds of its blink, and its buttons.
             "on_hero" to "hypo_alert_bright", "on_hero" to "hypo_alert_dark", "hypo_alert_dark" to "on_hero",
             // ADR 0103: the green of the readings in range on the chart card.
-            "glucose_in" to "status_background")
+            "glucose_in" to "status_background", "glucose_near" to "status_background",
+            // ADR 0103: the label of the open tab on the bar.
+            "tab_selected" to "status_background")
         for (folder in listOf("values", "values-night")) {
             val colors = palette(folder)
             for ((foreground, background) in pairs) {

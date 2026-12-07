@@ -11,7 +11,8 @@
   ser tan largo»; «el menú de ajustes de Bolus AI, para más pobre comparado con el resto […] tal vez algún color acorde
   más pondría o en los iconos»; «el menú perfil […] no enfermo, enfermo, no alcohol, alcohol […] con dos botones se
   hubiera solventado»; «¿se ha perdido el color de la línea de glucosa? verde, naranja o rojo según su valor. El círculo
-  de la flecha también podría variar el color»); Claude lo técnico
+  de la flecha también podría variar el color»; «los iconos de la barra de abajo pásalos a color verde excepto el que se
+  seleccione, que pasa a naranja»; «en modo claro, el naranja pasa a ser rojo»); Claude lo técnico
 - Evidencia clínica requerida: ninguna. Solo presentación: no cambia el motor, las lecturas, su vigencia, lo que se
   persiste ni la regla del punto sugerido
 
@@ -57,7 +58,10 @@ gráfica de Inicio no dejaba leer un punto, y el anillo de vigencia salía vací
 10. **Color de la glucosa**: en la gráfica de Inicio, las lecturas entre los límites de los avisos (ADR 0080) van en
     verde (antes, en el azul de la app); cerca y fuera siguen en naranja y rojo, y la franja toma el verde. El anillo
     de vigencia y su flecha toman el mismo color que la lectura actual: verde, naranja o rojo. Los límites son los
-    mismos; no se añade ninguna cifra.
+    mismos; no se añade ninguna cifra. En el tema claro el naranja pasa de `#C2410C`, que se leía rojo, a `#B45309`; en
+    la tarjeta azul de Inicio el número toma el tono claro de su anillo («en modo claro, el naranja pasa a ser rojo»).
+11. **Barra de abajo**: los iconos en verde y la pestaña abierta (icono, nombre y la pastilla de detrás) en naranja,
+    elección del propietario; los nombres de las demás siguen en gris.
 
 ## Consecuencias
 
