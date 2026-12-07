@@ -226,6 +226,24 @@ petición del propietario («Apliquemos lo en la app»):
   del periodo, que su ajuste no ve, junto a «se queda igual».
 - No anuncia hipoglucemias ni simula un bolo: la decisión 8 no cambia.
 
+**Medición del 2026-12-07**
+([respuesta a las comidas](audit/legacy-meal-response-2026-12-07-e48c4ab8.md)),
+pedida por el propietario para estudiar un pronóstico que cuente la dosis:
+
+- La fórmula predice bajadas que no llegan porque solo ve los hidratos y sus
+  comidas llevan sobre todo grasa y proteína, que también piden insulina.
+- Corregida con el ratio observado de cada franja, o con grasa y proteína
+  ajustadas, sigue fallando más que «se queda igual» a 4 h (43 y 34 frente a
+  25 mg/dL) y anuncia hipos que no ocurren en una de cada seis comidas.
+- En su historial la dosis es siempre la calculada para la comida: los datos
+  no pueden validar qué pasaría con otra dosis, con ninguna fórmula.
+- La línea «con este bolo» y el aviso de hipoglucemia prevista tras la dosis
+  (ADR 0087) siguen parados. La decisión 8 no cambia.
+- Segunda medición del día (§6 del informe): la línea actual falla más que
+  «se queda igual» una hora después de una comida. Sumarle el recorrido típico
+  de la franja (desayuno, comida, cena) la mejora tras una comida, sobre todo
+  al mediodía (a 1 h, 22 frente a 34 mg/dL). No está dibujado: necesita su ADR.
+
 ## 5. Decisiones del propietario
 
 | N.º | Decisión | Recomendación | Motivo |
