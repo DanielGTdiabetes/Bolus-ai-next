@@ -27,10 +27,7 @@
     <string name="statistics">Estadísticas</string>
     <string name="morning_summary">Resumen de la noche</string>
     <string name="morning_summary_detail">Resumen de la noche no disponible en esta vista.</string>
-    <string name="open_destination">%1$s  ›</string>
     <string name="screen_pending">Función local pendiente</string>
-    <string name="overview_intro">Tu día, en un vistazo</string>
-    <string name="overview_detail">Accede a tus comidas, cálculo e historial.</string>
     <string name="glucose_current">Glucosa actual</string>
     <string name="glucose_absent">Sin lectura</string>
     <string name="glucose_metadata">Origen: Dexcom local\nHora y antigüedad: no disponibles</string>
@@ -40,7 +37,6 @@
     <string name="last_bolus">Último bolo</string>
     <string name="unknown">Desconocido</string>
     <string name="unavailable">No disponible</string>
-    <string name="quick_actions">Acciones rápidas</string>
     <string name="calculate_link">Calcular</string>
     <string name="foods_link">Alimentos</string>
     <string name="recent_activity">Actividad reciente</string>
@@ -61,8 +57,6 @@
     <string name="scale_tare">Tarar</string>
     <string name="scale_use">Usar peso en Alimentos</string>
     <string name="scale_open_permissions">Abrir los permisos de la app</string>
-    <string name="menu_intro">Todo en un solo sitio</string>
-    <string name="menu_detail">Lo que no está en las pestañas ni en sus pantallas.</string>
     <string name="group_android">Integraciones Android</string>
     <string name="group_history">Registro y análisis</string>
     <string name="group_account">Configuración y sistema</string>
@@ -104,4 +98,16 @@
     <string name="dexcom_log_title">Registro Dexcom</string>
     <string name="dexcom_log_detail">Solo recuentos de lo recibido. No contiene lecturas de glucosa utilizables.</string>
     <string name="dexcom_log_toggle">Detalles del registro Dexcom</string>
+    <!-- ADR 0101: one line under each entry of «Más», saying what is there. -->
+    <string name="menu_detail_mfp">Enlace y comidas leídas</string>
+    <string name="menu_detail_diagnostics">Lecturas, registros y envíos</string>
+    <string name="menu_detail_morning">La glucosa de la última noche</string>
+    <string name="menu_detail_body_map">Zonas de inyección</string>
+    <string name="menu_detail_statistics">Tiempo en rango y medias</string>
+    <string name="menu_detail_settings">Cálculo, avisos, datos y conexiones</string>
+    <string name="menu_detail_basal">Dosis de insulina lenta</string>
+    <string name="menu_detail_supplies">Agujas y sensores</string>
+    <string name="menu_detail_profile">Modo enfermo y modo alcohol</string>
+    <string name="menu_detail_status">Estado de cada parte del móvil</string>
+    <string name="menu_detail_manual">Todavía no disponible</string>
 </resources>

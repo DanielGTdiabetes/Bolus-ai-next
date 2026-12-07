@@ -112,22 +112,62 @@ internal class ScreenRenderer(
         }
     }
 
-    /** A group heading of «Más»: a short bar and the title, both in the group's tone. */
+    /** A group heading of «Más» (ADR 0101): a small spaced label in the group's tone over its card. */
     private fun groupHeading(label: Int, tone: Int) {
+        text(content, context.getString(label).uppercase(), 12f, true, tone).apply {
+            tag = "menu_group"
+            letterSpacing = 0.08f
+            setPadding(dp(4), dp(10), dp(4), dp(8))
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }
+    }
+
+    /**
+     * One entry of «Más» (ADR 0101): the icon on a tile of the group's [tone], the name, one line of what is there and
+     * a chevron. The row keeps the `link:` tag, so it is reached and opened as every link.
+     */
+    private fun menuRow(parent: LinearLayout, link: MenuLink, tone: Int, divider: Boolean) {
+        if (divider) parent.addView(android.view.View(context).apply {
+            setBackgroundColor(color(R.color.status_border))
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(-1, maxOf(1, dp(1) / 2)).apply { marginStart = dp(66) })
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(8) })
+            minimumHeight = dp(64)
+            setPadding(dp(14), dp(10), dp(12), dp(10))
+            tag = "link:${link.destination.route}"
+            isClickable = true
+            isFocusable = true
+            background = RippleDrawable(PressFeedback.ripple(context), null, GradientDrawable().apply {
+                setColor(Color.WHITE); cornerRadius = dp(18).toFloat()
+            })
+            contentDescription = context.getString(link.label) + ". " + context.getString(link.detail)
+            setOnClickListener { open(link.destination) }
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
-        row.addView(android.view.View(context).apply {
-            background = GradientDrawable().apply { setColor(color(tone)); cornerRadius = dp(2).toFloat() }
+        row.addView(android.widget.ImageView(context).apply {
+            setImageDrawable(tinted(link.icon, tone, 22))
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = GradientDrawable().apply {
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color(tone), 0x29))
+                cornerRadius = dp(12).toFloat()
+            }
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(4), dp(22)).apply { marginEnd = dp(10) })
-        text(row, label, 18f, true, tone).apply {
-            tag = "menu_group"
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
         }
+        text(words, link.label, 16f, true).apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0 }
+        text(words, link.detail, 13f, ink = R.color.secondary_text).apply {
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+        }
+        row.addView(android.widget.ImageView(context).apply {
+            setImageDrawable(tinted(R.drawable.ic_chevron, R.color.secondary_text, 18))
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
     }
 
     private fun card(parent: LinearLayout = content, fill: Int = R.color.status_background): LinearLayout =
@@ -172,10 +212,28 @@ internal class ScreenRenderer(
             parent.addView(this)
         }
 
-    private fun link(destination: Destination, label: Int = destination.title, parent: LinearLayout = content) {
+    private fun link(destination: Destination, label: Int = destination.title, parent: LinearLayout = content,
+                     icon: Int? = null) {
         button(parent, label, "link:${destination.route}") { open(destination) }.apply {
-            text = context.getString(R.string.open_destination, context.getString(label))
+            if (icon == null) {
+                // ADR 0101: a drawn chevron instead of a «›» typed after the name; the name is all the reader says.
+                setCompoundDrawablesRelative(null, null, tinted(R.drawable.ic_chevron, R.color.secondary_text, 18), null)
+                compoundDrawablePadding = dp(12)
+            } else {
+                // ADR 0101: side by side, a tile: the icon over the name, centred.
+                setCompoundDrawablesRelative(null, tinted(icon, R.color.accent, 26), null, null)
+                compoundDrawablePadding = dp(6)
+                gravity = Gravity.CENTER
+                textAlignment = android.view.View.TEXT_ALIGNMENT_CENTER
+                setPadding(dp(8), dp(14), dp(8), dp(12))
+            }
         }
+    }
+
+    /** A 24 dp line icon at [sizeDp], tinted with [ink]; decorative, so the reader never says it. */
+    private fun tinted(icon: Int, ink: Int, sizeDp: Int) = requireNotNull(context.getDrawable(icon)).mutate().apply {
+        setTint(color(ink))
+        setBounds(0, 0, dp(sizeDp), dp(sizeDp))
     }
 
     private fun disabled(label: Int, tag: String) { button(content, label, "blocked:$tag", null) }
@@ -508,8 +566,6 @@ internal class ScreenRenderer(
      */
     private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?,
                      summary: HomeSummary?, lane: ActivityLaneData?, band: ForecastBandData?) {
-        heading(R.string.overview_intro)
-        text(content, R.string.overview_detail, ink = R.color.secondary_text)
         card().also {
             it.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(color(R.color.hero_start), color(R.color.hero_end))).apply { cornerRadius = dp(22).toFloat() }
@@ -546,16 +602,27 @@ internal class ScreenRenderer(
         summary?.notes?.forEachIndexed { index, note ->
             text(content, note, 13f, ink = R.color.secondary_text).tag = "home:note:$index"
         }
-        heading(R.string.quick_actions)
-        val actions = listOf(Destination.FAVORITES to R.string.favorites, Destination.BOLUS to R.string.calculate_link,
-            Destination.SCALE to R.string.scale, Destination.FOODS to R.string.foods_link)
+        // ADR 0101: the actions speak for themselves, with their icon; no «Acciones rápidas» heading.
+        val actions = listOf(Triple(Destination.FAVORITES, R.string.favorites, R.drawable.ic_star),
+            Triple(Destination.BOLUS, R.string.calculate_link, R.drawable.ic_calculator),
+            Triple(Destination.SCALE, R.string.scale, R.drawable.ic_scale),
+            Triple(Destination.FOODS, R.string.foods_link, R.drawable.ic_book))
         actions.chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply { content.addView(this) }
-            pair.forEach { (destination, label) ->
-                link(destination, label, row)
-                row.getChildAt(row.childCount - 1).layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply {
-                    marginEnd = dp(6)
-                    bottomMargin = dp(8)
+            pair.forEach { (destination, label, icon) ->
+                link(destination, label, row, icon)
+                (row.getChildAt(row.childCount - 1) as Button).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
+                        marginEnd = dp(6)
+                        bottomMargin = dp(8)
+                    }
+                    // ADR 0101: «Calcular» is the one main action of Inicio.
+                    if (destination == Destination.BOLUS) {
+                        background = RippleDrawable(PressFeedback.ripple(context), Surfaces.accent(context, dp(18).toFloat()), null)
+                        Surfaces.lift(this, Surfaces.Level.PRIMARY)
+                        setTextColor(color(R.color.on_accent))
+                        setCompoundDrawablesRelative(null, tinted(icon, R.color.on_accent, 26), null, null)
+                    }
                 }
             }
         }
@@ -570,11 +637,11 @@ internal class ScreenRenderer(
     }
 
     private fun menu() {
-        heading(R.string.menu_intro)
-        text(content, R.string.menu_detail, ink = R.color.secondary_text)
+        // ADR 0101: no intro text; each group is one raised card of rows.
         menuSections.forEach { section ->
             groupHeading(section.title, section.tone)
-            section.links.forEach { link(it.destination, it.label) }
+            val group = card().apply { setPadding(0, dp(4), 0, dp(4)) }
+            section.links.forEachIndexed { index, link -> menuRow(group, link, section.tone, index > 0) }
         }
     }
 
@@ -591,13 +658,13 @@ internal class ScreenRenderer(
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
-        listOf(Destination.MEALS to R.string.manual_drafts_link, Destination.FAVORITES to R.string.favorites,
-            Destination.FOODS to R.string.foods_link).forEachIndexed { index, (destination, label) ->
-            link(destination, label, sources)
+        listOf(Triple(Destination.MEALS, R.string.manual_drafts_link, R.drawable.ic_meal),
+            Triple(Destination.FAVORITES, R.string.favorites, R.drawable.ic_star),
+            Triple(Destination.FOODS, R.string.foods_link, R.drawable.ic_book)).forEachIndexed { index, (destination, label, icon) ->
+            link(destination, label, sources, icon)
             if (sources.orientation == LinearLayout.HORIZONTAL) {
                 sources.getChildAt(index).apply {
                     layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(6) }
-                    setPadding(dp(10), dp(12), dp(6), dp(12))
                 }
             }
         }

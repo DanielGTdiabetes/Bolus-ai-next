@@ -28,9 +28,9 @@ internal val Destination.title: Int
         Destination.MORNING -> R.string.morning_summary
     }
 
-internal data class MenuLink(val destination: Destination, val label: Int = destination.title)
+internal data class MenuLink(val destination: Destination, val icon: Int, val detail: Int, val label: Int = destination.title)
 
-/** [tone] is the colour of the group's heading and its bar (ADR 0058); presentation only. */
+/** [tone] is the colour of the group's heading and its row icons (ADR 0058, ADR 0101); presentation only. */
 internal data class MenuSection(val title: Int, val tone: Int, val links: List<MenuLink>)
 
 /**
@@ -45,7 +45,7 @@ internal data class MenuSection(val title: Int, val tone: Int, val links: List<M
 internal val menuSections = listOf(
     MenuSection(R.string.group_android, R.color.tone_teal, listOf(
         // ADR 0077: one entry per thing. «Centro móvil» only linked the other two and is gone.
-        MenuLink(Destination.MOBILE_SETTINGS), MenuLink(Destination.DIAGNOSTICS),
+        MenuLink(Destination.MOBILE_SETTINGS, R.drawable.ic_link, R.string.menu_detail_mfp), MenuLink(Destination.DIAGNOSTICS, R.drawable.ic_pulse, R.string.menu_detail_diagnostics),
     )),
     MenuSection(R.string.group_history, R.color.tone_violet, listOf(
         // ADR 0060: «Estadísticas» (bolus_ai's `/stats`) is reached only from here.
@@ -53,12 +53,12 @@ internal val menuSections = listOf(
         // LF-018 not ported (owner decision 2026-12-06): no «Aprendizaje» or «Sugerencias» placeholder.
         // ADR 0080: «¿Y si…?» only told what would be left to act, not a glucose; Bolo («Con este bolo») and Inicio
         // already show that, so it is gone (owner decision 2026-12-06).
-        MenuLink(Destination.MORNING),
-        MenuLink(Destination.BODY_MAP), MenuLink(Destination.STATISTICS),
+        MenuLink(Destination.MORNING, R.drawable.ic_moon, R.string.menu_detail_morning),
+        MenuLink(Destination.BODY_MAP, R.drawable.ic_body, R.string.menu_detail_body_map), MenuLink(Destination.STATISTICS, R.drawable.ic_chart, R.string.menu_detail_statistics),
     )),
     MenuSection(R.string.group_account, R.color.tone_amber, listOf(
-        MenuLink(Destination.SETTINGS), MenuLink(Destination.BASAL), MenuLink(Destination.SUPPLIES),
-        MenuLink(Destination.PROFILE), MenuLink(Destination.STATUS), MenuLink(Destination.MANUAL),
+        MenuLink(Destination.SETTINGS, R.drawable.ic_sliders, R.string.menu_detail_settings), MenuLink(Destination.BASAL, R.drawable.ic_pen, R.string.menu_detail_basal), MenuLink(Destination.SUPPLIES, R.drawable.ic_box, R.string.menu_detail_supplies),
+        MenuLink(Destination.PROFILE, R.drawable.ic_person, R.string.menu_detail_profile), MenuLink(Destination.STATUS, R.drawable.ic_shield, R.string.menu_detail_status), MenuLink(Destination.MANUAL, R.drawable.ic_calculator, R.string.menu_detail_manual),
     )),
 )
 
