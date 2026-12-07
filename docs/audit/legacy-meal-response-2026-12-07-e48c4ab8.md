@@ -1,0 +1,174 @@
+# Respuesta a las comidas y pronóstico que cuente la dosis (LF-015)
+
+Fecha: 2026-12-07. Consulta exclusivamente de lectura.
+Legacy fijado: `DanielGTdiabetes/bolus_ai@e48c4ab896751091f323379b17c6211aff793487`,
+resuelto hoy con `git ls-remote`: `main` no ha cambiado desde la
+[medición del 2026-12-05](legacy-forecast-candidates-2026-12-05-e48c4ab8.md).
+
+Continúa esa medición. Todo lo que sigue es **comportamiento observado** en el
+historial de una persona, no una regla clínica, y no es utilizable para
+tratamiento.
+
+## 1. Por qué se midió
+
+El aviso de hipoglucemia prevista tras la dosis (ADR 0087, decisión 5) y la
+línea de glucosa «con este bolo» (ADR 0068) están parados porque ninguna
+fórmula que cuente la dosis acierta más que «la glucosa se queda igual». La
+medición del 2026-12-03 apuntó una causa: la insulina puesta supera a la que
+corresponde a los hidratos anotados y la glucosa no baja. Quedaba por
+comprobar si un ratio «observado» (el que describe lo que pasó de verdad en
+cada franja) arregla la fórmula, y de paso si de ahí sale una sugerencia de
+ratio fiable.
+
+El propietario lo autorizó el 2026-12-07. Preguntado «¿Empiezo por el análisis
+de la respuesta a las comidas, midiendo contra el historial de `bolus_ai` en
+solo lectura?»: «Sí, empieza». Como la base estaba parada por el relevo de la
+escritura externa (ADR 0092), preguntado «¿Arranco solo `bolus_db`, mido en
+solo lectura y lo vuelvo a parar?»: «Sí, arráncala».
+
+## 2. Cómo se hizo
+
+- Se arrancó **solo** el contenedor `bolus_db` del NAS (06:09 UTC) y se paró al
+  terminar (06:12 UTC, salida 0). El backend y el contenedor de copias
+  siguieron parados todo el tiempo: `bolus_ai` no escribió en ningún sitio.
+- Cinco consultas, todas `SELECT`, sin terminal, con
+  `psql -X -A -t -P pager=off … </dev/null` y
+  `PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=120000`:
+  columnas de dos tablas, recuentos por tipo de evento, nombres de las claves
+  de `calculation_trace`, y las dos de
+  [`scripts/shadow/meal_response.sql`](../../scripts/shadow/meal_response.sql).
+- **Todo el cálculo se hizo dentro de la base y solo salieron agregados.**
+  Ratio, sensibilidad y objetivo se usaron dentro y no se sacaron; el ratio
+  solo sale como cociente frente a sí mismo. Ninguna lectura, tratamiento,
+  nota ni ajuste se copió a este equipo ni al repositorio.
+- **Incidencia.** La comprobación de que el contenedor había parado
+  (`GET /containers/bolus_db/json`) devuelve la configuración del contenedor,
+  que incluye sus variables de entorno. No se buscaba, no se ha usado ni
+  copiado a ningún archivo. En adelante esa comprobación se hace con la lista
+  de contenedores, que solo da el estado.
+
+### 2.1 Datos
+
+- **Comida:** tratamiento con insulina e hidratos del 2026-08-09 al 2026-12-06
+  cuya traza guarda el ratio, la sensibilidad, el objetivo y el IOB que
+  `bolus_ai` usó en ese cálculo (`calculation_trace.applied_ratios` y
+  `.context`). A diferencia de las mediciones anteriores, cada comida se mide
+  con **los ajustes de su momento**.
+- **Aislada:** sin otra insulina ni otros hidratos en las 4 h siguientes y sin
+  otros hidratos en las 4 h anteriores (la insulina anterior es el IOB
+  guardado). Quedan 300 comidas: 103 de desayuno (05–11 h, `Europe/Madrid`), 87
+  de comida (11–17 h) y 110 de cena (resto).
+- **Glucosa:** la lectura aceptada del tramo de cinco minutos de la comida y la
+  de 4 h después. Sin una de las dos, la comida no entra; no se rellena.
+- **Insulina que habría dejado la glucosa donde estaba:** dosis + IOB + cambio
+  real / sensibilidad. A 4 h se toma la insulina como actuada y los hidratos
+  como absorbidos.
+- **Ajuste y medida separados:** periodo A hasta el 2026-11-05 (225 comidas) y
+  periodo B desde el 2026-11-06 (75 comidas), que el ajuste no ve.
+
+## 3. Resultados
+
+### 3.1 Qué pasa de verdad a las 4 h
+
+| Franja | Comidas | Cambio mediano (mg/dL) | 8 de cada 10 veces | Dosis / insulina de los hidratos | Grasa + proteína por gramo de hidratos |
+|---|---:|---:|---|---:|---:|
+| Desayuno | 103 | −22 | −45…−6 | 1,54 | 6,2 |
+| Comida | 87 | +34 | +2…+65 | 1,04 | 2,2 |
+| Cena | 110 | +10 | −23…+42 | 1,21 | 3,5 |
+
+«Insulina de los hidratos» es hidratos / ratio configurado. Las dos últimas
+columnas son medianas (la última, del periodo A). **Las comidas llevan varias
+veces más grasa y proteína que hidratos**, y buena parte de la dosis no
+corresponde a los hidratos.
+
+### 3.2 Ratio observado
+
+Hidratos / ratio configurado, dividido por la insulina que habría dejado la
+glucosa donde estaba. Menos de 1: los hidratos «gastaron» más insulina de la
+que les da el ratio.
+
+| Franja | Periodo A | Periodo B | Por comida, mitad central |
+|---|---:|---:|---|
+| Desayuno | 0,73 | 0,73 | 0,66–0,80 |
+| Comida | 0,84 | 0,87 | 0,78–0,92 |
+| Cena | 0,77 | 0,77 | 0,72–0,86 |
+
+Es estable de un periodo a otro, pero **no es un ratio de hidratos**: atribuye
+a los hidratos toda la insulina, también la de la grasa y la proteína. Con
+ellas en la cuenta (mínimos cuadrados sin término independiente, periodo A):
+
+| Franja | Parte de la insulina de los hidratos que hizo falta | 1 g de grasa + proteína cuenta como |
+|---|---:|---:|
+| Desayuno | 0,79 | 0,08 g de hidratos |
+| Comida | 0,93 | 0,12 g |
+| Cena | 0,99 | 0,10 g |
+
+En comida y cena el ratio configurado describe lo que pasa una vez contadas la
+grasa y la proteína. En el desayuno los hidratos necesitaron algo menos de lo
+que dice el ratio y el resto lo explican la grasa y la proteína.
+
+### 3.3 La fórmula con dosis, a 4 h, en el periodo que el ajuste no vio
+
+Error absoluto medio en mg/dL sobre las 75 comidas del periodo B:
+
+| Predicción | Desayuno (25) | Comida (21) | Cena (29) | Todas | Hipos anunciadas que no ocurrieron |
+|---|---:|---:|---:|---:|---:|
+| Se queda igual | 21,8 | 45,1 | 14,0 | 25,3 | — |
+| Fórmula con los ajustes | 86,2 | 63,0 | 53,5 | 67,0 | 47 de 75 |
+| Fórmula con el ratio observado de la franja | 38,0 | 48,3 | 42,8 | 42,8 | 11 de 75 |
+| Fórmula con hidratos, grasa y proteína ajustados | 33,2 | 40,5 | 30,3 | 34,1 | 12 de 75 |
+| Cambio medio de la franja | 13,0 | 23,7 | 15,7 | 17,0 | — |
+| Vuelve al objetivo | 14,2 | 27,2 | 13,2 | 17,4 | — |
+| Recta sobre el nivel respecto al objetivo, por franja | **12,2** | **19,5** | 15,2 | **15,4** | — |
+
+- Sesgo de la fórmula con los ajustes: −64 mg/dL (−86 en el desayuno). Con el
+  ratio observado, +5; con grasa y proteína, −1. **Quitar el sesgo no basta:**
+  el error sigue siendo mayor que el de «se queda igual».
+- En esas 75 comidas la glucosa real no bajó de 70 mg/dL ninguna vez.
+- Lo que la recta sobre el nivel deja sin explicar no guarda relación estable
+  con la dosis de más, los hidratos ni la grasa y proteína: las correlaciones
+  cambian de signo entre el periodo A y el B (dosis de más: −0,12, 0,03 y 0,04
+  en A; 0,16, 0,22 y 0,26 en B).
+
+## 4. Conclusiones
+
+1. **La causa del sesgo de la fórmula está identificada.** No es la curva ni un
+   ratio mal puesto: es que la fórmula solo ve los hidratos y las comidas del
+   propietario llevan sobre todo grasa y proteína, que también piden insulina.
+2. **No sale una sugerencia de ratio.** Contadas la grasa y la proteína, el
+   ratio configurado describe lo observado en comida y cena. El desayuno
+   apunta a algo menos de insulina para los hidratos, con 78 comidas y sin
+   separar grasa de proteína: no es base para proponer un cambio.
+3. **Ninguna fórmula que cuente la dosis gana a «se queda igual»,** ni
+   corregida con el ratio observado ni con grasa y proteína. La mejor falla
+   34 mg/dL a 4 h frente a 25, y anuncia hipos que no ocurren en una de cada
+   seis comidas.
+4. **Lo que sí predice es sencillo:** cuatro horas después de una comida la
+   glucosa está cerca del objetivo (error de 15 a 17 mg/dL). El bolo se
+   calcula para eso y lo consigue.
+5. **Límite de fondo.** En este historial la dosis es siempre la calculada
+   para la comida. No hay casos con «la misma comida y otra dosis», así que
+   los datos no pueden decir qué pasaría con otra dosis, con ninguna fórmula:
+   tampoco con la de Loop o la de OpenAPS, que parten del mismo término
+   «sensibilidad × insulina».
+
+Consecuencia para Next: la línea de glucosa «con este bolo» y el aviso de
+hipoglucemia prevista tras la dosis **siguen parados**. La decisión 8 del
+[plan](../FORECAST_CHART_PLAN.md) no cambia. Esta medición no dibuja nada ni
+cambia el motor.
+
+## 5. Límites
+
+- Una sola persona, cuatro meses, 300 comidas aisladas; 75 en el periodo de
+  medida y entre 21 y 29 por franja.
+- A 4 h puede quedar insulina por actuar y, sobre todo, grasa y proteína por
+  notarse: lo que «cuenta» un gramo de grasa y proteína es lo visto hasta las
+  4 h, no su efecto total.
+- Grasa y proteína van sumadas; no se han separado.
+- La sensibilidad es la que `bolus_ai` usó en cada cálculo y se da por buena;
+  un error en ella se traslada al ratio observado.
+- Solo se ha medido el punto de las 4 h, no la curva. Si la fórmula no acierta
+  dónde acaba la glucosa, no se ha buscado si acierta el camino.
+- Las comidas con otra dosis o más hidratos en las 4 h siguientes quedan
+  fuera: el resultado no describe esos casos.
+- El IOB guardado es el de `bolus_ai`, con sus reglas.

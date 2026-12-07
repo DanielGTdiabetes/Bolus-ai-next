@@ -1,0 +1,122 @@
+-- What glucose did four hours after each isolated meal of the owner's real history, and whether a formula that
+-- counts the dose explains it (LF-015, measurement of 2026-12-07).
+--
+-- Read-only: SELECT statements only, meant to run inside the Legacy database container with
+--   PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=120000'
+--   psql -X -A -t -P pager=off -v split="'2026-11-06'" -f meal_response.sql </dev/null
+-- Always without a terminal and with the pager off, or psql waits for a pager and hangs.
+-- Needs the owner's explicit authorisation each time. Everything is computed inside the database and only the
+-- aggregate rows below leave it: no reading, treatment, note or setting is exported. Ratio, sensitivity and target
+-- are used inside the database and never printed; the ratio only leaves as a quotient against itself. Never commit
+-- an output of this file.
+--
+-- This file is the consolidated, parameterised form of the queries. The run of 2026-12-07 used equivalent
+-- statements passed inline (through an environment variable and `psql -c`) with the split fixed; this exact file
+-- has not been executed yet, so check its first run against the published aggregates.
+--
+--   :split   instant (UTC, no zone, like treatments.created_at) that separates the fitted period from the measured one
+--
+-- A meal: a treatment with insulin and carbs whose calculation trace stores the ratio, sensitivity, target and
+-- IOB Legacy used for it. Isolated: no other insulin or carbs in the four hours after it and no other carbs in the
+-- four hours before (earlier insulin is the stored IOB). Glucose at the meal and four hours later is the accepted
+-- reading of that five-minute slot; a meal without either is left out, never filled in.
+--   d   real change of glucose at four hours
+--   uc  insulin that would have left glucose where it was: dose + IOB + d / sensitivity
+--   x1  carbs / ratio (the insulin the settings give the carbs)      x2  (fat + protein) / ratio
+-- Approximation: at four hours the insulin and the carbs are taken as fully acted and absorbed.
+-- Results: docs/audit/legacy-meal-response-2026-12-07-e48c4ab8.md. Observed behaviour, not a clinical rule.
+
+-- 1. Per period (A before :split, B from it on) and slot of the local day (Europe/Madrid: 05-11, 11-17, rest):
+--    meals; median of the change, of the dose over x1 and of (fat + protein) / carbs; observed ratio over the
+--    configured one (sum of x1 over sum of uc) with the percentiles 25 and 75 of the same quotient per meal; mean
+--    absolute error at four hours of "glucose stays as it is", of the formula with the settings, and of the formula
+--    with the slot's observed ratio fitted in A; bias of both formulas; lows (< 70 mg/dL) each announced that did
+--    not happen; lows that happened.
+WITH m AS (
+  SELECT id, created_at t0, extract(epoch FROM created_at AT TIME ZONE 'UTC') ep, insulin u, carbs c,
+         coalesce(fat, 0) + coalesce(protein, 0) fp,
+         (calculation_trace::jsonb #>> '{applied_ratios,cr_g_per_u}')::float cr,
+         (calculation_trace::jsonb #>> '{applied_ratios,effective_isf_mgdl_per_u}')::float isf,
+         (calculation_trace::jsonb #>> '{context,iob}')::float iob
+  FROM treatments
+  WHERE created_at >= '2026-08-09' AND insulin > 0 AND carbs > 0
+    AND jsonb_typeof(calculation_trace::jsonb) = 'object' AND calculation_trace::jsonb ? 'applied_ratios'),
+g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+x AS (
+  SELECT CASE WHEN m.t0 < :split THEN 'A' ELSE 'B' END per,
+         CASE WHEN h.hr >= 5 AND h.hr < 11 THEN '1desayuno' WHEN h.hr >= 11 AND h.hr < 17 THEN '2comida' ELSE '3cena' END slot,
+         m.*, g0.v bg0, g1.v - g0.v d, m.u + m.iob + (g1.v - g0.v) / m.isf uc
+  FROM m CROSS JOIN LATERAL (SELECT extract(hour FROM (m.t0 AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr) h
+         JOIN g g0 ON g0.b = floor(m.ep / 300)::bigint JOIN g g1 ON g1.b = floor((m.ep + 14400) / 300)::bigint
+  WHERE m.cr > 0 AND m.isf > 0
+    AND NOT EXISTS (SELECT 1 FROM treatments o WHERE o.id <> m.id AND (o.insulin > 0 OR o.carbs > 0)
+                      AND o.created_at > m.t0 AND o.created_at <= m.t0 + interval '240 min')
+    AND NOT EXISTS (SELECT 1 FROM treatments o WHERE o.id <> m.id AND o.carbs > 0
+                      AND o.created_at <= m.t0 AND o.created_at > m.t0 - interval '240 min')),
+fit AS (SELECT slot, sum(c / cr) / sum(uc) rel FROM x WHERE per = 'A' GROUP BY slot),
+y AS (
+  SELECT x.*, x.isf * (x.c / x.cr - x.u - x.iob) pc, x.isf * ((x.c / x.cr) / fit.rel - x.u - x.iob) pf
+  FROM x JOIN fit USING (slot))
+SELECT per, coalesce(slot, 'ALL'), count(*),
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY d)),
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY u / (c / cr)))::numeric, 2),
+       round((percentile_cont(0.5) WITHIN GROUP (ORDER BY fp / c))::numeric, 2),
+       round((sum(c / cr) / sum(uc))::numeric, 2),
+       round((percentile_cont(0.25) WITHIN GROUP (ORDER BY (c / cr) / uc) FILTER (WHERE uc > 0))::numeric, 2),
+       round((percentile_cont(0.75) WITHIN GROUP (ORDER BY (c / cr) / uc) FILTER (WHERE uc > 0))::numeric, 2),
+       round(avg(abs(d))::numeric, 1), round(avg(abs(d - pc))::numeric, 1), round(avg(abs(d - pf))::numeric, 1),
+       round(avg(pc - d)::numeric, 1), round(avg(pf - d)::numeric, 1),
+       sum((bg0 + pc < 70 AND bg0 + d >= 70)::int), sum((bg0 + pf < 70 AND bg0 + d >= 70)::int), sum((bg0 + d < 70)::int)
+FROM y GROUP BY per, ROLLUP(slot) ORDER BY 1, 2;
+
+-- 2. The same meals with fat and protein counted. Per slot, least squares without intercept on period A of
+--    uc = a * x1 + b * x2 (a: share of the configured carb insulin the carbs needed; b: grams of carbs one gram of
+--    fat plus protein counted as). Then, per period and slot: meals, a, b, mean absolute error at four hours of
+--    "stays", of that formula, of the slot's mean change in A, of "glucose returns to the target" and of a line on
+--    the level over the target fitted in A; bias of the formula; lows it announced that did not happen; and the
+--    correlation of what the level line leaves unexplained with the dose beyond x1, with x1 and with x2.
+WITH m AS (
+  SELECT id, created_at t0, extract(epoch FROM created_at AT TIME ZONE 'UTC') ep, insulin u, carbs c,
+         coalesce(fat, 0) + coalesce(protein, 0) fp,
+         (calculation_trace::jsonb #>> '{applied_ratios,cr_g_per_u}')::float cr,
+         (calculation_trace::jsonb #>> '{applied_ratios,effective_isf_mgdl_per_u}')::float isf,
+         (calculation_trace::jsonb #>> '{applied_ratios,target_mgdl}')::float tg,
+         (calculation_trace::jsonb #>> '{context,iob}')::float iob
+  FROM treatments
+  WHERE created_at >= '2026-08-09' AND insulin > 0 AND carbs > 0
+    AND jsonb_typeof(calculation_trace::jsonb) = 'object' AND calculation_trace::jsonb ? 'applied_ratios'),
+g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+x AS (
+  SELECT CASE WHEN m.t0 < :split THEN 'A' ELSE 'B' END per,
+         CASE WHEN h.hr >= 5 AND h.hr < 11 THEN '1desayuno' WHEN h.hr >= 11 AND h.hr < 17 THEN '2comida' ELSE '3cena' END slot,
+         m.*, g0.v bg0, g1.v - g0.v d, m.u + m.iob + (g1.v - g0.v) / m.isf uc, m.c / m.cr x1, m.fp / m.cr x2
+  FROM m CROSS JOIN LATERAL (SELECT extract(hour FROM (m.t0 AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr) h
+         JOIN g g0 ON g0.b = floor(m.ep / 300)::bigint JOIN g g1 ON g1.b = floor((m.ep + 14400) / 300)::bigint
+  WHERE m.cr > 0 AND m.isf > 0
+    AND NOT EXISTS (SELECT 1 FROM treatments o WHERE o.id <> m.id AND (o.insulin > 0 OR o.carbs > 0)
+                      AND o.created_at > m.t0 AND o.created_at <= m.t0 + interval '240 min')
+    AND NOT EXISTS (SELECT 1 FROM treatments o WHERE o.id <> m.id AND o.carbs > 0
+                      AND o.created_at <= m.t0 AND o.created_at > m.t0 - interval '240 min')),
+s AS (
+  SELECT slot, sum(x1 * x1) s11, sum(x1 * x2) s12, sum(x2 * x2) s22, sum(x1 * uc) s1y, sum(x2 * uc) s2y, avg(d) md,
+         regr_slope(d, bg0 - tg) rs, regr_intercept(d, bg0 - tg) ri
+  FROM x WHERE per = 'A' GROUP BY slot),
+fit AS (
+  SELECT slot, (s1y * s22 - s2y * s12) / (s11 * s22 - s12 * s12) a, (s2y * s11 - s1y * s12) / (s11 * s22 - s12 * s12) b,
+         md, rs, ri
+  FROM s),
+y AS (
+  SELECT x.*, fit.a, fit.b, x.isf * (fit.a * x.x1 + fit.b * x.x2 - x.u - x.iob) p2, fit.md pm, x.tg - x.bg0 pt,
+         fit.ri + fit.rs * (x.bg0 - x.tg) pr
+  FROM x JOIN fit USING (slot))
+SELECT per, coalesce(slot, 'ALL'), count(*),
+       CASE WHEN slot IS NOT NULL THEN round(max(a)::numeric, 2) END, CASE WHEN slot IS NOT NULL THEN round(max(b)::numeric, 3) END,
+       round(avg(abs(d))::numeric, 1), round(avg(abs(d - p2))::numeric, 1), round(avg(abs(d - pm))::numeric, 1),
+       round(avg(abs(d - pt))::numeric, 1), round(avg(abs(d - pr))::numeric, 1), round(avg(p2 - d)::numeric, 1),
+       sum((bg0 + p2 < 70 AND bg0 + d >= 70)::int),
+       round(corr(d - pr, u - x1)::numeric, 2), round(corr(d - pr, x1)::numeric, 2), round(corr(d - pr, x2)::numeric, 2)
+FROM y GROUP BY per, ROLLUP(slot) ORDER BY 1, 2;

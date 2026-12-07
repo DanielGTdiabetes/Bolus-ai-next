@@ -987,3 +987,17 @@ separado, sin ejecutar nada ni escribir en Legacy). Sustenta el
 | `backend/app/services/nightscout_client.py` | `upload_treatments` (lista, `enteredBy` por defecto `BolusAI`), `delete_treatment`, `update_treatment`, `upload_sgv` (`device` «Dexcom G7 via Bolus AI», comprobación previa del intervalo), `get_status`; cabecera `API-SECRET` con SHA-1 | el contrato de Nightscout; Next corrige borrando y reenviando y firma `BolusAI-Next` |
 | `backend/app/services/treatment_logger.py::log_treatment`, `backend/app/api/nightscout.py` (`update_treatment`, `delete_treatment`) | `Meal Bolus` / `Correction Bolus`, nota de la segunda parte del dual, borrado por `_id` | forma de cada tratamiento y del borrado |
 | `backend/app/api/integrations.py` (subida de la glucosa del compañero, línea 1000), `backend/app/services/glucose_sync_service.py` | `upload_sgv` con la dirección de la flecha | la glucosa de Dexcom va a `/api/v1/entries`; Next omite la dirección desconocida |
+
+## 41. Fuentes de la medición de la respuesta a las comidas — lote 2026-12-07
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan la
+[medición del 2026-12-07](audit/legacy-meal-response-2026-12-07-e48c4ab8.md).
+La lectura fue de la base de datos de producción (contenedor `bolus_db` del
+NAS, arrancado solo y vuelto a parar con autorización del propietario), con la
+transacción forzada a solo lectura; solo salieron agregados.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| tabla `treatments` | `created_at` (sin zona, leído como UTC), `insulin`, `carbs`, `fat`, `protein`, `event_type` | comidas, su aislamiento y su grasa y proteína |
+| `treatments.calculation_trace` | `applied_ratios.cr_g_per_u`, `.effective_isf_mgdl_per_u`, `.target_mgdl`; `context.iob` | ratio, sensibilidad, objetivo e IOB que Legacy usó en cada cálculo; usados dentro de la base, sin sacarlos |
+| tabla `glucose_readings` | `measured_at` (con zona), `glucose_mgdl`, `validation_status` | glucosa en la comida y 4 h después: lecturas aceptadas, una por tramo de cinco minutos |
