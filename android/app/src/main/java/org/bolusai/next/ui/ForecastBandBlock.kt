@@ -34,6 +34,17 @@ import org.bolusai.engine.forecast.GlucoseTrend
 import org.bolusai.engine.forecast.GlucoseTrendCauses
 import org.bolusai.engine.forecast.GlucoseTrendLine
 import org.bolusai.engine.forecast.GlucoseTrendRules
+import org.bolusai.engine.forecast.MealCarbs
+import org.bolusai.engine.forecast.MealCarbsLog
+import org.bolusai.engine.forecast.MealPath
+import org.bolusai.engine.forecast.MealPathApplied
+import org.bolusai.engine.forecast.MealPathCauses
+import org.bolusai.engine.forecast.MealPathInput
+import org.bolusai.engine.forecast.MealPathRecords
+import org.bolusai.engine.forecast.MealPathRules
+import org.bolusai.engine.forecast.MealPathSeedInput
+import org.bolusai.engine.forecast.MealPathStatistics
+import org.bolusai.engine.forecast.MealSlot
 import org.bolusai.engine.forecast.OutcomeContext
 import org.bolusai.engine.forecast.OutcomePercentiles
 import org.bolusai.engine.forecast.OutcomePeriod
@@ -49,6 +60,9 @@ import org.bolusai.insulin.LedgerRead
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.next.application.MealActivity
 import org.bolusai.next.application.TestCalculation
+import org.bolusai.next.forecast.MealPathSeedCodes
+import org.bolusai.next.forecast.MealPathSeedIntake
+import org.bolusai.next.forecast.MealPathSeedRead
 import org.bolusai.next.forecast.OutcomeSeedCodes
 import org.bolusai.profile.ProfileGateState
 import org.bolusai.next.forecast.SeedIntake
@@ -61,8 +75,12 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** One read of what the band needs (ADR 0057): every stored reading that the chart would draw, and the seed. */
-internal data class OutcomeHistoryRead(val series: GlucoseChartPresentation, val seed: SeedIntake)
+/**
+ * One read of what the band needs (ADR 0057): every stored reading that the chart would draw, and the seed; and the seed
+ * of the meal path (ADR 0093).
+ */
+internal data class OutcomeHistoryRead(val series: GlucoseChartPresentation, val seed: SeedIntake,
+                                       val mealPathSeed: MealPathSeedIntake)
 
 /**
  * The formula candidates as the bench measured them (ADR 0063). [unavailable] is why there is none; [profileCause] why
@@ -77,9 +95,15 @@ internal class FormulaBenches(val measured: List<Pair<FormulaCandidate, Forecast
  */
 internal class TrendBench(val fit: TrendFit, val holdout: ForecastBench)
 
+/**
+ * ADR 0093: the cells of the meal path as Diagnóstico shows them and the line with the path fitted without the last
+ * quarter of the window, measured on that quarter.
+ */
+internal class MealPathBench(val statistics: MealPathStatistics, val holdout: ForecastBench)
+
 /** Everything the bench of Diagnóstico shows, computed once off the main thread. */
 internal class BenchSet(val persistence: ForecastBench, val median: ForecastBench?, val formulas: FormulaBenches,
-                        val trend: TrendBench)
+                        val trend: TrendBench, val mealPath: MealPathBench? = null)
 
 /**
  * The local records as the inputs of the single engine (ADR 0057). It only translates: an unread or unreadable source
@@ -96,6 +120,10 @@ internal object OutcomeInputs {
     const val CURRENT_MISSING = "glucose.no_reading"
     /** The fit of the trend line is computed off the main thread; until the first one lands there is none. */
     const val TREND_PENDING = "trend.fit.read_pending"
+    /** ADR 0093: the cells of the meal path are computed off the main thread too. */
+    const val MEAL_PATH_PENDING = "meal_path.read_pending"
+    /** ADR 0093: carbohydrates of a meal that are not a non-negative decimal. Never 0 g, never the usual ones. */
+    const val MEAL_CARBS_UNREADABLE = "meal_path.meal_carbs_unreadable"
 
     fun samples(series: GlucoseChartPresentation?): Input<List<GlucoseSample>> = when (series) {
         null -> Input.Unavailable(READINGS_PENDING)
@@ -122,6 +150,49 @@ internal object OutcomeInputs {
             else -> Input.Provided(EventLog(since, meals.state.meals.map { it.takenAtEpochMs }))
         }
     }
+
+    /**
+     * ADR 0093: every meal in force with its carbohydrates, as the meal log states them (the same log COB and the band
+     * read). Carbohydrates that are not a non-negative decimal stay unknown for that meal; the log vouches from the
+     * instant the user started it.
+     */
+    fun mealCarbs(meals: MealLogRead?): Input<MealCarbsLog> = when (meals) {
+        null -> Input.Unavailable("cob.history.read_pending")
+        is MealLogRead.Failed -> Input.Unavailable("cob.history.unreadable")
+        is MealLogRead.Available -> when (val since = meals.state.trackingSinceEpochMs) {
+            null -> Input.Unavailable("cob.history.tracking_not_started")
+            else -> Input.Provided(MealCarbsLog(since, meals.state.meals.map { MealCarbs(it.takenAtEpochMs, grams(it.carbsText)) }))
+        }
+    }
+
+    private fun grams(text: String): Double? = try {
+        BigDecimal(text).takeIf { it.signum() >= 0 }?.toDouble()?.takeIf { it.isFinite() }
+    } catch (_: NumberFormatException) {
+        null
+    }
+
+    fun mealPathSeed(read: MealPathSeedRead?): MealPathSeedInput = when (read) {
+        null -> MealPathSeedInput.Unavailable(MealPathSeedCodes.READ_PENDING)
+        MealPathSeedRead.None -> MealPathSeedInput.None
+        is MealPathSeedRead.Loaded -> MealPathSeedInput.Loaded(read.seed)
+        is MealPathSeedRead.Failed -> MealPathSeedInput.Unavailable(read.code)
+    }
+
+    /**
+     * ADR 0093: the local hour of an instant in the time zone declared in the settings, the one the bolus engine uses.
+     * Without it the slot of a meal is unknown, never the phone's zone by default.
+     */
+    fun localHour(profile: ProfileGateState?, atEpochMs: Long): Input<Int> = when (val minute = TestCalculation.localMinute(profile, atEpochMs)) {
+        is Input.Unavailable -> minute
+        is Input.Provided -> Input.Provided(minute.value / 60)
+    }
+
+    fun mealPathRecords(read: OutcomeHistoryRead?, atEpochMs: Long, meals: MealLogRead?, profile: ProfileGateState?): MealPathRecords =
+        MealPathRecords(atEpochMs, samples(read?.series), mealCarbs(meals)) { localHour(profile, it) }
+
+    /** What the trend line needs to add the path of the last meal (ADR 0093). */
+    fun mealPathInput(statistics: MealPathStatistics, meals: MealLogRead?, profile: ProfileGateState?): MealPathInput =
+        MealPathInput(statistics, mealCarbs(meals)) { localHour(profile, it) }
 
     fun seed(read: SeedRead?): SeedInput = when (read) {
         null -> SeedInput.Unavailable(SEED_PENDING)
@@ -159,13 +230,19 @@ internal object OutcomeInputs {
         FormulaInputs(TestCalculation.insulinAction(profile), TestCalculation.doseHistory(atEpochMs, doses),
             MealActivity.carbHistory(atEpochMs, meals), TestCalculation.profile(profile)) { TestCalculation.localMinute(profile, it) }
 
-    /** «Stays as it is», the median of the band where there is one, and every formula candidate, over the same records. */
-    fun benches(records: OutcomeRecords, statistics: OutcomeStatistics, formula: FormulaInputs): BenchSet = BenchSet(
+    /**
+     * «Stays as it is», the median of the band where there is one, every formula candidate and the trend line, over the
+     * same records; with [mealPath] and its [mealPathSeed], the line with the path of the meals too (ADR 0093).
+     */
+    fun benches(records: OutcomeRecords, statistics: OutcomeStatistics, formula: FormulaInputs, mealPath: MealPathRecords? = null,
+                mealPathSeed: MealPathSeedInput? = null): BenchSet = BenchSet(
         GlucoseOutcomes.bench(records, GlucoseOutcomes.PERSISTENCE),
         (statistics as? OutcomeStatistics.Computed)?.let { GlucoseOutcomes.bench(records, GlucoseOutcomes.bandMedian(it)) },
         FormulaBenches(FormulaCandidates.build(formula).map { it to GlucoseOutcomes.bench(records, it.candidate) },
             FormulaCandidates.unavailable(formula), FormulaCandidates.profileCause(formula, records.nowEpochMs)),
-        TrendBench(GlucoseTrend.fit(records), GlucoseOutcomes.bench(records, GlucoseTrend.holdout(records))))
+        TrendBench(GlucoseTrend.fit(records), GlucoseOutcomes.bench(records, GlucoseTrend.holdout(records))),
+        if (mealPath == null || mealPathSeed == null) null else MealPathBench(MealPath.collect(mealPath, mealPathSeed),
+            GlucoseOutcomes.bench(records, MealPath.holdout(mealPath, mealPathSeed))))
 }
 
 /**
@@ -198,7 +275,8 @@ internal class GlucoseOutcomeModel(private val reader: (Long) -> OutcomeHistoryR
                 reader(at)
             } catch (_: Exception) {
                 OutcomeHistoryRead(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "glucose_history.read_failed"),
-                    SeedIntake(SeedRead.Failed(OutcomeSeedCodes.READ_FAILED)))
+                    SeedIntake(SeedRead.Failed(OutcomeSeedCodes.READ_FAILED)),
+                    MealPathSeedIntake(MealPathSeedRead.Failed(MealPathSeedCodes.READ_FAILED)))
             }
             main.post {
                 if (disposed.get() || current != token) return@post
@@ -243,6 +321,37 @@ internal class GlucoseOutcomeModel(private val reader: (Long) -> OutcomeHistoryR
         return trendDone?.second ?: TrendFit.Blocked(listOf(OutcomeInputs.TREND_PENDING))
     }
 
+    private class PathKey(val cached: Cached, val profile: ProfileGateState?) {
+        fun same(other: PathKey?) = other != null && other.cached === cached && other.profile == profile
+    }
+
+    private var pathRunning: PathKey? = null
+    private var pathDone: Pair<PathKey, MealPathStatistics>? = null
+
+    /**
+     * ADR 0093: the cells of the meal path, from the same read and logs as the fit and the local hour of the settings.
+     * Like the fit it goes through up to ninety days of readings: it runs off the main thread once per read, per state
+     * of the two logs and per settings, and [changed] is called when it lands. The previous cells stay until then;
+     * before the first there are none, and the line is the one without the path.
+     */
+    fun mealPath(doses: LedgerRead?, meals: MealLogRead?, profile: ProfileGateState?): MealPathStatistics {
+        val key = PathKey(cached(doses, meals), profile)
+        pathDone?.let { if (key.same(it.first)) return it.second }
+        if (!key.same(pathRunning) && !disposed.get()) {
+            pathRunning = key
+            worker.execute {
+                val statistics = MealPath.collect(OutcomeInputs.mealPathRecords(key.cached.read, key.cached.records.nowEpochMs,
+                    meals, profile), OutcomeInputs.mealPathSeed(key.cached.read?.mealPathSeed?.read))
+                main.post {
+                    if (disposed.get() || pathRunning !== key) return@post
+                    pathDone = key to statistics
+                    changed?.invoke()
+                }
+            }
+        }
+        return pathDone?.second ?: MealPathStatistics.Blocked(listOf(OutcomeInputs.MEAL_PATH_PENDING))
+    }
+
     private class BenchKey(val cached: Cached, val profile: ProfileGateState?) {
         fun same(other: BenchKey?) = other != null && other.cached === cached && other.profile == profile
     }
@@ -262,7 +371,9 @@ internal class GlucoseOutcomeModel(private val reader: (Long) -> OutcomeHistoryR
         benchRunning = key
         val at = readAtEpochMs
         worker.execute {
-            val set = OutcomeInputs.benches(key.cached.records, key.cached.statistics, OutcomeInputs.formula(profile, at, doses, meals))
+            val set = OutcomeInputs.benches(key.cached.records, key.cached.statistics, OutcomeInputs.formula(profile, at, doses, meals),
+                OutcomeInputs.mealPathRecords(key.cached.read, at, meals, profile),
+                OutcomeInputs.mealPathSeed(key.cached.read?.mealPathSeed?.read))
             main.post {
                 if (disposed.get() || benchRunning !== key) return@post
                 benchDone = key to set
@@ -543,7 +654,8 @@ internal object ForecastBenchBlock {
 
     fun lines(read: OutcomeHistoryRead?, statistics: OutcomeStatistics, persistence: ForecastBench, median: ForecastBench?,
               doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId, formulas: FormulaBenches? = null,
-              trend: TrendBench? = null): List<String> = buildList {
+              trend: TrendBench? = null, mealPath: MealPathBench? = null, line: GlucoseTrendLine? = null,
+              mealSeed: MealPathSeedIntake? = null): List<String> = buildList {
         addAll(seed(read?.seed, zone))
         when (statistics) {
             is OutcomeStatistics.Blocked ->
@@ -576,6 +688,105 @@ internal object ForecastBenchBlock {
         add("Motor ${persistence.engineVersion} · reglas ${persistence.ruleSetId}" + (fingerprint?.let { " · huella $it" } ?: ""))
         if (formulas != null) addAll(formulas(formulas, doses, meals))
         if (trend != null) addAll(trend(trend, doses, meals, zone))
+        if (mealPath != null) addAll(mealPath(mealPath, line, mealSeed, doses, meals, zone))
+    }
+
+    /**
+     * ADR 0093: the path of the last meal on the trend line. Whether it is added now and why not, the seed it starts
+     * from, the meals behind it and the line with the path measured on the last quarter of the window.
+     */
+    private fun mealPath(bench: MealPathBench, line: GlucoseTrendLine?, intake: MealPathSeedIntake?, doses: LedgerRead?,
+                         meals: MealLogRead?, zone: ZoneId): List<String> = buildList {
+        add("Recorrido de la comida: tras una comida con hidratos anotados, la línea suma el recorrido habitual de su franja " +
+            "(desayuno, comida o cena) y del tramo de 30 min desde la comida, movido por los hidratos de esa comida frente a " +
+            "los habituales. No usa la dosis, la grasa ni la proteína y no anuncia hipoglucemias.")
+        addAll(mealSeed(intake, zone))
+        when (val statistics = bench.statistics) {
+            is MealPathStatistics.Blocked ->
+                add("Recorrido: sin calcular — ${mealCause(statistics.causes.first(), doses, meals)}.")
+            is MealPathStatistics.Computed -> {
+                val seeded = statistics.seed?.cells?.count { it.meals >= MealPathRules.MIN_MEALS } ?: 0
+                val ready = statistics.cells.count { it.meals >= MealPathRules.MIN_MEALS }
+                add("Recorrido · ${statistics.ownMeals} comidas de Next" +
+                    (statistics.ownPeriod?.let { " (${ForecastBandBlock.period(it.fromEpochMs, it.toEpochMs, zone)})" } ?: "") +
+                    " · $ready de ${statistics.cells.size} tramos con ${MealPathRules.MIN_MEALS} comidas o más" +
+                    (if (statistics.seed != null) ", $seeded de ellos ya con la siembra sola" else "") + ".")
+                val out = statistics.exclusions
+                add("Recorrido · sin contar: ${out.withoutRecentMeal} lecturas sin comida en 3 h, ${out.insideSeedPeriod} dentro " +
+                    "del periodo de la siembra, ${out.lastMealUnknown} con la última comida sin saber, ${out.mealCarbsUnknown} " +
+                    "con hidratos ilegibles, ${out.mealWithoutCarbs} con 0 g, ${out.slotUnknown} sin hora local, " +
+                    "${out.withoutEarlierReadings} sin lecturas de hace 15 y 30 min y ${out.outcomesMissing} horizontes sin lectura.")
+            }
+        }
+        add("Recorrido ahora: " + now(line, doses, meals) + ".")
+        when (val outcome = bench.holdout.outcome) {
+            is BenchOutcome.Blocked ->
+                add("Con recorrido: sin medir — ${mealCause(outcome.causes.first(), doses, meals)}.")
+            is BenchOutcome.Measured -> {
+                add("Línea con recorrido medida en el último cuarto del periodo, que su ajuste no ve:")
+                GlucoseOutcomeRules.BENCH_HORIZONS_MINUTES.forEach { horizon ->
+                    add("Con recorrido · " + formulaRow(outcome.rows.filter { it.horizonMinutes == horizon }))
+                }
+            }
+        }
+        add("Reglas ${MealPathRules.ID}" +
+            ((bench.statistics as? MealPathStatistics.Computed)?.let { " · huella ${it.inputFingerprintSha256.take(12)}" } ?: ""))
+    }
+
+    private fun now(line: GlucoseTrendLine?, doses: LedgerRead?, meals: MealLogRead?): String {
+        val drawn = line?.outcome as? TrendOutcome.Drawn ?: return "sin línea de tendencia"
+        val applied = drawn.mealPath
+        val cause = drawn.mealPathCause
+        return when {
+            applied != null -> "se suma, ${slot(applied.slot)} de ${applied.sinceMinutes} a " +
+                "${applied.sinceMinutes + MealPathRules.STRETCH_MINUTES} min después · ${applied.meals} comidas " +
+                "(${applied.ownMeals} de Next, ${applied.seededMeals} importadas) · comida de ${decimal(applied.carbsGrams)} g " +
+                "frente a ${decimal(applied.usualCarbsGrams)} g habituales · a las 2 h ${signed(applied.addedMgDl.last())} mg/dL"
+            cause != null -> "no se suma — ${mealCause(cause, doses, meals)}"
+            else -> "no se suma — leyendo los datos"
+        }
+    }
+
+    private fun slot(slot: MealSlot): String = when (slot) {
+        MealSlot.BREAKFAST -> "desayuno"
+        MealSlot.LUNCH -> "comida"
+        MealSlot.DINNER -> "cena"
+    }
+
+    /** The real cause the path is not added, in plain words; codes without their own sentence are shown as they are. */
+    fun mealCause(code: String, doses: LedgerRead?, meals: MealLogRead?): String = when {
+        code.endsWith("read_pending") -> "leyendo los datos"
+        code == MealPathCauses.NO_RECENT_MEAL -> "no hay ninguna comida anotada en las últimas 3 h"
+        code == MealPathCauses.MEAL_CARBS_UNKNOWN || code == OutcomeInputs.MEAL_CARBS_UNREADABLE ->
+            "no se pueden leer los hidratos de la última comida"
+        code == MealPathCauses.MEAL_WITHOUT_CARBS -> "la última comida tiene 0 g de hidratos"
+        code == MealPathCauses.MEALS_AT_SAME_INSTANT -> "hay dos comidas anotadas a la misma hora"
+        code == MealPathCauses.MEAL_LOG_SHORT -> "el registro de comidas lleva abierto menos de 3 h"
+        code == MealPathCauses.LOCAL_HOUR_INVALID -> "no se sabe la hora local de la comida"
+        code == MealPathCauses.TOO_FEW_MEALS -> "su tramo tiene menos de ${MealPathRules.MIN_MEALS} comidas"
+        code == MealPathCauses.CARBS_DO_NOT_VARY -> "los hidratos de las comidas de sus tramos no varían lo bastante"
+        code.startsWith("profile.time_zone") || code == "profile.read.pending" ->
+            "no se sabe la zona horaria de los ajustes ($code)"
+        code.startsWith("meal_path_seed.") -> "no se pudo leer la siembra del recorrido ($code)"
+        else -> ForecastBandBlock.cause(code, null, doses, meals)
+    }
+
+    private fun mealSeed(intake: MealPathSeedIntake?, zone: ZoneId): List<String> = buildList {
+        add(when (val read = intake?.read) {
+            null -> "Siembra del recorrido: leyendo."
+            MealPathSeedRead.None -> "Siembra del recorrido: no hay. El recorrido usa solo los registros de Next."
+            is MealPathSeedRead.Failed -> "Siembra del recorrido: no se pudo leer (${read.code})."
+            is MealPathSeedRead.Loaded -> "Siembra del recorrido: origen ${read.seed.origin} · ref. ${read.seed.sourceId.take(12)}, " +
+                "${ForecastBandBlock.period(read.seed.periodFromEpochMs, read.seed.periodToEpochMs, zone)}, importada el " +
+                "${stamp.format(Instant.ofEpochMilli(read.importedAtEpochMs).atZone(zone))}."
+        })
+        if (intake?.importedNow == true) add("Siembra del recorrido importada ahora desde el archivo.")
+        when (val code = intake?.fileCode) {
+            null -> Unit
+            MealPathSeedCodes.ALREADY_SEEDED ->
+                add("Hay un archivo de siembra del recorrido en espera que no se importa: ya hay una siembra.")
+            else -> add("Archivo de siembra del recorrido rechazado ($code" + (intake.fileLine?.let { ", línea $it" } ?: "") + ").")
+        }
     }
 
     /**
