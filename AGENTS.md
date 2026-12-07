@@ -485,6 +485,27 @@ sale por debajo del real (0,98 U en lugar de 2,23 U a los 97 min de 4 U, DIA
   (Walsh)». Motor `0.14.0-candidate`.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Aviso de hipoglucemia a pantalla completa — 2026-12-07
+
+Decisión del propietario (ADR 0098): «¿Se puede crear un aviso de alarma más
+llamativo que se vea con el móvil bloqueado o incluso en modo descanso? Ya no
+digo de sonido, sino que parpadee o marque una advertencia […]» y «que se pueda
+activar o desactivar»; disparador, el mismo episodio «Riesgo de hipoglucemia»;
+con vibración y sin sonido.
+
+- Interruptor «Aviso a pantalla completa» en Ajustes → Avisos, con el único
+  «Guardar» del formulario; nace apagado, ausente es apagado y no entra en la
+  copia local. Solo actúa con los avisos de glucosa activados.
+- Solo cambia cómo se ve el aviso del riesgo de hipoglucemia que ya sale: canal
+  propio con vibración y sin sonido, pantalla completa que parpadea en rojo
+  sobre el bloqueo con la última glucosa, su antigüedad y su flecha, y los tres
+  botones del aviso. Apagado, o para otro episodio, el aviso es el de antes.
+- Sin cifras nuevas: el motor, sus umbrales, el modo, el descanso, el
+  aplazamiento y las repeticiones no cambian. Next no cambia ajustes del
+  sistema: dice si falta el permiso de pantalla completa o el de saltarse No
+  molestar y abre la página del sistema.
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
