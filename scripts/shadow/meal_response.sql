@@ -297,3 +297,72 @@ SELECT what, coalesce(slot, 'ALL'), count(*), sum((c >= 40)::int), round((10 * m
        round((avg(abs(y - p1 - sp * dc)) FILTER (WHERE c >= 40))::numeric, 1),
        round((avg(abs(y - p1 - coalesce(ss, 0) * dc)) FILTER (WHERE c >= 40))::numeric, 1)
 FROM z GROUP BY what, ROLLUP(slot) ORDER BY 1, 2;
+
+-- 8. The design with the carbs of the meal (ADR 0093). As statement 4, plus a slope on the carbs of the anchor's
+--    last meal above or below the mean of its cell, fitted on A on what the line plus the path leaves unexplained,
+--    per stretch and horizon over the slots (and, to compare, per horizon over stretches too). Per stretch and
+--    horizon, per horizon and slot, and per horizon, on period B: meals, meals of 40 g or more, both slopes per
+--    10 g, mean absolute error of "stays", the line, the line plus the path, plus the path and each slope; then the
+--    line, the path and the path with the stretch slope on the meals of 40 g or more and on those under 20 g.
+WITH g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+m AS MATERIALIZED (
+  SELECT id, floor(extract(epoch FROM created_at AT TIME ZONE 'UTC') / 300)::bigint mb,
+         extract(hour FROM (created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr, carbs c
+  FROM treatments WHERE created_at >= '2026-08-09' AND carbs > 0),
+an AS MATERIALIZED (
+  SELECT a.b, a.v, a.v - a3.v d15, a.v - a6.v d30, l.id, l.c,
+         CASE WHEN l.hr >= 5 AND l.hr < 11 THEN 'breakfast' WHEN l.hr >= 11 AND l.hr < 17 THEN 'lunch' ELSE 'dinner' END slot,
+         ((a.b - l.mb) / 6)::int k
+  FROM g a JOIN g a3 ON a3.b = a.b - 3 JOIN g a6 ON a6.b = a.b - 6
+       CROSS JOIN LATERAL (SELECT id, mb, hr, c FROM m WHERE m.mb <= a.b AND m.mb > a.b - 36 ORDER BY m.mb DESC LIMIT 1) l),
+x AS (
+  SELECT CASE WHEN an.b < floor(extract(epoch FROM timestamptz :split_utc) / 300) THEN 'A' ELSE 'B' END per,
+         an.slot, an.k, c.h, an.id, an.c, t.v - an.v y,
+         t.v - an.v - (c.c[1] + c.c[2] * (an.v - 120) + c.c[3] * an.d15 + c.c[4] * an.d30) r
+  FROM an CROSS JOIN (VALUES :line) c(h, c) JOIN g t ON t.b = an.b + c.h / 5),
+f AS (SELECT slot, k, h, avg(r) mr, avg(c) mc FROM x WHERE per = 'A' GROUP BY slot, k, h),
+bk AS (
+  SELECT x.k, x.h, sum((x.c - f.mc) * (x.r - f.mr)) / sum((x.c - f.mc) * (x.c - f.mc)) beta
+  FROM x JOIN f USING (slot, k, h) WHERE x.per = 'A' GROUP BY x.k, x.h),
+bh AS (
+  SELECT x.h, sum((x.c - f.mc) * (x.r - f.mr)) / sum((x.c - f.mc) * (x.c - f.mc)) beta
+  FROM x JOIN f USING (slot, k, h) WHERE x.per = 'A' GROUP BY x.h),
+y AS (
+  SELECT x.*, f.mr, x.c - f.mc dc, bk.beta bkb, bh.beta bhb
+  FROM x JOIN f USING (slot, k, h) JOIN bk USING (k, h) JOIN bh USING (h) WHERE x.per = 'B')
+SELECT coalesce(k::text, 'ALL'), h, coalesce(slot, 'ALL'), count(DISTINCT id), count(DISTINCT id) FILTER (WHERE c >= 40),
+       round((10 * max(bkb))::numeric, 1), round((10 * max(bhb))::numeric, 1),
+       round(avg(abs(y))::numeric, 1), round(avg(abs(r))::numeric, 1), round(avg(abs(r - mr))::numeric, 1),
+       round(avg(abs(r - mr - bkb * dc))::numeric, 1), round(avg(abs(r - mr - bhb * dc))::numeric, 1),
+       round((avg(abs(r)) FILTER (WHERE c >= 40))::numeric, 1), round((avg(abs(r - mr)) FILTER (WHERE c >= 40))::numeric, 1),
+       round((avg(abs(r - mr - bkb * dc)) FILTER (WHERE c >= 40))::numeric, 1),
+       round((avg(abs(r)) FILTER (WHERE c < 20))::numeric, 1), round((avg(abs(r - mr)) FILTER (WHERE c < 20))::numeric, 1),
+       round((avg(abs(r - mr - bkb * dc)) FILTER (WHERE c < 20))::numeric, 1)
+FROM y GROUP BY GROUPING SETS ((k, h), (h, slot), (h)) ORDER BY 2, 1, 3;
+
+-- 9. The seed with carbs, which replaces statement 5: its `path` lines plus the six sums of the carbs of the
+--    anchor's last meal (carbs, carbs squared, carbs x change, x level, x change of the last 15 and 30 min). The
+--    `period` line is the one of statement 5. Aggregates only; the output is personal and is never committed.
+WITH g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+m AS MATERIALIZED (
+  SELECT id, floor(extract(epoch FROM created_at AT TIME ZONE 'UTC') / 300)::bigint mb,
+         extract(hour FROM (created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr, carbs c
+  FROM treatments WHERE created_at >= '2026-08-09' AND carbs > 0),
+an AS MATERIALIZED (
+  SELECT a.b, a.v, a.v - a3.v d15, a.v - a6.v d30, l.id, l.c,
+         CASE WHEN l.hr >= 5 AND l.hr < 11 THEN 'breakfast' WHEN l.hr >= 11 AND l.hr < 17 THEN 'lunch' ELSE 'dinner' END slot,
+         ((a.b - l.mb) / 6)::int k
+  FROM g a JOIN g a3 ON a3.b = a.b - 3 JOIN g a6 ON a6.b = a.b - 6
+       CROSS JOIN LATERAL (SELECT id, mb, hr, c FROM m WHERE m.mb <= a.b AND m.mb > a.b - 36 ORDER BY m.mb DESC LIMIT 1) l),
+x AS (
+  SELECT an.*, hh.h, t.v - an.v y
+  FROM an CROSS JOIN (VALUES (30), (60), (90), (120)) hh(h) JOIN g t ON t.b = an.b + hh.h / 5)
+SELECT 'path ' || slot || ' ' || (k * 30) || ' ' || h || ' ' || count(DISTINCT id) || ' ' || count(*) || ' ' ||
+       round(sum(y)) || ' ' || round(sum(v)) || ' ' || round(sum(d15)) || ' ' || round(sum(d30)) || ' ' ||
+       round(sum(c)) || ' ' || round(sum(c * c)) || ' ' || round(sum(c * y)) || ' ' || round(sum(c * v)) || ' ' ||
+       round(sum(c * d15)) || ' ' || round(sum(c * d30))
+FROM x GROUP BY slot, k, h ORDER BY 1;

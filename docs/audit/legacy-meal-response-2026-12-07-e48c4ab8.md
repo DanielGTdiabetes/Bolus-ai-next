@@ -361,3 +361,62 @@ contarlo mejora la predicción; a 2 h ya no se distingue. La base es estrecha:
 midió desde la hora de la comida, no en cada momento posterior, ni a 30 o
 90 min. No cuenta la dosis, la grasa ni la proteína, ni si la insulina se puso
 antes de comer.
+
+## 9. El diseño con los hidratos de la comida y su siembra (quinta lectura del día)
+
+Preguntado «¿Hago esa última medición y lo construyo con los hidratos de la
+comida, o lo dejamos como está?», el propietario respondió: «Sí, constrúyelo».
+`bolus_db` se arrancó solo y se volvió a parar (ningún contenedor del proyecto
+en marcha al terminar). Dos consultas `SELECT` con las condiciones del §2: la
+octava y la novena de `scripts/shadow/meal_response.sql`. Sustituye a la
+siembra del §7.2, que no llevaba hidratos y no llegó a usarse.
+
+### 9.1 Qué se midió
+
+Los mismos puntos del §7.1 (cada lectura con una comida anotada en las 3 h
+anteriores, por franja y tramo de 30 min). A «línea más recorrido» se le suma
+un término por los hidratos de esa comida de más o de menos respecto a los
+habituales de su franja y tramo. La pendiente de ese término se ajusta con el
+periodo A, por tramo y plazo, con todas las franjas juntas.
+
+### 9.2 Error absoluto medio en el periodo B (mg/dL)
+
+| Plazo | Se queda igual | Línea actual | Más recorrido | Más recorrido e hidratos |
+|---|---:|---:|---:|---:|
+| 30 min | 10,4 | 9,8 | 8,9 | 8,9 |
+| 1 h | 16,1 | 14,6 | 12,4 | **12,2** |
+| 2 h | 24,2 | 19,8 | 17,5 | **17,1** |
+
+Solo las comidas de 40 g o más (11 en el periodo B):
+
+| Plazo | Línea actual | Más recorrido | Más recorrido e hidratos |
+|---|---:|---:|---:|
+| 30 min | 19,7 | 18,1 | **17,5** |
+| 1 h | 26,6 | 23,4 | **21,1** |
+| 2 h | 29,3 | 29,1 | **26,7** |
+
+- En la primera media hora tras una comida de 40 g o más, a 1 h: 41,3 la
+  línea, 26,7 con el recorrido y 19,7 con los hidratos.
+- En las comidas de menos de 20 g el término no cambia nada (a 1 h, 9,6 y
+  9,7).
+- **La pendiente cambia de signo según el tramo**, y por eso va por tramo y
+  plazo. A 1 h, por cada 10 g más: +4,1 mg/dL recién comido, −0,3 y −3,7 entre
+  media hora y hora y media después, −1,7, y +1,5 y +2,3 al final. Con más
+  hidratos la glucosa sube más al principio y baja más después. Con todos los
+  tramos juntos sale casi cero (+0,4).
+- El plazo de 90 min sigue sin medirse.
+
+### 9.3 Siembra
+
+Como la del §7.2, con seis sumas más por celda (hidratos, su cuadrado y sus
+productos con el cambio, el nivel y los dos cambios recientes), para que el
+teléfono calcule recorrido y pendiente respecto a su propia línea. 72 filas de
+agregados; el archivo no está en el repositorio. Calculados desde esas sumas
+con la línea del periodo A, el recorrido y la pendiente reproducen los de la
+medición (a 1 h recién comido, +4,3 por 10 g frente a +4,1).
+
+### 9.4 Límites
+
+Los del §8.4. La mejora de contar los hidratos descansa en 11 comidas grandes
+del mes de medida y en 24 del historial. Fuera de ellas el término apenas se
+mueve. Una comida mucho mayor que las del historial queda fuera de lo medido.
