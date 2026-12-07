@@ -1017,3 +1017,15 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
 | `backend/app/services/iob.py` | `compute_cob_from_sources`, `COB_MODEL`, `missing_macros`, `COB_DEFAULT_DURATION_USED` | con `carbcurves`, si alguna comida no trae ninguno de los tres nutrientes, todo el COB pasa al lineal de 4 h |
 | `backend/app/services/math/curves.py` | `CarbCurves.get_biexponential_params`, `biexponential_absorption`, `hovorka_shape` | base `f` 0,7, picos 40 y 90 min; fibra desde 5 g resta `fibra/hidratos`; `grasa + 0,5·proteína` por encima de 10 resta `u/100` y suma `1,5·u` min; límites 0,2–0,9 y 60–240 min |
 | `backend/app/services/forecast_engine.py` | `_decide_absorption_profile` con `CarbCurves.get_dynamic_carb_params` | variante del pronóstico (perfiles rápido, medio y lento; cola sin final), distinta de la anterior; no portada |
+
+## 43. Curva Walsh de Legacy frente al modelo publicado — lote 2026-12-07
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-07; `curves.py` igual que en `bcac891`). Sustenta la
+divergencia declarada del
+[ADR 0097](adr/0097-walsh-curve-published-exponential-model.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/math/curves.py` | `InsulinCurves._walsh_tau`, `_walsh_F`, `exponential_iob` | la insulina restante de `walsh` es `(F(D) − F(t))/(F(D) − F(0))` con `F(t) = τ·e^(−t/τ)·(τ/D − 1 + t/D)`, la integral de `(1 − t/D)·e^(−t/τ)`: sin el factor `t` del modelo publicado |
+| `backend/app/services/math/curves.py` | `InsulinCurves.exponential_activity` | la actividad es `(1 − t/D)·e^(−t/τ)` normalizada, máxima en `t = 0`; el pico solo entra en `τ` |

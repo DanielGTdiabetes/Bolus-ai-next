@@ -1065,6 +1065,20 @@ recta de 4 h, sola. Diagnóstico → «Cálculo de Bolo» dice el modelo y la cu
 de cada comida. Informativo (`usableForTreatment = false`): no entra en el
 bolo, el IOB, Autosens ni la línea de «Glucosa futura».
 
+### Curva Walsh: modelo exponencial publicado — 2026-12-07
+
+[ADR 0097](adr/0097-walsh-curve-published-exponential-model.md), con el «Sí,
+corrígela» del propietario. `InsulinCurves` da a `walsh` la insulina restante
+y la actividad del modelo exponencial de oref0 y Loop en lugar de las de
+Legacy, que actúan al máximo al ponerla e infravaloran el IOB. Afecta al IOB
+de Inicio y Bolo, a las gráficas «Lo que queda por actuar» y «¿Y si…?», a
+Autosens y a la comprobación de ISF; las demás curvas no cambian. Motor
+`0.14.0-candidate`. Los vectores de Legacy siguen comprobando su fórmula con
+`LegacyWalshReference` (solo pruebas); los que cambian quedan listados como
+divergencia declarada. En Ajustes la curva se llama «Exponencial (Walsh)», y la
+gráfica ya no monta la etiqueta de una hora sobre «Ahora». Candidata
+(`usableForTreatment = false`).
+
 ### Gráfica de pronóstico, línea de tendencia — 2026-12-05
 
 [ADR 0076](adr/0076-glucose-trend-line.md), a petición del propietario

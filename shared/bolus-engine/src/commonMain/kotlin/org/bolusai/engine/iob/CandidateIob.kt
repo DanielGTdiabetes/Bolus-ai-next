@@ -128,8 +128,7 @@ public object CandidateIob {
                             p.value <= 0 -> causes += "iob.action.peak_not_positive"
                             durationMs != 0L && peak >= durationMinutes -> causes += "iob.action.peak_not_before_end"
                             action.curve == InsulinCurve.WALSH && durationMs != 0L &&
-                                (InsulinCurves.walshTau(peak, durationMinutes) <= 0.0 ||
-                                    InsulinCurves.walshArea(peak, durationMinutes) == 0.0) ->
+                                !InsulinCurves.walshValid(peak, durationMinutes) ->
                                 causes += "iob.action.walsh_peak_incompatible"
                         }
                     }

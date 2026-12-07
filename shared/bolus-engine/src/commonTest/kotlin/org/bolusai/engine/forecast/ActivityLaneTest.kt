@@ -53,7 +53,8 @@ class ActivityLaneTest {
             val maxExtended = list.maxOfOrNull { it.extendedMinutes } ?: 0
             val a = action(curve, vector.diaHours, vector.peakMinutes)
             val series = computed(lane(a, doses(list, maxExtended = maxExtended), carbs(emptyList())).iob)
-            assertEquals(vector.totalU.toRawBits(), series.points.first().value.toRawBits(), vector.name)
+            // ADR 0097: Walsh vectors diverge from Legacy's total; point 0 is checked against the calculator below.
+            if (curve != InsulinCurve.WALSH) assertEquals(vector.totalU.toRawBits(), series.points.first().value.toRawBits(), vector.name)
             series.points.forEachIndexed { k, point ->
                 assertEquals(NOW + k * ActivityLaneRules.STEP_MS, point.atEpochMs, vector.name)
                 // The same doses, k steps further in the past, at the vector's own instant: integer shift, same doubles.

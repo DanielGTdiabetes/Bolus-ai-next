@@ -122,10 +122,16 @@ internal class ActivityLaneCanvas(context: Context) : View(context) {
         fun x(position: Float) = left + position * (right - left)
         fun y(position: Float) = bottom - position * (bottom - top)
         canvas.drawLine(left, bottom, right, bottom, grid)
+        // A label that would overlap the one before it («Ahora» and an hour just after now) keeps its line, not its text.
+        var labelEnd = Float.NEGATIVE_INFINITY
         plot.timeTicks.forEach {
             canvas.drawLine(x(it.position), top, x(it.position), bottom + gap / 2f, grid)
             val width = label.measureText(it.label)
-            canvas.drawText(it.label, (x(it.position) - width / 2f).coerceIn(0f, this.width - width), height - gap / 2f, label)
+            val start = (x(it.position) - width / 2f).coerceIn(0f, this.width - width)
+            if (start >= labelEnd + gap) {
+                canvas.drawText(it.label, start, height - gap / 2f, label)
+                labelEnd = start + width
+            }
         }
         listOf(plot.carbs to carbs, plot.insulin to insulin).forEach { (dots, paint) ->
             if (dots == null) return@forEach

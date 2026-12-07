@@ -10,6 +10,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+/** ADR 0097: Legacy vectors whose result changes with the published Walsh model (the IOB at the start of an event). */
+private val ISF_CHECK_WALSH_DIVERGENT: Set<String> = setOf(
+    "one_unit_one_hour_before_is_not",
+    "small_insulin_before_is_not",
+)
+
 class IsfCheckTest {
     private val fingerprint = "a".repeat(64)
     private val hour = 3_600_000L
@@ -59,6 +65,20 @@ class IsfCheckTest {
             ))
             assertFalse(result.usableForTreatment)
             val outcome = result.outcome as IsfCheckOutcome.Computed
+            val name = vector.name
+            val matches = runCatching { assertMatchesLegacy(vector, outcome) }
+            // ADR 0097: with the published Walsh model the IOB at the start of an event changes; these vectors are the
+            // declared divergence and must keep differing, every other vector still matches Legacy exactly.
+            if (name in ISF_CHECK_WALSH_DIVERGENT) {
+                assertEquals("walsh", vector.curve, name)
+                assertTrue(matches.isFailure, "$name now matches Legacy: remove it from the divergent list")
+            } else matches.getOrThrow()
+        }
+        assertTrue(ISF_CHECK_WALSH_DIVERGENT.all { name -> ISF_CHECK_VECTORS.any { it.name == name } })
+    }
+
+    private fun assertMatchesLegacy(vector: IsfCheckVector, outcome: IsfCheckOutcome.Computed) {
+        run {
             val name = vector.name
             assertEquals(vector.blockedRecentHypo, outcome.blockedRecentHypo, name)
             assertEquals(vector.discardedReasons, outcome.discardedReasons.toList(), name)

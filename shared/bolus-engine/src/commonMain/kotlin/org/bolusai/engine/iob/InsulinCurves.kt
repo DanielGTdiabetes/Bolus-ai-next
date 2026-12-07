@@ -3,11 +3,16 @@ package org.bolusai.engine.iob
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Remaining fraction of one unit of insulin `t` minutes after delivery, ported from Legacy
  * `backend/app/services/math/curves.py` at [CandidateIobRules.LEGACY_SHA] (ADR 0026). The arithmetic keeps the
  * Legacy operation order so that IEEE doubles match. Candidate, not approved.
+ *
+ * Declared divergence (ADR 0097, owner decision of 2026-12-07): [InsulinCurve.WALSH] is the published exponential
+ * model of oref0 and Loop, not Legacy's, whose activity drops the factor `t`, acts most at injection and leaves about
+ * half the insulin on board that the published model does 90 minutes after a bolus.
  *
  * Callers validate the action first ([CandidateIob]); the Legacy fallbacks for an invalid Walsh peak are never reached.
  */
@@ -40,17 +45,20 @@ internal object InsulinCurves {
             InsulinCurve.LINEAR -> bilinearActivity(tMinutes, peakMinutes, durationMinutes)
         }
 
-    /** Legacy `exponential_activity`, with its fallback to `bilinear_activity` when `tau <= 0`. */
+    /**
+     * Activity of the published exponential model (ADR 0097): OpenAPS oref0 `lib/iob/calculate.js` and LoopKit
+     * `ExponentialInsulinModel`, `S / tau² · t · (1 − t/D) · e^(−t/tau)`, which is zero at injection, highest at the
+     * peak and has area 1 over the duration. Declared divergence from Legacy `exponential_activity`, which drops the
+     * factor `t` and so acts most at injection. Legacy's fallback to `bilinear_activity` when `tau <= 0` is kept for the
+     * activity only, as observed; the rules that use this function block such an action before reaching it.
+     */
     fun exponentialActivity(t: Double, peak: Double, duration: Double): Double {
         if (t <= 0 || t >= duration) return 0.0
         val tau = walshTau(peak, duration)
         if (tau <= 0) return bilinearActivity(t, peak, duration)
-        val f0 = walshF(0.0, duration, tau)
-        val fd = walshF(duration, duration, tau)
-        val area = fd - f0
-        if (area == 0.0) return 0.0
-        val raw = (1 - t / duration) * exp(-t / tau)
-        return raw / area
+        val scale = exponentialScale(duration, tau)
+        if (!(scale > 0.0) || !scale.isFinite()) return 0.0
+        return scale / (tau * tau) * t * (1 - t / duration) * exp(-t / tau)
     }
 
     /** Legacy `bilinear_activity`: a triangle of area 1 with its top at [peak]. */
@@ -71,7 +79,11 @@ internal object InsulinCurves {
         else -> durationMinutes
     }
 
-    /** `_walsh_tau`. A non-positive result means Legacy would fall back to the linear curve; Next blocks instead. */
+    /**
+     * Time constant `tau = peak · (1 − peak/D) / (1 − 2·peak/D)` of the exponential model, the same in Legacy
+     * `_walsh_tau` and in oref0. A non-positive result (peak at or after half the duration) has no exponential curve:
+     * Legacy falls back to the linear curve, Next blocks instead.
+     */
     fun walshTau(peak: Double, duration: Double): Double {
         if (duration <= 0.0) return 0.0
         val denom = 1 - 2 * peak / duration
@@ -79,29 +91,41 @@ internal object InsulinCurves {
         return peak * (1 - peak / duration) / denom
     }
 
-    /** Denominator `FD - F0` of `exponential_iob`; zero would make Legacy return 0 and Next blocks instead. */
-    fun walshArea(peak: Double, duration: Double): Double {
+    /**
+     * Whether the published exponential model has a usable curve for [peak] and [duration] (ADR 0097): `tau > 0` and
+     * a finite, positive scale `S`. Callers block the action with `iob.action.walsh_peak_incompatible` otherwise.
+     */
+    fun walshValid(peak: Double, duration: Double): Boolean {
         val tau = walshTau(peak, duration)
-        return walshF(duration, duration, tau) - walshF(0.0, duration, tau)
+        if (!(tau > 0.0) || !tau.isFinite()) return false
+        val scale = exponentialScale(duration, tau)
+        return scale > 0.0 && scale.isFinite()
     }
 
-    private fun walshF(t: Double, duration: Double, tau: Double): Double {
-        if (tau == 0.0) return 0.0
-        val term = (tau / duration) - 1 + (t / duration)
-        return tau * exp(-t / tau) * term
+    /** `a = 2·tau/D` of oref0. */
+    private fun riseFactor(duration: Double, tau: Double): Double = 2 * tau / duration
+
+    /** `S = 1 / (1 − a + (1 + a)·e^(−D/tau))` of oref0: the scale that gives the activity an area of 1. */
+    private fun exponentialScale(duration: Double, tau: Double): Double {
+        val a = riseFactor(duration, tau)
+        return 1 / (1 - a + (1 + a) * exp(-duration / tau))
     }
 
+    /**
+     * Remaining fraction of the published exponential model (ADR 0097), oref0
+     * `1 − S·(1 − a)·((t²/(tau·D·(1 − a)) − t/tau − 1)·e^(−t/tau) + 1)`, written with `(1 − a)` multiplied in so that
+     * `a = 1` (a peak near 29 % of the duration) does not divide by zero. Exactly 1 at injection and 0 from the
+     * duration on; never negative.
+     */
     private fun walshRemaining(t: Double, peak: Double, duration: Double): Double {
         if (t <= 0) return 1.0
         if (t >= duration) return 0.0
+        check(walshValid(peak, duration)) { "engine.iob.walsh_not_validated" }
         val tau = walshTau(peak, duration)
-        check(tau > 0) { "engine.iob.walsh_not_validated" }
-        val f0 = walshF(0.0, duration, tau)
-        val fd = walshF(duration, duration, tau)
-        val ft = walshF(t, duration, tau)
-        val denom = fd - f0
-        check(denom != 0.0) { "engine.iob.walsh_not_validated" }
-        return (fd - ft) / denom
+        val a = riseFactor(duration, tau)
+        val scale = exponentialScale(duration, tau)
+        val inner = (t * t / (tau * duration) - (1 - a) * (t / tau + 1)) * exp(-t / tau) + (1 - a)
+        return min(1.0, max(0.0, 1 - scale * inner))
     }
 
     private fun bilinearRemaining(t: Double, peak: Double, duration: Double): Double {
