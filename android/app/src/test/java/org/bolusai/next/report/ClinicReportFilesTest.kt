@@ -47,11 +47,11 @@ class ClinicReportFilesTest {
 
     @Test fun theCsvIsUtf8WithBomSemicolonsCommaDecimalsAndCrlf() {
         val csv = ClinicReportCsv.write(ClinicReportFixtures.report())
-        assertTrue(csv.startsWith("﻿${ClinicReportText.TITLE}\r\n"))
+        assertTrue(csv.startsWith("\uFEFF${ClinicReportText.TITLE}\r\n"))
         assertFalse(csv.replace("\r\n", "").contains('\n'))
         val bytes = ClinicReportCsv.bytes(csv)
         assertEquals(listOf(0xEF, 0xBB, 0xBF), bytes.take(3).map { it.toInt() and 0xFF })
-        val rows = parse(csv.removePrefix("﻿"))
+        val rows = parse(csv.removePrefix("\uFEFF"))
         assertTrue(rows.contains(listOf("Periodo desde", "2026-12-01T00:00:00+01:00")))
         assertTrue(rows.contains(listOf("Periodo hasta (sin incluir)", "2026-12-06T10:00:00+01:00")))
         assertTrue(rows.contains(listOf("Zona horaria", "Europe/Madrid")))
@@ -80,7 +80,7 @@ class ClinicReportFilesTest {
         assertEquals("'-2", ClinicReportCsv.text("-2"))
         assertEquals("'@x", ClinicReportCsv.text("@x"))
         val csv = ClinicReportCsv.write(ClinicReportFixtures.report(mealList = awkward))
-        val rows = parse(csv.removePrefix("﻿"))
+        val rows = parse(csv.removePrefix("\uFEFF"))
         val start = rows.indexOf(listOf("Fecha y hora", "Nombre", "Hidratos (g)", "Fibra (g)", "Grasa (g)", "Proteína (g)"))
         assertEquals(listOf(
             listOf("2026-12-03T09:00:00+01:00", "Tostada, aceite y \"tomate\"", "30", "", "", ""),
@@ -95,7 +95,7 @@ class ClinicReportFilesTest {
     @Test fun aMissingFigureIsAnEmptyCellWithItsCause() {
         val report = BuildClinicReport.build(firstWeek, now,
             GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x"), declared, null, null, null)
-        val rows = parse(ClinicReportCsv.write(report).removePrefix("﻿"))
+        val rows = parse(ClinicReportCsv.write(report).removePrefix("\uFEFF"))
         val mean = rows.single { it.firstOrNull() == "Glucosa media" }
         assertEquals("", mean[1])
         assertTrue(mean[4].startsWith("sin datos suficientes: no se pueden leer las lecturas del sensor"))

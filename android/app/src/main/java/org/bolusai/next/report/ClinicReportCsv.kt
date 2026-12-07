@@ -23,7 +23,7 @@ import java.time.temporal.ChronoUnit
 internal object ClinicReportCsv {
     const val MIME = "text/csv"
     const val SEPARATOR = ';'
-    const val BOM = "﻿"
+    const val BOM = "\uFEFF"
     private const val EOL = "\r\n"
     private val INSTANT = DateTimeFormatter.ISO_OFFSET_DATE_TIME
     private val HOUR = DateTimeFormatter.ofPattern("HH:mm")
