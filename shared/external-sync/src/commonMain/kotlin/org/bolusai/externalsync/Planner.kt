@@ -3,9 +3,12 @@ package org.bolusai.externalsync
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.DualPlanOutcome
 import org.bolusai.insulin.DualPlanRead
+import org.bolusai.insulin.DualPlanState
 import org.bolusai.insulin.LedgerRead
+import org.bolusai.insulin.LedgerState
 import org.bolusai.meallog.MealEvent
 import org.bolusai.meallog.MealLogRead
+import org.bolusai.meallog.MealLogState
 
 /** Everything a pass reads, as the stores answered. A failed read is unknown: it never cancels a delivery. */
 class SyncSources(
@@ -245,11 +248,12 @@ object ExternalSyncPlanner {
         }
         (sources.meals as? MealLogRead.Available)?.state?.let { state ->
             val all = (state.meals + state.voided + state.replaced).associateBy { it.eventId }
+            val boluses = bolusInstants(sources, state)
             fun add(meal: MealEvent.Meal, ended: String?) {
                 // As bolus_ai, only carbohydrates that round to at least one gram become a Dexcom note.
                 val grams = DecimalText.gramsHalfUp(meal.carbsText)
                 if (grams != null && grams <= 0) return
-                out.add(DexcomCandidate(DeliveryKind.DEXCOM_CARBS, meal.eventId, meal.takenAtEpochMs, ended,
+                out.add(DexcomCandidate(DeliveryKind.DEXCOM_CARBS, meal.eventId, boluses[meal.eventId] ?: meal.takenAtEpochMs, ended,
                     chain(meal.eventId, all) { it.replacesEventId }, null, meal.carbsText))
             }
             state.meals.forEach { add(it, null) }
@@ -267,6 +271,20 @@ object ExternalSyncPlanner {
         return out
     }
 
+    /**
+     * The instant of the dose of each meal in force that makes a meal bolus with it. bolus_ai sent both notes of a meal
+     * bolus with the one instant of its treatment, insulin first; the Dexcom app uploads a pair recorded apart by
+     * milliseconds without the insulin (owner's report of 2026-12-07), so the meal's note takes its dose's instant.
+     * Empty when the doses or the dual plans cannot be read: each meal keeps its own instant.
+     */
+    private fun bolusInstants(sources: SyncSources, mealState: MealLogState): Map<String, Long> {
+        val doseState = (sources.doses as? LedgerRead.Available)?.state ?: return emptyMap()
+        val plans = (sources.plans as? DualPlanRead.Available)?.state ?: return emptyMap()
+        val doses = doseState.doses.associateBy { it.eventId }
+        return mealBoluses(doseState, mealState, plans).first.entries
+            .mapNotNull { (doseId, meal) -> doses[doseId]?.let { meal.eventId to it.takenAtEpochMs } }.toMap()
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Nightscout
 
@@ -281,27 +299,10 @@ object ExternalSyncPlanner {
         val plans = (sources.plans as? DualPlanRead.Available)?.state ?: return null
         val allDoses = (doseState.doses + doseState.voided + doseState.replaced).associateBy { it.eventId }
         val allMeals = (mealState.meals + mealState.voided + mealState.replaced).associateBy { it.eventId }
-        val replacedBy = (doseState.doses + doseState.replaced + doseState.voided)
-            .mapNotNull { dose -> dose.replacesEventId?.let { it to dose.eventId } }.toMap()
-        val inForce = doseState.doses.associateBy { it.eventId }
-        fun resolve(id: String): String? {
-            var at = id
-            var hops = 0
-            while (hops++ < 1_000) {
-                if (at in inForce) return at
-                at = replacedBy[at] ?: return null
-            }
-            return null
-        }
-        val secondParts = plans.plans.mapNotNull { plan ->
-            plan.closed?.takeIf { it.outcome == DualPlanOutcome.GIVEN }?.secondDoseEventId?.let(::resolve)
-        }.toSet()
-        val joined = LinkedHashMap<String, MealEvent.Meal>()
-        val alone = mutableListOf<MealEvent.Meal>()
-        for (meal in mealState.meals) {
-            val dose = meal.doseEventId?.let(::resolve)
-            if (dose != null && dose !in secondParts && dose !in joined) joined[dose] = meal else alone += meal
-        }
+        val replacedBy = replacedBy(doseState)
+        val (joined, secondParts) = mealBoluses(doseState, mealState, plans)
+        val joinedMeals = joined.values.toSet()
+        val alone = mealState.meals.filter { it !in joinedMeals }
         val desired = LinkedHashMap<String, Desired>()
         fun key(id: String) = Delivery.key(DeliveryKind.NIGHTSCOUT_TREATMENT, id)
         for (dose in doseState.doses) {
@@ -335,6 +336,44 @@ object ExternalSyncPlanner {
                 NightscoutContract.treatmentBody(treatment), ancestors)
         }
         return desired
+    }
+
+    private fun replacedBy(doseState: LedgerState): Map<String, String> = (doseState.doses + doseState.replaced + doseState.voided)
+        .mapNotNull { dose -> dose.replacesEventId?.let { it to dose.eventId } }.toMap()
+
+    /** Follows a dose through its corrections to the one in force; null when it ended. */
+    private class DoseResolver(doseState: LedgerState) {
+        private val inForce = doseState.doses.mapTo(HashSet()) { it.eventId }
+        private val replacedBy = replacedBy(doseState)
+
+        fun resolve(id: String): String? {
+            var at = id
+            var hops = 0
+            while (hops++ < 1_000) {
+                if (at in inForce) return at
+                at = replacedBy[at] ?: return null
+            }
+            return null
+        }
+    }
+
+    /**
+     * The meal bolus of each dose in force: the first meal in force that names it (through its corrections), unless the
+     * dose is the second part of a given dual plan; and the doses that are such second parts. Nightscout sends each
+     * pair as one treatment and Dexcom gives both notes the dose's instant, as bolus_ai's one treatment did.
+     */
+    private fun mealBoluses(doseState: LedgerState, mealState: MealLogState,
+                            plans: DualPlanState): Pair<Map<String, MealEvent.Meal>, Set<String>> {
+        val doses = DoseResolver(doseState)
+        val secondParts = plans.plans.mapNotNull { plan ->
+            plan.closed?.takeIf { it.outcome == DualPlanOutcome.GIVEN }?.secondDoseEventId?.let(doses::resolve)
+        }.toSet()
+        val joined = LinkedHashMap<String, MealEvent.Meal>()
+        for (meal in mealState.meals) {
+            val dose = meal.doseEventId?.let(doses::resolve)
+            if (dose != null && dose !in secondParts && dose !in joined) joined[dose] = meal
+        }
+        return joined to secondParts
     }
 
     /** The Nightscout key an entry of Historial maps to: a meal joined to a dose is sent with that dose. */
@@ -475,7 +514,7 @@ object ExternalSyncPlanner {
             it.state == DeliveryState.PENDING ||
                 (it.state == DeliveryState.RETRY && (it.nextAttemptAtEpochMs ?: Long.MIN_VALUE) <= nowEpochMs)
         }
-        return withdrawals.sortedBy { it.occurredAtEpochMs } + sends.sortedWith(compareBy({ it.occurredAtEpochMs }, { it.key }))
+        return withdrawals.sortedBy { it.occurredAtEpochMs } + sends.sortedWith(compareBy({ it.occurredAtEpochMs }, { it.kind.ordinal }, { it.key }))
     }
 
     /**
