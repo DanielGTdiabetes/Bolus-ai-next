@@ -6,6 +6,8 @@
     <color name="primary_text">#EAF0F8</color>
     <color name="secondary_text">#A3B1C6</color>
     <color name="error_text">#FFB4A9</color>
+    <!-- ADR 0103: a glucose inside the alert limits, on the chart. -->
+    <color name="glucose_in">#4ADE80</color>
     <!-- ADR 0080: a glucose near its limits. -->
     <color name="glucose_near">#FDBA74</color>
     <!-- A glucose out of range: a plain red; the pale error ink of this theme read as orange next to the one above. -->
@@ -30,4 +32,8 @@
     <!-- ADR 0100: the relief. The top of the gradient of a raised card and of the accent button. -->
     <color name="surface_top">#252E3B</color>
     <color name="accent_top">#8EB4FF</color>
+    <!-- ADR 0103: the ring of Inicio on the blue card, as in the light theme. -->
+    <color name="ring_in">#4ADE80</color>
+    <color name="ring_near">#FDBA74</color>
+    <color name="ring_out">#FCA5A5</color>
 </resources>

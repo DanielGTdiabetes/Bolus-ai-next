@@ -9,7 +9,6 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.view.Gravity
 import android.widget.Button
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
@@ -147,10 +146,11 @@ internal class ScreenRenderer(
             parent.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         row.addView(android.widget.ImageView(context).apply {
-            setImageDrawable(tinted(link.icon, tone, 22))
+            // ADR 0103: a tile filled with the colour of the group, lighter at the top, and the icon in contrast.
+            setImageDrawable(tinted(link.icon, R.color.on_accent, 22))
             scaleType = android.widget.ImageView.ScaleType.CENTER
-            background = GradientDrawable().apply {
-                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color(tone), 0x29))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+                androidx.core.graphics.ColorUtils.blendARGB(color(tone), android.graphics.Color.WHITE, 0.18f), color(tone))).apply {
                 cornerRadius = dp(12).toFloat()
             }
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -476,8 +476,9 @@ internal class ScreenRenderer(
             val lines = chart.lines.map(::resolve)
             chart.plot?.let { plot ->
                 box.addView(GlucoseChartCanvas(context).apply {
-                    // ADR 0080: each reading in red out of range and in orange near the limits.
-                    show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text),
+                    // ADR 0080: each reading in red out of range and in orange near the limits; ADR 0103: in green
+                    // between them.
+                    show(plot, color(R.color.glucose_in), color(R.color.status_border), color(R.color.secondary_text),
                         color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.glucose_near),
                         color(R.color.glucose_out))
                     tag = "glucose_chart_plot"
@@ -589,7 +590,13 @@ internal class ScreenRenderer(
                 arrowInRing = ring != null)
             ring?.let { left ->
                 val arrow = reading.current.trend?.let(TrendArrows::glyph)
-                row.addView(FreshnessRing(context).apply { show(left, color(R.color.on_hero), arrow) },
+                // ADR 0103: the ring and its arrow take the colour of the reading: green, orange near the limits, red out.
+                val ringInk = when (reading.current.heading) {
+                    GlucoseHeading.IN_RANGE -> R.color.ring_in
+                    GlucoseHeading.NEAR_LIMIT -> R.color.ring_near
+                    GlucoseHeading.OUT_OF_RANGE -> R.color.ring_out
+                }
+                row.addView(FreshnessRing(context).apply { show(left, color(ringInk), arrow) },
                     LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginStart = dp(12) })
             }
         }
@@ -733,21 +740,55 @@ internal class ScreenRenderer(
         // «Detalles del bloqueo».
     }
 
+    /** One section of Ajustes: its icon over its name, raised, or tinted in its colour while chosen. */
+    private fun settingsTile(row: LinearLayout, section: SettingsSection, chosen: Boolean, gap: Boolean) {
+        val tone = color(section.tone)
+        val radius = dp(16).toFloat()
+        val tile = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            tag = "settings:${section.name}"
+            isSelected = chosen
+            isClickable = true
+            isFocusable = true
+            contentDescription = context.getString(section.title)
+            setPadding(dp(4), dp(10), dp(4), dp(10))
+            minimumHeight = dp(72)
+            val surface = if (chosen) GradientDrawable().apply {
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(tone, 0x29))
+                cornerRadius = radius
+                setStroke(dp(2), tone)
+            } else Surfaces.raised(context, radius)
+            background = RippleDrawable(PressFeedback.ripple(context), surface, null)
+            if (!chosen) Surfaces.lift(this, Surfaces.Level.BUTTON)
+            setOnClickListener { selectSettings(section) }
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { if (gap) marginStart = dp(8) })
+        }
+        tile.addView(android.widget.ImageView(context).apply {
+            setImageDrawable(tinted(section.icon, section.tone, 22))
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { bottomMargin = dp(6) })
+        tile.addView(TextView(context).apply {
+            setText(section.title)
+            textSize = 12f
+            gravity = Gravity.CENTER
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(if (chosen) tone else color(R.color.primary_text))
+            if (chosen) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(-2, -2))
+    }
+
     private fun settings(state: UnavailableOverview, selected: SettingsSection) {
-        val tabs = LinearLayout(context)
-        content.addView(HorizontalScrollView(context).apply {
-            isHorizontalScrollBarEnabled = true
-            addView(tabs)
-        })
-        SettingsSection.entries.forEach { section ->
-            button(tabs, section.title, "settings:${section.name}") { selectSettings(section) }.apply {
-                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) }
-                isSelected = selected == section
-                if (isSelected) {
-                    background = shape(R.color.accent_surface)
-                    post { (tabs.parent as HorizontalScrollView).smoothScrollTo(left, 0) }
-                }
+        // ADR 0103: every section in view at once, four to a row, each with its icon and colour; the chosen one is
+        // tinted in its colour. Before, a strip of eight tabs hid half of them off the screen.
+        SettingsSection.entries.chunked(4).forEach { sections ->
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
+            sections.forEachIndexed { index, section -> settingsTile(row, section, section == selected, index > 0) }
         }
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&

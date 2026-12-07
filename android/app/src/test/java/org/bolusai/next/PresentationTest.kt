@@ -71,7 +71,9 @@ class PresentationTest {
             // ADR 0100: the tops of the gradients of a raised card and of the accent button.
             "on_accent" to "accent_top", "secondary_text" to "surface_top", "accent" to "surface_top",
             // ADR 0098: the white text of the full screen on both reds of its blink, and its buttons.
-            "on_hero" to "hypo_alert_bright", "on_hero" to "hypo_alert_dark", "hypo_alert_dark" to "on_hero")
+            "on_hero" to "hypo_alert_bright", "on_hero" to "hypo_alert_dark", "hypo_alert_dark" to "on_hero",
+            // ADR 0103: the green of the readings in range on the chart card.
+            "glucose_in" to "status_background")
         for (folder in listOf("values", "values-night")) {
             val colors = palette(folder)
             for ((foreground, background) in pairs) {

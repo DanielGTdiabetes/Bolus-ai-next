@@ -687,18 +687,8 @@ internal class TestCalculationScreen(
             state?.sickOn == true || state?.alcoholOnAt(now) == true || section.state is org.bolusai.next.application.TemporaryModeRead.Failed)
         val sickOn = state?.sickOn == true
         val alcoholOn = state?.alcoholOnAt(now) == true
-        kit.choices(card, listOf(
-            FormKit.Option(TemporaryModeText.SICK_OFF, "test_calc:sick:off", state != null && !sickOn, state != null) {
-                section.setSick(false)
-            },
-            FormKit.Option(TemporaryModeText.SICK_ON, "test_calc:sick:on", sickOn, state != null) { section.setSick(true) }))
-        kit.choices(card, listOf(
-            FormKit.Option(TemporaryModeText.ALCOHOL_OFF, "test_calc:alcohol:off", state != null && !alcoholOn, state != null) {
-                section.setAlcohol(false)
-            },
-            FormKit.Option(TemporaryModeText.ALCOHOL_ON, "test_calc:alcohol:on", alcoholOn, state != null) {
-                section.setAlcohol(true)
-            }))
+        ModeToggles.render(kit, card, "test_calc", state != null, sickOn, alcoholOn, { section.setSick(it) },
+            { section.setAlcohol(it) })
         val problem = section.rejection ?: org.bolusai.next.application.TemporaryModeInputs.unknownCause(section.state)
         if (problem != null) {
             label(card, TemporaryModeText.cause(problem) ?: problem, "test_calc:modes:error", 14f, ink = R.color.error_text)

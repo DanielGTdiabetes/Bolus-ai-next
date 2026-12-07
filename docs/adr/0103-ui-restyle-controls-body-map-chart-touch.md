@@ -8,7 +8,10 @@
   solo con el último punto es suficiente»; «La grafica de la glucosa se debria de poder tocar y desplazar un punto
   para seguir la curva y saber un valor a tal hora»; «la flecha no iba dentro?»; «arregla también la pantalla del
   historial»; «en la del asistente basal, el historial también queda como una lista»; «el historial de 14 días, que no debería de
-  ser tan largo»); Claude lo técnico
+  ser tan largo»; «el menú de ajustes de Bolus AI, para más pobre comparado con el resto […] tal vez algún color acorde
+  más pondría o en los iconos»; «el menú perfil […] no enfermo, enfermo, no alcohol, alcohol […] con dos botones se
+  hubiera solventado»; «¿se ha perdido el color de la línea de glucosa? verde, naranja o rojo según su valor. El círculo
+  de la flecha también podría variar el color»); Claude lo técnico
 - Evidencia clínica requerida: ninguna. Solo presentación: no cambia el motor, las lecturas, su vigencia, lo que se
   persiste ni la regla del punto sugerido
 
@@ -43,6 +46,18 @@ gráfica de Inicio no dejaba leer un punto, y el anillo de vigencia salía vací
 6. **Historial (14 días) de Basal**: enseña los 3 días más recientes y «Ver los 14 días» despliega el resto («Ver
    menos» lo vuelve a plegar). Los 14 días y los contadores se siguen calculando igual; 3 es un tamaño de pantalla, no
    una ventana clínica.
+7. **Modo enfermo y alcohol** (Mi perfil y Bolo): dos botones, «Modo enfermo» y «Alcohol», que encienden y apagan cada
+   modo; relleno mientras está activo. Antes eran cuatro («Sin modo enfermo», «Modo enfermo», «Sin alcohol»,
+   «Alcohol»). Lo que se guarda, cuándo y los consejos no cambian; el lector de pantalla dice si está activado.
+8. **Ajustes**: las ocho secciones a la vista en dos filas de cuatro, cada una con su icono y el color de su grupo
+   (conexiones en verde azulado, cálculo en azul, visión y análisis en violeta, datos, apariencia y avisos en ámbar);
+   la elegida, teñida y con borde de su color. Antes, una tira de pestañas sin icono escondía la mitad fuera de la
+   pantalla.
+9. **Iconos de Más**: cada icono va sobre una baldosa llena del color de su grupo, con el icono en contraste.
+10. **Color de la glucosa**: en la gráfica de Inicio, las lecturas entre los límites de los avisos (ADR 0080) van en
+    verde (antes, en el azul de la app); cerca y fuera siguen en naranja y rojo, y la franja toma el verde. El anillo
+    de vigencia y su flecha toman el mismo color que la lectura actual: verde, naranja o rojo. Los límites son los
+    mismos; no se añade ninguna cifra.
 
 ## Consecuencias
 
@@ -50,4 +65,6 @@ gráfica de Inicio no dejaba leer un punto, y el anillo de vigencia salía vací
   unitaria. `FreshnessRing.show` acepta la flecha.
 - `EntryCards` es la tarjeta de una anotación, común a Historial y Basal; `ExternalSyncEntryViews` pone el estado y
   la acción de cada envío en una línea.
+- `ModeToggles` es el interruptor común de Mi perfil y Bolo: la etiqueta dice lo que hace el toque (`…:sick:on`
+  lo enciende, `…:sick:off` lo apaga). `SettingsSection` gana su icono y su color. Nuevos iconos `ic_bell` e `ic_sun`.
 - Las pruebas de dispositivo del mapa corporal tocan el dibujo en la posición de cada punto.
