@@ -30,9 +30,12 @@ package org.bolusai.mealphoto
  * bread, sauces and drinks apart; the weight judged first and written in the quantity; nutrients from that weight
  * and the food as prepared), says how to use the note against the photo, and keeps Legacy's protein line
  * (`PROMPT_SYSTEM` line 25). It adds no number, no nutritional value and no rule about fibre.
+ *
+ * v4 (owner, 2026-12-07, ADR 0094 §5; decision 2 of ADR 0062): `carbs_g` is carbohydrate without fiber, as on European
+ * labels, and the fiber goes only in `fiber_g`, so Bolo's fiber rule never meets it twice.
  */
 object EstimatePrompt {
-    const val VERSION = "meal-photo-prompt-v3"
+    const val VERSION = "meal-photo-prompt-v4"
 
     /** The literal of Legacy's fiducial marker block, kept together so a test can hold it. */
     const val PEN_REFERENCE =
@@ -55,6 +58,9 @@ object EstimatePrompt {
             "the usual composition of that food prepared that way.",
         "For every food give its name and the quantity you see, both written in Spanish, with the weight in grams " +
             "you judged inside the quantity, and its grams of carbohydrate (carbs_g) in the portion shown.",
+        "carbs_g never includes fiber: count carbohydrate as European nutrition labels do, without the fiber, and " +
+            "give the fiber only in fiber_g. When you think of a value that includes fiber (total carbohydrate as on " +
+            "American labels), take the fiber out of it before writing carbs_g.",
         "Give fiber_g, fat_g and protein_g when you can estimate them. When you cannot, write null. Never write 0 " +
             "for a value you do not know.",
         "Do not ignore hidden fats (oils, sauces, cheese). Do not ignore protein density (meat, eggs, legumes).",
