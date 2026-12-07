@@ -31,14 +31,11 @@ internal object SiteText {
     const val NEXT_MARK = "sugerido"
     const val SAVE = "Guardar"
     const val SAVED = "Punto guardado como el último usado."
-    const val MAP_HELP = "Los puntos marcados «último» son los que se usaron la última vez y «sugerido» el siguiente de " +
-        "la rotación. Para corregir, toca un punto y Guardar: queda como el último usado."
-    const val HISTORY = "Historial"
-    const val HISTORY_EMPTY = "Sin puntos anotados"
+    /** ADR 0103: the legend of the drawing; the points are chosen on it. */
+    const val MAP_HELP = "Rojo, el último usado; verde, el sugerido. Para corregir el último, toca su punto en el " +
+        "dibujo y Guardar."
     const val FROM_MAP = "marcado en el mapa"
     const val WITH_DOSE = "Se anota con la dosis y la rotación sigue desde él."
-    /** Entries of the history shown per kind; a display size, not a clinical window. */
-    const val PAGE = 10
     private val WHEN = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
 
     fun title(kind: InsulinKind) = when (kind) {
@@ -125,8 +122,9 @@ internal class InjectionSiteModel(private val store: ClosableSiteLog, val log: I
     override fun onCleared() = store.close()
 }
 
-/** The points of one kind as buttons, one row per zone, with bolus_ai's marks. Views only. */
+/** The points of one kind on the drawing (and as buttons for a screen reader), with bolus_ai's marks. Views only. */
 internal object SitePicker {
+
     fun render(kit: FormKit, parent: LinearLayout, kind: InsulinKind, state: SiteLogState?, chosen: String?,
                tag: String, allowNone: Boolean, choose: (String) -> Unit) {
         val last = state?.last(kind)?.siteId
@@ -136,12 +134,16 @@ internal object SitePicker {
         parent.addView(BodyMapView(parent.context, kind, last, next, chosen?.takeIf { it != SiteText.NONE }, choose).apply {
             this.tag = "$tag:picture"
         }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        if (zones.all { it.points == 1 }) {
+        // ADR 0103: the points are chosen on the drawing; as a list only for a screen reader that explores by touch,
+        // where a drawn point cannot be found by sight.
+        val listed = parent.context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            ?.isTouchExplorationEnabled == true
+        if (listed && zones.all { it.points == 1 }) {
             kit.choices(parent, zones.map { zone ->
                 val id = InjectionSite(zone.id, 1).id
                 FormKit.Option(SiteText.point(zone.label, id == last, id == next), "$tag:$id", id == chosen) { choose(id) }
             })
-        } else zones.forEach { zone ->
+        } else if (listed) zones.forEach { zone ->
             kit.views.help(parent, zone.label, "$tag:zone:${zone.id}")
             kit.choices(parent, (1..zone.points).map { point ->
                 val id = InjectionSite(zone.id, point).id
@@ -184,7 +186,7 @@ internal object SitePicker {
 
 /**
  * «Mapa corporal» (ADR 0050), bolus_ai's `BodyMapPage`: for rapid and basal insulin, the last site, the suggested
- * next one, the points to correct the last one with one «Guardar», and the history. Views only; the activity appends.
+ * next one and the drawing to correct the last one with one «Guardar» (ADR 0103: no history list). Views only; the activity appends.
  */
 internal class BodyMapScreen(
     private val context: Context,
@@ -222,12 +224,7 @@ internal class BodyMapScreen(
             model.saved = null
             repaint()
         }
+        // ADR 0103, owner decision of 2026-12-07: the last point is enough; no history list here.
         kit.views.primary(box, SiteText.SAVE, "$tag:save", chosen != null) { save(kind) }
-        kit.views.title(box, SiteText.HISTORY, "$tag:history", 15f)
-        val history = state.history(kind)
-        if (history.isEmpty()) kit.views.help(box, SiteText.HISTORY_EMPTY, "$tag:history:empty")
-        history.take(SiteText.PAGE).forEachIndexed { index, event ->
-            kit.views.text(box, SiteText.entry(kind, event, zone), "$tag:history:$index", 14f, false, R.color.secondary_text)
-        }
     }
 }

@@ -65,7 +65,7 @@ internal object HistoryText {
     const val EMPTY = "Sin dosis ni comidas anotadas"
     const val MORE = "Ver más antiguas"
     const val FIND_OTHERS = "Para ver otras, elige fechas."
-    const val CALCULATION = "Ver u ocultar el cálculo"
+    const val CALCULATION = "Cálculo"
     const val VOIDED = "anulada"
     const val CORRECTED = "corregida"
     const val LAST_WEEK = "Últimos 7 días"
@@ -298,6 +298,7 @@ internal class HistoryScreen(
         isAllCaps = false
         setOnClickListener { run() }
         content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        Surfaces.button(this) // ADR 0103
     }
 
     private fun EditText.asText(kind: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) = apply {
@@ -313,35 +314,21 @@ internal class HistoryScreen(
     }
 
     private fun loaded(view: HistoryView.Loaded) {
-        label(view.since, "history:since", 13f, ink = R.color.secondary_text)
         periodChooser()
         model.rejection?.takeIf { model.edit == null }?.let {
             label(HistoryText.rejected(it), "history:rejected", ink = R.color.error_text)
         }
-        label(view.period, "history:period", bold = true)
-        label(view.meals, "history:meals", bold = true)
+        // ADR 0103: the totals of the period in one card, the start of the log underneath in small print.
+        val totals = kit.views.card(content, "history:totals")
+        label(view.period, "history:period", 16f, bold = true, parent = totals)
+        label(view.meals, "history:meals", 14f, parent = totals)
+        label(view.since, "history:since", 12f, ink = R.color.secondary_text, parent = totals)
         if (view.total == 0) label(HistoryText.EMPTY, "history:empty", 13f, ink = R.color.secondary_text)
         view.days.forEachIndexed { index, day ->
-            label(day.header, "history:day:$index", 17f, bold = true)
-            day.entries.forEach { entry ->
-                label(entry.line, "history:entry:${entry.eventId}",
-                    ink = if (entry.voided) R.color.secondary_text else R.color.primary_text)
-                sync?.invoke(entry, content)
-                entry.calculation?.let { calculation ->
-                    // The stored record of the calculation as it was written (ADR 0028): folded technical detail.
-                    val detail = label(calculation, "history:calc:${entry.eventId}", 12f, ink = R.color.secondary_text)
-                    detail.isVisible = entry.eventId in model.open
-                    button(HistoryText.CALCULATION, "history:calc_toggle:${entry.eventId}") {
-                        detail.isVisible = !detail.isVisible
-                        if (detail.isVisible) model.open += entry.eventId else model.open -= entry.eventId
-                    }
-                }
-                val editing = model.edit
-                if (editing != null && editing.targetId == entry.eventId) form(editing)
-                else if (entry.editable) kit.views.inline(content, HistoryText.EDIT, "history:edit:${entry.eventId}", true) {
-                    edit(entry)
-                }
+            label(day.header, "history:day:$index", 14f, bold = true, ink = R.color.secondary_text).apply {
+                (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); bottomMargin = dp(8) }
             }
+            day.entries.forEach { entry -> entry(entry) }
         }
         if (view.shown < view.total) {
             label(HistoryText.page(view.shown, view.total), "history:page", 13f, ink = R.color.secondary_text)
@@ -349,6 +336,38 @@ internal class HistoryScreen(
             if (view.pages) button(HistoryText.MORE, "history:more", more)
             else label(HistoryText.FIND_OTHERS, "history:find", 13f, ink = R.color.secondary_text)
         }
+    }
+
+    /**
+     * ADR 0103: one card per entry: its icon (pen or cutlery), the line as noted, where it was sent, and the actions as
+     * small links in one row. The form of the entry being edited follows its card.
+     */
+    private fun entry(entry: HistoryEntry) {
+        val dose = entry.kind == HistoryKind.DOSE
+        val card = EntryCards.card(context, content, "history:card:${entry.eventId}",
+            if (dose) R.drawable.ic_pen else R.drawable.ic_meal, if (dose) R.color.lane_insulin else R.color.lane_carbs,
+            entry.line, "history:entry:${entry.eventId}", entry.voided)
+        sync?.invoke(entry, card)
+        val detail = entry.calculation?.let { calculation ->
+            // The stored record of the calculation as it was written (ADR 0028): folded technical detail.
+            label(calculation, "history:calc:${entry.eventId}", 12f, ink = R.color.secondary_text, parent = card).apply {
+                isVisible = entry.eventId in model.open
+            }
+        }
+        val editing = model.edit?.takeIf { it.targetId == entry.eventId }
+        if (detail != null || (entry.editable && editing == null)) {
+            val actions = EntryCards.actions(context, card)
+            if (entry.editable && editing == null) {
+                kit.views.inline(actions, HistoryText.EDIT, "history:edit:${entry.eventId}", true) { edit(entry) }
+            }
+            detail?.let {
+                kit.views.inline(actions, HistoryText.CALCULATION, "history:calc_toggle:${entry.eventId}", true) {
+                    it.isVisible = !it.isVisible
+                    if (it.isVisible) model.open += entry.eventId else model.open -= entry.eventId
+                }
+            }
+        }
+        editing?.let(::form)
     }
 
     /** «Últimos 7 días» or two dates, as in bolus_ai; the chosen one is the primary button. */
@@ -427,5 +446,49 @@ internal class HistoryScreen(
                 refresh()
             }, start.hour, start.minute, true).show()
         }, start.year, start.monthValue - 1, start.dayOfMonth).show()
+    }
+}
+
+/**
+ * ADR 0103: the card of one noted entry, shared by Historial and the history of Basal: an icon tile in the colour of
+ * what was noted, the line as noted (dimmed when voided) and, below, whatever the screen adds. Presentation only.
+ */
+internal object EntryCards {
+    private fun dp(context: Context, value: Int) = (value * context.resources.displayMetrics.density).toInt()
+
+    fun card(context: Context, parent: LinearLayout, tag: String, icon: Int, tone: Int, line: String, lineTag: String,
+             voided: Boolean): LinearLayout {
+        val card = ProfileViews(context).card(parent, tag)
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            card.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(context, 4) })
+        }
+        val ink = context.getColor(tone)
+        row.addView(android.widget.ImageView(context).apply {
+            setImageDrawable(context.getDrawable(icon)?.mutate()?.apply { setTint(ink) })
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 0x29))
+                cornerRadius = dp(context, 10).toFloat()
+            }
+            alpha = if (voided) 0.5f else 1f
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(context, 36), dp(context, 36)).apply { marginEnd = dp(context, 12) })
+        row.addView(TextView(context).apply {
+            text = line
+            this.tag = lineTag
+            textSize = 15f
+            setTextColor(context.getColor(if (voided) R.color.secondary_text else R.color.primary_text))
+            setTextIsSelectable(true)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        return card
+    }
+
+    /** The row of small links of an entry («Editar», «Cálculo»), lined up with the text of the card. */
+    fun actions(context: Context, card: LinearLayout): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        card.addView(this, LinearLayout.LayoutParams(-1, -2))
     }
 }

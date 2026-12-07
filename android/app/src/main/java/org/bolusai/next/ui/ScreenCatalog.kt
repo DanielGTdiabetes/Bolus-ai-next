@@ -62,16 +62,20 @@ internal val menuSections = listOf(
     )),
 )
 
-internal enum class SettingsSection(val title: Int) {
+/** ADR 0103: each section carries its icon and the colour of its group in Ajustes; presentation only. */
+internal enum class SettingsSection(val title: Int, val icon: Int, val tone: Int) {
     // «Fuentes glucosa» drew the same screen as «Dexcom», the only source of Next, and is gone (owner report 2026-12-06).
-    NIGHTSCOUT(R.string.nightscout), DEXCOM(R.string.dexcom),
-    CALCULATION(R.string.calc_settings), VISION(R.string.vision), ANALYSIS(R.string.analysis),
+    NIGHTSCOUT(R.string.nightscout, R.drawable.ic_link, R.color.tone_teal),
+    DEXCOM(R.string.dexcom, R.drawable.ic_pulse, R.color.tone_teal),
+    CALCULATION(R.string.calc_settings, R.drawable.ic_calculator, R.color.accent),
+    VISION(R.string.vision, R.drawable.ic_tab_scan, R.color.tone_violet),
+    ANALYSIS(R.string.analysis, R.drawable.ic_chart, R.color.tone_violet),
     // ADR 0077: «Logs» only linked Diagnóstico, which «Más» opens, and is gone.
     // LF-018 not ported (owner decision 2026-12-06): «Aprendizaje (ML)» only said «no disponible» and is gone.
     // ADR 0080: «Bot» only said «sin conectar»; Telegram is not part of Next (owner decision 2026-12-06).
-    DATA(R.string.data),
+    DATA(R.string.data, R.drawable.ic_box, R.color.tone_amber),
     /** ADR 0058: «Sistema / Claro / Oscuro», a plain form with one «Guardar». */
-    APPEARANCE(R.string.appearance),
+    APPEARANCE(R.string.appearance, R.drawable.ic_sun, R.color.tone_amber),
     /** Owner decision 2026-12-05: the preferences of the glucose alerts (ADR 0053), out of Compañero. */
-    ALERTS(R.string.alert_settings),
+    ALERTS(R.string.alert_settings, R.drawable.ic_bell, R.color.tone_amber),
 }

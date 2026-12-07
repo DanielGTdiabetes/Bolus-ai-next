@@ -632,16 +632,18 @@ internal class BasalScreen(
                     label(BasalText.NONE_IN_PERIOD, "basal:period:empty", 13f, ink = R.color.secondary_text)
                 }
                 view.days.forEachIndexed { index, day ->
-                    label(day.header, "basal:day:$index", 16f, bold = true)
+                    label(day.header, "basal:day:$index", 14f, bold = true, ink = R.color.secondary_text).apply {
+                        (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); bottomMargin = dp(8) }
+                    }
+                    // ADR 0103: one card per dose, as in Historial.
                     day.entries.forEach { entry ->
-                        label(entry.line, "basal:entry:${entry.eventId}",
-                            ink = if (entry.voided) R.color.secondary_text else R.color.primary_text)
-                        sync?.invoke(entry, content)
+                        val card = EntryCards.card(context, content, "basal:card:${entry.eventId}", R.drawable.ic_pen,
+                            R.color.tone_amber, entry.line, "basal:entry:${entry.eventId}", entry.voided)
+                        sync?.invoke(entry, card)
                         val editing = model.edit
                         if (editing != null && editing.targetId == entry.eventId) editForm(editing)
-                        else if (entry.editable) kit.views.inline(content, BasalText.EDIT, "basal:edit:${entry.eventId}", true) {
-                            edit(entry)
-                        }
+                        else if (entry.editable) kit.views.inline(EntryCards.actions(context, card), BasalText.EDIT,
+                            "basal:edit:${entry.eventId}", true) { edit(entry) }
                     }
                 }
                 if (view.shown < view.total) {
@@ -654,6 +656,7 @@ internal class BasalScreen(
                         isAllCaps = false
                         setOnClickListener { more() }
                         content.addView(this, LinearLayout.LayoutParams(-1, -2))
+                        Surfaces.button(this) // ADR 0103
                     }
                 }
             }

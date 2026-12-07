@@ -91,6 +91,7 @@ internal class MealFoodsSection(
                 setHint(R.string.draft_missing)
                 minHeight = ui.dp(48)
                 body.addView(this, LinearLayout.LayoutParams(-1, -2))
+                Surfaces.field(this) // ADR 0103
                 caption.labelFor = id
             }
         }

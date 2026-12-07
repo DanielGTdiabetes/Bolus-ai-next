@@ -238,7 +238,8 @@ class TestCalculationDeviceTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 click(scenario, "tab:/")
                 click(scenario, "home:alcohol_mode")
-                await(scenario, "Bolo opened from Inicio") { view(it, "test_calc:alcohol:on") != null }
+                // ADR 0103: alcohol mode is on, so its one button turns it off.
+                await(scenario, "Bolo opened from Inicio") { view(it, "test_calc:alcohol:off") != null }
                 openAndFill(scenario)
                 enter(scenario, "iob", "0")
                 click(scenario, "test_calc:run")

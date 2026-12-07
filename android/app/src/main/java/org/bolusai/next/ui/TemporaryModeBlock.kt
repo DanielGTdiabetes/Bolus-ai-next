@@ -48,9 +48,7 @@ internal class TemporaryModeModel(val store: TemporaryModeStore) : ViewModel() {
 /** Spanish text of the temporary modes (ADR 0079). No screen text names another app; codes stay visible. */
 internal object TemporaryModeText {
     const val TITLE = "Modo enfermo y alcohol"
-    const val SICK_OFF = "Sin modo enfermo"
     const val SICK_ON = "Modo enfermo"
-    const val ALCOHOL_OFF = "Sin alcohol"
     const val ALCOHOL_ON = "Alcohol"
     const val KETONES_HINT = "Cetonas en sangre (mmol/L)"
     const val KETONES_HELP = "Con un test externo de sangre o de orina. Sin medir no es 0. Se toman como medidas al " +
@@ -199,6 +197,29 @@ internal object TemporaryModeText {
 }
 
 /**
+ * ADR 0103: the sick and alcohol modes as two buttons that switch each mode on and off, filled while on, shared by
+ * «Mi perfil» and Bolo. The tag says what a tap does (`$prefix:sick:on` turns it on, `$prefix:sick:off` off), and a
+ * screen reader hears whether the mode is on.
+ */
+internal object ModeToggles {
+    fun render(kit: FormKit, card: android.widget.LinearLayout, prefix: String, known: Boolean, sickOn: Boolean,
+               alcoholOn: Boolean, setSick: (Boolean) -> Unit, setAlcohol: (Boolean) -> Unit) {
+        val row = kit.columns(card)
+        fun toggle(title: String, key: String, on: Boolean, set: (Boolean) -> Unit) {
+            val cell = kit.cell(row)
+            val tag = "$prefix:$key:${if (on) "off" else "on"}"
+            (if (on) kit.views.primary(cell, title, tag, known) { set(false) }
+            else kit.views.secondary(cell, title, tag, known) { set(true) }).apply {
+                isSelected = on
+                contentDescription = "$title, ${if (on) "activado" else "desactivado"}"
+            }
+        }
+        toggle(TemporaryModeText.SICK_ON, "sick", sickOn, setSick)
+        toggle(TemporaryModeText.ALCOHOL_ON, "alcohol", alcoholOn, setAlcohol)
+    }
+}
+
+/**
  * ADR 0080: «Mi perfil» holds the sick and alcohol mode switches (ADR 0079). They write the same stored state Bolo
  * calculates with and Inicio shows; a switch is stored at once and the cause of one that could not be stored is shown
  * under it. The ketones are typed in Bolo, next to the calculation that uses them. Advice never changes a dose.
@@ -215,17 +236,8 @@ internal class ProfileModesScreen(
         val sickOn = state?.sickOn == true
         val alcoholOn = state?.alcoholOnAt(now) == true
         val card = kit.card(content, TemporaryModeText.TITLE, "profile_modes")
-        kit.choices(card, listOf(
-            FormKit.Option(TemporaryModeText.SICK_OFF, "profile_modes:sick:off", state != null && !sickOn, state != null) {
-                section.setSick(false)
-            },
-            FormKit.Option(TemporaryModeText.SICK_ON, "profile_modes:sick:on", sickOn, state != null) { section.setSick(true) }))
-        kit.choices(card, listOf(
-            FormKit.Option(TemporaryModeText.ALCOHOL_OFF, "profile_modes:alcohol:off", state != null && !alcoholOn,
-                state != null) { section.setAlcohol(false) },
-            FormKit.Option(TemporaryModeText.ALCOHOL_ON, "profile_modes:alcohol:on", alcoholOn, state != null) {
-                section.setAlcohol(true)
-            }))
+        ModeToggles.render(kit, card, "profile_modes", state != null, sickOn, alcoholOn, { section.setSick(it) },
+            { section.setAlcohol(it) })
         val problem = section.rejection ?: TemporaryModeInputs.unknownCause(section.state)
         if (problem != null) {
             kit.views.text(card, TemporaryModeText.cause(problem) ?: problem, "profile_modes:error", 14f, false,

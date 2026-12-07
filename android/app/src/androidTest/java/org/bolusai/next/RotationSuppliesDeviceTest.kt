@@ -103,6 +103,22 @@ class RotationSuppliesDeviceTest {
         scenario.onActivity { (requireNotNull(view(it, tag)) as EditText).setText(value) }
     }
 
+    /** Touches the drawn point [siteId] of the basal map tagged [tag], where the geometry places it on the picture. */
+    private fun touch(scenario: ActivityScenario<MainActivity>, tag: String, siteId: String) {
+        await(scenario, tag) { view(it, tag) != null }
+        scenario.onActivity { activity ->
+            val picture = requireNotNull(view(activity, tag)) as BodyMapView
+            assertTrue(picture.width > 0 && picture.height > 0)
+            val spot = BodyMapGeometry.spots(InsulinKind.BASAL).single { it.siteId == siteId }
+            val side = picture.height.toFloat()
+            val x = (picture.width - side) / 2f + spot.x * side
+            val y = spot.y * side
+            val time = SystemClock.uptimeMillis()
+            picture.dispatchTouchEvent(MotionEvent.obtain(time, time, MotionEvent.ACTION_DOWN, x, y, 0))
+            picture.dispatchTouchEvent(MotionEvent.obtain(time, time + 50, MotionEvent.ACTION_UP, x, y, 0))
+        }
+    }
+
     private fun open(scenario: ActivityScenario<MainActivity>, tab: String, link: String) {
         click(scenario, "tab:$tab")
         click(scenario, "link:$link")
@@ -116,18 +132,13 @@ class RotationSuppliesDeviceTest {
                 assertEquals("Siguiente sugerido: Abdomen Izquierdo (Arriba) - Punto 1", text(it, "bodymap:rapid:next"))
                 assertEquals("Último: sin punto anotado", text(it, "bodymap:basal:last"))
             }
-            // A touch on the drawn right thigh point chooses it, where the geometry places it on the picture.
-            scenario.onActivity { activity ->
-                val picture = requireNotNull(view(activity, "bodymap:basal:point:picture")) as BodyMapView
-                assertTrue(picture.width > 0 && picture.height > 0)
-                val spot = BodyMapGeometry.spots(InsulinKind.BASAL).single { it.siteId == "leg_right:1" }
-                val side = picture.height.toFloat()
-                val x = (picture.width - side) / 2f + spot.x * side
-                val y = spot.y * side
-                val time = SystemClock.uptimeMillis()
-                picture.dispatchTouchEvent(MotionEvent.obtain(time, time, MotionEvent.ACTION_DOWN, x, y, 0))
-                picture.dispatchTouchEvent(MotionEvent.obtain(time, time + 50, MotionEvent.ACTION_UP, x, y, 0))
+            // ADR 0103: without a screen reader the points are only on the drawing, and there is no history list.
+            scenario.onActivity {
+                assertEquals(null, view(it, "bodymap:basal:point:leg_right:1"))
+                assertEquals(null, view(it, "bodymap:basal:history"))
             }
+            // A touch on the drawn right thigh point chooses it, where the geometry places it on the picture.
+            touch(scenario, "bodymap:basal:point:picture", "leg_right:1")
             click(scenario, "bodymap:basal:save")
             await(scenario, "saved") { view(it, "bodymap:basal:saved") != null }
             scenario.onActivity {
@@ -157,7 +168,7 @@ class RotationSuppliesDeviceTest {
             await(scenario, "basal") { view(it, "basal:form") != null && view(it, "basal:site:fold") != null }
             // ADR 0056: the map starts open with the point that is due; the user picks the left glute instead.
             await(scenario, "due point") { view(it, "basal:site:due") != null }
-            click(scenario, "basal:site:glute_left:1")
+            touch(scenario, "basal:site:picture", "glute_left:1")
             type(scenario, "basal:form:units", "14")
             click(scenario, "basal:form:save")
             await(scenario, "basal saved") { view(it, "basal:form:saved") != null }

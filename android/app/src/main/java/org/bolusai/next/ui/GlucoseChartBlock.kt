@@ -34,7 +34,17 @@ internal data class GlucoseChartPlot(
     val valueTicks: List<ChartTick>,
     val timeTicks: List<ChartTick>,
     val markers: List<ChartMarker> = emptyList(),
+    /**
+     * ADR 0102: the stretch between the limits the dots are coloured with (ADR 0080), from [ChartBand.low] to
+     * [ChartBand.high] up the scale, cut to it; null when it falls wholly outside. Not a target range.
+     */
+    val band: ChartBand? = null,
+    /** ADR 0103: what a touch on each dot of [dots] reads, in the same order: its value and its measurement time. */
+    val readouts: List<String> = emptyList(),
 )
+
+/** A stretch of the value scale, in 0..1. */
+internal data class ChartBand(val low: Float, val high: Float)
 
 /** The chart card of Inicio. [plot] is null when there is nothing to draw; [lines] always say what is shown or why not. */
 internal data class GlucoseChartData(val title: UiText, val plot: GlucoseChartPlot?, val lines: List<UiText>)
@@ -42,7 +52,8 @@ internal data class GlucoseChartData(val title: UiText, val plot: GlucoseChartPl
 /**
  * Pure composition of the glucose chart of Inicio from [GlucoseChartPresentation]: one dot per real reading, at its
  * measurement time and its producer value in mg/dL. Nothing is joined, interpolated, predicted or converted, and no
- * target range is drawn: Next has no approved one to show. A reading out of range is drawn in red and one near the
+ * target range is drawn: Next has no approved one to show; the faint band is the stretch between the alert limits the
+ * dots are already coloured with (ADR 0080, ADR 0102). A reading out of range is drawn in red and one near the
  * limits in orange, with the limits the glucose alerts already use, as «Glucosa futura» and the current value (ADR
  * 0080). The scales are technical presentation choices.
  */
@@ -116,7 +127,18 @@ internal object GlucoseChartBlock {
                 .map { ChartTick(across(it), time(it, zone)) }
                 .toList(),
             markers = markers(series, doses, meals, ::across),
+            band = band(low, high),
+            readouts = series.points.map { "${it.valueMgDl} mg/dL · ${time(it.measuredAtEpochMs, zone)}" },
         )
+    }
+
+    /** ADR 0102: the alert limits of [GlucoseHeading] placed on the scale from [low] to [high], cut to it. */
+    private fun band(low: Int, high: Int): ChartBand? {
+        val rules = org.bolusai.engine.alerts.CandidateGlucoseAlertRules
+        fun at(mgDl: Int) = ((mgDl - low).toFloat() / (high - low)).coerceIn(0f, 1f)
+        val bottom = at(rules.PREDICTED_LOW_BELOW_MGDL)
+        val top = at(rules.HIGH_AT_OR_ABOVE_MGDL)
+        return if (top > bottom) ChartBand(bottom, top) else null
     }
 
     private fun markers(series: GlucoseChartPresentation.Series, doses: LedgerRead?, meals: MealLogRead?,
@@ -158,7 +180,28 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
     private val mealMark = Paint(doseMark)
     private val grid = Paint().apply { strokeWidth = density }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * resources.displayMetrics.scaledDensity }
+    private val bandFill = Paint()
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
+
+    init {
+        // ADR 0102: the chart speaks the app's typeface, with figures of one width.
+        val inter = runCatching { resources.getFont(org.bolusai.next.R.font.inter) }.getOrNull()
+        listOf(label, doseMark, mealMark).forEach {
+            if (inter != null) it.typeface = inter
+            it.fontFeatureSettings = "tnum"
+        }
+    }
     private var plot: GlucoseChartPlot? = null
+    /** ADR 0103: the dot the finger is on, or null; always a real reading, never a point between two. */
+    private var touched: Int? = null
+    private val cursor = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.5f * density }
+    private val bubble = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 13f * resources.displayMetrics.scaledDensity
+        isFakeBoldText = true
+    }
+    private val bubbleBox = android.graphics.RectF()
 
     fun show(plot: GlucoseChartPlot, dotColor: Int, gridColor: Int, labelColor: Int, doseColor: Int = dotColor,
              mealColor: Int = dotColor, nearColor: Int = dotColor, outColor: Int = dotColor) {
@@ -170,7 +213,43 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
         dot.color = dotColor
         grid.color = gridColor
         label.color = labelColor
+        bandFill.color = (dotColor and 0x00FFFFFF) or 0x1A000000
+        cursor.color = labelColor
+        bubble.color = context.getColor(org.bolusai.next.R.color.primary_text)
+        bubbleText.color = context.getColor(org.bolusai.next.R.color.page_background)
+        bubbleText.typeface = label.typeface
+        bubbleText.fontFeatureSettings = "tnum"
+        touched = null
+        ring.color = context.getColor(org.bolusai.next.R.color.status_background)
         invalidate()
+    }
+
+    /**
+     * ADR 0103: a touch, and a finger that moves along, marks the real reading nearest in time; it stays marked when the
+     * finger lifts, until the next touch. The page does not scroll while the finger is on the chart.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        val plot = plot ?: return false
+        if (plot.dots.isEmpty() || plot.readouts.size != plot.dots.size) return false
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_MOVE -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                val left = (plot.valueTicks.maxOfOrNull { label.measureText(it.label) } ?: 0f) + 6f * density
+                val right = width - 8f * density
+                if (right <= left) return false
+                val position = ((event.x - left) / (right - left)).coerceIn(0f, 1f)
+                val nearest = plot.dots.indices.minByOrNull { kotlin.math.abs(plot.dots[it].x - position) }
+                if (nearest != touched) {
+                    touched = nearest
+                    nearest?.let { announceForAccessibility(plot.readouts[it]) }
+                    invalidate()
+                }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL ->
+                parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -185,6 +264,7 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
         if (right <= left || bottom <= top) return
         fun x(position: Float) = left + position * (right - left)
         fun y(position: Float) = bottom - position * (bottom - top)
+        plot.band?.let { canvas.drawRect(left, y(it.high), right, y(it.low), bandFill) }
         plot.valueTicks.forEach {
             canvas.drawLine(left, y(it.position), right, y(it.position), grid)
             canvas.drawText(it.label, left - gap - label.measureText(it.label), y(it.position) + label.textSize / 3f, label)
@@ -198,6 +278,8 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
             val paint = if (it.kind == ChartMarker.Kind.DOSE) doseMark else mealMark
             val row = if (it.kind == ChartMarker.Kind.DOSE) 1f else 2f
             canvas.drawLine(x(it.x), top - label.textSize * 0.6f, x(it.x), bottom, paint)
+            // ADR 0102: a small knob where the mark meets the plot, so a dose or a meal reads at a glance.
+            canvas.drawCircle(x(it.x), bottom, 3f * density, paint)
             val width = paint.measureText(it.label)
             canvas.drawText(it.label, (x(it.x) - width / 2f).coerceIn(left, right - width), label.textSize * row, paint)
         }
@@ -209,5 +291,34 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
             }
             canvas.drawCircle(x(it.x), y(it.y), 2.5f * density, paint)
         }
+        // ADR 0102: the latest reading stands out: larger, with a soft halo and a ring of the card's colour.
+        plot.dots.maxByOrNull { it.x }?.let {
+            val paint = when (it.heading) {
+                GlucoseHeading.IN_RANGE -> dot
+                GlucoseHeading.NEAR_LIMIT -> nearDot
+                GlucoseHeading.OUT_OF_RANGE -> outDot
+            }
+            halo.color = (paint.color and 0x00FFFFFF) or 0x33000000
+            canvas.drawCircle(x(it.x), y(it.y), 9f * density, halo)
+            canvas.drawCircle(x(it.x), y(it.y), 5f * density, paint)
+            canvas.drawCircle(x(it.x), y(it.y), 5f * density, ring)
+        }
+        // ADR 0103: the reading under the finger: a line down to the time axis, the dot ringed, and its value and time.
+        val index = touched ?: return
+        val dot = plot.dots.getOrNull(index) ?: return
+        val readout = plot.readouts.getOrNull(index) ?: return
+        val cx = x(dot.x)
+        val cy = y(dot.y)
+        canvas.drawLine(cx, top, cx, bottom, cursor)
+        canvas.drawCircle(cx, cy, 6f * density, ring)
+        val pad = 8f * density
+        val textWidth = bubbleText.measureText(readout)
+        val boxLeft = (cx - textWidth / 2f - pad).coerceIn(left, right - textWidth - 2f * pad)
+        // At the top of the chart, or at its foot when the reading is high, so the label stays clear of the dot it reads.
+        val boxHeight = bubbleText.textSize + 2f * pad
+        val boxTop = if (cy < top + (bottom - top) / 3f) bottom - boxHeight else 0f
+        bubbleBox.set(boxLeft, boxTop, boxLeft + textWidth + 2f * pad, boxTop + boxHeight)
+        canvas.drawRoundRect(bubbleBox, 8f * density, 8f * density, bubble)
+        canvas.drawText(readout, boxLeft + pad, bubbleBox.bottom - pad - bubbleText.descent() / 2f, bubbleText)
     }
 }

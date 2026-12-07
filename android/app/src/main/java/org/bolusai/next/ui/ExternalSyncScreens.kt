@@ -260,6 +260,7 @@ private class SyncViews(private val context: Context) {
         isEnabled = enabled
         setOnClickListener { run() }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+        Surfaces.button(this) // ADR 0103
     }
 
     fun check(parent: LinearLayout, text: String, tag: String, checked: Boolean, enabled: Boolean = true,
@@ -292,6 +293,7 @@ private class SyncViews(private val context: Context) {
             override fun afterTextChanged(s: Editable?) { changed(s?.toString().orEmpty()) }
         })
         parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+        Surfaces.field(this) // ADR 0103
     }
 }
 
@@ -407,9 +409,23 @@ internal class DexcomWritesScreen(
 internal object ExternalSyncEntryViews {
     fun render(context: Context, parent: LinearLayout, lines: List<EntrySyncLine>, tap: (EntrySyncLine) -> Unit) {
         val views = SyncViews(context)
+        // ADR 0103: each destination in one line, its state on the left and, when there is one, its action as a link.
         lines.forEach { line ->
-            views.label(parent, line.text, line.tag, 12f, ink = R.color.secondary_text)
-            line.button?.let { text -> views.button(parent, text, "${line.tag}:button") { tap(line) } }
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+            views.label(row, line.text, line.tag, 12f, ink = R.color.secondary_text).apply {
+                layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            }
+            line.button?.let { text ->
+                ProfileViews(context).inline(row, text, "${line.tag}:button", true) { tap(line) }.apply {
+                    textSize = 13f
+                    (layoutParams as LinearLayout.LayoutParams).marginEnd = 0
+                    setPadding((8 * context.resources.displayMetrics.density).toInt(), paddingTop, 0, paddingBottom)
+                }
+            }
         }
     }
 }

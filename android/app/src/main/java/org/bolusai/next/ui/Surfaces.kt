@@ -3,7 +3,11 @@ package org.bolusai.next.ui
 import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.graphics.drawable.RippleDrawable
 import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
 import org.bolusai.next.R
 
 /**
@@ -44,6 +48,54 @@ internal object Surfaces {
             val accent = view.context.getColor(R.color.accent)
             view.outlineSpotShadowColor = accent
             view.outlineAmbientShadowColor = accent
+        }
+    }
+
+    /**
+     * ADR 0103: dresses a plain [Button] made by a screen of its own as the kit's raised secondary button: rounded,
+     * 52 dp high, accent text, dimmed while disabled. Call it after `isEnabled` is set. Nothing else changes.
+     */
+    fun button(button: Button, margin: Boolean = true): Button = button.apply {
+        val radius = px(context, 14f)
+        textSize = 15f
+        minHeight = px(context, 52f).toInt()
+        minimumHeight = px(context, 52f).toInt()
+        stateListAnimator = null
+        setPadding(px(context, 16f).toInt(), px(context, 10f).toInt(), px(context, 16f).toInt(), px(context, 10f).toInt())
+        setTextColor(context.getColor(R.color.accent))
+        background = RippleDrawable(PressFeedback.ripple(context), raised(context, radius), null)
+        lift(this, Level.BUTTON)
+        alpha = if (isEnabled) 1f else 0.45f
+        if (margin) (layoutParams as? LinearLayout.LayoutParams)?.let { it.bottomMargin = px(context, 8f).toInt() }
+    }
+
+    /** ADR 0103: the one main action of a screen made on its own: the accent fill, its shadow, bold on-accent text. */
+    fun primary(button: Button): Button = button(button).apply {
+        setTextColor(context.getColor(R.color.on_accent))
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        background = RippleDrawable(PressFeedback.ripple(context, filled = true), accent(context, px(context, 14f)), null)
+        lift(this, Level.PRIMARY)
+    }
+
+    /**
+     * ADR 0103: dresses a plain [EditText] as the kit's field: a rounded, bordered box of the page colour, 16 sp text and
+     * a quiet hint. Its type, hint, text, tag and listeners are those of its screen.
+     */
+    fun field(field: EditText): EditText = field.apply {
+        textSize = 16f
+        setTextColor(context.getColor(R.color.primary_text))
+        setHintTextColor(context.getColor(R.color.secondary_text))
+        minHeight = px(context, 48f).toInt()
+        minimumHeight = px(context, 48f).toInt()
+        setPadding(px(context, 12f).toInt(), px(context, 10f).toInt(), px(context, 12f).toInt(), px(context, 10f).toInt())
+        background = GradientDrawable().apply {
+            setColor(context.getColor(R.color.page_background))
+            cornerRadius = px(context, 12f)
+            setStroke(px(context, 1f).toInt(), context.getColor(R.color.status_border))
+        }
+        (layoutParams as? LinearLayout.LayoutParams)?.let {
+            it.topMargin = px(context, 4f).toInt()
+            it.bottomMargin = px(context, 8f).toInt()
         }
     }
 

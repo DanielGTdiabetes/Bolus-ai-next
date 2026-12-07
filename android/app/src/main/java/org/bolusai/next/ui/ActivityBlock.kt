@@ -26,7 +26,14 @@ internal data class HomeSummary(
     val notes: List<String>,
     val recent: List<String>,
     val recentEmpty: String,
+    /** ADR 0102: the same lines as [recent], split for a row with its icon: the kind, the time and the rest. */
+    val recentRows: List<RecentRow> = emptyList(),
 )
+
+/** One line of the recent activity of Inicio: `"$time · $detail"` is the line of [HomeSummary.recent]. */
+internal data class RecentRow(val kind: Kind, val time: String, val detail: String) {
+    enum class Kind { DOSE, MEAL }
+}
 
 /**
  * Pure text of the summary of Inicio. Nothing here calculates: the IOB is the result of the single engine and the last
@@ -74,14 +81,20 @@ internal object HomeSummaryText {
             val names = if (labels.size < 2) labels.joinToString() else labels.dropLast(1).joinToString(", ") + " y " + labels.last()
             "$names: $phrase"
         }
-        val recent = (state?.doses.orEmpty().map { it.takenAtEpochMs to DoseHistoryText.dose(it, zone) } +
-            (meals as? MealLogRead.Available)?.state?.meals.orEmpty().map { it.takenAtEpochMs to MealLogText.meal(it, zone) })
+        fun row(kind: RecentRow.Kind, epochMs: Long, line: String): Pair<Long, RecentRow> {
+            val time = DoseHistoryText.time(epochMs, zone)
+            return epochMs to RecentRow(kind, time, line.removePrefix("$time · "))
+        }
+        val recentRows = (state?.doses.orEmpty().map { row(RecentRow.Kind.DOSE, it.takenAtEpochMs, DoseHistoryText.dose(it, zone)) } +
+            (meals as? MealLogRead.Available)?.state?.meals.orEmpty()
+                .map { row(RecentRow.Kind.MEAL, it.takenAtEpochMs, MealLogText.meal(it, zone)) })
             .sortedByDescending { it.first }.take(RECENT).map { it.second }
+        val recent = recentRows.map { "${it.time} · ${it.detail}" }
         val recentEmpty = when {
             doses is LedgerRead.Available && since != null -> NO_RECENT
             else -> cause(ledgerCause(doses), doses).replaceFirstChar { it.uppercase() }
         }
-        return HomeSummary(iobMetric, cobMetric, lastMetric, notes, recent, recentEmpty)
+        return HomeSummary(iobMetric, cobMetric, lastMetric, notes, recent, recentEmpty, recentRows)
     }
 
     /** The stable cause of a ledger that cannot vouch for anything, as the test calculation names it. */

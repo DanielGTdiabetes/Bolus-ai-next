@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import org.bolusai.dexcomg7.ApprovedPermissionSet
 import org.bolusai.dexcomg7.AuthenticatedSender
 import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.DexcomReadingValidity
 import org.bolusai.dexcomg7.LatestReadingPresentation
 import org.bolusai.dexcomg7.MessageProvenance
 import org.bolusai.dexcomg7.NoReadingCause
@@ -30,7 +31,8 @@ internal data class UiText(val id: Int, val args: List<Any> = emptyList())
  */
 internal data class CurrentGlucoseView(val value: UiText?, val status: UiText, val detail: UiText?,
                                        val heading: GlucoseHeading = GlucoseHeading.IN_RANGE,
-                                       val trend: org.bolusai.engine.candidate.SensorTrend? = null)
+                                       val trend: org.bolusai.engine.candidate.SensorTrend? = null,
+                                       val remaining: Double? = null)
 
 /**
  * What Inicio and Bolo show about the latest Dexcom reading (ADR 0023, C1). [value] is null when no number is shown.
@@ -72,7 +74,9 @@ internal object DexcomReadingBlock {
                     CurrentGlucoseView(UiText(R.string.dexcom_reading_value, listOf(presentation.valueMgDl)),
                         UiText(R.string.glucose_current_source), measured, DexcomReadingBlock.heading(presentation.valueMgDl),
                         // ADR 0090: the arrow of this same reading, only while its number is shown.
-                        TrendArrows.of(presentation.trendLiteral))
+                        TrendArrows.of(presentation.trendLiteral),
+                        // ADR 0102: the share of the approved validity still left, for the ring of Inicio.
+                        remaining(nowEpochMs - presentation.measuredAtEpochMs))
                 } else {
                     CurrentGlucoseView(null, UiText(R.string.glucose_status_expired), measured)
                 },
@@ -117,6 +121,13 @@ internal object DexcomReadingBlock {
             NoReadingCause.SELECTION_PENDING_B1 -> R.string.glucose_status_unknown
         }), null))
     }
+
+    /**
+     * ADR 0102: what is left of [DexcomReadingValidity.MAX_AGE_MS] after [ageMs], from 1 at the measurement to 0 when
+     * the reading expires. Presentation only: whether the reading is current is decided by [ReadingFreshness].
+     */
+    fun remaining(ageMs: Long): Double =
+        1.0 - ageMs.coerceIn(0L, DexcomReadingValidity.MAX_AGE_MS).toDouble() / DexcomReadingValidity.MAX_AGE_MS
 
     /** The approved permission set is the normal path and adds no line; an authenticated sender names its package. */
     /**

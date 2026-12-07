@@ -171,6 +171,7 @@ internal class MfpLinkScreen(
         isEnabled = enabled
         setOnClickListener { run() }
         content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        Surfaces.button(this) // ADR 0103
     }
 
     fun render() {
@@ -197,6 +198,7 @@ internal class MfpLinkScreen(
                 override fun afterTextChanged(s: Editable?) { model.dateText = s?.toString().orEmpty() }
             })
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.field(this) // ADR 0103
         }
         button(MfpLinkText.OPEN, "mfp:open", !model.reading, open)
         button(MfpLinkText.READ, "mfp:read", !model.reading, read)

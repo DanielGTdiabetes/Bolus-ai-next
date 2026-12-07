@@ -95,6 +95,7 @@ internal class FoodCatalogScreen(
             minHeight = dp(52)
             setSingleLine()
             content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            Surfaces.field(this) // ADR 0103
             // Only the list is rebuilt while typing, so the field keeps its focus and keyboard.
             doAfterTextChanged { model.search = it?.toString().orEmpty(); results() }
         }
