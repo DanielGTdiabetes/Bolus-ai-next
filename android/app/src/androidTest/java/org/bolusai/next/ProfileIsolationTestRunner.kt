@@ -35,6 +35,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.morning.MorningSummaryGuard.activateForInstrumentation()
         // ADR 0057: no test opens the app's own forecast-seed.db or imports a seed file waiting in the app's files.
         org.bolusai.next.forecast.OutcomeSeedGuard.activateForInstrumentation()
+        // ADR 0093: nor the app's own meal-path-seed.db, nor a seed file of the meal path waiting in the app's files.
+        org.bolusai.next.forecast.MealPathSeedGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
         // ADR 0060: no test reads or changes the limits of «Estadísticas» stored by the installed app.

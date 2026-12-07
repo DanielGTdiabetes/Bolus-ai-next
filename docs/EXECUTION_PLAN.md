@@ -1035,6 +1035,20 @@ fijó el criterio el 2026-12-05 (decisión 7 del plan, ADR 0063) y en la primera
 lectura ninguna lo cumple; se vuelve a leer con 60 días de registros.
 Informativa; versión del motor sin cambios.
 
+### Gráfica de pronóstico, recorrido de la última comida — 2026-12-07
+
+[ADR 0093](adr/0093-meal-path-on-the-trend-line.md), con «Sí, siembra» y «Sí,
+constrúyelo» del propietario y la
+[medición](audit/legacy-meal-response-2026-12-07-e48c4ab8.md) de ese día.
+`engine.forecast.MealPath` (reglas `meal-path-v1`) suma a la línea de
+tendencia, tras una comida con hidratos anotados, el recorrido típico de su
+franja y tramo de 30 min, movido por los hidratos de esa comida frente a los
+habituales; si falta algo, la línea es la de antes y Diagnóstico dice por qué.
+Siembra única de agregados en `meal-path-seed.db` v1 (en la copia local). La
+tarjeta dice lo mismo; solo se mueve la línea. Informativo
+(`usableForTreatment = false`), sin cambio de versión del motor; no cuenta
+dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un bolo.
+
 ### Gráfica de pronóstico, línea de tendencia — 2026-12-05
 
 [ADR 0076](adr/0076-glucose-trend-line.md), a petición del propietario

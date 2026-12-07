@@ -244,6 +244,20 @@ pedida por el propietario para estudiar un pronóstico que cuente la dosis:
   de la franja (desayuno, comida, cena) la mejora tras una comida, sobre todo
   al mediodía (a 1 h, 22 frente a 34 mg/dL). No está dibujado: necesita su ADR.
 
+**Hecho el 2026-12-07** ([ADR 0093](adr/0093-meal-path-on-the-trend-line.md)),
+con «Sí, siembra» y «Sí, constrúyelo»:
+
+- Motor: `MealPath` suma a la línea, tras una comida con hidratos anotados,
+  el recorrido de su franja y tramo de 30 min, movido por los hidratos de esa
+  comida frente a los habituales (pendiente por tramo y plazo). Con 20
+  comidas o más por celda; si falta algo, la línea de antes.
+- Siembra única de agregados en `meal-path-seed.db`; las lecturas propias
+  hasta el final de su periodo no cuentan dos veces.
+- La tarjeta dice lo mismo; solo se mueve la línea. Diagnóstico dice si se
+  suma ahora o por qué no, la siembra y la medida en el último cuarto.
+- No cuenta dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un
+  bolo: la decisión 8 no cambia.
+
 ## 5. Decisiones del propietario
 
 | N.º | Decisión | Recomendación | Motivo |

@@ -465,12 +465,14 @@ class MainActivity : ComponentActivity() {
                 val reader: (Long) -> OutcomeHistoryRead = outcomeHistoryReader ?: if (dexcomPresentationReader != null) {
                     { _ ->
                         OutcomeHistoryRead(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE,
-                            DexcomStorageGuard.REAL_DATABASE_DENIED), SeedIntake(UnavailableOutcomeSeedStore.read()))
+                            DexcomStorageGuard.REAL_DATABASE_DENIED), SeedIntake(UnavailableOutcomeSeedStore.read()),
+                            org.bolusai.next.forecast.MealPathSeedIntake(org.bolusai.next.forecast.UnavailableMealPathSeedStore.read()))
                     }
                 } else {
                     // The whole log: a window that starts at the epoch.
                     { now -> OutcomeHistoryRead(readDexcomScreen(applicationContext, now, windowMs = now).chart,
-                        OutcomeSeeds.intake(applicationContext, now)) }
+                        OutcomeSeeds.intake(applicationContext, now),
+                        org.bolusai.next.forecast.MealPathSeeds.intake(applicationContext, now)) }
                 }
                 return GlucoseOutcomeModel(reader, clock) as T
             }
@@ -1020,8 +1022,11 @@ class MainActivity : ComponentActivity() {
             listOfNotNull(current.status, current.detail).joinToString(", ") { getString(it.id, *it.args.toTypedArray()) }
         }
         // ADR 0076: the trend line fitted to the stored readings, when there is one; otherwise the band and why not.
+        // ADR 0093: with the path of the last meal added when there is one; the card says the same, only the line moves.
+        val profile = insulinProfile()
         val trend = GlucoseTrend.line(outcomes.trend(doses, meals),
-            OutcomeInputs.trendRequest(dexcomReading.state, outcomes.state, now, doses, meals))
+            OutcomeInputs.trendRequest(dexcomReading.state, outcomes.state, now, doses, meals),
+            OutcomeInputs.mealPathInput(outcomes.mealPath(doses, meals, profile), meals, profile))
         return ForecastBandBlock.view(trend, band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
     }
 
@@ -1031,9 +1036,14 @@ class MainActivity : ComponentActivity() {
         val meals = mealLog.state
         val zone = java.time.ZoneId.systemDefault()
         // ADR 0063: the formula candidates are measured off the main thread; until they land the card says so.
-        val set = outcomes.benches(doses, meals, insulinProfile()) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
+        val profile = insulinProfile()
+        val set = outcomes.benches(doses, meals, profile) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
+        // ADR 0093: the line of now, with or without the path of the last meal, as the card draws it.
+        val line = GlucoseTrend.line(outcomes.trend(doses, meals),
+            OutcomeInputs.trendRequest(dexcomReading.state, outcomes.state, clock(), doses, meals),
+            OutcomeInputs.mealPathInput(outcomes.mealPath(doses, meals, profile), meals, profile))
         return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), set.persistence, set.median, doses, meals,
-            zone, set.formulas, set.trend)
+            zone, set.formulas, set.trend, set.mealPath, line, outcomes.state?.mealPathSeed)
     }
 
     /**

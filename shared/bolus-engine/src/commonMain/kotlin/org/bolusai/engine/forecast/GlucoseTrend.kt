@@ -125,6 +125,9 @@ public sealed interface TrendOutcome {
      * used, or null when the margin is the one of every case: then [context] is the context of now when it is known
      * (it has too few cases of its own) and [contextCause] why it is not. Nothing is rounded or clamped;
      * [outOfScale] says some value leaves the scale, where the drawing cuts it and says so.
+     *
+     * ADR 0093: [mealPath] is the path of the last meal added to every point, or null; then [mealPathCause] is the
+     * stable cause it was not added. Both are null when the line was asked without the meal path.
      */
     public data class Drawn(
         public val start: GlucoseSample,
@@ -135,6 +138,8 @@ public sealed interface TrendOutcome {
         public val context: OutcomeContext?,
         public val contextCause: String?,
         public val outOfScale: Boolean,
+        public val mealPath: MealPathApplied? = null,
+        public val mealPathCause: String? = null,
     ) : TrendOutcome
 
     public data class TooFewCases(public val cases: Int, public val missing: Int) : TrendOutcome
@@ -201,8 +206,12 @@ public object GlucoseTrend {
             fingerprint(records, readings, from))
     }
 
-    /** The line from the current glucose. Blocks on anything unknown; a gap in the earlier readings is never filled. */
-    public fun line(fit: TrendFit, request: TrendRequest): GlucoseTrendLine {
+    /**
+     * The line from the current glucose. Blocks on anything unknown; a gap in the earlier readings is never filled.
+     * ADR 0093: with [mealPath], the path of the last meal is added to every horizon when it applies to all of them;
+     * otherwise the line is exactly the one without it and [TrendOutcome.Drawn.mealPathCause] says why.
+     */
+    public fun line(fit: TrendFit, request: TrendRequest, mealPath: MealPathInput? = null): GlucoseTrendLine {
         val fitted = fit as? TrendFit.Fitted
         fun result(outcome: TrendOutcome) = GlucoseTrendLine(EngineIdentity.VERSION, GlucoseTrendRules.ID,
             request.nowEpochMs, outcome, fitted?.inputFingerprintSha256)
@@ -230,10 +239,14 @@ public object GlucoseTrend {
         val horizons = checkNotNull(fitted).horizons
         // The margin of the context only when every horizon has it: a line never mixes two kinds of margin.
         val marginContext = context?.takeIf { c -> horizons.all { c in it.marginByContext } }
-        val points = horizons.map {
-            val stated = it.stateMgDl(current.mgDl, earlier.first, earlier.second)
-            val margin = marginContext?.let { c -> it.marginByContext.getValue(c) } ?: it.margin
-            BandPoint(it.horizonMinutes, current.atEpochMs + it.horizonMinutes * 60_000L, stated + margin.lowMgDl, stated,
+        // ADR 0093: the same amount the path adds to the stated value moves its margin with it.
+        val path = mealPath?.let { MealPath.on(horizons, it, current.atEpochMs) }
+        val added = (path as? MealPath.On.Applied)?.addedMgDl
+        val points = horizons.mapIndexed { index, h ->
+            val line = h.stateMgDl(current.mgDl, earlier.first, earlier.second)
+            val stated = if (added == null) line else line + added[index]
+            val margin = marginContext?.let { c -> h.marginByContext.getValue(c) } ?: h.margin
+            BandPoint(h.horizonMinutes, current.atEpochMs + h.horizonMinutes * 60_000L, stated + margin.lowMgDl, stated,
                 stated + margin.highMgDl)
         }
         val scale = GlucoseOutcomeRules.SCALE_MIN_MG_DL.toDouble()..GlucoseOutcomeRules.SCALE_MAX_MG_DL.toDouble()
@@ -247,6 +260,8 @@ public object GlucoseTrend {
             contextCause = (at as? GlucoseOutcomes.ContextAt.Unknown)?.cause,
             outOfScale = current.mgDl.toDouble() !in scale ||
                 points.any { it.lowMgDl !in scale || it.medianMgDl !in scale || it.highMgDl !in scale },
+            mealPath = (path as? MealPath.On.Applied)?.applied,
+            mealPathCause = (path as? MealPath.On.NotApplied)?.cause,
         ))
     }
 
@@ -256,30 +271,43 @@ public object GlucoseTrend {
      * anchor without earlier readings, or for a horizon whose older part has too few cases or cannot be fitted.
      */
     public fun holdout(records: OutcomeRecords): ForecastCandidate {
-        val all = (records.samples as? Input.Provided)?.value ?: return ForecastCandidate(HOLDOUT_ID) { _, _ -> null }
-        val readings = Readings(all, records.nowEpochMs)
-        val from = records.nowEpochMs - GlucoseTrendRules.FIT_WINDOW_MS
-        val first = readings.samples.firstOrNull { it.atEpochMs >= from }?.atEpochMs
-            ?: return ForecastCandidate(HOLDOUT_ID) { _, _ -> null }
-        val split = records.nowEpochMs - (records.nowEpochMs - first) * GlucoseTrendRules.HOLDOUT_PERCENT / 100
+        val parts = holdoutParts(records.nowEpochMs, records.samples) ?: return ForecastCandidate(HOLDOUT_ID) { _, _ -> null }
+        return ForecastCandidate(HOLDOUT_ID) { anchor, horizon -> parts.state(anchor.sample, horizon) }
+    }
+
+    /**
+     * What the bench candidates of the line share (ADR 0076, ADR 0093): the readings, the instant that splits the older
+     * part of the window from the newest quarter and the line of each horizon fitted on the older part. Null without
+     * readings in the window.
+     */
+    internal class HoldoutParts(val readings: Readings, val fromEpochMs: Long, val splitEpochMs: Long, val lines: Map<Int, Line>) {
+        /** The plain line at [horizonMinutes] from [sample], or null where the plain candidate states nothing. */
+        fun state(sample: GlucoseSample, horizonMinutes: Int): Double? {
+            val line = lines[horizonMinutes] ?: return null
+            if (sample.atEpochMs <= splitEpochMs) return null
+            val earlier = readings.earlier(sample.atEpochMs) ?: return null
+            val mgDl = sample.mgDl
+            return mgDl + line.intercept + line.level * mgDl + line.shortChange * (mgDl - earlier.first) +
+                line.longChange * (mgDl - earlier.second)
+        }
+    }
+
+    internal fun holdoutParts(nowEpochMs: Long, samples: Input<List<GlucoseSample>>): HoldoutParts? {
+        val all = (samples as? Input.Provided)?.value ?: return null
+        val readings = Readings(all, nowEpochMs)
+        val from = nowEpochMs - GlucoseTrendRules.FIT_WINDOW_MS
+        val first = readings.samples.firstOrNull { it.atEpochMs >= from }?.atEpochMs ?: return null
+        val split = nowEpochMs - (nowEpochMs - first) * GlucoseTrendRules.HOLDOUT_PERCENT / 100
         val none = GlucoseOutcomes.Events(Input.Unavailable("trend.holdout.context_not_needed"))
         val gathered = gather(readings, from, split, none, none)
         val lines = GlucoseTrendRules.HORIZONS_MINUTES.mapIndexedNotNull { index, horizon ->
             gathered.byHorizon[index].takeIf { it.size >= GlucoseTrendRules.MIN_CASES }?.let(::solve)?.let { horizon to it }
         }.toMap()
-        return ForecastCandidate(HOLDOUT_ID) { anchor, horizon ->
-            val line = lines[horizon]
-            val earlier = if (line == null || anchor.sample.atEpochMs <= split) null else readings.earlier(anchor.sample.atEpochMs)
-            if (line == null || earlier == null) null else {
-                val mgDl = anchor.sample.mgDl
-                mgDl + line.intercept + line.level * mgDl + line.shortChange * (mgDl - earlier.first) +
-                    line.longChange * (mgDl - earlier.second)
-            }
-        }
+        return HoldoutParts(readings, from, split, lines)
     }
 
     /** The readings up to an instant, one per instant and in order, with what was set aside counted. */
-    private class Readings(all: List<GlucoseSample>, nowEpochMs: Long) {
+    internal class Readings(all: List<GlucoseSample>, nowEpochMs: Long) {
         val samples: List<GlucoseSample>
         val times: LongArray
         val future: Int
@@ -303,7 +331,7 @@ public object GlucoseTrend {
     }
 
     /** An anchor with its three terms; [context] is null when the logs cannot tell it. */
-    private class Anchor(val atEpochMs: Long, val level: Double, val shortChange: Double, val longChange: Double,
+    internal class Anchor(val atEpochMs: Long, val level: Double, val shortChange: Double, val longChange: Double,
                          val context: OutcomeContext?)
 
     private class Case(val anchor: Anchor, val changeMgDl: Double)
@@ -333,7 +361,7 @@ public object GlucoseTrend {
         return Gathered(byHorizon, withoutEarlier, missing)
     }
 
-    private class Line(val intercept: Double, val level: Double, val shortChange: Double, val longChange: Double) {
+    internal class Line(val intercept: Double, val level: Double, val shortChange: Double, val longChange: Double) {
         fun change(anchor: Anchor): Double =
             intercept + level * anchor.level + shortChange * anchor.shortChange + longChange * anchor.longChange
     }

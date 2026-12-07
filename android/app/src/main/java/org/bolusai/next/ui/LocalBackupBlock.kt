@@ -162,6 +162,7 @@ internal object LocalBackupText {
         "supplies" to "Suministros",
         "glucose-alerts" to "Alertas de glucosa",
         "forecast-seed" to "Histórico importado para la predicción",
+        "meal-path-seed" to "Recorrido de las comidas importado",
         "dexcom-observations" to "Lecturas de Dexcom",
         "morning-summary" to "Resumen de la noche",
         "isf-suggestions" to "Sugerencias de ISF",
