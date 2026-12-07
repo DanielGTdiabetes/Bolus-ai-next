@@ -87,6 +87,14 @@ class ImportPhotoEstimateTest {
         assertTrue(notes(unknown).contains(PhotoDraftImport.REFERENCE_MARKER + "unknown"))
     }
 
+    @Test fun theNoteSentWithThePhotoIsKeptOnOneLineInTheNotes() {
+        fun notes(note: String?) = ((Drafts().import.import("e4", estimate(pen), at, ZoneOffset.UTC, note)
+            as PhotoImportOutcome.Imported).record.content.notes as DraftField.Entered).text
+        assertTrue(notes("Lentejas con chorizo,\nsin pan").contains(PhotoDraftImport.NOTE_PREFIX + "Lentejas con chorizo, sin pan"))
+        assertTrue(!notes(null).contains(PhotoDraftImport.NOTE_PREFIX))
+        assertTrue(!notes("  ").contains(PhotoDraftImport.NOTE_PREFIX))
+    }
+
     @Test fun theSameAnswerTwiceReachesTheSameDraftAndWritesOnce() {
         val drafts = Drafts()
         drafts.import.import("e1", estimate(pen), at, ZoneOffset.UTC)

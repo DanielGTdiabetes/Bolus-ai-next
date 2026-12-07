@@ -78,6 +78,26 @@ internal object PlatePhotos {
         return maxOf(1, width * MAX_EDGE / longest) to maxOf(1, height * MAX_EDGE / longest)
     }
 
+    /**
+     * ADR 0094: a photo taken by the camera of Escanear, already in memory. It is scaled to [MAX_EDGE], turned upright
+     * by [rotationDegrees] (what the camera reports for the sensor) and encoded like a picked photo. [image] is
+     * recycled; nothing is written to storage.
+     */
+    fun fromCapture(image: Bitmap, rotationDegrees: Int): PreparedPhoto = try {
+        val (width, height) = scaled(image.width, image.height)
+        val small = if (width == image.width && height == image.height) image else image.scale(width, height)
+        if (small !== image) image.recycle()
+        val upright = if (rotationDegrees % 360 == 0) small else {
+            val matrix = android.graphics.Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+            Bitmap.createBitmap(small, 0, 0, small.width, small.height, matrix, true).also { if (it !== small) small.recycle() }
+        }
+        encode(upright)
+    } catch (_: IllegalArgumentException) {
+        PreparedPhoto.Failed(UNREADABLE)
+    } catch (_: OutOfMemoryError) {
+        PreparedPhoto.Failed(UNREADABLE)
+    }
+
     private fun encode(image: Bitmap): PreparedPhoto {
         val size = image.width to image.height
         val out = ByteArrayOutputStream()

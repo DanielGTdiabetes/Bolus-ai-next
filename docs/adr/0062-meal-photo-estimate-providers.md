@@ -96,7 +96,7 @@ Módulo KMP autocontenido, sin dependencias nuevas ni de plataforma:
 
 ### 2. Prompt común con la pluma de Legacy
 
-`EstimatePrompt` (`meal-photo-prompt-v1`; `v2` desde el ADR 0075, que añade el peso de la báscula a la petición) es el mismo para los tres
+`EstimatePrompt` (`meal-photo-prompt-v1`; `v2` desde el ADR 0075, que añade el peso de la báscula a la petición; `v3` desde el ADR 0094, que añade el comentario de la foto) es el mismo para los tres
 adaptadores. Conserva **literalmente** el bloque de la pluma de
 `PROMPT_SYSTEM` (líneas 28-33, «16.5 cm (165 mm)» es un literal de Legacy, no
 una medida nueva) y la frase de `_build_user_prompt` (línea 259). No incluye
@@ -221,7 +221,8 @@ real, ni una foto real, ni la latencia, ni el Keystore del teléfono.
 
 1. **Cámara dentro de Next**: a) excepción al ADR 0017 para un
    `FileProvider`; b) `MediaStore` con elemento pendiente; c) CameraX con
-   permiso `CAMERA`; d) seguir solo con el selector.
+   permiso `CAMERA`; d) seguir solo con el selector. **Resuelta** el
+   2026-12-07 con c) y la foto en memoria ([ADR 0094](0094-scan-camera-and-meal-note.md)).
 2. **Fibra**: ¿los hidratos que devuelve el modelo incluyen la fibra (como en
    EE. UU.) o no (como en la UE)? El prompt no lo fija; hoy se piden por
    separado.

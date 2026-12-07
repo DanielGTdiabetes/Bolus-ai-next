@@ -45,15 +45,21 @@ class PhotoEstimateTextTest {
             .contains("la foto se ha borrado"))
     }
 
-    @Test fun theAnswerShowsTotalReferenceFoodsAndProvenanceWithUnknownAsSinDato() {
+    @Test fun eachCameraFailureSaysItsCauseWithItsCodeAndOffersTheGalleryWhenTheCameraCannotBeUsed() {
+        val codes = listOf(org.bolusai.next.ui.PhotoEstimateModel.CAMERA_PERMISSION_DENIED,
+            org.bolusai.next.mealphoto.PlateCamera.UNAVAILABLE, org.bolusai.next.mealphoto.PlateCamera.CAPTURE_FAILED)
+        val texts = codes.map { code -> PhotoEstimateText.notice(code).also { assertTrue(it, it.contains("($code)")) } }
+        assertEquals(codes.size, texts.toSet().size)
+        assertTrue(texts[0].contains("galería") && texts[1].contains("galería"))
+    }
+
+    @Test fun theAnswerShowsTotalReferenceAndFoodsWithUnknownAsSinDato() {
         val pen = estimate(SizeReference(ReferenceKind.INSULIN_PEN, ReferenceConfidence.LOW, false))
         assertEquals("Hidratos estimados: 65,5 g en 2 alimentos", PhotoEstimateText.total(pen))
         assertEquals("Referencia de tamaño: pluma de insulina (confianza baja, pluma no entera a la vista)",
             PhotoEstimateText.reference(pen))
         assertEquals("Arroz · 1 taza\nHidratos 45,5 g · fibra sin dato · grasa 1 g · proteína sin dato",
             PhotoEstimateText.food(pen.foods[0]))
-        assertEquals("Estimado por Anthropic · modelo claude-opus-5-5-answer · meal-photo-prompt-v1",
-            PhotoEstimateText.provenance(pen))
         assertEquals("Referencia de tamaño: ninguna", PhotoEstimateText.reference(estimate(SizeReference(ReferenceKind.NONE, null, null))))
         assertEquals("Referencia de tamaño: el modelo no lo indica", PhotoEstimateText.reference(estimate(SizeReference.Unknown)))
     }

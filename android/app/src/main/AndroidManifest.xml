@@ -31,6 +31,11 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- ADR 0094: the camera of Escanear, asked for only when the user presses «Hacer foto». The photo stays in memory
+         and is never written to storage; without the permission the gallery picker keeps working. The camera is not
+         required, so a phone without one can still install Next. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"

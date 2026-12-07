@@ -15,8 +15,11 @@ import org.bolusai.next.mealphoto.PreparedPhoto
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** An answer of the provider with the identity and instant it got when it arrived. Memory only. */
-internal data class PhotoAnswer(val result: EstimateResult, val estimateId: String, val atEpochMs: Long)
+/**
+ * An answer of the provider with the identity and instant it got when it arrived, and the note that went with the
+ * photo (ADR 0094). Memory only.
+ */
+internal data class PhotoAnswer(val result: EstimateResult, val estimateId: String, val atEpochMs: Long, val note: String? = null)
 
 /**
  * State of the photo estimate (ADR 0062): the photo picked, the answer and the settings form. The photo is held in
@@ -49,6 +52,18 @@ internal class PhotoEstimateModel(
     var sentWeight: Int? = null
         private set
 
+    /**
+     * What the person wrote about the meal (ADR 0094). It goes with the photo on «Enviar», trimmed; blank is no note.
+     * Kept while the photo changes, so it can be written before or after taking the photo.
+     */
+    var note: String = ""
+
+    /** ADR 0094: the camera of Escanear is open, and a photo is being taken. */
+    var cameraOpen = false
+        private set
+    var capturing = false
+        private set
+
     /** Stable code of the last local failure (a photo that could not be read, settings not saved…). */
     var notice: String? = null
         private set
@@ -74,6 +89,8 @@ internal class PhotoEstimateModel(
         sentWeight = null
         imported = null
         notice = null
+        cameraOpen = false
+        capturing = false
         preparing = true
         sending = false
         changed?.invoke()
@@ -98,26 +115,57 @@ internal class PhotoEstimateModel(
         val current = ++request
         sending = true
         sentWeight = weightGrams
+        val sentNote = org.bolusai.mealphoto.PlatePhoto.normalizeNote(note.take(org.bolusai.mealphoto.PlatePhoto.MAX_NOTE_CHARS))
         notice = null
         changed?.invoke()
         worker.execute {
-            val result = EstimateMealPhoto(store, transport).estimate(ready.photo.weighing(weightGrams))
+            val noted = ready.photo.weighing(weightGrams).noting(sentNote)
+            val result = EstimateMealPhoto(store, transport).estimate(noted)
             val at = clock()
             val id = ids()
             main.post {
                 if (disposed.get() || current != request) return@post
                 sending = false
                 photo = null
-                answer = PhotoAnswer(result, id, at)
+                answer = PhotoAnswer(result, id, at, sentNote)
                 imported = null
                 changed?.invoke()
             }
         }
     }
 
-    /** Forgets the photo and the answer; a request in flight is ignored when it returns. */
+    /** Opens the camera (the permission is already granted); a photo taken replaces any earlier one. */
+    fun openCamera() {
+        if (preparing || sending) return
+        cameraOpen = true
+        capturing = false
+        notice = null
+    }
+
+    fun closeCamera() {
+        cameraOpen = false
+        capturing = false
+    }
+
+    /** The shutter was pressed; the photo arrives through [prepare], or [cameraFailed] says why not. */
+    fun captureStarted() {
+        if (cameraOpen) capturing = true
+    }
+
+    /** The camera could not open or take the photo, or its permission was refused: a stable code, shown as the cause. */
+    fun cameraFailed(code: String) {
+        cameraOpen = false
+        capturing = false
+        notice = code
+        changed?.invoke()
+    }
+
+    /** Forgets the photo, the note and the answer; a request in flight is ignored when it returns. */
     fun discard() {
         ++request
+        note = ""
+        cameraOpen = false
+        capturing = false
         photo = null
         answer = null
         sentWeight = null
@@ -163,5 +211,6 @@ internal class PhotoEstimateModel(
 
     companion object {
         const val SETTINGS_NOT_STORED = "photo.settings.not_stored"
+        const val CAMERA_PERMISSION_DENIED = "photo.camera.permission_denied"
     }
 }

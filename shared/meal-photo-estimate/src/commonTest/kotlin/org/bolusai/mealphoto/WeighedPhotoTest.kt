@@ -17,7 +17,7 @@ class WeighedPhotoTest {
         assertTrue(text.contains(" Ignore other items on the plate that might be visible in the background. "))
         assertTrue(text.contains("Focus on identifying the food item(s) corresponding to this 162g portion. "))
         assertTrue(text.endsWith("distribute the total weight proportionally among them based on their visual size."))
-        assertEquals("meal-photo-prompt-v2", EstimatePrompt.VERSION)
+        assertEquals("meal-photo-prompt-v3", EstimatePrompt.VERSION)
     }
 
     @Test fun bothAdaptersSendTheSameWeighedText() {

@@ -63,10 +63,10 @@ try {
                 $scanPermission[0].GetAttribute("usesPermissionFlags", $permissionNs) -notmatch '^(neverForLocation|0x0*10000)$') {
             throw "BLUETOOTH_SCAN must be declared once and never for location (ADR 0075): $manifest"
         }
-        if (($androidPermissions -join ",") -cne "android.permission.BLUETOOTH_CONNECT,android.permission.BLUETOOTH_SCAN,android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.QUERY_ALL_PACKAGES" -or
+        if (($androidPermissions -join ",") -cne "android.permission.BLUETOOTH_CONNECT,android.permission.BLUETOOTH_SCAN,android.permission.CAMERA,android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.QUERY_ALL_PACKAGES" -or
                 $permissionApplication.GetAttribute("usesCleartextTraffic", $permissionNs) -cne "false" -or
                 $permissionApplication.GetAttribute("networkSecurityConfig", $permissionNs) -cne "@xml/network_security_config") {
-            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032; plate photo estimate, ADR 0062), POST_NOTIFICATIONS (its review notice, ADR 0035), BLUETOOTH_SCAN and BLUETOOTH_CONNECT (Prozis scale, ADR 0075) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
+            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032; plate photo estimate, ADR 0062), POST_NOTIFICATIONS (its review notice, ADR 0035), BLUETOOTH_SCAN and BLUETOOTH_CONNECT (Prozis scale, ADR 0075), CAMERA (Escanear, ADR 0094) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
         }
     }
     # ADR 0032, "Limite de red impuesto por el sistema": the request filter of the session runs in a web view callback
@@ -136,7 +136,22 @@ try {
     foreach ($manifest in @($mergedManifest, $releaseManifest)) {
         [xml]$serviceXml = Get-Content -Raw -LiteralPath $manifest
         $serviceNs = "http://schemas.android.com/apk/res/android"
-        $services = @($serviceXml.SelectNodes("//service"))
+        # ADR 0094: CameraX's metadata holder is the one other service: disabled, not exported, without intent filters,
+        # holding only the Camera2 configuration. The system never starts it; CameraX reads its meta-data.
+        $cameraHolders = @($serviceXml.SelectNodes("//service") |
+            Where-Object { $_.GetAttribute("name", $serviceNs) -ceq "androidx.camera.core.impl.MetadataHolderService" })
+        foreach ($holder in $cameraHolders) {
+            $holderMeta = @($holder.SelectNodes("meta-data"))
+            if ($holder.GetAttribute("enabled", $serviceNs) -cne "false" -or $holder.GetAttribute("exported", $serviceNs) -cne "false" -or
+                    $holder.SelectNodes("intent-filter").Count -ne 0 -or $holder.HasAttribute("permission", $serviceNs) -or
+                    $holderMeta.Count -ne 1 -or
+                    $holderMeta[0].GetAttribute("value", $serviceNs) -cne 'androidx.camera.camera2.Camera2Config$DefaultProvider') {
+                throw "CameraX's metadata holder must stay disabled, not exported and hold only the Camera2 configuration (ADR 0094): $manifest"
+            }
+        }
+        if ($cameraHolders.Count -gt 1) { throw "CameraX's metadata holder must be declared once (ADR 0094): $manifest" }
+        $services = @($serviceXml.SelectNodes("//service") |
+            Where-Object { $_.GetAttribute("name", $serviceNs) -cne "androidx.camera.core.impl.MetadataHolderService" })
         $service = if ($services.Count -eq 1) { $services[0] } else { $null }
         $serviceActions = @(if ($null -ne $service) { $service.SelectNodes("intent-filter/*") | ForEach-Object { $_.GetAttribute("name", $serviceNs) } })
         $serviceMeta = @(if ($null -ne $service) { $service.SelectNodes("meta-data") })
@@ -836,6 +851,20 @@ try {
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|CookieManager|ContentResolver' -List)
     if ($photoNetwork.Count -gt 0) {
         throw "The photo estimate module must not open connections (ADR 0062): $($photoNetwork.Path -join ', ')"
+    }
+    # ADR 0094: CameraX is used by the camera class of Escanear only, which takes the photo into memory: no output
+    # file, no MediaStore entry and no file stream.
+    $plateCameraSource = Join-Path $appMain "org\bolusai\next\mealphoto\PlateCamera.kt"
+    $cameraUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File -Filter *.kt |
+        Where-Object { $_.FullName -ne $plateCameraSource } |
+        Select-String -Pattern 'androidx\.camera\.' -List)
+    if ($cameraUsers.Count -gt 0) {
+        throw "Only the camera of Escanear may use CameraX (ADR 0094): $($cameraUsers.Path -join ', ')"
+    }
+    $plateCameraText = Get-Content -Raw -LiteralPath $plateCameraSource
+    if (-not $plateCameraText.Contains('ImageCapture.OnImageCapturedCallback()') -or
+            $plateCameraText -match 'OutputFileOptions|MediaStore|FileOutputStream|java\.io\.File\b|Log\.|println|printStackTrace') {
+        throw "The camera of Escanear must take the photo into memory and write and log nothing (ADR 0094)"
     }
     $photoTransportText = Get-Content -Raw -LiteralPath $photoTransportSource
     if (-not $photoTransportText.Contains('if (MealPhotoGuard.active) return PhotoExchange.Refused(EstimateFailure.UNREACHABLE)') -or

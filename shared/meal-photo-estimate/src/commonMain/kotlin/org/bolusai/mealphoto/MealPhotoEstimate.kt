@@ -26,13 +26,34 @@ enum class ImageMediaType(val mime: String) { JPEG("image/jpeg"), PNG("image/png
 /**
  * The photo to send. It lives in memory only for the time of one request. [weightGrams] is the weight of the food in
  * the photo when a scale has just given it (ADR 0075); null when there is none, which is never taken as zero.
+ * [note] is what the person wrote about the meal (ADR 0094), already trimmed; null when they wrote nothing.
  */
-class PlatePhoto(val bytes: ByteArray, val mediaType: ImageMediaType, val weightGrams: Int? = null) {
-    init { require(weightGrams == null || weightGrams > 0) { "photo.weight.invalid" } }
+class PlatePhoto(
+    val bytes: ByteArray,
+    val mediaType: ImageMediaType,
+    val weightGrams: Int? = null,
+    val note: String? = null,
+) {
+    init {
+        require(weightGrams == null || weightGrams > 0) { "photo.weight.invalid" }
+        require(note == null || (note.isNotBlank() && note == note.trim() && note.length <= MAX_NOTE_CHARS)) { "photo.note.invalid" }
+    }
 
-    fun weighing(grams: Int?): PlatePhoto = PlatePhoto(bytes, mediaType, grams)
+    fun weighing(grams: Int?): PlatePhoto = PlatePhoto(bytes, mediaType, grams, note)
 
+    /** The same photo with the person's note: blank is no note; a note longer than [MAX_NOTE_CHARS] is refused. */
+    fun noting(text: String?): PlatePhoto = PlatePhoto(bytes, mediaType, weightGrams, normalizeNote(text))
+
+    // The note is the person's own text: it stays out of logs like the photo.
     override fun toString(): String = "PlatePhoto(${bytes.size} bytes, ${mediaType.mime})"
+
+    companion object {
+        /** Longest note sent with a photo. Technical (the size of a request), not clinical. */
+        const val MAX_NOTE_CHARS = 500
+
+        /** The note as it is sent: trimmed, and null when nothing is left. */
+        fun normalizeNote(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() }
+    }
 }
 
 /**
