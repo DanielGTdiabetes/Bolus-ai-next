@@ -50,6 +50,14 @@ class GlucoseChartBlockTest {
         assertEquals(listOf(UiText(R.string.glucose_chart_range, listOf("01:30", "04:30", 3))), view.lines)
     }
 
+    /** ADR 0103: a touch on the chart reads each real dot, in order, with its value and its time; nothing in between. */
+    @Test fun eachDotReadsItsOwnValueAndTime() {
+        val plot = requireNotNull(GlucoseChartBlock.view(series(listOf(
+            GlucoseChartPoint(from, 100), GlucoseChartPoint(10_800_000L, 175), GlucoseChartPoint(to, 250))), utc).plot)
+        assertEquals(listOf("100 mg/dL · 01:30", "175 mg/dL · 03:00", "250 mg/dL · 04:30"), plot.readouts)
+        assertEquals(plot.dots.size, plot.readouts.size)
+    }
+
     /** ADR 0102: the band is the stretch between the alert limits the dots are coloured with, cut to the scale. */
     @Test fun theBandSpansTheAlertLimitsCutToTheScale() {
         // Scale 100..250: 70 is below it, so the band starts at the bottom; 180 is 80/150 up.

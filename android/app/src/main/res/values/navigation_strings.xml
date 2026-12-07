@@ -48,7 +48,6 @@
     <string name="manual_detail">El cálculo manual de contingencia aún no está disponible en Next.</string>
     <string name="alerts_title">Avisos y alertas</string>
     <string name="alerts_detail">El compañero aún no evalúa alertas ni genera avisos en Next. Este estado no significa que no existan alertas clínicas.</string>
-    <string name="scan_detail">Foto del plato y báscula. El peso de la báscula se usa en Alimentos para sacar los hidratos de lo pesado.</string>
     <string name="plate_title">Mi plato</string>
     <string name="plate_detail">Sin alimentos incorporados. No hay un total nutricional calculado.</string>
     <string name="scale_detail">Báscula Bluetooth Prozis.</string>

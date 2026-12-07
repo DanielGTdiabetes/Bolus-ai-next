@@ -21,14 +21,24 @@ internal class FreshnessRing(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
     }
     private val bounds = RectF()
+    /** ADR 0103: the sensor arrow of the same reading in the middle of the ring, or null without a direction. */
+    private var arrow: String? = null
+    private val arrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        textSize = 26f * resources.displayMetrics.scaledDensity
+        isFakeBoldText = true
+        runCatching { typeface = resources.getFont(org.bolusai.next.R.font.inter) }
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     /** [remaining] from 0 to 1; [ink] the colour of the arc, the track the same at a quarter of its opacity. */
-    fun show(remaining: Double, ink: Int) {
+    fun show(remaining: Double, ink: Int, arrow: String? = null) {
         this.remaining = remaining.coerceIn(0.0, 1.0)
+        this.arrow = arrow
+        arrowPaint.color = ink
         arc.color = ink
         track.color = (ink and 0x00FFFFFF) or 0x40000000
         tag = "glucose_ring"
@@ -40,5 +50,6 @@ internal class FreshnessRing(context: Context) : View(context) {
         bounds.set(inset, inset, width - inset, height - inset)
         canvas.drawOval(bounds, track)
         if (remaining > 0.0) canvas.drawArc(bounds, -90f, (360.0 * remaining).toFloat(), false, arc)
+        arrow?.let { canvas.drawText(it, width / 2f, height / 2f - (arrowPaint.ascent() + arrowPaint.descent()) / 2f, arrowPaint) }
     }
 }

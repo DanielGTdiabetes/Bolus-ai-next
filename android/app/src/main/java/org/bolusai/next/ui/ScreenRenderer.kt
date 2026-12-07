@@ -306,7 +306,7 @@ internal class ScreenRenderer(
             // Ajustes → Avisos and the screens it used to link are in «Más».
             Destination.COMPANION -> renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
             Destination.SCAN -> {
-                info(R.string.scan_title, R.string.scan_detail)
+                // ADR 0103: no card repeating the screen's title; the photo starts the screen.
                 renderPhoto?.invoke()
                 // bolus_ai's ScanPage carries the scale itself, between the photo and the plate.
                 renderScale?.invoke() ?: link(Destination.SCALE)
@@ -417,7 +417,8 @@ internal class ScreenRenderer(
     }
 
     private fun currentGlucose(box: LinearLayout, state: UnavailableOverview, current: CurrentGlucoseView?,
-                               titleSize: Float, valueSize: Float, ink: Int, statusInk: Int, detailInk: Int) {
+                               titleSize: Float, valueSize: Float, ink: Int, statusInk: Int, detailInk: Int,
+                               arrowInRing: Boolean = false) {
         text(box, R.string.glucose_current, titleSize, true, ink)
         fun resolve(line: UiText) = context.getString(line.id, *line.args.toTypedArray())
         when {
@@ -429,7 +430,9 @@ internal class ScreenRenderer(
                 // ADR 0080: the value in red out of range and in orange near the limits. ADR 0090: with the sensor
                 // arrow after it, said in words to a screen reader.
                 val value = resolve(current.value)
-                text(box, TrendArrows.withValue(value, current.trend), valueSize, true, current.heading.ink ?: ink).apply {
+                // ADR 0103: on Inicio the arrow sits inside the validity ring instead.
+                val shown = if (arrowInRing) value else TrendArrows.withValue(value, current.trend)
+                text(box, shown, valueSize, true, current.heading.ink ?: ink).apply {
                     tag = "glucose_value"
                     contentDescription = TrendArrows.described(value, current.trend)
                 }
@@ -581,9 +584,12 @@ internal class ScreenRenderer(
                 orientation = LinearLayout.VERTICAL
                 row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            currentGlucose(words, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
-            reading?.current?.remaining?.takeIf { reading.current.value != null }?.let { left ->
-                row.addView(FreshnessRing(context).apply { show(left, color(R.color.on_hero)) },
+            val ring = reading?.current?.remaining?.takeIf { reading.current.value != null }
+            currentGlucose(words, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero,
+                arrowInRing = ring != null)
+            ring?.let { left ->
+                val arrow = reading.current.trend?.let(TrendArrows::glyph)
+                row.addView(FreshnessRing(context).apply { show(left, color(R.color.on_hero), arrow) },
                     LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginStart = dp(12) })
             }
         }

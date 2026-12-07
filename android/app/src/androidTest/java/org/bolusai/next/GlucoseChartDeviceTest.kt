@@ -85,7 +85,7 @@ class GlucoseChartDeviceTest {
                 val card = requireNotNull(view(activity, "glucose_chart"))
                 val content = activity.findViewById<android.widget.LinearLayout>(R.id.screen_content)
                 // ADR 0102: the texts sit in a row with the ring inside the card; the card is the child of the screen.
-                val glucoseCard = generateSequence(requireNotNull(view(activity, "glucose_status")) as View) { it.parent as? View }
+                val glucoseCard = generateSequence<View>(requireNotNull(view(activity, "glucose_status"))) { it.parent as? View }
                     .first { it.parent === content }
                 assertEquals(content.indexOfChild(glucoseCard) + 1, content.indexOfChild(card))
             }

@@ -469,6 +469,7 @@ internal class ClinicalProfileScreen(
                 setOnClickListener { pickTime(this, panel, schedule) }
             }
             box.addView(input, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.field(input).textSize = 20f // ADR 0103
             caption.labelFor = input.id
             result = ui.text(box, "", "profile:panel:result", 14f)
             input.doAfterTextChanged {
@@ -891,6 +892,9 @@ internal class ClinicalProfileScreen(
         } else {
             parent.addView(input, LinearLayout.LayoutParams(-1, -2))
         }
+        // ADR 0103: the kit's field box; an inline value keeps its larger figures.
+        Surfaces.field(input)
+        if (layout == FieldLayout.INLINE) input.textSize = 17f
         title?.labelFor = input.id
         val preview = ui.help(previewParent, "", "profile:preview:${field.key}")
         fun show() {

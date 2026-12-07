@@ -224,6 +224,7 @@ internal class PhotoEstimateScreen(
             }
         } else {
             views.button(if (hasPhoto) PhotoEstimateText.TAKE_OTHER else PhotoEstimateText.TAKE, "photo:take", !busy, openCamera)
+                .also { if (!hasPhoto) Surfaces.primary(it) } // ADR 0103: the photo is what this screen starts with
         }
         views.button(if (hasPhoto) PhotoEstimateText.PICK_OTHER else PhotoEstimateText.PICK, "photo:pick", !busy, pick)
         model.notice?.let { views.label(PhotoEstimateText.notice(it), "photo:notice", ink = R.color.error_text) }
@@ -240,7 +241,7 @@ internal class PhotoEstimateScreen(
                 !model.sending && model.setup() is PhotoSetup.Ready) {
                 // bolus_ai sends the weight the scale shows, when it shows one, with the photo.
                 model.send((weigh?.invoke() as? org.bolusai.scale.ScaleUse.Grams)?.grams)
-            }
+            }.also { Surfaces.primary(it) } // ADR 0103: with a photo, sending it is the main action
             if (weigh != null) views.label(PhotoEstimateText.WITH_SCALE, "photo:with_scale", 13f, ink = R.color.secondary_text)
         }
         model.sentWeight?.let { views.label(PhotoEstimateText.sentWeight(it), "photo:sent_weight") }
@@ -345,6 +346,7 @@ private class PhotoViews(private val context: Context, private val content: Line
         isEnabled = enabled
         setOnClickListener { run() }
         content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        Surfaces.button(this) // ADR 0103
     }
 
     /** A text field. A [secret] field is never autofilled or saved by the system and shows dots, but accepts paste. */
@@ -380,5 +382,6 @@ private class PhotoViews(private val context: Context, private val content: Line
                 override fun afterTextChanged(s: Editable?) { changed(s?.toString().orEmpty()) }
             })
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.field(this) // ADR 0103
         }
 }

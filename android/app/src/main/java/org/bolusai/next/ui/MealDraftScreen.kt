@@ -175,6 +175,7 @@ internal class MealDraftScreen(
                 minHeight = dp(52)
                 isEnabled = !model.busy && tags[index] !in summed
                 fieldsCard.addView(this, LinearLayout.LayoutParams(-1, -2))
+                Surfaces.field(this) // ADR 0103
             }
             caption.labelFor = input.id
             if (tags[index] in summed) ui.help(fieldsCard, s(R.string.meal_food_sum), "meal:${tags[index]}:sum")

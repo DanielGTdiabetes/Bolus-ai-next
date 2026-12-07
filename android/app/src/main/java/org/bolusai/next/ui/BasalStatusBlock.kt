@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.text.InputType
 import android.widget.LinearLayout
+import androidx.core.view.isVisible
 import android.widget.TextView
 import org.bolusai.basal.AssessBasalStatus
 import org.bolusai.basal.BasalLateDose
@@ -102,6 +103,10 @@ internal object BasalLateEditing {
 internal object BasalStatusText {
     const val STATUS_TITLE = "Estado basal"
     const val TIMELINE_TITLE = "Historial (14 días)"
+    /** Days of the 14-day history in view before «Ver los 14 días»; a display size, not a clinical window. */
+    const val TIMELINE_SHOWN = 3
+    const val TIMELINE_ALL = "Ver los 14 días"
+    const val TIMELINE_LESS = "Ver menos"
     const val LATE_OPEN = "¿Llegas tarde? Calcular ajuste"
     const val LATE_TITLE = "Calculadora de retraso"
     const val LATE_TIME = "Hora habitual (hh:mm)"
@@ -229,6 +234,8 @@ internal class BasalStatusModel {
         private set
     private var nightsKey: String? = null
     var lateOpen = false
+    /** ADR 0103: the 14-day history shows its newest days until asked for all of them. */
+    var timelineOpen = false
     var late = BasalLateForm()
 
     /** Reads the nights once per screen visit, and again when the day changes or the night of today ends. */
@@ -244,6 +251,7 @@ internal class BasalStatusModel {
         nights = null
         nightsKey = null
         lateOpen = false
+        timelineOpen = false
         late = BasalLateForm()
     }
 }
@@ -330,8 +338,18 @@ internal class BasalStatusScreen(
             label("No se pueden leer las noches de Dexcom (${it.detail}).", "basal:timeline:nights", box,
                 ink = R.color.error_text)
         }
-        BasalStatusText.rows(timeline, nights, nowEpochMs, zone).forEachIndexed { index, row ->
-            label(row, "basal:timeline:row:$index", box)
+        // ADR 0103: the newest days in view, the rest folded behind one link; every row is built, only hidden.
+        val rows = BasalStatusText.rows(timeline, nights, nowEpochMs, zone).mapIndexed { index, row ->
+            label(row, "basal:timeline:row:$index", box, 13f).apply {
+                isVisible = status.timelineOpen || index < BasalStatusText.TIMELINE_SHOWN
+            }
+        }
+        if (rows.size > BasalStatusText.TIMELINE_SHOWN) {
+            kit.views.inline(box, if (status.timelineOpen) BasalStatusText.TIMELINE_LESS else BasalStatusText.TIMELINE_ALL,
+                "basal:timeline:toggle", true) {
+                status.timelineOpen = !status.timelineOpen
+                repaint()
+            }
         }
     }
 
