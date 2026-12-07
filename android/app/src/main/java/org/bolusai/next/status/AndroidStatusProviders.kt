@@ -169,6 +169,13 @@ internal object AndroidStatusProviders {
                 NoticeSwitch.On(org.bolusai.next.missedbolus.MissedBolusText.STATUS) to
                     NextRun.OnEvent(org.bolusai.next.missedbolus.MissedBolusText.NEXT_RUN)
             },
+            // ADR 0096: the notice of «Estado basal» has no switch; it is always on.
+            notice(app, "notice.basal_status", org.bolusai.next.basal.BasalStatusNoticeText.TITLE,
+                org.bolusai.next.basal.BasalStatusNotices.CHANNEL, DiagnosticSources.BASAL_STATUS_NOTICE, true, clock, log,
+                limits) { _, _ ->
+                NoticeSwitch.On(org.bolusai.next.basal.BasalStatusNoticeText.STATUS) to
+                    NextRun.OnEvent(org.bolusai.next.basal.BasalStatusNoticeText.NEXT_RUN)
+            },
             notice(app, "notice.morning_summary", "Resumen de la noche", MorningSummaryNotices.CHANNEL,
                 DiagnosticSources.MORNING_SUMMARY, true, clock, log, limits) { now, _ ->
                 var next: NextRun = NextRun.Unknown

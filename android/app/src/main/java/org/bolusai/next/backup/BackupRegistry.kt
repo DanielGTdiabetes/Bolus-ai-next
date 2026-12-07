@@ -185,5 +185,8 @@ internal object BackupRegistry {
         org.bolusai.next.doses.PreferencesDualReminderRecord.FILE to "Id of the last dual plan whose second-dose notice " +
             "was shown (ADR 0091). A plan is pending for six hours at most: on a restored phone a pending plan is " +
             "reminded once more at worst, and the plans themselves are in dual-plans.db.",
+        org.bolusai.next.basal.SqliteBasalStatusNoticeStore.DATABASE_NAME to "Finding of «Estado basal» already notified " +
+            "(ADR 0096). On a restored phone an episode still open is said once more at worst; the waking glucose and the " +
+            "doses it is read from are in basal-doses.db.",
     )
 }
