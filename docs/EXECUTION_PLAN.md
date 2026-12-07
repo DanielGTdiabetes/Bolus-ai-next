@@ -1065,6 +1065,17 @@ recta de 4 h, sola. Diagnóstico → «Cálculo de Bolo» dice el modelo y la cu
 de cada comida. Informativo (`usableForTreatment = false`): no entra en el
 bolo, el IOB, Autosens ni la línea de «Glucosa futura».
 
+### Aviso de hipoglucemia a pantalla completa — 2026-12-07
+
+[ADR 0098](adr/0098-hypo-risk-full-screen-alert.md), a petición del
+propietario: interruptor «Aviso a pantalla completa» en Ajustes → Avisos
+(apagado por defecto, fuera de la copia local). Con él, el aviso del episodio
+«Riesgo de hipoglucemia» del ADR 0053 sale por un canal propio con vibración y
+sin sonido y abre, con el móvil bloqueado, una pantalla que parpadea en rojo con
+la última glucosa, su antigüedad y su flecha y los tres botones del aviso. El
+motor y las reglas de los avisos no cambian. Ajustes → Avisos dice si Android
+niega la pantalla completa o si el aviso no puede saltarse No molestar.
+
 ### Gráfica de pronóstico, línea de tendencia — 2026-12-05
 
 [ADR 0076](adr/0076-glucose-trend-line.md), a petición del propietario
