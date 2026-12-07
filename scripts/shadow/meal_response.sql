@@ -3,7 +3,8 @@
 --
 -- Read-only: SELECT statements only, meant to run inside the Legacy database container with
 --   PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=120000'
---   psql -X -A -t -P pager=off -v split="'2026-11-06'" -f meal_response.sql </dev/null
+--   psql -X -A -t -P pager=off -v split="'2026-11-06'" -v split_utc="'2026-11-06 00:00+00'" -v line="<rows>" \
+--        -f meal_response.sql </dev/null
 -- Always without a terminal and with the pager off, or psql waits for a pager and hangs.
 -- Needs the owner's explicit authorisation each time. Everything is computed inside the database and only the
 -- aggregate rows below leave it: no reading, treatment, note or setting is exported. Ratio, sensitivity and target
@@ -158,3 +159,62 @@ SELECT k, h, coalesce(slot, 'ALL'), count(*), CASE WHEN slot IS NOT NULL THEN ma
        round(stddev_pop(y)::numeric, 1), round(stddev_pop(pb)::numeric, 1), round(stddev_pop(pb + mr)::numeric, 1),
        sum((bg0 + pb + mr < 70 AND bg0 + y >= 70)::int), sum((bg0 + y < 70)::int)
 FROM x JOIN f USING (slot, k, h) WHERE per = 'B' GROUP BY k, h, ROLLUP(slot) ORDER BY 1, 2, 3;
+
+-- 4. The design as Next applies it (ADR 0093): every five-minute reading with a logged meal in the three hours
+--    before, grouped by the slot of that meal and by 30-minute stretches since it (k = 0..5). The path of a group
+--    is, on period A, the mean change minus what the line (:line, as in statement 3) states for the mean reading of
+--    the group. Per stretch, horizon and slot on period B, and their roll-ups: meals, readings, meals of A, the
+--    path, mean absolute error of "stays", the line and the line plus the path, and the bias of the last two.
+WITH g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+m AS MATERIALIZED (
+  SELECT id, floor(extract(epoch FROM created_at AT TIME ZONE 'UTC') / 300)::bigint mb,
+         extract(hour FROM (created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr
+  FROM treatments WHERE created_at >= '2026-08-09' AND carbs > 0),
+an AS MATERIALIZED (
+  SELECT a.b, a.v, a.v - a3.v d15, a.v - a6.v d30, l.id,
+         CASE WHEN l.hr >= 5 AND l.hr < 11 THEN 'breakfast' WHEN l.hr >= 11 AND l.hr < 17 THEN 'lunch' ELSE 'dinner' END slot,
+         ((a.b - l.mb) / 6)::int k
+  FROM g a JOIN g a3 ON a3.b = a.b - 3 JOIN g a6 ON a6.b = a.b - 6
+       CROSS JOIN LATERAL (SELECT id, mb, hr FROM m WHERE m.mb <= a.b AND m.mb > a.b - 36 ORDER BY m.mb DESC LIMIT 1) l),
+x AS (
+  SELECT CASE WHEN an.b < floor(extract(epoch FROM timestamptz :split_utc) / 300) THEN 'A' ELSE 'B' END per,
+         an.slot, an.k, c.h, an.id, an.v, an.d15, an.d30, t.v - an.v y, c.c
+  FROM an CROSS JOIN (VALUES :line) c(h, c) JOIN g t ON t.b = an.b + c.h / 5),
+f AS (
+  SELECT slot, k, h, count(DISTINCT id) ma,
+         avg(y) - (max(c[1]) + max(c[2]) * (avg(v) - 120) + max(c[3]) * avg(d15) + max(c[4]) * avg(d30)) mr
+  FROM x WHERE per = 'A' GROUP BY slot, k, h),
+y AS (
+  SELECT x.*, f.mr, f.ma, x.c[1] + x.c[2] * (x.v - 120) + x.c[3] * x.d15 + x.c[4] * x.d30 pb
+  FROM x JOIN f USING (slot, k, h) WHERE x.per = 'B')
+SELECT k, h, coalesce(slot, 'ALL'), count(DISTINCT id), count(*), CASE WHEN slot IS NOT NULL THEN max(ma) END,
+       CASE WHEN slot IS NOT NULL THEN round(max(mr)::numeric, 1) END,
+       round(avg(abs(y))::numeric, 1), round(avg(abs(y - pb))::numeric, 1), round(avg(abs(y - pb - mr))::numeric, 1),
+       round(avg(pb - y)::numeric, 1), round(avg(pb + mr - y)::numeric, 1)
+FROM y GROUP BY GROUPING SETS ((k, h, slot), (k, h), (h), ()) ORDER BY 1, 2, 3;
+
+-- 5. The seed of those paths: per slot, stretch (in minutes) and horizon over the whole period, meals, readings and
+--    the sums of the change, of the level and of the change of the last 15 and 30 min, as the `path` lines of the
+--    seed file of ADR 0093, plus its `period` line. Aggregates only; the output is personal and is never committed.
+WITH g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+m AS MATERIALIZED (
+  SELECT id, floor(extract(epoch FROM created_at AT TIME ZONE 'UTC') / 300)::bigint mb,
+         extract(hour FROM (created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr
+  FROM treatments WHERE created_at >= '2026-08-09' AND carbs > 0),
+an AS MATERIALIZED (
+  SELECT a.b, a.v, a.v - a3.v d15, a.v - a6.v d30, l.id,
+         CASE WHEN l.hr >= 5 AND l.hr < 11 THEN 'breakfast' WHEN l.hr >= 11 AND l.hr < 17 THEN 'lunch' ELSE 'dinner' END slot,
+         ((a.b - l.mb) / 6)::int k
+  FROM g a JOIN g a3 ON a3.b = a.b - 3 JOIN g a6 ON a6.b = a.b - 6
+       CROSS JOIN LATERAL (SELECT id, mb, hr FROM m WHERE m.mb <= a.b AND m.mb > a.b - 36 ORDER BY m.mb DESC LIMIT 1) l),
+x AS (
+  SELECT an.*, hh.h, t.v - an.v y
+  FROM an CROSS JOIN (VALUES (30), (60), (90), (120)) hh(h) JOIN g t ON t.b = an.b + hh.h / 5)
+SELECT 'path ' || slot || ' ' || (k * 30) || ' ' || h || ' ' || count(DISTINCT id) || ' ' || count(*) || ' ' ||
+       round(sum(y)) || ' ' || round(sum(v)) || ' ' || round(sum(d15)) || ' ' || round(sum(d30))
+FROM x GROUP BY slot, k, h
+UNION ALL SELECT 'period ' || min(b) * 300000 || ' ' || max(b) * 300000 FROM an ORDER BY 1;

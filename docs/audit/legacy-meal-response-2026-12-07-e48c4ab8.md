@@ -247,3 +247,52 @@ comidas por franja en el periodo de medida. No cuenta la dosis ni los
 hidratos de la comida concreta, no anuncia hipoglucemias y no sirve para
 simular un bolo. Dibujarla exige su propio ADR y decidir de dónde salen los
 recorridos en el teléfono (registros de Next o siembra de agregados).
+
+## 7. El diseño tal como se aplica y la siembra (tercera lectura del día)
+
+Preguntado «¿Lo aplico a la gráfica sembrando los recorridos desde `bolus_ai`,
+o espero a tener tres semanas de registros de Next?», el propietario
+respondió: «Sí, siembra». `bolus_db` se arrancó solo y se volvió a parar
+(ningún contenedor del proyecto en marcha al terminar). Dos consultas `SELECT`
+con las condiciones del §2: la cuarta y la quinta de
+`scripts/shadow/meal_response.sql`.
+
+### 7.1 Medida del diseño exacto
+
+El §6 midió tres puntos sueltos (la comida, 30 y 60 min después). La gráfica
+necesita cualquier momento, así que se midió lo que se va a aplicar: **cada
+lectura de cinco minutos** con una comida anotada en las 3 h anteriores,
+agrupada por la franja de esa comida y por tramos de 30 min desde ella
+(0–30 … 150–180). El recorrido de cada grupo es, con el periodo A, el cambio
+medio menos lo que la línea dice para la lectura media del grupo. Periodo B:
+92 comidas, unas 540 lecturas por tramo.
+
+Error absoluto medio en mg/dL, periodo B, todas las franjas y tramos:
+
+| Plazo | Se queda igual | Línea actual | Línea más recorrido |
+|---|---:|---:|---:|
+| 30 min | 10,4 | 9,8 | **8,9** |
+| 1 h | 16,1 | 14,6 | **12,4** |
+| 2 h | 24,2 | 19,8 | **17,5** |
+
+- Tomando todas las franjas, «línea más recorrido» mejora a la línea y a «se
+  queda igual» en las 18 combinaciones de tramo y plazo.
+- Por franja hay celdas donde empeora (cena, de 90 a 180 min después, a 1 y
+  2 h; mediodía, de 120 a 150 min, a 2 h), con unas 30 comidas por franja.
+- Lo más claro fuera del mediodía: entre 1,5 y 3 h después del desayuno la
+  glucosa baja de media unos 20 mg/dL en las 2 h siguientes; ahí la línea
+  falla entre 25 y 30 mg/dL y con el recorrido, 15.
+- El plazo de 90 min no se midió.
+
+### 7.2 Siembra
+
+Para cada franja, tramo y plazo (30, 60, 90 y 120 min), del 2026-08-09 al
+2026-12-06: número de comidas y de lecturas y las sumas del cambio, del nivel
+y del cambio de los últimos 15 y 30 min. 72 filas de agregados, entre 114 y
+124 comidas por celda. Con esas sumas el teléfono calcula el recorrido
+respecto a **su propia** línea, sin copiar ningún coeficiente. El archivo de
+siembra no está en el repositorio.
+
+**Incidencia.** La primera versión de la consulta de siembra redirigía su
+salida a un archivo temporal dentro del contenedor. Se detectó antes de
+lanzarla y no se ejecutó: no se escribió nada en el contenedor.
