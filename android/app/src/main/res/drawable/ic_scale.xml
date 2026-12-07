@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR 0100: Báscula, a 24 dp line icon in the style of Material Symbols Rounded; tinted in code. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M6.5,7h11A3.5,3.5 0,0 1,21 10.5v6a3.5,3.5 0,0 1,-3.5 3.5h-11A3.5,3.5 0,0 1,3 16.5v-6A3.5,3.5 0,0 1,6.5 7ZM8,7a4,4 0,0 1,8 0M12,13l2.5,-2.5" />
+</vector>

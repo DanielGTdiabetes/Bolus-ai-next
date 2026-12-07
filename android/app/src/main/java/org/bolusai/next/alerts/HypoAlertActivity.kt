@@ -5,7 +5,11 @@ import android.app.Activity
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -14,6 +18,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -106,46 +111,96 @@ class HypoAlertActivity : Activity() {
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
-    private fun line(parent: LinearLayout, value: String, tag: String, size: Float, bold: Boolean = false) =
+    private fun line(parent: LinearLayout, value: String, tag: String, size: Float, bold: Boolean = false,
+                     alpha: Float = 1f, bottom: Int = 12) =
         TextView(this).apply {
             text = value
             this.tag = tag
             textSize = size
             gravity = Gravity.CENTER
             setTextColor(getColor(R.color.on_hero))
+            this.alpha = alpha
             if (bold) setTypeface(typeface, Typeface.BOLD)
-            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(bottom) })
         }
 
+    /** A rounded surface of the screen: [fill] behind, an optional white [stroke]; ADR 0101, presentation only. */
+    private fun surface(fill: Int, radius: Int, stroke: Boolean = false) = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke) setStroke(dp(2), getColor(R.color.on_hero))
+    }
+
+    private fun button(parent: LinearLayout, id: String, action: AlertAction, main: Boolean) = Button(this).apply {
+        text = GlucoseAlertText.action(action)
+        tag = "$TAG_ACTION${action.code}"
+        isAllCaps = false
+        textSize = if (main) 22f else 18f
+        setTypeface(typeface, Typeface.BOLD)
+        minHeight = dp(64)
+        minimumHeight = dp(64)
+        stateListAnimator = null
+        setTextColor(getColor(if (main) R.color.hypo_alert_dark else R.color.on_hero))
+        background = RippleDrawable(ColorStateList.valueOf(getColor(if (main) R.color.hypo_alert_bright else R.color.on_hero))
+            .withAlpha(0x40), surface(if (main) getColor(R.color.on_hero) else Color.TRANSPARENT, 32, stroke = !main), null)
+        setOnClickListener { press(id, action) }
+        parent.addView(this, LinearLayout.LayoutParams(if (main) -1 else 0, -2, if (main) 0f else 1f))
+    }
+
+    /**
+     * ADR 0101: the warning sign, the title, the glucose large on its own card with its age, the text, and the buttons at
+     * the foot: «Entendido» the main one, the other two side by side. Texts, tags and actions are those of ADR 0098.
+     */
     private fun build(intent: Intent) {
         val id = requireNotNull(episodeId)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(24), dp(48), dp(24), dp(32))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(24), dp(32), dp(24), dp(24))
         }
-        line(column, intent.getStringExtra(EXTRA_TITLE).orEmpty(), TAG_TITLE, 28f, bold = true)
-        line(column, intent.getStringExtra(EXTRA_TEXT).orEmpty(), TAG_TEXT, 18f)
-        glucoseValue = line(column, "", TAG_GLUCOSE, 48f, bold = true).apply { visibility = View.GONE }
-        glucoseStatus = line(column, GlucoseAlertText.FULL_SCREEN_READING, TAG_GLUCOSE_STATUS, 16f)
-        glucoseMeasured = line(column, "", TAG_GLUCOSE_MEASURED, 16f).apply { visibility = View.GONE }
-        for (action in AlertAction.entries) {
-            Button(this).apply {
-                text = GlucoseAlertText.action(action)
-                tag = "$TAG_ACTION${action.code}"
-                isAllCaps = false
-                textSize = 20f
-                minHeight = dp(64)
-                minimumHeight = dp(64)
-                setTextColor(getColor(R.color.hypo_alert_dark))
-                setBackgroundColor(getColor(R.color.on_hero))
-                setOnClickListener { press(id, action) }
-                column.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        val translucent = Color.argb(0x29, 255, 255, 255)
+        column.addView(ImageView(this).apply {
+            setImageDrawable(requireNotNull(getDrawable(R.drawable.ic_warning)).mutate().apply { setTint(getColor(R.color.on_hero)) })
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(18), dp(16), dp(18), dp(20))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(translucent) }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(88), dp(88)).apply { bottomMargin = dp(20) })
+        line(column, intent.getStringExtra(EXTRA_TITLE).orEmpty(), TAG_TITLE, 28f, bold = true, bottom = 20).apply {
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }
+        val reading = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(18), dp(20), dp(8))
+            background = surface(translucent, 28)
+            column.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(20) })
+        }
+        glucoseValue = line(reading, "", TAG_GLUCOSE, 64f, bold = true, bottom = 4).apply {
+            fontFeatureSettings = "tnum"
+            includeFontPadding = false
+            visibility = View.GONE
+        }
+        glucoseStatus = line(reading, GlucoseAlertText.FULL_SCREEN_READING, TAG_GLUCOSE_STATUS, 17f, alpha = 0.92f)
+        glucoseMeasured = line(reading, "", TAG_GLUCOSE_MEASURED, 15f, alpha = 0.85f).apply { visibility = View.GONE }
+        line(column, intent.getStringExtra(EXTRA_TEXT).orEmpty(), TAG_TEXT, 18f, alpha = 0.95f)
+        // The buttons stay at the foot of the screen; a long text scrolls instead of pushing them off.
+        column.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12) })
+        button(column, id, AlertAction.ACKNOWLEDGE, main = true)
+        val pair = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            column.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        }
+        AlertAction.entries.filter { it != AlertAction.ACKNOWLEDGE }.forEachIndexed { index, action ->
+            button(pair, id, action, main = false).apply {
+                if (index > 0) (layoutParams as LinearLayout.LayoutParams).marginStart = dp(12)
             }
         }
         val page = ScrollView(this).apply {
             isFillViewport = true
-            addView(column, -1, -2)
+            // The red reaches behind the system bars; the content keeps clear of them.
+            fitsSystemWindows = true
+            addView(column, -1, -1)
         }
         setContentView(page)
         startBlinking(page)
