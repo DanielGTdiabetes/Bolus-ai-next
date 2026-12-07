@@ -1,8 +1,10 @@
 package org.bolusai.next.ui
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.view.Gravity
@@ -132,7 +134,11 @@ internal class ScreenRenderer(
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(12))
-            background = shape(fill, border = true)
+            // ADR 0100: the plain card is raised; a tinted one stays flat.
+            if (fill == R.color.status_background) {
+                background = Surfaces.raised(context, dp(18).toFloat())
+                Surfaces.lift(this, Surfaces.Level.CARD)
+            } else background = shape(fill, border = true)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
             parent.addView(this)
         }
@@ -155,8 +161,11 @@ internal class ScreenRenderer(
             minHeight = dp(52)
             minimumHeight = dp(52)
             setTextColor(color(if (action == null) R.color.secondary_text else R.color.accent))
+            // ADR 0100: a button that leads somewhere is raised; one without an action stays flat and quiet.
             background = RippleDrawable(PressFeedback.ripple(context),
-                shape(if (action == null) R.color.page_background else R.color.status_background, true), null)
+                if (action == null) shape(R.color.page_background, true) else Surfaces.raised(context, dp(18).toFloat()),
+                null)
+            if (action != null) Surfaces.lift(this, Surfaces.Level.BUTTON)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
             isEnabled = action != null
             if (action != null) setOnClickListener { action() }
@@ -172,19 +181,19 @@ internal class ScreenRenderer(
     private fun disabled(label: Int, tag: String) { button(content, label, "blocked:$tag", null) }
 
     fun addTab(parent: LinearLayout, destination: Destination, selected: Boolean, action: () -> Unit) {
-        val (symbol, label) = when (destination) {
-            Destination.HOME -> "⌂" to R.string.home
-            Destination.COMPANION -> "♡" to R.string.companion
-            Destination.SCAN -> "◎" to R.string.scan
-            Destination.BOLUS -> "+" to R.string.bolus
-            Destination.MORE -> "☰" to R.string.more
+        val (icon, label) = when (destination) {
+            Destination.HOME -> R.drawable.ic_tab_home to R.string.home
+            Destination.COMPANION -> R.drawable.ic_tab_companion to R.string.companion
+            Destination.SCAN -> R.drawable.ic_tab_scan to R.string.scan
+            Destination.BOLUS -> R.drawable.ic_tab_bolus to R.string.bolus
+            Destination.MORE -> R.drawable.ic_tab_more to R.string.more
             else -> error("navigation.not_primary")
         }
         button(parent, label, "tab:${destination.route}", action).apply {
             val expandedLabels = context.resources.configuration.fontScale > 1.3f
             layoutParams = if (expandedLabels) LinearLayout.LayoutParams(-2, -1)
                 else LinearLayout.LayoutParams(0, -1, 1f)
-            text = context.getString(R.string.tab_label, symbol, context.getString(label))
+            text = context.getString(label)
             contentDescription = context.getString(label)
             gravity = Gravity.CENTER
             textSize = 12f
@@ -194,15 +203,33 @@ internal class ScreenRenderer(
             minimumWidth = 0
             isSelected = selected
             // ADR 0058: the open tab in accent, the others quiet, so the colour says where you are.
-            setTextColor(color(if (selected) R.color.accent else R.color.secondary_text))
-            background = RippleDrawable(PressFeedback.ripple(context),
-                shape(if (selected) R.color.accent_surface else R.color.status_background), null)
+            val ink = color(if (selected) R.color.accent else R.color.secondary_text)
+            setTextColor(ink)
+            // ADR 0100: a vector icon over the label, with the accent pill behind the icon of the open tab only.
+            setCompoundDrawablesRelativeWithIntrinsicBounds(null, tabIcon(icon, selected, ink), null, null)
+            compoundDrawablePadding = dp(4)
+            elevation = 0f
+            background = RippleDrawable(PressFeedback.ripple(context), null, shape(R.color.status_background))
             if (selected) {
                 setTypeface(typeface, Typeface.BOLD)
                 if (expandedLabels) post {
                     requestRectangleOnScreen(android.graphics.Rect(0, 0, width, height), true)
                 }
             }
+        }
+    }
+
+    private fun tabIcon(icon: Int, selected: Boolean, ink: Int): LayerDrawable {
+        val glyph = checkNotNull(context.getDrawable(icon)).mutate().apply { setTint(ink) }
+        val pill = GradientDrawable().apply {
+            setColor(if (selected) color(R.color.accent_surface) else Color.TRANSPARENT)
+            cornerRadius = dp(16).toFloat()
+        }
+        return LayerDrawable(arrayOf(pill, glyph)).apply {
+            setLayerSize(0, dp(58), dp(32))
+            setLayerSize(1, dp(24), dp(24))
+            setLayerGravity(0, Gravity.CENTER)
+            setLayerGravity(1, Gravity.CENTER)
         }
     }
 
@@ -486,6 +513,7 @@ internal class ScreenRenderer(
         card().also {
             it.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(color(R.color.hero_start), color(R.color.hero_end))).apply { cornerRadius = dp(22).toFloat() }
+            Surfaces.lift(it, Surfaces.Level.PRIMARY)
             // Owner decision 2026-12-05: no link to Predicción here; Inicio draws the same chart, lane and band below.
             currentGlucose(it, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
         }

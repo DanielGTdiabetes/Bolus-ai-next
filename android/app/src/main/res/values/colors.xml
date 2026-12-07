@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page_background">#F3F6FB</color>
+    <color name="page_background">#F3F5F9</color>
     <color name="status_background">#FFFFFF</color>
-    <color name="status_border">#DCE4EF</color>
-    <color name="primary_text">#17253D</color>
-    <color name="secondary_text">#53627A</color>
+    <color name="status_border">#E0E6EF</color>
+    <color name="primary_text">#132033</color>
+    <color name="secondary_text">#55637A</color>
     <color name="error_text">#A72C23</color>
     <!-- ADR 0080: a glucose near its limits. -->
     <color name="glucose_near">#C2410C</color>
@@ -12,13 +12,13 @@
     <color name="glucose_out">#B91C1C</color>
     <color name="non_authoritative_background">#FFF0D9</color>
     <color name="non_authoritative_text">#784800</color>
-    <color name="accent">#245BC1</color>
-    <color name="accent_surface">#E6EEFF</color>
+    <color name="accent">#2563EB</color>
+    <color name="accent_surface">#EEF3FD</color>
     <color name="hero_start">#193F83</color>
     <color name="hero_end">#25629E</color>
     <color name="on_hero">#FFFFFF</color>
-    <color name="lane_insulin">#245BC1</color>
-    <color name="lane_carbs">#B8620E</color>
+    <color name="lane_insulin">#2563EB</color>
+    <color name="lane_carbs">#B45309</color>
     <!-- ADR 0058: text on a filled accent button, and the tones of the «Más» groups. -->
     <color name="on_accent">#FFFFFF</color>
     <color name="tone_teal">#0F766E</color>
@@ -27,4 +27,7 @@
     <!-- ADR 0098: the two reds the full screen of the risk of hypoglycaemia blinks between, with white text. -->
     <color name="hypo_alert_bright">#C62828</color>
     <color name="hypo_alert_dark">#7F1010</color>
+    <!-- ADR 0100: the relief. The top of the gradient of a raised card and of the accent button. -->
+    <color name="surface_top">#FFFFFF</color>
+    <color name="accent_top">#306BEC</color>
 </resources>
