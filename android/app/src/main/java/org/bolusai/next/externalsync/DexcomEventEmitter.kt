@@ -25,7 +25,7 @@ internal interface DexcomEventEmitter {
  * The only code of the app that sends a broadcast to the Dexcom app (ADR 0092; `scripts/verify.ps1`). The intent is
  * explicit (package and receiver class of the note injector, the contract bolus_ai's companion used), so no other app
  * receives it; its extras are exactly the contract's: `insulinType` (String), `insulinUnits` (Double), `carbs` (Int),
- * `timestamp` (Long, epoch ms of the entry) and `glucose` (Double, only 1 to 400). It logs nothing.
+ * `timestamp` (Long, epoch ms of the entry) and `glucose` (Int, only 1 to 400). It logs nothing.
  */
 internal class AndroidDexcomEventEmitter(context: Context) : DexcomEventEmitter {
     private val app = context.applicationContext
@@ -74,8 +74,12 @@ internal class AndroidDexcomEventEmitter(context: Context) : DexcomEventEmitter 
 
 /**
  * The extras of a Dexcom note, in order, with the values whose boxed Java types the receiver reads: `insulinType`
- * (String), `insulinUnits` (Double), `carbs` (Int), `timestamp` (Long, epoch ms of the entry) and `glucose` (Double).
+ * (String), `insulinUnits` (Double), `carbs` (Int), `timestamp` (Long, epoch ms of the entry) and `glucose` (Int).
  * Pure, so the JVM tests check names and types without Android.
+ *
+ * `glucose` must be an Int: the receiver installed in the Dexcom app reads it with `getIntExtra` and loses a Double
+ * (its double branch drops the value), so the note took the app's live reading or 0, shown as «BAJO» (ADR 0092,
+ * enmienda 2026-12-07). bolus_ai's installed companion sends it as an Int.
  */
 internal object DexcomExtras {
     fun of(note: DexcomNote): List<Pair<String, Any>> = listOfNotNull(
@@ -83,6 +87,6 @@ internal object DexcomExtras {
         note.insulinUnits?.let { DexcomContract.EXTRA_INSULIN_UNITS to it },
         note.carbs?.let { DexcomContract.EXTRA_CARBS to it },
         DexcomContract.EXTRA_TIMESTAMP to note.timestampEpochMs,
-        DexcomContract.EXTRA_GLUCOSE to note.glucoseMgDl.toDouble(),
+        DexcomContract.EXTRA_GLUCOSE to note.glucoseMgDl,
     )
 }
