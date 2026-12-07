@@ -31,7 +31,7 @@ class CandidateMaxBolusStepTest {
         assertEquals(DeliveryOutcome.Split(7.0, 0.0, 0), result.delivery)
         assertFalse(result.usableForTreatment)
         assertEquals("legacy-backend-core-candidate-v7", result.ruleSetId)
-        assertEquals("0.13.0-candidate", result.engineVersion)
+        assertEquals("0.14.0-candidate", result.engineVersion)
     }
 
     @Test

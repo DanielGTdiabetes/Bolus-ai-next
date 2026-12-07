@@ -36,17 +36,17 @@ class CandidateTrendRoundingTest {
 
     @Test
     fun withTheSwitchOffTheResultFingerprintAndFactsAreByteIdenticalToBefore() {
-        // The golden hashes of CandidateTemporaryModesTest, captured before this rule existed (engine 0.13.0-candidate,
+        // The golden hashes of CandidateTemporaryModesTest, captured before this rule existed (engine 0.13.0-candidate, again for 0.14.0-candidate by ADR 0097,
         // rule set v7): the same requests with the rounding by the arrow explicitly off give the same texts.
         val golden = listOf(
-            request() to ("8657fc25b58b74068fdd32730a6bcbd06bca8a82484456cc927d9d422f4ca049" to
-                "ec9a03af90542a7f0149e74a536fb48c5cd5924c1d9cc3f4c92b7366796955f4"),
+            request() to ("089d3a851b76e35342b83ac4517d1728fafc8f05aa27838f844be7531495cb09" to
+                "97a10b4c68dd2160f4cd8fae893ac1d467f81c4c1e7cdbbbc17812c6269fb916"),
             request(carbs = "0", glucose = Input.Unavailable("glucose.missing")) to
-                ("a6cbb64101b026c0d972c27d53b62d9e71e2dbe8838769fd174b97b8f5e5861f" to
-                    "18b527f419f9cfda2bc3b012f8c178e886abc075edd739890543b9806e0f91c4"),
+                ("3f1588c8b5badb3427b388d28afaeddd566043c82158c83b1b1476b1c6db2838" to
+                    "90ddd301093c1d0e913fd940842e98a302e2ac33b35d20951feb53be94c6b629"),
             request(iob = "1.5", exercise = Input.Provided(ExercisePlan.Planned(45, ExerciseIntensity.HIGH))) to
-                ("827ca14bf91c214d1923ac16ef3bd3ac86aa677688a1d142a7a25d7fadbdf410" to
-                    "db3ab703ce217fff796add3ab1265ae7206eccd016e12f07d8bbbc872a016dc7"),
+                ("e9c967c9f5891d7ed593f14c83ad8214cad87be7b1572b765beb89f144c1b86e" to
+                    "6d008da692b7e9caf091ba8359094b96da045046ee73703f9b30a06eb2bb18ce"),
         )
         for ((r, expected) in golden) {
             val request = r.copy(trendRounding = TrendRounding.Off)

@@ -45,7 +45,7 @@
     <string name="profile_action_title">Acción de la insulina</string>
     <string name="profile_action_explanation">Para el IOB calculado: DIA en horas y pico en minutos. Vacío = sin configurar: bloquea el IOB calculado.</string>
     <string name="profile_action_not_in_schema_notice">La versión de partida no tiene acción de la insulina: sigue desconocida hasta que elijas una curva o introduzcas un valor. Nada se rellena automáticamente.</string>
-    <string name="profile_action_peak_hint">El pico solo lo usan las curvas Walsh y bilineal.</string>
+    <string name="profile_action_peak_hint">El pico solo lo usan las curvas exponencial y bilineal. Exponencial: la insulina empieza a actuar al ponerla, actúa más en el pico y se acaba a la DIA.</string>
     <string name="profile_action_curve_label">Curva de acción</string>
     <string name="profile_action_dia">DIA</string>
     <string name="profile_action_peak">Pico</string>
@@ -106,7 +106,8 @@
     <string name="profile_warsaw_strategy_normal">Factor simple</string>
     <string name="profile_warsaw_strategy_not_in_schema_notice">Los ajustes guardados no tienen estrategia Warsaw: sigue desconocida hasta que la elijas, y una comida con grasa y proteína que la necesite queda bloqueada. Nada se rellena automáticamente.</string>
     <string name="profile_nutrition_preview_unknown">Se guardará: desconocido (versión sin reglas de fibra y Warsaw)</string>
-    <string name="profile_curve_walsh">Walsh</string>
+    <!-- ADR 0097: the stored code stays «walsh»; the curve is the published exponential model. -->
+    <string name="profile_curve_walsh">Exponencial (Walsh)</string>
     <string name="profile_curve_bilinear">Bilineal</string>
     <string name="profile_curve_fiasp">Fiasp (tabla)</string>
     <string name="profile_curve_novorapid">NovoRapid (tabla)</string>
