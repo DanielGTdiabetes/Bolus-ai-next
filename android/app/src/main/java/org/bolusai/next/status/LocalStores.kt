@@ -53,6 +53,9 @@ internal object LocalStores {
         StoreKind.SETTINGS)
     val FORECAST_SEED = StoreSpec(SqliteOutcomeSeedStore.DATABASE_NAME, "Semilla de la predicción", OutcomeSeedSchema.VERSION,
         StoreKind.CLINICAL)
+    /** ADR 0093: the imported path of the meals on the trend line. */
+    val MEAL_PATH_SEED = StoreSpec(org.bolusai.next.forecast.SqliteMealPathSeedStore.DATABASE_NAME,
+        "Recorrido de las comidas importado", org.bolusai.next.forecast.MealPathSeedSchema.VERSION, StoreKind.CLINICAL)
     /** ADR 0079: the sick and alcohol modes switched on. */
     val MODES = StoreSpec(org.bolusai.next.modes.SqliteTemporaryModeStore.DATABASE_NAME, "Modo enfermo y alcohol",
         org.bolusai.next.modes.TemporaryModeSchema.VERSION, StoreKind.SETTINGS)
@@ -66,7 +69,8 @@ internal object LocalStores {
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, EXTERNAL_SYNC, FORECAST_SEED, TECHNICAL_LOG)
+        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
+        TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */
     val clearable: Set<String> get() = all.filter { it.kind == StoreKind.TECHNICAL }.map { it.file }.toSet()

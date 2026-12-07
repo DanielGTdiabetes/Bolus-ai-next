@@ -65,6 +65,7 @@ class LocalBackupStoresTest {
         "supplies" to ("supplies.db" to JvmStore(mapOf(1 to SupplySchema.V1))),
         "glucose-alerts" to ("glucose-alerts.db" to JvmStore(mapOf(1 to GlucoseAlertSchema.V1))),
         "forecast-seed" to ("forecast-seed.db" to JvmStore(mapOf(1 to OutcomeSeedSchema.V1))),
+        "meal-path-seed" to ("meal-path-seed.db" to JvmStore(mapOf(1 to org.bolusai.next.forecast.MealPathSeedSchema.V1))),
         "dexcom-observations" to ("dexcom-observations.db" to JvmStore(mapOf(1 to emptyList<String>(),
             2 to DexcomObservationSchema.SCHEMA_V2))),
         "morning-summary" to ("morning-summary.db" to JvmStore(mapOf(1 to MorningSummarySchema.V1))),

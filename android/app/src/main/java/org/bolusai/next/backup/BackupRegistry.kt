@@ -103,6 +103,13 @@ internal object BackupRegistry {
         DatabaseSpec("forecast-seed", SqliteOutcomeSeedStore.DATABASE_NAME, OutcomeSeedSchema.VERSION) { context, name ->
             SqliteOutcomeSeedStore(context, name).use { if (it.read() is SeedRead.Failed) refuse("forecast-seed") }
         },
+        // ADR 0093: the imported path of the meals, so a restored phone keeps drawing it without the file.
+        DatabaseSpec("meal-path-seed", org.bolusai.next.forecast.SqliteMealPathSeedStore.DATABASE_NAME,
+            org.bolusai.next.forecast.MealPathSeedSchema.VERSION) { context, name ->
+            org.bolusai.next.forecast.SqliteMealPathSeedStore(context, name).use {
+                if (it.read() is org.bolusai.next.forecast.MealPathSeedRead.Failed) refuse("meal-path-seed")
+            }
+        },
         DatabaseSpec("dexcom-observations", SqliteDexcomObservationStore.DATABASE_NAME,
             DexcomObservationSchema.V2) { context, name ->
             SqliteDexcomObservationStore(context, name, ObservationIds { error("backup.read_only") }, AndroidTransmitterHasher)
@@ -163,6 +170,9 @@ internal object BackupRegistry {
             "the link starts off on the restored phone and the user links again.",
         OutcomeSeedFile.NAME to "Input file of the forecast seed, deleted once imported into forecast-seed.db (which is " +
             "in the copy); a file not imported is an input waiting on the old phone, not stored data.",
+        org.bolusai.next.forecast.MealPathSeedFile.NAME to "Input file of the seed of the meal path (ADR 0093), deleted " +
+            "once imported into meal-path-seed.db (which is in the copy); a file not imported is an input waiting on the " +
+            "old phone, not stored data.",
         org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE to "Plate photo settings (ADR 0062): the API keys are " +
             "encrypted under a key of this phone's Android Keystore that never leaves it, so they could not be read " +
             "elsewhere and are never exported; the user types provider, model and key again.",
