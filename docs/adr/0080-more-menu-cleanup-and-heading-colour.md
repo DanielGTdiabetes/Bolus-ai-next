@@ -56,12 +56,20 @@ El propietario, el 2026-12-06:
    línea de tendencia o la mediana de la banda) en sus 2 h. Una lectura caducada
    no enseña cifra y no cambia de color. Es solo color: no entra en ninguna
    dosis ni genera avisos.
+5. Ampliación del 2026-12-06 (informe del propietario: «la gráfica de la
+   glucosa también [debería cambiar] de color cuando pasara los límites igual
+   que la que muestra la glucosa futura»): en la gráfica de glucosa de Inicio
+   cada lectura se pinta con esos mismos límites, rojo o naranja, y el color de
+   siempre entre medias. No se dibuja ningún rango objetivo ni se une nada; las
+   marcas de dosis y comidas no cambian. Ajustes pierde además «Fuentes
+   glucosa», que enseñaba la misma pantalla que «Dexcom», la única fuente.
 
 ## Consecuencias
 
 - La simulación `/whatif` queda cubierta por «Con este bolo» y la tarjeta de
   Inicio; el inventario lo anota como decisión del propietario.
-- Pruebas: `WhatIfBlockTest` (solo «Con este bolo»), `ForecastBandBlockTest` y
+- Pruebas: `WhatIfBlockTest` (solo «Con este bolo»), `GlucoseChartBlockTest`
+  (color de cada lectura, punto 5), `ForecastBandBlockTest` y
   `DexcomReadingBlockTest` (rojo y naranja por límites), `PresentationTest`, `AppNavigationTest`,
   `TestCalculationDeviceTest` («Mi perfil» cambia el modo que usa Bolo),
   `ForecastBandDeviceTest` y `NavigationDeviceTest`.

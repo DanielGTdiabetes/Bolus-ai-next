@@ -75,6 +75,11 @@ internal class ScreenRenderer(
     private val renderScale: (() -> Unit)? = null,
     /** ADR 0070: the local backup of Ajustes → Datos, composed elsewhere. */
     private val renderData: (() -> Unit)? = null,
+    /** ADR 0092: the Nightscout form of Ajustes → Nightscout and the Dexcom notes of Ajustes → Dexcom, composed elsewhere. */
+    private val renderNightscout: (() -> Unit)? = null,
+    private val renderDexcomWrites: (() -> Unit)? = null,
+    /** ADR 0092: the outbox of the external writes in Diagnóstico, composed elsewhere. */
+    private val renderExternalDiagnostics: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -274,6 +279,7 @@ internal class ScreenRenderer(
                 info(R.string.diagnostics, R.string.sync_detail)
                 details(blocking)
                 renderCalculationDiagnostics?.invoke()
+                renderExternalDiagnostics?.invoke()
                 forecastBench(forecastBench)
                 dexcomLog(requireNotNull(dexcomLog) { "dexcom_log.missing" })
             }
@@ -303,7 +309,9 @@ internal class ScreenRenderer(
             !(destination == Destination.SETTINGS && settings == SettingsSection.ANALYSIS && renderIsfCheck != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.VISION && renderPhotoSettings != null) &&
-            !(destination == Destination.SETTINGS && settings == SettingsSection.DATA && renderData != null)) {
+            !(destination == Destination.SETTINGS && settings == SettingsSection.DATA && renderData != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.NIGHTSCOUT && renderNightscout != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.DEXCOM && renderDexcomWrites != null)) {
             text(content, R.string.screen_pending, 13f, ink = R.color.secondary_text)
         }
     }
@@ -333,8 +341,13 @@ internal class ScreenRenderer(
                 if (showsStatus(key)) text(box, glucoseTitle(key), ink = statusInk).tag = "glucose_status"
             }
             current.value != null -> {
-                // ADR 0080: the value in red out of range and in orange near the limits.
-                text(box, resolve(current.value), valueSize, true, current.heading.ink ?: ink).tag = "glucose_value"
+                // ADR 0080: the value in red out of range and in orange near the limits. ADR 0090: with the sensor
+                // arrow after it, said in words to a screen reader.
+                val value = resolve(current.value)
+                text(box, TrendArrows.withValue(value, current.trend), valueSize, true, current.heading.ink ?: ink).apply {
+                    tag = "glucose_value"
+                    contentDescription = TrendArrows.described(value, current.trend)
+                }
                 text(box, resolve(current.status), 14f, ink = detailInk).tag = "glucose_status"
             }
             else -> {
@@ -375,8 +388,10 @@ internal class ScreenRenderer(
             val lines = chart.lines.map(::resolve)
             chart.plot?.let { plot ->
                 box.addView(GlucoseChartCanvas(context).apply {
+                    // ADR 0080: each reading in red out of range and in orange near the limits.
                     show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text),
-                        color(R.color.lane_insulin), color(R.color.lane_carbs))
+                        color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.glucose_near),
+                        color(R.color.glucose_out))
                     tag = "glucose_chart_plot"
                     contentDescription = lines.joinToString(". ")
                     layoutParams = LinearLayout.LayoutParams(-1, dp(180)).apply { bottomMargin = dp(8) }
@@ -591,7 +606,9 @@ internal class ScreenRenderer(
             (selected != SettingsSection.ANALYSIS || renderIsfCheck == null) &&
             (selected != SettingsSection.ALERTS || renderAlertSettings == null) &&
             (selected != SettingsSection.VISION || renderPhotoSettings == null) &&
-            (selected != SettingsSection.DATA || renderData == null)) {
+            (selected != SettingsSection.DATA || renderData == null) &&
+            (selected != SettingsSection.NIGHTSCOUT || renderNightscout == null) &&
+            (selected != SettingsSection.DEXCOM || renderDexcomWrites == null)) {
             text(content, R.string.settings_detail, 14f, ink = R.color.secondary_text)
         }
         when (selected) {
@@ -602,8 +619,12 @@ internal class ScreenRenderer(
                     disabled(R.string.save_profile_disabled, "save_profile")
                 }
             }
-            SettingsSection.GLUCOSE, SettingsSection.DEXCOM -> glucose(state)
-            SettingsSection.NIGHTSCOUT -> info(R.string.nightscout, R.string.external_detail)
+            // ADR 0092: the reading state, then the notes Next writes in the Dexcom app.
+            SettingsSection.DEXCOM -> {
+                glucose(state)
+                renderDexcomWrites?.invoke()
+            }
+            SettingsSection.NIGHTSCOUT -> renderNightscout?.invoke() ?: info(R.string.nightscout, R.string.external_detail)
             // ADR 0059: bolus_ai's «Comprobar ISF», computed by the single engine from the local registers.
             SettingsSection.ANALYSIS -> renderIsfCheck?.invoke() ?: info(R.string.check_isf, R.string.isf_check_detail)
             // ADR 0036: the doses stored in this phone are listed in Historial.

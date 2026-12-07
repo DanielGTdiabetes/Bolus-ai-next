@@ -209,6 +209,31 @@ class ClinicalProfileDeviceTest {
         assertTrue(v1.writer.startsWith("android/"))
     }
 
+    /**
+     * Owner report of 2026-12-06: the clock face would not take 16:00 for a time slot. Every time picker of Next is a
+     * wheel of hours 00–23 and minutes, set once in the theme; an afternoon hour is the hour it shows.
+     */
+    @Test fun theTimePickerIsAWheelOfTwentyFourHours() {
+        launch().use { scenario ->
+            scenario.onActivity { activity ->
+                val dialog = android.app.TimePickerDialog(activity, null, 16, 0, true)
+                dialog.show()
+                val pickers = ArrayList<android.widget.NumberPicker>()
+                fun collect(view: View) {
+                    if (view is android.widget.NumberPicker && view.isShown) pickers += view
+                    if (view is android.view.ViewGroup) (0 until view.childCount).forEach { collect(view.getChildAt(it)) }
+                }
+                collect(dialog.window!!.decorView)
+                val hours = pickers.firstOrNull { it.maxValue == 23 }
+                assertNotNull("a wheel of hours 0–23, not a clock face", hours)
+                assertEquals(0, hours!!.minValue)
+                assertEquals(16, hours.value)
+                assertTrue(pickers.any { it.maxValue == 59 })
+                dialog.dismiss()
+            }
+        }
+    }
+
     @Test fun limitsAreTypedOnceSavedInANewVersionAndOlderVersionsStayUnknown() {
         seed(ProfileWrite(0, content(), ProfileOrigin.MANUAL, null))
         launch().use { scenario ->
@@ -216,7 +241,14 @@ class ClinicalProfileDeviceTest {
             gate(scenario, R.string.profile_form_not_in_use)
             scenario.onActivity {
                 assertNotNull(viewOrNull(it, "profile:limits:not_in_schema"))
-                ProfileLimit.entries.forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
+                // The Autosens switch (ADR 0072) and the box of the rounding by the arrow (ADR 0090) are checkboxes whose
+                // text is their label: both start unchecked.
+                val switches = setOf(ProfileLimit.AUTOSENS_ENABLED, ProfileLimit.TREND_ROUNDING_ENABLED)
+                ProfileLimit.entries.filter { limit -> limit !in switches }
+                    .forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
+                switches.forEach { limit ->
+                    assertFalse((view(it, "profile:limit:${limit.code}") as android.widget.CheckBox).isChecked)
+                }
                 assertEquals(s(R.string.profile_preview_unknown), text(it, "profile:preview:limit:round_step"))
                 // Untouched values do not repeat themselves.
                 assertFalse(isShown(it, "profile:preview:limit:round_step"))
@@ -344,6 +376,80 @@ class ClinicalProfileDeviceTest {
         assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
         assertEquals(Setting.NotConfigured, v2.content.insulinCurve)
         assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.WARSAW_TRIGGER))
+    }
+
+    /**
+     * ADR 0089: the box of the automatic dual bolus proposes 15 g and 20 g (owner decision of 2026-12-06) only as typed
+     * text; nothing is stored until «Guardar», and the amounts can be raised first.
+     */
+    @Test fun dualAutoProposesItsAmountsOnlyAsTextAndStoresThemWithGuardar() {
+        val limited = content().withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.5")))
+        seed(ProfileWrite(0, limited, ProfileOrigin.MANUAL, null))
+        launch().use { scenario ->
+            openProfile(scenario)
+            gate(scenario, R.string.profile_form_not_in_use)
+            scenario.onActivity {
+                assertFalse((view(it, "profile:dual_auto") as android.widget.CheckBox).isChecked)
+                assertEquals("", text(it, "profile:limit:dual_auto_fat"))
+                assertEquals("", text(it, "profile:limit:dual_auto_protein"))
+                view(it, "profile:dual_auto").performClick()
+            }
+            awaitView(scenario, "profile:limit:dual_auto_fat", "15")
+            awaitView(scenario, "profile:limit:dual_auto_protein", "20")
+            // Proposed, not stored.
+            assertEquals(listOf(1L), stored().map { it.version })
+            assertNull(stored().single().content.limit(ProfileLimit.DUAL_AUTO_FAT))
+            scenario.onActivity {
+                assertTrue((view(it, "profile:dual_auto") as android.widget.CheckBox).isChecked)
+                type(it, "profile:limit:dual_auto_fat", "30")
+            }
+            click(scenario, "profile:save")
+            gate(scenario, R.string.profile_form_in_use)
+        }
+        val v2 = stored().single()
+        assertEquals(10, v2.content.schemaVersion)
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("30")), v2.content.limit(ProfileLimit.DUAL_AUTO_FAT))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("20")), v2.content.limit(ProfileLimit.DUAL_AUTO_PROTEIN))
+        // Nothing else is filled in.
+        assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.DUAL_DEFAULT))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
+    }
+
+    /**
+     * ADR 0090: the box «Redondeo según la flecha» proposes 0,5 U of maximum change only as typed text; nothing is stored
+     * until «Guardar», and the maximum can be changed first.
+     */
+    @Test fun trendRoundingProposesItsMaximumOnlyAsTextAndStoresItWithGuardar() {
+        val limited = content().withLimit(ProfileLimit.ROUND_STEP, ProfileValue.Entered(CanonicalDecimal("0.5")))
+        seed(ProfileWrite(0, limited, ProfileOrigin.MANUAL, null))
+        val box = "profile:limit:${ProfileLimit.TREND_ROUNDING_ENABLED.code}"
+        val max = "profile:limit:${ProfileLimit.TREND_ROUNDING_MAX_CHANGE.code}"
+        launch().use { scenario ->
+            openProfile(scenario)
+            gate(scenario, R.string.profile_form_not_in_use)
+            scenario.onActivity {
+                assertFalse((view(it, box) as android.widget.CheckBox).isChecked)
+                assertEquals("", text(it, max))
+                view(it, box).performClick()
+            }
+            awaitView(scenario, max, "0.5")
+            // Proposed, not stored.
+            assertEquals(listOf(1L), stored().map { it.version })
+            assertNull(stored().single().content.limit(ProfileLimit.TREND_ROUNDING_MAX_CHANGE))
+            scenario.onActivity {
+                assertTrue((view(it, box) as android.widget.CheckBox).isChecked)
+                type(it, max, "1")
+            }
+            click(scenario, "profile:save")
+            gate(scenario, R.string.profile_form_in_use)
+        }
+        val v2 = stored().single()
+        assertEquals(11, v2.content.schemaVersion)
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("1")), v2.content.limit(ProfileLimit.TREND_ROUNDING_ENABLED))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("1")), v2.content.limit(ProfileLimit.TREND_ROUNDING_MAX_CHANGE))
+        // Nothing else is filled in.
+        assertEquals(ProfileValue.NotConfigured, v2.content.limit(ProfileLimit.DUAL_AUTO_FAT))
+        assertEquals(ProfileValue.Entered(CanonicalDecimal("0.5")), v2.content.limit(ProfileLimit.ROUND_STEP))
     }
 
     @Test fun unitChangeIsSavedAloneAndOlderValuesKeepTheirOriginalUnit() {

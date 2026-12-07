@@ -51,6 +51,12 @@ object DiagnosticSources {
 
     /** The reminder of sick mode every two hours (ADR 0079). */
     const val SICK_REMINDER = "sick_reminder"
+
+    /** The reminder of a meal noted without a dose (ADR 0086). */
+    const val MISSED_BOLUS = "missed_bolus"
+
+    /** The notes sent to the Dexcom app and the writes to Nightscout (ADR 0092). */
+    const val EXTERNAL_SYNC = "external_sync"
     const val SUPPLIES_NOTICE = "supplies_notice"
     const val MORNING_SUMMARY = "morning_summary"
     const val MFP_LINK = "mfp_link"

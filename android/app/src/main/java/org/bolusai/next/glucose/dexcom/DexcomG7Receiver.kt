@@ -244,13 +244,26 @@ open class DexcomG7Receiver : BroadcastReceiver() {
         val pending = goAsync()
         val application = context.applicationContext
         writer.execute {
+            // ADR 0092 (review M4): once the external-sync pass is queued, it finishes the broadcast itself, after the
+            // outcome of every send is stored, so the process is not killed between «sending» and its outcome.
+            var finishedByPass = false
             try {
                 deliver(DexcomPermissionIntake().process(receivedAt, { openStore(application) },
                     holderSnapshot(application), wallClock) { intent.readDexcomPayload() })
                 // ADR 0053: the glucose alerts evaluate on their own worker; nothing of theirs runs or fails here.
                 org.bolusai.next.alerts.GlucoseAlerts.check(application)
+                // ADR 0086: so is the reminder of a meal without a dose, which this way also comes back after a restart.
+                org.bolusai.next.missedbolus.MissedBolusNotices.check(application)
+                // ADR 0091: and the reminder of a second dose, so a deferred or lost alarm is made up within one reading.
+                org.bolusai.next.doses.DualReminder.check(application)
+                // ADR 0083: the home-screen widget redraws on its own worker; it only reads what was just stored.
+                org.bolusai.next.widget.GlucoseWidget.refresh(application)
+                // ADR 0092: a new reading may complete a Dexcom note that waits for one, carries the glucose upload
+                // and brings back a delayed retry; the pass runs on its own worker and never blocks the intake.
+                org.bolusai.next.externalsync.ExternalSync.runNow(application) { pending.finish() }
+                finishedByPass = true
             } finally {
-                pending.finish()
+                if (!finishedByPass) pending.finish()
             }
         }
     }

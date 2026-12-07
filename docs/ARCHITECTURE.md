@@ -221,7 +221,7 @@ Fases previstas:
 4. migración gradual;
 5. congelación posterior de NAS/Render cuando Next haya demostrado estabilidad.
 
-Durante la convivencia solo un sistema tendrá autoridad para registrar un tratamiento real en cada fase para evitar duplicados.
+Durante la convivencia solo un sistema tendrá autoridad para registrar un tratamiento real en cada fase para evitar duplicados. Desde el 2026-12-06 la escritura externa en Dexcom y Nightscout pasa a Next por interruptor ([ADR 0092](adr/0092-external-writes-nightscout-and-dexcom.md)); la autoridad de tratamiento no cambia.
 
 ## Registro local de dosis (ADR 0028)
 
@@ -287,7 +287,8 @@ El motor devuelve cómo se entrega el total (`CandidateResult.delivery`) y
 ambos como la web de Legacy. El plan de la segunda dosis vive en
 `shared/insulin-history` (`DualPlan.kt`) y en `doses/SqliteDualPlans`
 (`dual-plans.db` v1, append-only). `DualReminder` avisa a su hora con una
-alarma del sistema y una notificación local. La dosis prevista no es insulina
+alarma del sistema y una notificación local, una sola vez por plan; también
+comprueba con cada lectura de Dexcom y al abrir Next (ADR 0091). La dosis prevista no es insulina
 puesta: no entra en el IOB hasta que se anota en el registro de dosis.
 
 ## Importación de MyFitnessPal (ADR 0032)
@@ -317,3 +318,24 @@ de ventana, sin acceso al contenido; `MfpExitTracker` (puro) decide cuándo hay
 salida; `ReadMfpOnExit` reutiliza la sesión, la lectura estable y
 `ImportMfpMeal`, y `MfpReviewNotifier` lanza una notificación local que abre el
 borrador en Comidas. Solo escribe borradores: nada se calcula ni se selecciona.
+
+## Escritura externa en Dexcom y Nightscout (ADR 0092)
+
+Relevo autorizado por el propietario el 2026-12-06. `shared/external-sync` (KMP,
+puro) deriva de los registros de dosis, comidas, planes duales y basal una cola
+de envíos con clave estable por anotación y destino, decide qué está listo
+(glucosa a 15 min o menos y 48 h para Dexcom) y construye los cuerpos de
+Nightscout y las anotaciones de Dexcom. En Android, `externalsync/` guarda la
+cola en `external-sync.db`, lee los registros y las lecturas en solo lectura,
+envía con un emisor de broadcast explícito a la app de Dexcom y con un
+transporte HTTPS que confía solo en las autoridades del sistema, y sube la
+glucosa a `/api/v1/entries`. Todo corre en un hilo propio tras cada anotación,
+cada lectura y la apertura; nada bloquea el registro local ni el cálculo. Los
+interruptores nacen apagados y envían solo desde su instante de encendido; lo
+anterior se envía a mano desde Historial o Basal.
+
+```text
+registros locales ──(solo lectura)──> shared/external-sync ──> cola (external-sync.db)
+                                                                 ├──> broadcast explícito ──> app Dexcom
+                                                                 └──> HTTPS ──> Nightscout
+```

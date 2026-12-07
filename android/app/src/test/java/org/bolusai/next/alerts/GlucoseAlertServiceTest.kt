@@ -41,8 +41,10 @@ class GlucoseAlertServiceTest {
     private class Notices : AlertNotices {
         val shown = mutableListOf<Pair<AlertEpisode, AlertIob>>()
         var kept: Set<String>? = null
+        val withdrawn = mutableListOf<String>()
         override fun show(episode: AlertEpisode, iob: AlertIob) { shown += episode to iob }
         override fun keepOnly(keep: Set<String>) { kept = keep }
+        override fun withdraw(episodeId: String) { withdrawn += episodeId }
     }
 
     private val noon = 1_791_799_200_000L // 2026-10-12T08:00Z, 08:00 at UTC
@@ -85,6 +87,35 @@ class GlucoseAlertServiceTest {
         // An id that does not exist changes nothing.
         assertEquals(GlucoseAlertRead.Available(store.data), alerts.act("missing", AlertAction.DISMISS, noon + 400_000))
         assertTrue(store.closed > 0)
+    }
+
+    /** ADR 0091: a pressed button takes its notice away even when the store cannot keep the answer. */
+    @Test fun aButtonTakesItsNoticeAwayAlsoWhenTheStoreFails() {
+        val store = MemoryStore(GlucoseAlertData(preferences, emptyList()))
+        val notices = Notices()
+        val alerts = service(store, notices)
+        alerts.evaluate(noon)
+        val hypo = store.data.episodes.single()
+        store.fail = true
+        assertTrue(alerts.act(hypo.id, AlertAction.ACKNOWLEDGE, noon + 60_000) is GlucoseAlertRead.Failed)
+        assertEquals(listOf(hypo.id), notices.withdrawn)
+        // The episode stays as stored: nothing is claimed that was not kept.
+        assertEquals(AlertStatus.NOTIFIED, store.data.episodes.single().status)
+        store.fail = false
+        alerts.act(hypo.id, AlertAction.ACKNOWLEDGE, noon + 120_000)
+        assertEquals(AlertStatus.MONITORING, store.data.episodes.single().status)
+        assertEquals(listOf(hypo.id, hypo.id), notices.withdrawn)
+        assertEquals(emptySet<String>(), notices.kept)
+    }
+
+    /** ADR 0091: an acknowledged episode no longer offers «Entendido» nor any other button; a postponed one, no «30 min». */
+    @Test fun anAnsweredEpisodeOffersNoButtonItAlreadyAnswered() {
+        assertEquals(AlertAction.entries, GlucoseAlertText.actions(AlertStatus.OPEN))
+        assertEquals(AlertAction.entries, GlucoseAlertText.actions(AlertStatus.NOTIFIED))
+        assertEquals(listOf(AlertAction.ACKNOWLEDGE, AlertAction.DISMISS), GlucoseAlertText.actions(AlertStatus.SNOOZED))
+        for (status in listOf(AlertStatus.MONITORING, AlertStatus.DISMISSED, AlertStatus.RESOLVED, AlertStatus.EXPIRED)) {
+            assertTrue(GlucoseAlertText.actions(status).isEmpty())
+        }
     }
 
     @Test fun aFailedStoreShowsNothing() {

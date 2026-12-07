@@ -44,6 +44,8 @@ Lotes posteriores registrados:
 | 2026-11-28 | `e48c4ab896751091f323379b17c6211aff793487` | `backend/app/models/treatment.py::Treatment.calculation_trace`; `backend/app/services/bolus_trace.py::build_bolus_trace`; `frontend/src/lib/bolusTrace.js::buildClientBolusTrace`; `backend/app/services/bolus_engine.py::calculate_bolus_v2` (redondeos de `UsedParams` y de la respuesta); `backend/app/models/settings.py::compute_hash`; `backend/app/api/nightscout.py::get_treatments_server` y `backend/app/api/integrations.py::mobile_bolus_events` (no devuelven el rastro); `android-companion/.../dexcom/DexcomEventWriter.kt` | [`adr/0030-shadow-replay-of-legacy-calculations.md`](adr/0030-shadow-replay-of-legacy-calculations.md): el rastro del cálculo existe solo en la base de datos; forma, redondeos y carencias del rastro; Legacy escribe eventos en Dexcom (LF-031) |
 | 2026-11-28 | `e48c4ab896751091f323379b17c6211aff793487` | pronóstico y simulación de glucosa (LF-015): `backend/app/api/forecast.py`, `backend/app/services/forecast_engine.py`, `forecast_params_resolver.py`, `math/curves.py::CarbCurves` e `InsulinCurves.get_activity`, `math/basal.py`, COB de `iob.py`, ML, patrón nocturno, `ForecastPage.jsx`, gráfica, simulador del bolo y `/whatif` del bot | [`audit/legacy-forecast-2026-11-28-e48c4ab8.md`](audit/legacy-forecast-2026-11-28-e48c4ab8.md) y §9 de este mapa; 101 vectores del motor capturados con `scripts/legacy-vectors/capture_forecast_vectors.py` en [`audit/vectors/legacy-forecast-vectors.json`](audit/vectors/legacy-forecast-vectors.json), sin consumidor en Next. Observado, sin reglas aprobadas: el pronóstico no entra en ninguna dosis de Legacy y Next no lo implementa |
 | 2026-12-06 | `e48c4ab896751091f323379b17c6211aff793487` | modos temporales (LF-028 y `set_temp_mode`): `frontend/src/lib/sickModePolicy.js:10-17` (enfermo y deporte no cambian dosis), `backend/app/services/bolus_engine.py:353-357` (alcohol solo desactiva Techne), `frontend/src/hooks/useBolusCalculator.js:178-181` (dual a 240 min con alcohol) y `:295`, `backend/app/services/autosens_service.py:268,279-281`, `isf_analysis_service.py:251-255`, `learning_service.py:220-227` (exclusión por notas «alcohol»/«sick») | [`adr/0079-sick-and-alcohol-modes.md`](adr/0079-sick-and-alcohol-modes.md): no hay reglas de dosis que portar; las de Next vienen de guías publicadas por decisión del propietario. Se reutiliza la exclusión ya portada (ADR 0059 y 0071); el 240 min no se porta por falta de procedencia |
+| 2026-12-06 | `e48c4ab896751091f323379b17c6211aff793487` | `backend/app/services/bolus_engine.py:32-35` (`_round_step`: `round(value / step) * step`, al paso más cercano) y `:363-373` (`final_total = inp.max_bolus_u` cuando el total lo supera, sin volver al paso) | [`adr/0085-max-bolus-on-the-step.md`](adr/0085-max-bolus-on-the-step.md): el redondeo al más cercano se conserva; el recorte al máximo es divergencia declarada (Next baja al múltiplo del paso). Ningún vector capturado en `bcac891` llega a ella |
+| 2026-12-06 | `e48c4ab896751091f323379b17c6211aff793487` | «Redondeo Inteligente (Techne)» y flecha de tendencia: `backend/app/services/bolus_engine.py:74-136` (`_smart_round`; guarda `bg < 100` solo al subir en `:114`, tolerancia `max_change + 0.001` en `:128`, igualdad `0.001` en `:132`), `:353-359` (solo con `techne_enabled`, sin `alcohol_mode` y con `bg_trend`; solo la parte de ahora), `:465-466` y `:494-495` (ajustes `techne`); `backend/app/models/settings.py:163-166` (`TechneRoundingConfig`: apagado, `max_step_change = 0.5`, `safety_iob_threshold = 1.5` que nadie lee) y `:314`; `frontend/src/pages/SettingsPage.jsx:685` y `:994-1020` (valores de partida y tarjeta); `backend/app/services/bolus_calc_service.py:227, 247, 269, 291, 497` (tendencia de la lectura elegida; también con lectura caducada); `backend/app/api/integrations.py:626-659` (`DEXCOM_TO_NIGHTSCOUT_TREND`, `_nightscout_direction`); `backend/app/services/glucose_source_service.py:35-46` (`TREND_ARROWS`); `backend/app/models/enums.py::Trend` | [`adr/0090-trend-arrow-on-screen-and-directed-rounding.md`](adr/0090-trend-arrow-on-screen-and-directed-rounding.md): regla candidata `legacy-techne-rounding-candidate-v1` con 39 + 23 vectores (`scripts/legacy-vectors/capture_trend_rounding_vectors.py`); diferencias declaradas: glucosa en mg/dL obligatoria, igualdad por pasos enteros; no se porta `safety_iob_threshold` |
 | 2026-09-06 | `f5417721d8019a9831126f4d843edfc4de87653d` | revalidación del receiver histórico frente al productor Dexcom G7 modificado autorizado por el propietario | [`contracts/modified-dexcom-g7-broadcast-observed-v1.md`](contracts/modified-dexcom-g7-broadcast-observed-v1.md); se confirmó forma de consumo y debilidad de autenticación, sin copiar receiver, rangos ni fallbacks |
 
 Entre el snapshot inicial y el lote de 2026-09-04 solo cambiaron tres archivos
@@ -551,7 +553,7 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | --- | --- | --- |
 | `backend/app/services/iob.py` | `compute_cob_linear` | cada entrada conserva `gramos × (1 − minutos/240)`; `0` desde la duración; hora futura cuenta entera; total no negativo |
 | `backend/app/services/iob.py` | `compute_cob_from_sources`, `COB_MODEL` (por defecto `linear`), `duration_hours=4.0` | modelo y duración en uso; fuentes (eventos locales, entradas extra, `treatments` de 6 h); orden por hora; fusión de duplicados; sin entradas no hay total |
-| `backend/app/services/iob.py` | `_carbcurves_remaining`, `compute_cob` | variante `carbcurves`, no activa por defecto y no portada |
+| `backend/app/services/iob.py` | `_carbcurves_remaining`, `compute_cob` | variante `carbcurves`, no activa por defecto; portada detrás de un interruptor por el [ADR 0095](adr/0095-carb-absorption-curve-by-meal.md) (§42) |
 | `backend/app/api/bolus.py` | `get_iob`, `cob_total = round(total_cob, 0)` | el COB se entrega en gramos enteros y no entra en el cálculo del bolo |
 | `frontend/src/pages/HomePage.jsx` | `iobData.cob_total ?? 0`, tesela «COB» | Inicio muestra el COB en gramos enteros |
 
@@ -607,7 +609,7 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan el
 | `backend/app/services/basal_engine.py` | `get_timeline_service` (`d_map[...] += dose_u`) | el historial suma las dosis de un día |
 | `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`, `calculateLateDose`, `BasalAdviceSection`, `BasalImpactSection`, `BasalTimelineSection` | formulario con fecha y hora de ahora; resto de la pantalla fuera de alcance (clínica sin aprobar) |
 | `backend/tests/test_basal.py`, `test_basal_entry.py` | `log_dose`, alias, validación, latest vacío, historial | contrato de alta y lectura |
-| `backend/app/bot/tools.py`, `bot/proactive.py`, `api/integrations.py::_dexcom_event_from_basal` | registro por el bot, recordatorio, evento `LONG_ACTING` a Dexcom | usos remotos pendientes (LF-026, LF-031) |
+| `backend/app/bot/tools.py`, `bot/proactive.py`, `api/integrations.py::_dexcom_event_from_basal` | registro por el bot, recordatorio, evento `LONG_ACTING` a Dexcom | usos remotos pendientes (LF-026); el evento a Dexcom (LF-031), cubierto por el [ADR 0092](adr/0092-external-writes-nightscout-and-dexcom.md) |
 
 ## 17. Fuentes de la estrategia Warsaw — lote 2026-12-04
 
@@ -851,6 +853,7 @@ SHA de `bolus_ai/main` resuelto antes de leer: `e48c4ab896751091f323379b17c6211a
 | `frontend/src/components/scale/ScaleSection.jsx` | `handleUseWeight`, botones | «Conectar», «Tarar», «Usar Peso» (gramos a hidratos de Bolo; apagado sin conexión o con 0). |
 | `frontend/src/pages/ScalePage.jsx`, `ScanPage.jsx` | `ScalePage`, `CameraSection` | Pantalla propia y báscula dentro de Escanear; el peso neto va con la foto (`plate_weight_grams`). |
 | `backend/app/services/vision.py` | `_build_user_prompt` (269-285), `estimate_meal_from_image` (146-147) | Frases del peso en la petición y referencia «báscula» con confianza alta. |
+| `backend/app/services/vision.py` | `_build_user_prompt` (287-288, `image_description`); `PROMPT_SYSTEM` línea 25 (densidad de proteína) | comentario de la foto con «Use this to identify the item accurately.» y línea de proteína del prompt v3 (ADR 0094, `e48c4ab8`) |
 
 ## 32. Fuentes de Autosens y del ISF dinámico — lote 2026-12-05
 
@@ -950,3 +953,79 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
 | Fuente | Símbolo o contrato | Afirmación que sustenta |
 |---|---|---|
 | `frontend/src/pages/BasalPage.jsx` | `BasalEntrySection`: `const [dose, setDose] = useState('')`, `setDose('')` tras guardar, `setDose(String(calcResult.u))` desde el cálculo de dosis tardía | en `bolus_ai` la dosis de basal empieza en blanco y solo la rellena el cálculo de dosis tardía; Next la rellena con la última dosis del registro por decisión del propietario |
+
+## 38. Fuente del bolo dual automático por grasa y proteína — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustenta el
+[ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `frontend/src/pages/BolusPage.jsx` | efecto de las líneas 252–275, `hasMacroTrigger` (línea 261): `(macroHints.fat \|\| 0) >= 15 \|\| (macroHints.protein \|\| 0) >= 20`, `autoDualApplied` | la web marca el dual una vez con grasa ≥ 15 g o proteína ≥ 20 g, salvo en solo corrección o sin hidratos, y respeta que la persona lo desmarque; Next toma 15 y 20 solo como propuesta del formulario, no como valor del código; no se portan los disparos por la pista de aprendizaje ni por el escáner |
+
+## 39. Valores poco plausibles e IOB manual — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-06). Sustenta el
+[ADR 0088](adr/0088-implausible-values-confirmation-and-fallback-iob.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `backend/app/bot/llm/prompt.py:83-86` | regla 10 del prompt del bot: «Si el cálculo sugiere >12U en un solo bolo, advierte: "Esta dosis es alta. ¿Confirmas los carbohidratos?"»; «>20U» y glucosa <50 / >350 mg/dL tienen otros avisos | la cifra de 12 U (estrictamente por encima) con la que Next pregunta por la dosis; los demás avisos no forman parte de la decisión |
+| `backend/app/services/bolus_calc_service.py:399-455` | `IOB_UNAVAILABLE_CONFIRM_REQUIRED`, `IOB_STALE_CONFIRM_REQUIRED`; `manual_iob_u` solo con `iob_info.status` `unavailable` o `stale`, marcado `IOB_MANUAL_OVERRIDE`; sin él, `IOB_UNCERTAIN` («no asumir 0.0») | el IOB escrito solo como respaldo del calculado, marcado, y nunca 0 supuesto |
+
+## 40. Escritura externa en Nightscout y en Dexcom — lote 2026-12-06
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (clon local
+separado, sin ejecutar nada ni escribir en Legacy). Sustenta el
+[ADR 0092](adr/0092-external-writes-nightscout-and-dexcom.md) (LF-023, LF-031).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+|---|---|---|
+| `android-companion/src/main/java/org/bolusai/companion/dexcom/DexcomEventWriter.kt` | intent explícito `setClassName("com.dexcom.g7", "com.bolusai.EventInjectorReceiver")`; acciones `com.bolusai.ADD_INSULIN_EVENT`, `ADD_MEAL_EVENT`; extras `insulinType` (String), `insulinUnits` (Double), `carbs` (Int), `timestamp` (Long), `glucose` (Double, 1–400); `queryBroadcastReceivers(…, MATCH_DEFAULT_ONLY)`; glucosa a 15 min o menos; 48 h | el contrato de las anotaciones en Dexcom; Next deduplica por anotación, no por gramos en 45 min |
+| `android-companion/src/main/AndroidManifest.xml` | `<queries>` con `com.dexcom.g7` | la visibilidad del receptor; Next ya la tiene con `QUERY_ALL_PACKAGES` |
+| `backend/app/api/integrations.py::_dexcom_event_from_basal`, `::mobile_bolus_events` | evento `LONG_ACTING` de cada dosis de basal | la basal también se anota en Dexcom; nunca va a Nightscout |
+| `backend/app/services/nightscout_client.py` | `upload_treatments` (lista, `enteredBy` por defecto `BolusAI`), `delete_treatment`, `update_treatment`, `upload_sgv` (`device` «Dexcom G7 via Bolus AI», comprobación previa del intervalo), `get_status`; cabecera `API-SECRET` con SHA-1 | el contrato de Nightscout; Next corrige borrando y reenviando y firma `BolusAI-Next` |
+| `backend/app/services/treatment_logger.py::log_treatment`, `backend/app/api/nightscout.py` (`update_treatment`, `delete_treatment`) | `Meal Bolus` / `Correction Bolus`, nota de la segunda parte del dual, borrado por `_id` | forma de cada tratamiento y del borrado |
+| `backend/app/api/integrations.py` (subida de la glucosa del compañero, línea 1000), `backend/app/services/glucose_sync_service.py` | `upload_sgv` con la dirección de la flecha | la glucosa de Dexcom va a `/api/v1/entries`; Next omite la dirección desconocida |
+
+## 41. Fuentes de la medición de la respuesta a las comidas — lote 2026-12-07
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan la
+[medición del 2026-12-07](audit/legacy-meal-response-2026-12-07-e48c4ab8.md),
+que aplica el [ADR 0093](adr/0093-meal-path-on-the-trend-line.md).
+La lectura fue de la base de datos de producción (contenedor `bolus_db` del
+NAS, arrancado solo y vuelto a parar con autorización del propietario), con la
+transacción forzada a solo lectura; solo salieron agregados.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| tabla `treatments` | `created_at` (sin zona, leído como UTC), `insulin`, `carbs`, `fat`, `protein`, `event_type` | comidas, su aislamiento y su grasa y proteína |
+| `treatments.calculation_trace` | `applied_ratios.cr_g_per_u`, `.effective_isf_mgdl_per_u`, `.target_mgdl`; `context.iob` | ratio, sensibilidad, objetivo e IOB que Legacy usó en cada cálculo; usados dentro de la base, sin sacarlos |
+| tabla `glucose_readings` | `measured_at` (con zona), `glucose_mgdl`, `validation_status` | glucosa en la comida y 4 h después: lecturas aceptadas, una por tramo de cinco minutos |
+
+## 42. Fuentes de la curva de absorción del COB — lote 2026-12-07
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-07). Sustentan el
+[ADR 0095](adr/0095-carb-absorption-curve-by-meal.md) y los vectores de
+`capture_cob_curve_vectors.py`.
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/iob.py` | `_carbcurves_remaining` | gramos que quedan: integración por pasos de 5 min hasta `max(120, min(360, 3·t_max_l))`, normalizada por el área total; fibra, grasa y proteína ausentes valen `0` |
+| `backend/app/services/iob.py` | `compute_cob_from_sources`, `COB_MODEL`, `missing_macros`, `COB_DEFAULT_DURATION_USED` | con `carbcurves`, si alguna comida no trae ninguno de los tres nutrientes, todo el COB pasa al lineal de 4 h |
+| `backend/app/services/math/curves.py` | `CarbCurves.get_biexponential_params`, `biexponential_absorption`, `hovorka_shape` | base `f` 0,7, picos 40 y 90 min; fibra desde 5 g resta `fibra/hidratos`; `grasa + 0,5·proteína` por encima de 10 resta `u/100` y suma `1,5·u` min; límites 0,2–0,9 y 60–240 min |
+| `backend/app/services/forecast_engine.py` | `_decide_absorption_profile` con `CarbCurves.get_dynamic_carb_params` | variante del pronóstico (perfiles rápido, medio y lento; cola sin final), distinta de la anterior; no portada |
+
+## 43. Curva Walsh de Legacy frente al modelo publicado — lote 2026-12-07
+
+Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
+`git ls-remote` el 2026-12-07; `curves.py` igual que en `bcac891`). Sustenta la
+divergencia declarada del
+[ADR 0097](adr/0097-walsh-curve-published-exponential-model.md).
+
+| Fuente | Símbolo o contrato | Afirmación que sustenta |
+| --- | --- | --- |
+| `backend/app/services/math/curves.py` | `InsulinCurves._walsh_tau`, `_walsh_F`, `exponential_iob` | la insulina restante de `walsh` es `(F(D) − F(t))/(F(D) − F(0))` con `F(t) = τ·e^(−t/τ)·(τ/D − 1 + t/D)`, la integral de `(1 − t/D)·e^(−t/τ)`: sin el factor `t` del modelo publicado |
+| `backend/app/services/math/curves.py` | `InsulinCurves.exponential_activity` | la actividad es `(1 − t/D)·e^(−t/τ)` normalizada, máxima en `t = 0`; el pico solo entra en `τ` |

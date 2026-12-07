@@ -281,6 +281,41 @@ internal class ClinicalProfileModel(
         changed?.invoke()
     }
 
+    /**
+     * The box of the automatic dual bolus (ADR 0089). Ticking it types the starting values of [DualAutoFormStart] (owner
+     * decision of 2026-12-06) into the amounts that are still empty; unticking empties both. Nothing is stored until
+     * «Guardar», and every amount can be changed first.
+     */
+    fun setDualAutoEnabled(on: Boolean) {
+        val current = editor ?: return
+        if (busy) return
+        val texts = if (on) DualAutoForm.startingTexts(current.content, ::input) else DualAutoForm.CLEARED
+        texts.forEach { (key, text) -> setInput(key, text) }
+        changed?.invoke()
+    }
+
+    /**
+     * The box «Redondeo según la flecha» (ADR 0090). Ticking it types the 0,5 U of [TrendRoundingFormStart] into the
+     * maximum change when it is still empty; nothing is stored until «Guardar», and the value can be changed first.
+     * Unticking it keeps the maximum as it is.
+     */
+    fun setTrendRoundingEnabled(on: Boolean) {
+        if (editor == null || busy) return
+        setInput(limitKey(ProfileLimit.TREND_ROUNDING_ENABLED), if (on) "1" else "0")
+        if (on) {
+            val current = editor ?: return
+            TrendRoundingForm.startingTexts(current.content, ::input).forEach { (key, text) -> setInput(key, text) }
+        }
+        changed?.invoke()
+    }
+
+    /** The box «Curva de absorción según la comida» (ADR 0095): `1` ticked, `0` unticked, stored only with «Guardar». */
+    fun setCarbCurveEnabled(on: Boolean) {
+        if (editor == null || busy) return
+        setInput(limitKey(ProfileLimit.CARB_CURVE_ENABLED), if (on) "1" else "0")
+        changed?.invoke()
+    }
+
     /** Structural edits need a settled schedule: not locked, no pending invalid text, nothing saving. */
     fun canEditStructure(parameter: ProfileParameter): Boolean {
         val current = editor ?: return false
@@ -432,6 +467,11 @@ internal class ClinicalProfileModel(
         failure = null
         // A refused save of the Autosens section is judged again on the next «Guardar» (ADR 0072).
         if (AutosensForm.isAutosensKey(key)) errors.values.removeAll { it in AutosensForm.SAVE_FAILURES }
+        if (DualAutoForm.isDualAutoKey(key)) errors.values.removeAll { it in DualAutoForm.SAVE_FAILURES }
+        if (TrendRoundingForm.isTrendRoundingKey(key)) errors.values.removeAll { it in TrendRoundingForm.SAVE_FAILURES }
+
+        // So is the maximum bolus off the rounding step (ADR 0085), when either of the two fields changes.
+        if (CalculationLimitsForm.isRuleKey(key)) errors.values.removeAll { it in CalculationLimitsForm.SAVE_FAILURES }
         if (key == TIME_ZONE) {
             when (val zone = useCases.parseTimeZone(text)) {
                 is TimeZoneInput.Invalid -> errors[key] = zone.reason
@@ -522,10 +562,14 @@ internal class ClinicalProfileModel(
      * settings in use when they are complete and not in use yet. Incomplete settings are saved but never put in use.
      */
     fun saveAndUse() {
-        // ADR 0072: incoherent Autosens settings are refused before anything is written, with the cause on each field.
+        // ADR 0072: incoherent Autosens settings are refused before anything is written, with the cause on each field;
+        // ADR 0085: so is a maximum bolus that is not a whole number of rounding steps.
         val current = editor
         if (current != null && canSave) {
-            val refused = AutosensForm.saveErrors(current)
+            // ADR 0089: so is an amount of 0 g of the automatic dual bolus; ADR 0090: so is the rounding by the arrow on
+            // without a maximum change above 0.
+            val refused = CalculationLimitsForm.saveErrors(current) + AutosensForm.saveErrors(current) +
+                DualAutoForm.saveErrors(current) + TrendRoundingForm.saveErrors(current) + CarbCurveForm.saveErrors(current)
             if (refused.isNotEmpty()) {
                 errors.putAll(refused)
                 failure = refused.values.first()

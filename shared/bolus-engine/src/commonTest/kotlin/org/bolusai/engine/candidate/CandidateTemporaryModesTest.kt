@@ -57,15 +57,19 @@ class CandidateTemporaryModesTest {
         // Captured again for engine 0.12.0-candidate (ADR 0082): the engine version is part of both texts. With the
         // version left at 0.11.0-candidate the hashes of a652b80 still matched after the changes of ADR 0082, so the
         // version is the only thing that moved them.
+        // Captured again for engine 0.13.0-candidate and rule set v7 (ADR 0085), for the same reason: with both left at
+        // 0.12.0-candidate and v6 the hashes above still matched after the maximum-bolus change.
+        // Captured again for engine 0.14.0-candidate (ADR 0097), for the same reason: with the version left at
+        // 0.13.0-candidate the hashes above still matched after the change of the Walsh curve.
         val golden = listOf(
-            request() to ("d9994ada247047d963aa98f8a5cb4ca89822e17fee3635a521a8ebe7ec0d4879" to
-                "601ef412535c456571bbd8510f4dd03c5bbe571b575f0a1befc46baa1b59efa9"),
+            request() to ("089d3a851b76e35342b83ac4517d1728fafc8f05aa27838f844be7531495cb09" to
+                "97a10b4c68dd2160f4cd8fae893ac1d467f81c4c1e7cdbbbc17812c6269fb916"),
             request(carbs = "0", glucose = Input.Unavailable("glucose.missing")) to
-                ("67a5e1f71e028b76246cf7427286617b985da50cc9c6beae31baba52205670ee" to
-                    "ba8d177db141a14aaa5ad7ee17373baf0e53476179f68441f7749a24dd6098d0"),
+                ("3f1588c8b5badb3427b388d28afaeddd566043c82158c83b1b1476b1c6db2838" to
+                    "90ddd301093c1d0e913fd940842e98a302e2ac33b35d20951feb53be94c6b629"),
             request(iob = "1.5", exercise = Input.Provided(ExercisePlan.Planned(45, ExerciseIntensity.HIGH))) to
-                ("b1f1487d9574b21efb6b7825f68f2dfa1f5e3c1e6dc900a75fd6b3e243296381" to
-                    "d7bb92135f3af91262b47842033005b8074e266576e9933269ee074281197976"),
+                ("e9c967c9f5891d7ed593f14c83ad8214cad87be7b1572b765beb89f144c1b86e" to
+                    "6d008da692b7e9caf091ba8359094b96da045046ee73703f9b30a06eb2bb18ce"),
         )
         for ((r, expected) in golden) {
             for (request in listOf(r, r.copy(modes = TemporaryModes.OFF),

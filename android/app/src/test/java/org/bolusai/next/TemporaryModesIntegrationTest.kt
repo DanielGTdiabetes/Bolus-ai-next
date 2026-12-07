@@ -108,14 +108,18 @@ class TemporaryModesIntegrationTest {
         // First captured on origin/main a652b80, before the modes existed, from this very profile, form and instant.
         // Captured again for engine 0.12.0-candidate (ADR 0082): with the version left at 0.11.0-candidate the hashes
         // of a652b80 still matched after the changes of ADR 0082, so the version is the only thing that moved them.
+        // Captured again for engine 0.13.0-candidate and rule set v7 (ADR 0085), for the same reason: with both left at
+        // 0.12.0-candidate and v6 the hashes above still matched after the maximum-bolus change.
+        // Captured again for engine 0.14.0-candidate (ADR 0097): this request has no dose ledger, so the Walsh curve
+        // never enters it; the engine version is the only thing that moved the hashes.
         val gate = profile()
         for (modes in listOf(TemporaryModes.OFF, TemporaryModeInputs.modes(now, TemporaryModeState.OFF, form,
                 { error("the TDD is never read with sick mode off") }, null),
             TemporaryModeInputs.modes(now, TemporaryModeState(null, now - 25 * hour), form, { error("never") }, null))) {
             val request = TestCalculation.request(now, gate, null, null, form, modes = modes)
             val record = CalculationAudit.record(request, TestCalculation.calculate(request), null, null)
-            assertEquals("965a0b496b031598e5ec612490fbdd825338057cbbb61d575bafde71ef368c53", sha256(record.requestText))
-            assertEquals("bb1e8ff17853555257c859890f512adebdd2ed523291310c16f3af3e53f14935", sha256(record.resultText))
+            assertEquals("18ce3e19121eda199e8a1dc105df1b0183bab3ad46f2d5b4e7abd28a9eb803b8", sha256(record.requestText))
+            assertEquals("8c7cb238e10ab8b5979325a421c59e1b91e0ccb7e3833acb3a5356c4bbad4e7a", sha256(record.resultText))
         }
         assertEquals(TestCalculation.dependencies(gate, null, null, form),
             TestCalculation.dependencies(gate, null, null, form, modes = TemporaryModeState.OFF.activeAt(now)))

@@ -28,6 +28,9 @@ class BackupRegistryCoverageTest {
         "org/bolusai/next/ui/IsfCheckBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.StoredIsfRuns.FILE),
         "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to
             mapOf("FILE" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE),
+        "org/bolusai/next/externalsync/ExternalSyncSettingsStore.kt" to
+            mapOf("FILE" to org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE),
+        "org/bolusai/next/doses/DualReminder.kt" to mapOf("FILE" to org.bolusai.next.doses.PreferencesDualReminderRecord.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )
@@ -35,8 +38,19 @@ class BackupRegistryCoverageTest {
     /** Uses of storage other than databases and preferences, each with the excluded name it writes. */
     private val otherStorage: Map<String, String> =
         mapOf("org/bolusai/next/forecast/SqliteOutcomeSeedStore.kt" to org.bolusai.next.forecast.OutcomeSeedFile.NAME,
+            // ADR 0093: the input file of the seed of the meal path, deleted once imported.
+            "org/bolusai/next/forecast/SqliteMealPathSeedStore.kt" to org.bolusai.next.forecast.MealPathSeedFile.NAME,
             // ADR 0062: the Keystore key that encrypts the photo API keys; it belongs to the excluded photo settings.
-            "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE)
+            "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE,
+            // ADR 0092: the Keystore key that encrypts the Nightscout secret; it belongs to the excluded write settings.
+            "org/bolusai/next/externalsync/ExternalSyncSettingsStore.kt" to
+                org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE)
+
+    /**
+     * ADR 0092: reads the system certificate authorities (the read-only `AndroidCAStore`) into a key store held in memory
+     * for one connection. It stores nothing of the app, so there is nothing to copy or exclude.
+     */
+    private val readsSystemAuthoritiesOnly = setOf("org/bolusai/next/externalsync/NightscoutTransport.kt")
 
     private val otherStoragePattern = Regex("\\bfilesDir\\b|openFileOutput|noBackupFilesDir|getDir\\(|cacheDir|dataStore|" +
         "DataStore|Room\\.databaseBuilder|openOrCreateDatabase|getDefaultSharedPreferences|EncryptedSharedPreferences|" +
@@ -61,7 +75,9 @@ class BackupRegistryCoverageTest {
                     else known.getValue(argument)?.let { if (it !in covered) problems += "$path: preferences $it" }
                 }
             }
-            if (otherStoragePattern.containsMatchIn(text) && path !in otherStorage) problems += "$path: other storage"
+            if (otherStoragePattern.containsMatchIn(text) && path !in otherStorage && path !in readsSystemAuthoritiesOnly) {
+                problems += "$path: other storage"
+            }
         }
         return problems
     }

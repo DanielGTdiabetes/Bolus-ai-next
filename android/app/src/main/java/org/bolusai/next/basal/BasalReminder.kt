@@ -291,22 +291,21 @@ class BasalReminderReceiver : BroadcastReceiver() {
         val action = intent.getStringExtra(BasalReminder.EXTRA_ACTION) ?: return
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
+        // ADR 0091: a button pressed takes the notice away at once, before anything is read or stored.
+        if (action == BasalReminder.SNOOZE || action == BasalReminder.DISMISS) BasalReminder.clear(context)
         try {
             SqliteBasalReminderStore(context).use { store ->
                 SqliteBasalLog(context).use { log ->
                     val basal = log.read()
                     val step = BasalReminder.step(now, zone, store, basal)
+                    // Without a time or a readable record the answer cannot be kept: the log says so.
+                    if (step == null && action != BasalReminder.FIRE) note(context, DiagnosticOutcome.FAILED, ACTION_NOT_STORED, now)
                     if (step != null) {
                         val day = step.first.day
+                        fun kept(failed: String?) { failed?.let { note(context, DiagnosticOutcome.FAILED, it, now) } }
                         when (action) {
-                            BasalReminder.SNOOZE -> {
-                                store.setStatus(day, BasalReminderStatus.Snoozed(now + BasalReminderRules.SNOOZE_MS))
-                                BasalReminder.clear(context)
-                            }
-                            BasalReminder.DISMISS -> {
-                                store.setStatus(day, BasalReminderStatus.Dismissed)
-                                BasalReminder.clear(context)
-                            }
+                            BasalReminder.SNOOZE -> kept(store.setStatus(day, BasalReminderStatus.Snoozed(now + BasalReminderRules.SNOOZE_MS)))
+                            BasalReminder.DISMISS -> kept(store.setStatus(day, BasalReminderStatus.Dismissed))
                             BasalReminder.FIRE -> if (step.second.notifyNow) {
                                 val latest = (basal as? BasalLogRead.Available)?.state?.latest
                                 BasalReminder.notify(context, ReminderText.notice(latest?.unitsText))
@@ -326,5 +325,9 @@ class BasalReminderReceiver : BroadcastReceiver() {
 
     private fun note(context: Context, outcome: DiagnosticOutcome, code: String, now: Long) {
         TechnicalLog.record(context, DiagnosticSources.BASAL_REMINDER, outcome, code, now)
+    }
+
+    private companion object {
+        const val ACTION_NOT_STORED = "basal_reminder.action_not_stored"
     }
 }

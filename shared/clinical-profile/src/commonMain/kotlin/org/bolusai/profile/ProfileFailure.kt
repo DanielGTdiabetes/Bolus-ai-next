@@ -31,6 +31,21 @@ enum class ProfileFailure(val code: String) {
     AUTOSENS_NOT_POSITIVE("profile.edit.autosens_not_positive"),
     /** Autosens on (ADR 0072): the minimum ratio above the maximum (Legacy `min_ratio > max_ratio` is invalid). */
     AUTOSENS_MIN_ABOVE_MAX("profile.edit.autosens_min_above_max"),
+    /**
+     * Autosens on (ADR 0084): the bounds leave out the neutral ratio 1, the minimum above 1 or the maximum below 1.
+     * Not a Legacy rule; refused when saving, and the engine refuses such bounds read from an older version.
+     */
+    AUTOSENS_BOUNDS_EXCLUDE_ONE("profile.edit.autosens_bounds_exclude_one"),
+    /** Automatic dual bolus (ADR 0089): an amount of fat or protein of `0`; empty is the rule off, `0` means nothing. */
+    DUAL_AUTO_NOT_POSITIVE("profile.edit.dual_auto_not_positive"),
+    /** Rounding by the sensor arrow (ADR 0090): the switch is only `0` or `1`. */
+    TREND_ROUNDING_SWITCH_INVALID("profile.edit.trend_rounding_switch_invalid"),
+    /** Rounding by the sensor arrow on (ADR 0090): the maximum change must be entered. */
+    TREND_ROUNDING_REQUIRED("profile.edit.trend_rounding_required"),
+    /** Rounding by the sensor arrow on (ADR 0090): a maximum change of `0` would never let the arrow round. */
+    TREND_ROUNDING_NOT_POSITIVE("profile.edit.trend_rounding_not_positive"),
+    /** Carb curve of the COB (ADR 0095): the switch is only `0` or `1`. */
+    CARB_CURVE_SWITCH_INVALID("profile.edit.carb_curve_switch_invalid"),
     /** Reserved (ADR 0012 P5, superseded by ADR 0013). Never produced again and never reused. */
     SEGMENTS_UI_UNAVAILABLE("profile.edit.segments_ui_unavailable"),
     SPLIT_OUT_OF_RANGE("profile.edit.split_out_of_range"),
@@ -47,4 +62,6 @@ enum class ProfileFailure(val code: String) {
     CONFIRMATION_INCOMPLETE("profile.confirmation.incomplete"),
     CONFIRMATION_ALREADY_ACTIVE("profile.confirmation.already_active"),
     CONFIRMATION_NOT_ACTIVE("profile.confirmation.not_active"),
+    /** The maximum bolus is not a whole number of rounding steps (ADR 0085, owner decision of 2026-12-06). */
+    MAX_BOLUS_NOT_ON_STEP("profile.edit.max_bolus_not_on_step"),
 }

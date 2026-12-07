@@ -107,17 +107,25 @@ máximo ni con glucosa por debajo de 70 mg/dL. Los fallos estaban alrededor:
 
 - **Autosens neutral fuera de los límites.** Con hipo reciente o sin datos, el
   ratio es 1,0 aunque los límites configurados no contengan el 1 (máximo
-  menor que 1). Solo ocurre con una configuración que no abarca «sin ajuste».
+  menor que 1). Solo ocurre con una configuración que no abarca «sin ajuste». Corregido en el
+  [ADR 0084](0084-autosens-bounds-around-one-and-bolus-self-refresh.md).
 - **El bolo máximo puede dejar un total que no es múltiplo del paso** (máximo
-  7,3 U con paso 0,5 U). Como Legacy.
+  7,3 U con paso 0,5 U). Como Legacy. Cambiado por el ADR 0085: baja al
+  múltiplo y Ajustes lo valida.
 - **El redondeo es al paso más cercano**, no hacia abajo, y la parte de ahora
-  y la de después se redondean por separado. Como Legacy.
+  y la de después se redondean por separado. Como Legacy; el ADR 0085 lo
+  confirma como decisión del propietario. Desde el
+  [ADR 0090](0090-trend-arrow-on-screen-and-directed-rounding.md), con
+  «Redondeo según la flecha» marcado, la parte de ahora sigue la flecha.
 - **La regla de fibra no es monótona**: con fibra mayor o igual que los
   hidratos no se descuenta nada. Como Legacy.
 - **El IOB escrito a mano** sigue permitido (sirve para comparar con
-  `bolus_ai`); ya no sobrevive a la dosis.
+  `bolus_ai`); ya no sobrevive a la dosis. Desde el
+  [ADR 0088](0088-implausible-values-confirmation-and-fallback-iob.md) solo se
+  escribe cuando el registro no puede calcularlo.
 - **Bolo no se repinta solo**: un resultado en pantalla no se recalcula hasta
-  que se toca algo. La caducidad se comprueba al calcular y al repintar.
+  que se toca algo. La caducidad se comprueba al calcular y al repintar. Corregido en el
+  [ADR 0084](0084-autosens-bounds-around-one-and-bolus-self-refresh.md).
 
 ## Pruebas
 

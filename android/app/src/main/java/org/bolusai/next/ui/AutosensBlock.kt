@@ -57,6 +57,8 @@ internal object AutosensText {
         code == AutosensInputs.GLUCOSE_UNIT_NOT_MG_DL ->
             "Los ajustes están en mmol/L y las lecturas en mg/dL: Autosens no convierte unidades."
         code == AutosensCauses.RATIO_BOUNDS_INVALID -> "Los límites de Autosens no son válidos (Ajustes → Cálculo)."
+        code == AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL -> "Los límites de Autosens no incluyen el 1 (sin ajuste): " +
+            "el mínimo debe ser como mucho 1 y el máximo al menos 1 (Ajustes → Cálculo)."
         code == AutosensCauses.SENSITIVITY_SEGMENTS_INVALID -> "Los tramos del ISF no cubren el día (Ajustes → Cálculo)."
         code == AutosensCauses.SENSITIVITY_NOT_CONFIGURED -> "Falta el ISF de una franja con lecturas (Ajustes → Cálculo)."
         code == AutosensCauses.SENSITIVITY_NOT_POSITIVE -> "El ISF de una franja con lecturas no es mayor que 0."

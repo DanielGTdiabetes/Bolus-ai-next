@@ -986,8 +986,8 @@ conjunto v5, códec v6) y `DualSplit` reproduce el plan por porcentaje de la web
 un solo tiempo, caducidad de 6 h y auto-activación por grasa y proteína.
 Ajustes de bolo dual en el esquema de contenido 6 del perfil, sin defaults.
 Bolo elige la entrega; al registrar se anota la dosis de ahora y un plan en
-`dual-plans.db`; Inicio muestra la segunda dosis pendiente (poner, cancelar,
-recalcular) y una notificación local avisa a su hora. La dosis prevista no
+`dual-plans.db`; Inicio muestra la segunda dosis pendiente (poner o cancelar;
+«Recalcular» se quitó con el ADR 0091) y una notificación local avisa a su hora. La dosis prevista no
 entra en el IOB hasta anotarse.
 
 ### Estrategia Warsaw en Ajustes — 2026-12-04
@@ -1034,6 +1034,50 @@ las hipos anunciadas que no ocurren. Ninguna fórmula se dibuja: el propietario
 fijó el criterio el 2026-12-05 (decisión 7 del plan, ADR 0063) y en la primera
 lectura ninguna lo cumple; se vuelve a leer con 60 días de registros.
 Informativa; versión del motor sin cambios.
+
+### Gráfica de pronóstico, recorrido de la última comida — 2026-12-07
+
+[ADR 0093](adr/0093-meal-path-on-the-trend-line.md), con «Sí, siembra» y «Sí,
+constrúyelo» del propietario y la
+[medición](audit/legacy-meal-response-2026-12-07-e48c4ab8.md) de ese día.
+`engine.forecast.MealPath` (reglas `meal-path-v1`) suma a la línea de
+tendencia, tras una comida con hidratos anotados, el recorrido típico de su
+franja y tramo de 30 min, movido por los hidratos de esa comida frente a los
+habituales; si falta algo, la línea es la de antes y Diagnóstico dice por qué.
+Siembra única de agregados en `meal-path-seed.db` v1 (en la copia local). La
+tarjeta dice lo mismo; solo se mueve la línea. Informativo
+(`usableForTreatment = false`), sin cambio de versión del motor; no cuenta
+dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un bolo.
+
+### Curva de absorción según la comida — 2026-12-07
+
+[ADR 0095](adr/0095-carb-absorption-curve-by-meal.md), con el «Ok» del
+propietario a «interruptor apagado por defecto y en recta solo la comida a la
+que le falten datos». `CandidateCob` gana el modelo `carbcurves` de Legacy
+`e48c4ab` (reglas `legacy-cob-carbcurves-candidate-v1`, 15 vectores bit a bit
+con `capture_cob_curve_vectors.py`): la curva de cada comida depende de su
+fibra, grasa y proteína y dura de 2 a 6 h. Interruptor «Curva de absorción
+según la comida» en Ajustes → Cálculo (esquema de contenido 12), nunca activo
+por defecto; desmarcado, el COB, su huella y la gráfica son los de antes, byte
+a byte. Con él, la celda COB de Inicio y las gráficas «Lo que queda por actuar»
+y «¿Y si…?» siguen la curva; una comida con un nutriente sin anotar va en
+recta de 4 h, sola. Diagnóstico → «Cálculo de Bolo» dice el modelo y la curva
+de cada comida. Informativo (`usableForTreatment = false`): no entra en el
+bolo, el IOB, Autosens ni la línea de «Glucosa futura».
+
+### Curva Walsh: modelo exponencial publicado — 2026-12-07
+
+[ADR 0097](adr/0097-walsh-curve-published-exponential-model.md), con el «Sí,
+corrígela» del propietario. `InsulinCurves` da a `walsh` la insulina restante
+y la actividad del modelo exponencial de oref0 y Loop en lugar de las de
+Legacy, que actúan al máximo al ponerla e infravaloran el IOB. Afecta al IOB
+de Inicio y Bolo, a las gráficas «Lo que queda por actuar» y «¿Y si…?», a
+Autosens y a la comprobación de ISF; las demás curvas no cambian. Motor
+`0.14.0-candidate`. Los vectores de Legacy siguen comprobando su fórmula con
+`LegacyWalshReference` (solo pruebas); los que cambian quedan listados como
+divergencia declarada. En Ajustes la curva se llama «Exponencial (Walsh)», y la
+gráfica ya no monta la etiqueta de una hora sobre «Ahora». Candidata
+(`usableForTreatment = false`).
 
 ### Gráfica de pronóstico, línea de tendencia — 2026-12-05
 
@@ -1094,6 +1138,139 @@ Nightscout, Ajustes → Logs); «Ajustes del móvil» pasa a «MyFitnessPal»,
 «Estado de sincronización» a «Diagnóstico» y «Predicción» a «¿Y si…?», sin la
 gráfica que ya está en Inicio. Sin cambios en el motor.
 
+### Valores poco plausibles e IOB de respaldo — 2026-12-06
+
+[ADR 0088](adr/0088-implausible-values-confirmation-and-fallback-iob.md),
+decisiones del propietario «Glucosa y dosis» y «Solo como respaldo». Bolo
+pregunta «¿Es correcta la glucosa?» por una glucosa escrita fuera de
+40–400 mg/dL antes de enseñar el resultado y «¿Es correcta esta dosis?» por un
+total de más de 12 U antes de poder anotarlo, con «Sí, es correcto» y
+«Corregir»; la respuesta vale para ese resultado y un recálculo vuelve a
+preguntar. El IOB ya no se elige: es el del registro siempre que el motor lo
+calcula, y solo cuando no puede Bolo dice la causa y ofrece escribirlo; un
+número escrito queda marcado con `iob.typed_fallback`. Lo confirmado y el IOB
+escrito van al resultado y a la auditoría (códec v6 solo entonces). Motor sin
+cambios; sin nada que declarar, petición, huella y auditoría son las de antes.
+Pendiente: cifras para hidratos e IOB, y la glucosa con perfil en mmol/L.
+
+### Bolo dual automático por grasa y proteína — 2026-12-06
+
+[ADR 0089](adr/0089-auto-dual-by-fat-and-protein-thresholds.md), modifica el
+punto 2 del ADR 0056 a petición del propietario. Con la estrategia Warsaw
+«Automática» e hidratos > 0, Bolo vuelve a empezar con «Bolo dual» cuando la
+grasa o la proteína conocidas llegan a la cantidad que la persona guarda en
+Ajustes → Cálculo → «Bolo dual» (casilla «Bolo dual automático por grasa y
+proteína», que propone los 15 g y 20 g de Legacy `e48c4ab`,
+`BolusPage.jsx:261`); con «Factor simple» o sin elegir, nunca. Esquema de
+contenido del perfil 10 con dos filas más de `profile_limits`:
+`clinical-profile.db` sigue en v6, pero una versión anterior de la app no lee
+lo guardado después (copiar el archivo antes de instalar). Solo cambia la
+preselección; el motor, la huella y la auditoría no cambian. Pruebas:
+`ProfileDualAutoTest`, `DualSplitTest`, `DualDeliveryTest`, `DualAutoFormTest`;
+en dispositivo, escritas y sin ejecutar, `ClinicalProfileDualAutoDeviceTest` y
+`ClinicalProfileDeviceTest`.
+
+### Escritura externa en Dexcom y Nightscout — 2026-12-06
+
+[ADR 0092](adr/0092-external-writes-nightscout-and-dexcom.md), relevo
+autorizado por el propietario para parar `bolus_ai` en NAS y Render. Next
+anota en la app de Dexcom la insulina rápida (las dos partes de un dual), la
+lenta y los hidratos, y envía a Nightscout los tratamientos (con anulación y
+corrección) y la glucosa de Dexcom, desde una cola local derivada de los
+registros (`shared/external-sync`, `external-sync.db` v1). Interruptores en
+Ajustes → Dexcom y Ajustes → Nightscout, apagados por defecto y también tras
+restaurar; solo lo anotado desde su encendido se envía solo y lo anterior se
+envía a mano desde Historial o Basal. Estado, Diagnóstico y cada anotación
+dicen dónde fue y por qué espera. Sin cambios en el motor ni en los registros.
+Pendiente: el propietario para `bolus_ai` y la comprobación en el Pixel
+(«Comprobación en el móvil» del ADR).
+
+### Recordatorio de bolo olvidado — 2026-12-06
+
+[ADR 0086](adr/0086-missed-bolus-reminder.md): capacidad nueva, sin
+equivalente en `bolus_ai`. Una comida anotada de 15 g de hidratos o más sin
+dosis anotada da, 30 minutos después de comer, una notificación local que solo
+dice la comida y su hora y pide comprobar si la insulina ya se puso; abre
+Historial y se puede deslizar. «Sin dosis anotada»: sin dosis enlazada, sin
+dosis puesta desde la hora de la comida y sin dosis anotada después de la
+comida; un registro de dosis ilegible o sin empezar no avisa. Una vez por
+comida (también corregida), guardado en `missed-bolus.db` v1. Cifras del
+propietario; límites conocidos: el prebolo anotado aparte y antes no cuenta, y
+el aviso no caduca (decisión pendiente). Reglas en `shared/missed-bolus`; sin
+cambios en el motor.
+
+### Avisos de seguridad en Bolo — 2026-12-06
+
+[ADR 0087](adr/0087-bolus-safety-warnings.md): junto al resultado de Bolo, la
+comprobación de bajada rápida en sus tres estados (con aviso desde 2 mg/dL por
+minuto, sin aviso, o sin comprobar con su causa) con la pendiente de los
+avisos de glucosa, y la guía de hipoglucemia (regla del 15; nivel 2 bajo
+54 mg/dL) cuando Bolo se para por glucosa baja. Se recalculan en cada repintado,
+también con el tic de Bolo. Solo avisos: ni la dosis, ni su huella, ni su
+auditoría cambian, y nada bloquea el botón. Reglas `bolus-safety-warnings-v1`,
+candidatas; motor `0.12.0-candidate` sin cambios. El aviso de hipoglucemia
+prevista tras la dosis queda parado: ningún pronóstico del motor cuenta una
+dosis sin fórmula nueva.
+
+### Flecha de tendencia y redondeo según la flecha — 2026-12-06
+
+[ADR 0090](adr/0090-trend-arrow-on-screen-and-directed-rounding.md), a petición
+del propietario. La flecha del sensor se ve tras el valor de la glucosa actual
+en Inicio, en la tarjeta «Glucosa» de Bolo y en el widget (palabras para el
+lector de pantalla; ninguna sin dirección o caducada), con una sola
+normalización en el motor que también usa la espera antes de comer. Ajustes →
+Cálculo gana «Redondeo según la flecha» y «Cambio máximo por la flecha»
+(propone 0,5 U de Legacy `e48c4ab`): marcado, la parte de ahora se redondea
+como el «Redondeo Inteligente (Techne)» de Legacy (`bolus_engine.py:74-136`,
+`:353-359`), regla candidata `legacy-techne-rounding-candidate-v1`; desmarcado,
+nada cambia. Motor `0.13.0-candidate` y reglas v7 sin cambios; esquema de
+contenido del perfil 11 (dos filas más, `clinical-profile.db` sigue en v6;
+copiar el archivo antes de instalar); auditoría v7 solo con la casilla
+marcada (la v6 sigue siendo la del ADR 0088). 39 + 23 vectores capturados de Legacy. La sombra sigue sin comparar
+los registros con Techne y flecha (la traza no trae el máximo ni el alcohol).
+Pendiente del propietario: el artefacto binario de `floor` al bajar (2,4 U con
+paso 0,1 da 2,3 U, igual que Legacy). Pruebas: `CandidateTrendRoundingTest`,
+`SensorTrendsTest`, `ProfileTrendRoundingTest`, `TrendRoundingAppTest`; en
+dispositivo, escritas y sin ejecutar, `ClinicalProfileTrendRoundingDeviceTest`
+y `ClinicalProfileDeviceTest`.
+
+### Bolo máximo en el paso de redondeo — 2026-12-06
+
+[ADR 0085](adr/0085-max-bolus-on-the-step.md): un total recortado por el bolo
+máximo baja al mayor múltiplo del paso de redondeo que no lo supera (7,3 U con
+paso 0,5 U → 7,0 U), con aritmética decimal exacta; las partes de un reparto
+siguen sumando el total. Ajustes → Cálculo no guarda un bolo máximo fuera del
+paso y dice la causa en el campo; uno ya guardado no bloquea. El redondeo
+sigue al paso más cercano (decisión del propietario). Divergencia declarada
+de Legacy: reglas `legacy-backend-core-candidate-v7`, motor
+`0.13.0-candidate`; ningún vector capturado llega a ella y la repetición en
+sombra la clasifica como `DECLARED_DIVERGENCE`. Pendiente aparte: la regla de
+fibra con fibra mayor o igual que los hidratos, que analiza el propietario.
+
+### Límites de Autosens alrededor de 1 y Bolo que se repinta solo — 2026-12-06
+
+[ADR 0084](adr/0084-autosens-bounds-around-one-and-bolus-self-refresh.md):
+cierra dos puntos que el ADR 0082 dejó observados. Ajustes → Cálculo no deja
+guardar límites de Autosens que no contengan el 1 (ratio neutro, «sin ajuste»)
+y el motor único rechaza esos límites en sus tres reglas con
+`autosens.ratio_bounds.exclude_neutral`: los ya guardados dejan Autosens sin
+ajuste y Bolo dice por qué, sin recortar nada. Reglas de Autosens `v2`; motor
+`0.12.0-candidate` sin cambios, y con Autosens apagado todo es byte a byte lo de
+antes. Mientras Bolo está a la vista se repinta cada 30 s con un planificador
+inyectable: la antigüedad de la glucosa avanza, la tarjeta «Glucosa» dice
+también la de Dexcom, y un resultado cuya lectura o glucosa escrita caduca se
+descarta y se calcula otra vez con `invalidateIfChanged`. Se para al salir de
+Bolo y en `onPause`.
+
+### Selector de hora en rueda — 2026-12-06
+
+Aviso del propietario: al mover una franja horaria en Ajustes → Cálculo, la
+esfera del reloj de 24 horas no le dejaba marcar las 16:00. Todo selector de
+hora de Next (franjas, basal, historial) pasa a ser una rueda de horas 00–23 y
+minutos, con un único atributo del tema. Solo presentación: el texto `HH:MM`
+sigue siendo lo que lee el modelo y las reglas de las franjas no cambian
+(`ClinicalProfileDeviceTest.theTimePickerIsAWheelOfTwentyFourHours`).
+
 ### Auditoría de seguridad del cálculo — 2026-12-06
 
 [ADR 0082](adr/0082-safety-audit-typed-glucose-and-supplement-wait.md):
@@ -1135,6 +1312,17 @@ Base de alimentos dicen lo que hace Next sin compararlo; el desglose del bolo
 dice «ref.» ante el SHA de origen y la tarjeta de «lo que suele pasar» habla de
 «datos importados». `verify.ps1` impide que vuelvan. Sin cambios en el motor ni
 en lo que se persiste.
+
+### Widget de la pantalla de inicio — 2026-12-06
+
+[ADR 0083](adr/0083-home-screen-glucose-widget.md): un widget de Android con la
+glucosa actual de la tarjeta de Inicio (misma lectura, vigencia de 10 minutos,
+causas y color), su antigüedad y hora de medida, la hora de su propio dibujo y
+el botón «Bolo»; tocar la glucosa abre Inicio. Caducada o ausente, no hay
+número: se dice la causa. Se repinta con cada mensaje Dexcom, con una alarma
+inexacta que no despierta el teléfono cada minuto (antes si la cifra caduca) y
+cada 30 minutos por el sistema. No calcula, no muestra dosis, no usa la red ni
+escribe. `GlucoseWidgetBlockTest` en JVM; sin probar todavía en el Pixel.
 
 ### Listas acotadas: pocas a la vista y el resto se busca — 2026-12-06
 

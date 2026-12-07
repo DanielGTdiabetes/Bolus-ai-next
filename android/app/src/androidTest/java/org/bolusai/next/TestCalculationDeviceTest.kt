@@ -76,6 +76,15 @@ class TestCalculationDeviceTest {
         fail("Missing synthetic calculation UI state: $what")
     }
 
+    /**
+     * Bolo's tick and [View.isShown] answer only while MainActivity is in the foreground: a screen that went off, a lock
+     * screen or another window over it pauses it. Waits for it and says so, instead of failing as a Bolo defect.
+     */
+    private fun awaitForeground(scenario: ActivityScenario<MainActivity>) =
+        await(scenario, "MainActivity in the foreground (screen on, unlocked, nothing over it)") {
+            it.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+
     private fun click(scenario: ActivityScenario<MainActivity>, tag: String) {
         await(scenario, tag) { view(it, tag) != null }
         scenario.onActivity { assertTrue(requireNotNull(view(it, tag)).performClick()) }
@@ -126,6 +135,61 @@ class TestCalculationDeviceTest {
                 assertNull(view(it, "test_calc:total"))
                 assertNotNull(view(it, "test_calc:invalidated"))
             }
+        }
+    }
+
+    /**
+     * ADR 0088: without a ledger IOB the card says why and offers the fallback field. A typed glucose outside
+     * 40–400 mg/dL is asked about before the result is shown, and a total above 12 U before its dose can be noted; each
+     * question has «Sí, es correcto» and «Corregir».
+     */
+    @Test fun implausibleValuesAreAskedAboutAndTheIobIsTypedOnlyAsAFallback() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openAndFill(scenario)
+            scenario.onActivity {
+                assertNotNull(view(it, "test_calc:iob:unavailable"))
+                assertNull(view(it, "test_calc:iob:manual"))
+                assertNull(view(it, "test_calc:iob:history"))
+            }
+            enter(scenario, "iob", "0")
+            enter(scenario, "glucose", "35")
+            click(scenario, "test_calc:run")
+            await(scenario, "glucose question") { view(it, "test_calc:question:glucose") != null }
+            scenario.onActivity {
+                assertNull(view(it, "test_calc:total"))
+                assertEquals(org.bolusai.next.ui.EntryCheckText.question(
+                    org.bolusai.next.application.EntryChecks.Question.Glucose("35", at)),
+                    (view(it, "test_calc:question:glucose:text") as TextView).text.toString())
+            }
+            // «Corregir»: no result, the glucose stays typed to be corrected.
+            click(scenario, "test_calc:question:glucose:fix")
+            await(scenario, "glucose question gone") { view(it, "test_calc:question:glucose") == null }
+            scenario.onActivity {
+                assertNull(view(it, "test_calc:total"))
+                assertEquals("35", (view(it, "test_calc:glucose") as EditText).text.toString())
+            }
+            // «Sí, es correcto»: the result of before, with the confirmation said under it.
+            click(scenario, "test_calc:run")
+            click(scenario, "test_calc:question:glucose:yes")
+            await(scenario, "result after the answer") { view(it, "test_calc:total") != null }
+            scenario.onActivity { assertNotNull(view(it, "test_calc:declared:0")) }
+
+            // 125 g and 190 mg/dL: 12,5 + 2 = 14,5 U, above 12 U.
+            enter(scenario, "glucose", "190")
+            enter(scenario, "carbs", "125")
+            click(scenario, "test_calc:run")
+            await(scenario, "dose question") { view(it, "test_calc:question:dose") != null }
+            scenario.onActivity {
+                assertEquals(it.getString(R.string.test_calc_total, "14,5"), (view(it, "test_calc:total") as TextView).text.toString())
+                assertNull(view(it, "doses:register_total"))
+            }
+            click(scenario, "test_calc:question:dose:yes")
+            await(scenario, "dose question answered") { view(it, "test_calc:question:dose") == null }
+            scenario.onActivity { assertNotNull(view(it, "test_calc:declared:0")) }
+            click(scenario, "test_calc:run")
+            await(scenario, "asked again for a new result") { view(it, "test_calc:question:dose") != null }
+            click(scenario, "test_calc:question:dose:fix")
+            await(scenario, "result dropped") { view(it, "test_calc:total") == null }
         }
     }
 
@@ -225,6 +289,98 @@ class TestCalculationDeviceTest {
             }
         } finally {
             MainActivity.temporaryModeStoreFactory = previous
+        }
+    }
+
+    /**
+     * ADR 0087: next to a result stopped for low glucose, the guide (level 2 below 54) and the rapid fall check in its
+     * three states, each worked out again by Bolo's tick; the dose is the same in every state. Synthetic readings only.
+     */
+    @Test fun theSafetyWarningsSitNextToTheResultAndFollowTheTick() {
+        fun chart(drop: Int) = org.bolusai.dexcomg7.GlucoseChartPresentation.Series(at - 3_600_000L, at,
+            (0..6).map { org.bolusai.dexcomg7.GlucoseChartPoint(at - (30 - it * 5) * 60_000L, 200 - drop * it / 6) },
+            emptyList(), 0)
+        var readings: org.bolusai.dexcomg7.GlucoseChartPresentation = chart(72)
+        MainActivity.bolusSafetyReader = { _, _ -> readings }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                openAndFill(scenario)
+                enter(scenario, "glucose", "50")
+                enter(scenario, "iob", "0")
+                click(scenario, "test_calc:run")
+                fun text(activity: MainActivity, tag: String) = (requireNotNull(view(activity, tag)) as TextView).text.toString()
+                scenario.onActivity {
+                    assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
+                    assertEquals(org.bolusai.next.ui.BolusSafetyText.hypoGuide(org.bolusai.engine.safety.HypoGuide.LEVEL_2),
+                        listOf(text(it, "test_calc:safety:hypo_guide:0"), text(it, "test_calc:safety:hypo_guide:1")))
+                    assertEquals("Glucosa bajando rápido: 2,4 mg/dL por minuto", text(it, "test_calc:safety:rapid_fall"))
+                    // The method is in the folded details, not under the result.
+                    assertEquals(View.GONE, requireNotNull(view(it, "test_calc:details")).visibility)
+                }
+                readings = chart(0)
+                awaitForeground(scenario)
+                scenario.onActivity {
+                    // A field with the keyboard would make the tick wait (ADR 0084); none is being typed in here.
+                    it.currentFocus?.clearFocus()
+                    assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, it.tickBolus())
+                    assertEquals("Sin bajada rápida de la glucosa", text(it, "test_calc:safety:rapid_fall"))
+                    assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
+                }
+                readings = org.bolusai.dexcomg7.GlucoseChartPresentation.Unavailable(
+                    org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
+                awaitForeground(scenario)
+                scenario.onActivity {
+                    it.currentFocus?.clearFocus()
+                    assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, it.tickBolus())
+                    assertTrue(text(it, "test_calc:safety:rapid_fall").startsWith("Bajada rápida sin comprobar: "))
+                    assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
+                }
+            }
+        } finally {
+            MainActivity.bolusSafetyReader = null
+        }
+    }
+
+    /**
+     * ADR 0088 with 0087: a typed 35 mg/dL is asked about before its dose is shown, but its low glucose guide and the
+     * rapid fall check are under the question at once, and stay next to the result once it is confirmed.
+     */
+    @Test fun aLowGlucoseBeingAskedAboutKeepsItsSafetyWarnings() {
+        val readings = org.bolusai.dexcomg7.GlucoseChartPresentation.Series(at - 3_600_000L, at,
+            (0..6).map { org.bolusai.dexcomg7.GlucoseChartPoint(at - (30 - it * 5) * 60_000L, 200 - 72 * it / 6) },
+            emptyList(), 0)
+        MainActivity.bolusSafetyReader = { _, _ -> readings }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                openAndFill(scenario)
+                enter(scenario, "glucose", "35")
+                enter(scenario, "iob", "0")
+                click(scenario, "test_calc:run")
+                await(scenario, "glucose question") { view(it, "test_calc:question:glucose") != null }
+                fun text(activity: MainActivity, tag: String) = (requireNotNull(view(activity, tag)) as TextView).text.toString()
+                val guide = org.bolusai.next.ui.BolusSafetyText.hypoGuide(org.bolusai.engine.safety.HypoGuide.LEVEL_2)
+                awaitForeground(scenario)
+                scenario.onActivity {
+                    assertNull(view(it, "test_calc:total"))
+                    assertEquals(guide, listOf(text(it, "test_calc:safety:hypo_guide:0"), text(it, "test_calc:safety:hypo_guide:1")))
+                    assertEquals("Glucosa bajando rápido: 2,4 mg/dL por minuto", text(it, "test_calc:safety:rapid_fall"))
+                    // Bolo's tick paints the same question with its warnings, never closes it.
+                    it.currentFocus?.clearFocus()
+                    assertEquals(org.bolusai.next.ui.BolusRefresh.Tick.REPAINTED, it.tickBolus())
+                    assertNotNull(view(it, "test_calc:question:glucose"))
+                    assertEquals(guide[0], text(it, "test_calc:safety:hypo_guide:0"))
+                }
+                click(scenario, "test_calc:question:glucose:yes")
+                await(scenario, "result after the answer") { view(it, "test_calc:total") != null }
+                scenario.onActivity {
+                    assertNull(view(it, "test_calc:question:glucose"))
+                    assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
+                    assertEquals(guide, listOf(text(it, "test_calc:safety:hypo_guide:0"), text(it, "test_calc:safety:hypo_guide:1")))
+                    assertEquals("Glucosa bajando rápido: 2,4 mg/dL por minuto", text(it, "test_calc:safety:rapid_fall"))
+                }
+            }
+        } finally {
+            MainActivity.bolusSafetyReader = null
         }
     }
 

@@ -98,7 +98,6 @@ import org.bolusai.next.application.MealCoverage
 import org.bolusai.next.application.MealCoverageState
 import org.bolusai.next.ui.GivenDose
 import org.bolusai.next.ui.MealCoverageText
-import org.bolusai.next.application.IobChoice
 import org.bolusai.basal.BasalClock
 import org.bolusai.basal.BasalDoseLog
 import org.bolusai.basal.BasalAppendOutcome
@@ -121,6 +120,7 @@ import org.bolusai.next.ui.DoseHistoryModel
 import org.bolusai.next.ui.DoseNotesScreen
 import org.bolusai.next.ui.DoseRegisterScreen
 import org.bolusai.next.ui.FormKit
+import org.bolusai.next.ui.CobDiagnosticText
 import org.bolusai.next.ui.DoseHistoryText
 import org.bolusai.next.ui.HistoryChange
 import org.bolusai.next.ui.HistoryEditing
@@ -277,9 +277,8 @@ class MainActivity : ComponentActivity() {
     private val dexcomRefreshHandler = android.os.Handler(android.os.Looper.getMainLooper())
     /**
      * While Inicio or Basal stays open the reading is re-read, so a new one appears and an old one stops being shown
-     * as current. Bolo is not re-rendered under the form: its calculation checks the freshness at its own instant.
-     * Basal (ADR 0046) skips a tick while a field of its form has the focus, so a repaint never takes the keyboard away;
-     * the next tick catches up.
+     * as current. Bolo has its own tick, [bolusTicker] (ADR 0084). Basal (ADR 0046) skips a tick while a field of its
+     * form has the focus, so a repaint never takes the keyboard away; the next tick catches up.
      */
     private val dexcomRefresh = object : Runnable {
         override fun run() {
@@ -297,6 +296,34 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun typingInForm(): Boolean = currentFocus is android.widget.EditText
+
+    /** Between onResume and onPause; Bolo's tick runs only then (ADR 0084). */
+    private var resumed = false
+
+    /**
+     * ADR 0084: while Bolo is in view and the activity is resumed, Bolo repaints by itself, so the age of the glucose
+     * moves and a result whose reading or typed glucose expired stops being shown as current. Started by [render] on
+     * Bolo, stopped by [render] anywhere else, by onPause and by onDestroy; at most one tick is ever pending.
+     */
+    private val bolusTicker = org.bolusai.next.ui.ScreenTicker(
+        org.bolusai.next.ui.HandlerTickScheduler(dexcomRefreshHandler), org.bolusai.next.ui.BolusRefresh.INTERVAL_MS,
+    ) { tickBolus() }
+
+    private val bolusRefresh by lazy {
+        org.bolusai.next.ui.BolusRefresh(testCalculation, { clock() }, ::bolusDependencies, ::typingInForm,
+            reread = { dexcomReading.refresh() },
+            recalculate = { calculateBolus(recalculated = true) },
+            repaint = { rememberScroll(); render() })
+    }
+
+    /** One tick of Bolo; null when Bolo is no longer in view. Internal so a device test can fire it (ADR 0084). */
+    internal fun tickBolus(): org.bolusai.next.ui.BolusRefresh.Tick? {
+        if (navigation.current != Destination.BOLUS || !resumed) {
+            bolusTicker.stop()
+            return null
+        }
+        return bolusRefresh.tick()
+    }
     private lateinit var testCalculation: TestCalculationModel
     /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
     private lateinit var foods: FoodCatalogModel
@@ -332,6 +359,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
     private lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+    /** ADR 0092: the switches, the outbox and the forms of the external writes. */
+    private lateinit var externalSync: org.bolusai.next.ui.ExternalSyncModel
     private lateinit var scale: org.bolusai.next.ui.ScaleModel
     /** The scale screen on display, repainted in place as weights arrive (ADR 0075); null on any other screen. */
     private var scaleScreen: org.bolusai.next.ui.ScaleScreen? = null
@@ -340,6 +369,10 @@ class MainActivity : ComponentActivity() {
     private val pickPhoto = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { uri -> if (uri != null) photo.prepare { org.bolusai.next.mealphoto.PlatePhotos.prepare(contentResolver, uri) } }
+
+    /** ADR 0094: the camera of Escanear; the photo is taken into memory and never written to storage. */
+    private val plateCameraLazy = lazy { org.bolusai.next.mealphoto.PlateCamera(this) }
+    private val plateCamera by plateCameraLazy
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
     /**
@@ -444,12 +477,14 @@ class MainActivity : ComponentActivity() {
                 val reader: (Long) -> OutcomeHistoryRead = outcomeHistoryReader ?: if (dexcomPresentationReader != null) {
                     { _ ->
                         OutcomeHistoryRead(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE,
-                            DexcomStorageGuard.REAL_DATABASE_DENIED), SeedIntake(UnavailableOutcomeSeedStore.read()))
+                            DexcomStorageGuard.REAL_DATABASE_DENIED), SeedIntake(UnavailableOutcomeSeedStore.read()),
+                            org.bolusai.next.forecast.MealPathSeedIntake(org.bolusai.next.forecast.UnavailableMealPathSeedStore.read()))
                     }
                 } else {
                     // The whole log: a window that starts at the epoch.
                     { now -> OutcomeHistoryRead(readDexcomScreen(applicationContext, now, windowMs = now).chart,
-                        OutcomeSeeds.intake(applicationContext, now)) }
+                        OutcomeSeeds.intake(applicationContext, now),
+                        org.bolusai.next.forecast.MealPathSeeds.intake(applicationContext, now)) }
                 }
                 return GlucoseOutcomeModel(reader, clock) as T
             }
@@ -462,20 +497,28 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val ledger = doseLedger(applicationContext)
-                return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) as T
+                return DoseHistoryModel(ledger, DoseHistoryLog(ledger, DoseClock { clock() }, writer())) {
+                    org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                    // ADR 0092: a pass of the external writes after every read, which follows every append.
+                    org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
+                } as T
             }
         })[DoseHistoryModel::class.java]
         mealLog = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 val store = mealLogStore(applicationContext)
-                return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) as T
+                return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) {
+                    org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                    org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
+                } as T
             }
         })[MealLogModel::class.java]
         basal = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val store = basalLog(applicationContext)
+                // ADR 0092: every append of the Basal screen asks for a pass of the external writes.
+                val store = org.bolusai.next.externalsync.SchedulingBasalLog(basalLog(applicationContext), applicationContext)
                 return BasalModel(store, BasalDoseLog(store, BasalClock { clock() }, writer())) as T
             }
         })[BasalModel::class.java]
@@ -561,6 +604,13 @@ class MainActivity : ComponentActivity() {
                     { UUID.randomUUID().toString() }) as T
         })[org.bolusai.next.ui.PhotoEstimateModel::class.java]
         photo.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
+        externalSync = ViewModelProvider(this)[org.bolusai.next.ui.ExternalSyncModel::class.java]
+        externalSync.changed = {
+            runOnUiThread {
+                if (!isFinishing && showsExternalSync()) { rememberScroll(); render() }
+            }
+        }
+        org.bolusai.next.externalsync.ExternalSync.afterPass = { externalSync.load(applicationContext) }
         scale = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -584,7 +634,8 @@ class MainActivity : ComponentActivity() {
             renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
-            renderScale = ::renderScale)
+            renderScale = ::renderScale, renderNightscout = ::renderNightscout, renderDexcomWrites = ::renderDexcomWrites,
+            renderExternalDiagnostics = ::renderExternalDiagnostics)
         meals.changed = { render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -625,6 +676,8 @@ class MainActivity : ComponentActivity() {
             BasalReminder.ACTION_OPEN_BASAL -> open(Destination.BASAL)
             // ADR 0079: the reminder of sick mode opens Bolo, where the ketones are typed.
             org.bolusai.next.modes.SickReminder.ACTION_OPEN_BOLUS -> open(Destination.BOLUS)
+            // ADR 0086: the reminder of a meal without a dose opens Historial, where the meal and the doses are listed.
+            org.bolusai.next.missedbolus.MissedBolusNotices.ACTION_OPEN -> open(Destination.HISTORY)
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
@@ -647,6 +700,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CAMERA_PERMISSION) {
+            // ADR 0094: the answer to «Hacer foto». A denial is shown as the cause; the gallery keeps working.
+            if (cameraPermitted()) photo.openCamera() else photo.cameraFailed(org.bolusai.next.ui.PhotoEstimateModel.CAMERA_PERMISSION_DENIED)
+            if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+            return
+        }
         if (requestCode == REQUEST_SCALE_PERMISSIONS) {
             // ADR 0075: the answer to «Conectar». A denial is shown as the cause; nothing is retried by itself.
             if (scalePermitted()) scale.connect() else scale.refuse(org.bolusai.scale.ScaleCodes.PERMISSION_MISSING)
@@ -675,7 +734,10 @@ class MainActivity : ComponentActivity() {
     private fun open(destination: Destination) {
         rememberScroll()
         // ADR 0062: a photo or an answer never outlives the Escanear screen.
-        if (navigation.current == Destination.SCAN && destination != Destination.SCAN) photo.discard()
+        if (navigation.current == Destination.SCAN && destination != Destination.SCAN) {
+            photo.discard()
+            if (plateCameraLazy.isInitialized()) plateCamera.stop()
+        }
         if (navigation.current == Destination.SETTINGS && destination != Destination.SETTINGS) photo.closeForm()
         navigation.open(destination)
         refreshReview(destination)
@@ -689,6 +751,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        // ADR 0084: the reading is loaded again below and repaints Bolo when it lands; from then on Bolo ticks.
+        if (navigation.current == Destination.BOLUS) bolusTicker.start()
         refreshReview(navigation.current)
         // ADR 0036: Inicio and Historial show the ledger as it is stored now.
         if (showsDoseSummary(navigation.current)) {
@@ -705,12 +770,19 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0051: an alarm does not survive a restart; opening Next sets it again from what is stored.
         syncReminder()
+        // ADR 0091: the second-dose reminder too, whatever screen opens: a due plan not yet reminded is shown now.
+        DualReminder.check(this)
         // ADR 0079: the reminder of sick mode is set again (it is lost when the phone restarts).
         modes.load()
         org.bolusai.next.modes.SickReminder.sync(this, clock(), modes.state ?: org.bolusai.next.application.TemporaryModeRead.Failed(
             org.bolusai.next.application.TemporaryModeStoreCodes.READ_PENDING))
         // ADR 0061: the same for the morning summary; a notice of today not shown yet is shown now.
         syncMorning()
+        // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
+        org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+        // ADR 0092: opening Next runs a pass of the external writes (a retry that waits comes back here too).
+        org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
+        if (showsExternalSync()) externalSync.load(applicationContext)
         // ADR 0053: opening Next evaluates the alerts and sets their alarm again (it is lost when the phone restarts).
         org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
             runOnUiThread {
@@ -741,6 +813,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        resumed = false
+        bolusTicker.stop()
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         rememberScroll()
         pausedPosition = navigation.current to findViewById<ScrollView>(R.id.screen_scroll).scrollY
@@ -774,6 +848,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        bolusTicker.stop()
         meals.changed = null
         meals.selectionChanged = null
         profile.changed = null
@@ -782,6 +857,7 @@ class MainActivity : ComponentActivity() {
         outcomes.changed = null
         mfp.changed = null
         photo.changed = null
+        if (plateCameraLazy.isInitialized()) plateCamera.close()
         scale.changed = null
         scaleScreen = null
         status.changed = null
@@ -812,6 +888,9 @@ class MainActivity : ComponentActivity() {
             carbs = carbs, fat = "", protein = "", fiber = ""))
         open(Destination.BOLUS)
     }
+
+    private fun cameraPermitted(): Boolean =
+        checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun scalePermitted(): Boolean =
         scaleRadioFactory != null || org.bolusai.next.scale.AndroidProzisRadio.permitted(this)
@@ -897,9 +976,10 @@ class MainActivity : ComponentActivity() {
         val gate = insulinProfile()
         val now = clock()
         val doses = doseHistory.state
-        // ADR 0037: the COB is the candidate COB of the single engine from the local meal log.
+        // ADR 0037: the COB is the candidate COB of the single engine from the local meal log; ADR 0095: with the model
+        // the settings choose.
         return HomeSummaryText.compose(now, TestCalculation.iob(now, gate, doses),
-            TestCalculation.lastBolus(now, doses), doses, MealActivity.cob(now, mealLog.state), mealLog.state,
+            TestCalculation.lastBolus(now, doses), doses, MealActivity.cob(now, mealLog.state, gate), mealLog.state,
             java.time.ZoneId.systemDefault())
     }
 
@@ -913,7 +993,7 @@ class MainActivity : ComponentActivity() {
         val doses = doseHistory.state
         val meals = mealLog.state
         return ActivityLaneBlock.view(CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doses),
-            MealActivity.cobRequest(now, meals)), doses, meals, java.time.ZoneId.systemDefault())
+            MealActivity.cobRequest(now, meals, gate)), doses, meals, java.time.ZoneId.systemDefault())
     }
 
     /**
@@ -922,7 +1002,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun hypotheticalLane(added: HypotheticalActivity, gate: org.bolusai.profile.ProfileGateState?) = clock().let { now ->
         CandidateActivityLane.calculate(TestCalculation.iobRequest(now, gate, doseHistory.state),
-            MealActivity.cobRequest(now, mealLog.state), added)
+            MealActivity.cobRequest(now, mealLog.state, gate), added)
     }
 
     /**
@@ -968,8 +1048,11 @@ class MainActivity : ComponentActivity() {
             listOfNotNull(current.status, current.detail).joinToString(", ") { getString(it.id, *it.args.toTypedArray()) }
         }
         // ADR 0076: the trend line fitted to the stored readings, when there is one; otherwise the band and why not.
+        // ADR 0093: with the path of the last meal added when there is one; the card says the same, only the line moves.
+        val profile = insulinProfile()
         val trend = GlucoseTrend.line(outcomes.trend(doses, meals),
-            OutcomeInputs.trendRequest(dexcomReading.state, outcomes.state, now, doses, meals))
+            OutcomeInputs.trendRequest(dexcomReading.state, outcomes.state, now, doses, meals),
+            OutcomeInputs.mealPathInput(outcomes.mealPath(doses, meals, profile), meals, profile))
         return ForecastBandBlock.view(trend, band, glucoseCause, doses, meals, java.time.ZoneId.systemDefault())
     }
 
@@ -979,9 +1062,14 @@ class MainActivity : ComponentActivity() {
         val meals = mealLog.state
         val zone = java.time.ZoneId.systemDefault()
         // ADR 0063: the formula candidates are measured off the main thread; until they land the card says so.
-        val set = outcomes.benches(doses, meals, insulinProfile()) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
+        val profile = insulinProfile()
+        val set = outcomes.benches(doses, meals, profile) ?: return ForecastBenchBlock.measuring(outcomes.state, zone)
+        // ADR 0093: the line of now, with or without the path of the last meal, as the card draws it.
+        val line = GlucoseTrend.line(outcomes.trend(doses, meals),
+            OutcomeInputs.trendRequest(dexcomReading.state, outcomes.state, clock(), doses, meals),
+            OutcomeInputs.mealPathInput(outcomes.mealPath(doses, meals, profile), meals, profile))
         return ForecastBenchBlock.lines(outcomes.state, outcomes.statistics(doses, meals), set.persistence, set.median, doses, meals,
-            zone, set.formulas, set.trend)
+            zone, set.formulas, set.trend, set.mealPath, line, outcomes.state?.mealPathSeed)
     }
 
     /**
@@ -1104,6 +1192,10 @@ class MainActivity : ComponentActivity() {
                 }
             },
             refresh = ::repaint,
+            sync = { entry, parent ->
+                renderEntrySync(entry.eventId, if (entry.kind == HistoryKind.DOSE) org.bolusai.next.ui.ExternalSyncTargets.dose(entry.eventId)
+                    else org.bolusai.next.ui.ExternalSyncTargets.meal(entry.eventId, mealLog.state), !entry.voided, parent)
+            },
         ).render()
     }
 
@@ -1314,6 +1406,9 @@ class MainActivity : ComponentActivity() {
                     basal.shown = BasalText.PAGE
                 }
                 repaint()
+            },
+            sync = { entry, parent ->
+                renderEntrySync(entry.eventId, org.bolusai.next.ui.ExternalSyncTargets.basal(entry.eventId), !entry.voided, parent)
             },
         ).render(part)
     }
@@ -1677,11 +1772,11 @@ class MainActivity : ComponentActivity() {
         if (doseHistory.state == null) doseHistory.load()
         if (mealLog.state == null) mealLog.load()
         if (modes.state == null) modes.load()
-        // ADR 0039: Bolo starts from Dexcom and from the dose ledger when they can answer, until the user chooses.
+        // ADR 0039: Bolo starts from Dexcom when it can answer, until the user chooses. ADR 0088: the IOB is the
+        // ledger's whenever it computes; it is never chosen.
         testCalculation.preselect(
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT,
-            (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state?.trackingSinceEpochMs != null,
             when (meals.selection) {
                 null -> null
                 org.bolusai.meals.MealSelection.Missing -> false
@@ -1689,18 +1784,12 @@ class MainActivity : ComponentActivity() {
             })
         // Owner decision 2026-12-05: a result whose reading, meal, doses or settings changed is not left discarded for
         // the user to ask again; Bolo calculates again with what is current, and the result says so.
-        val modeState = org.bolusai.next.application.TemporaryModeInputs.state(modes.state)
-        if (testCalculation.invalidateIfChanged(TestCalculation.dependencies(profile.gate, meals.selection,
-                dexcomReading.state, testCalculation.form, doseHistory.state,
-                AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState?.activeAt(clock()),
-                sickTdd(clock(), modeState), clock()))) {
-            calculateBolus(recalculated = true)
-        }
+        if (testCalculation.invalidateIfChanged(bolusDependencies(clock()))) calculateBolus(recalculated = true)
         TestCalculationScreen(this, findViewById(R.id.screen_content), testCalculation,
             (dexcomReading.state as? LatestReadingPresentation.Reading)?.freshnessAt(clock()) ==
                 org.bolusai.dexcomg7.ReadingFreshness.CURRENT, TestCalculation.profile(profile.gate),
             meals.selection is org.bolusai.meals.MealSelection.Reviewed,
-            dual = TestCalculation.dual(profile.gate, testCalculation.form),
+            dual = TestCalculation.dual(profile.gate, testCalculation.form, meals.selection, doseHistory.state),
             delivery = delivery(),
             now = clock,
             calculate = {
@@ -1718,9 +1807,27 @@ class MainActivity : ComponentActivity() {
             modes = org.bolusai.next.ui.ModesSection(modes.state, modes.rejection, java.time.ZoneId.systemDefault(),
                 setSick = { on -> switchMode { modes.setSick(on, it) } },
                 setAlcohol = { on -> switchMode { modes.setAlcohol(on, it) } }),
+            dexcomAge = { TestCalculation.dexcomGlucoseAge(dexcomReading.state, it) },
+            iobSource = org.bolusai.next.application.FallbackIob.source(clock(), profile.gate, doseHistory.state),
+            // ADR 0087: read again at every repaint, Bolo's tick included, so the warnings are those of the instant.
+            safety = { at ->
+                org.bolusai.next.application.BolusSafetyInputs.evaluate(at, bolusSafetyChart(at), testCalculation.request,
+                    testCalculation.result)
+            },
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
+    }
+
+    /**
+     * What a Bolo result depends on at [atEpochMs], built once for the repaint and for Bolo's tick (ADR 0084), so both
+     * apply the same [TestCalculationModel.invalidateIfChanged] to the same inputs.
+     */
+    private fun bolusDependencies(atEpochMs: Long): org.bolusai.next.application.TestCalculationDependencies {
+        val modeState = org.bolusai.next.application.TemporaryModeInputs.state(modes.state)
+        return TestCalculation.dependencies(profile.gate, meals.selection, dexcomReading.state, testCalculation.form,
+            doseHistory.state, AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state),
+            modeState?.activeAt(atEpochMs), sickTdd(atEpochMs, modeState), atEpochMs)
     }
 
     /**
@@ -1751,16 +1858,18 @@ class MainActivity : ComponentActivity() {
             { checkNotNull(sickTdd) }, doses)
         val request = TestCalculation.request(now, profile.gate, meals.selection, dexcomReading.state,
             testCalculation.form, doses, AutosensInputs.adjustment(autosens), temporaryModes)
-        val iobRequest = if (testCalculation.form.iobChoice == IobChoice.DOSE_HISTORY) {
-            TestCalculation.iobRequest(now, profile.gate, doses)
-        } else null
+        // ADR 0088: the ledger IOB the request used, kept for its breakdown and audit; a typed fallback has none.
+        val iobSource = org.bolusai.next.application.FallbackIob.source(now, profile.gate, doses)
+        val typedIob = org.bolusai.next.application.FallbackIob.typed(iobSource, testCalculation.form.iobUnits)
+        val iobRequest = if (typedIob == null) iobSource.request else null
         val result = TestCalculation.calculate(request)
         testCalculation.store(result, now, TestCalculation.dependencies(
             profile.gate, meals.selection, dexcomReading.state, testCalculation.form, doses,
             AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState.activeAt(now), sickTdd, now),
-            iobRequest?.let { TestCalculation.iob(it) }, request, iobRequest, recalculated,
+            iobRequest?.let { iobSource.result }, request, iobRequest, recalculated,
             // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
-            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens)
+            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens,
+            typedIob)
     }
 
     /**
@@ -1795,6 +1904,17 @@ class MainActivity : ComponentActivity() {
             .forEach { (tag, line) ->
                 org.bolusai.next.ui.FormKit(this).views.secondary(content, line, tag, true) { open(Destination.BOLUS) }
             }
+    }
+
+    /**
+     * ADR 0087: the readings Bolo's safety warnings read, as the Dexcom chart shows them. A log that cannot be read is
+     * a cause of the warning, never an empty list.
+     */
+    private fun bolusSafetyChart(now: Long): GlucoseChartPresentation = try {
+        bolusSafetyReader?.invoke(now, org.bolusai.next.application.BolusSafetyInputs.READINGS_WINDOW_MS)
+            ?: readDexcomScreen(applicationContext, now, windowMs = org.bolusai.next.application.BolusSafetyInputs.READINGS_WINDOW_MS).chart
+    } catch (_: RuntimeException) {
+        GlucoseChartPresentation.Unavailable(org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
     }
 
     /** ADR 0074: the readings Autosens reads, as the Dexcom chart shows them: its 24 h and 15 min. */
@@ -1902,10 +2022,10 @@ class MainActivity : ComponentActivity() {
         return DualDelivery.resolve(request, result, DualDelivery.settings(profile.gate))
     }
 
-    /** Reads the dual plans and keeps the alarm of the pending one, if any, in step with the record. */
+    /** Reads the dual plans; ADR 0091: the reminder checks the record on its own worker and sets its alarm. */
     private fun loadDualPlans() {
         dualPlans.load()
-        DualReminder.sync(this, DualDelivery.pending(dualPlans.state, clock()))
+        DualReminder.check(this)
     }
 
     /**
@@ -1961,7 +2081,6 @@ class MainActivity : ComponentActivity() {
                 }
             },
             cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
-            recalculate = { open(Destination.BOLUS) },
             typed = doseHistory.given?.takeIf { it.first == "second:${plan.opened.eventId}" }?.second,
             typedChanged = { doseHistory.given = "second:${plan.opened.eventId}" to it },
         ).render()
@@ -2042,8 +2161,10 @@ class MainActivity : ComponentActivity() {
                 }
                 val calculation = checkNotNull(request)
                 val outcome = checkNotNull(result)
+                // ADR 0088: a question not answered yet is never noted past; the answers go into the audit record.
+                if (testCalculation.pendingQuestion() != null) { repaint(); return@register }
                 val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
-                    testCalculation.preBolus, testCalculation.autosens)
+                    testCalculation.preBolus, testCalculation.autosens, testCalculation.declared())
                 val coverage = testCalculation.coverage
                 val link = when (coverage) {
                     MealCoverageState.NotApplicable -> null
@@ -2112,6 +2233,11 @@ class MainActivity : ComponentActivity() {
             getString(R.string.test_calc_fingerprint, result.inputFingerprintSha256),
             getString(R.string.test_calc_not_applied, result.notApplied.joinToString(", ")))
         kit.views.text(card, lines.joinToString("\n"), "test_calc:identity", 12f, false, R.color.secondary_text)
+            .setTextIsSelectable(true)
+        // ADR 0095: the model of the COB of Inicio and the charts, and the curve of each meal still being absorbed.
+        kit.views.help(card, CobDiagnosticText.TITLE, null)
+        kit.views.text(card, CobDiagnosticText.lines(MealActivity.cob(clock(), mealLog.state, profile.gate), mealLog.state,
+            java.time.ZoneId.systemDefault()).joinToString("\n"), "test_calc:cob", 12f, false, R.color.secondary_text)
             .setTextIsSelectable(true)
     }
 
@@ -2210,17 +2336,43 @@ class MainActivity : ComponentActivity() {
      * settings; an accepted answer reaches a meal draft only on «Pasar a borrador», and Comidas opens it for review.
      */
     private fun renderPhoto() {
+        // ADR 0094: the camera is bound only while it is open on this screen.
+        if (photo.cameraOpen) plateCamera.start { code -> photo.cameraFailed(code) }
+        else if (plateCameraLazy.isInitialized()) plateCamera.stop()
         org.bolusai.next.ui.PhotoEstimateScreen(this, findViewById(R.id.screen_content), photo,
             pick = {
+                photo.closeCamera()
+                if (plateCameraLazy.isInitialized()) plateCamera.stop()
                 pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(
                     androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            openCamera = {
+                if (cameraPermitted()) {
+                    photo.openCamera()
+                    rememberScroll()
+                    render()
+                } else {
+                    requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQUEST_CAMERA_PERMISSION)
+                }
+            },
+            cameraPreview = if (photo.cameraOpen) plateCamera.preview else null,
+            shoot = {
+                photo.captureStarted()
+                plateCamera.take({ bitmap, rotation ->
+                    runOnUiThread {
+                        plateCamera.stop()
+                        photo.prepare { org.bolusai.next.mealphoto.PlatePhotos.fromCapture(bitmap, rotation) }
+                    }
+                }) { code -> runOnUiThread { photo.cameraFailed(code) } }
+                rememberScroll()
+                render()
             },
             import = { answer, estimate ->
                 if (!photo.importing) {
                     photo.importing = true
                     meals.importDraft({ history, save ->
                         org.bolusai.next.application.ImportPhotoEstimate(history, save)
-                            .import(answer.estimateId, estimate, answer.atEpochMs, java.time.ZoneId.systemDefault())
+                            .import(answer.estimateId, estimate, answer.atEpochMs, java.time.ZoneId.systemDefault(), answer.note)
                     }) { outcome ->
                         photo.importing = false
                         photo.imported = outcome
@@ -2237,6 +2389,51 @@ class MainActivity : ComponentActivity() {
             repaint = { rememberScroll(); render() },
             weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null,
         ).render()
+    }
+
+    /** ADR 0092: the screens that show the external writes repaint when a pass or a tap changes them. */
+    private fun showsExternalSync(): Boolean = navigation.current == Destination.HISTORY ||
+        navigation.current == Destination.BASAL || navigation.current == Destination.DIAGNOSTICS ||
+        (navigation.current == Destination.SETTINGS &&
+            (settingsSection == SettingsSection.NIGHTSCOUT || settingsSection == SettingsSection.DEXCOM))
+
+    /** ADR 0092: where one entry went, with «Enviar a …» or «Reintentar» when there is something to do. */
+    private fun renderEntrySync(eventId: String, targets: List<Pair<org.bolusai.externalsync.DeliveryKind, List<String>>>,
+                                inForce: Boolean, parent: android.widget.LinearLayout) {
+        if (!externalSync.loaded) { externalSync.load(applicationContext); return }
+        val lines = org.bolusai.next.ui.ExternalSyncText.entry(eventId, targets, externalSync.settings(), externalSync.snapshot,
+            inForce, java.time.ZoneId.systemDefault(), externalSync.results)
+        org.bolusai.next.ui.ExternalSyncEntryViews.render(this, parent, lines) { line ->
+            val action = line.action ?: return@render
+            val kind = when (action) {
+                is org.bolusai.next.ui.EntryAction.Send -> action.kind
+                is org.bolusai.next.ui.EntryAction.Retry -> targets.firstOrNull { action.key in it.second }?.first ?: return@render
+            }
+            externalSync.act(applicationContext, eventId, kind, action)
+        }
+    }
+
+    private fun renderNightscout() {
+        if (!externalSync.loaded) externalSync.load(applicationContext)
+        org.bolusai.next.ui.NightscoutSettingsScreen(this, findViewById(R.id.screen_content), externalSync,
+            java.time.ZoneId.systemDefault(),
+            save = { externalSync.saveNightscout(applicationContext, clock()); rememberScroll(); render() },
+            test = { externalSync.test(applicationContext); rememberScroll(); render() },
+            repaint = { rememberScroll(); render() }).render()
+    }
+
+    private fun renderDexcomWrites() {
+        if (!externalSync.loaded) externalSync.load(applicationContext)
+        org.bolusai.next.ui.DexcomWritesScreen(this, findViewById(R.id.screen_content), externalSync,
+            java.time.ZoneId.systemDefault(),
+            save = { externalSync.saveDexcom(applicationContext, clock()); rememberScroll(); render() },
+            repaint = { rememberScroll(); render() }).render()
+    }
+
+    private fun renderExternalDiagnostics() {
+        if (!externalSync.loaded) externalSync.load(applicationContext)
+        org.bolusai.next.ui.ExternalSyncDiagnostics.render(this, findViewById(R.id.screen_content), externalSync,
+            java.time.ZoneId.systemDefault())
     }
 
     private fun renderPhotoSettings() {
@@ -2261,6 +2458,8 @@ class MainActivity : ComponentActivity() {
 
     private fun render() {
         val destination = navigation.current
+        // ADR 0084: Bolo repaints by itself only while it is in view.
+        if (destination == Destination.BOLUS && resumed) bolusTicker.start() else bolusTicker.stop()
         scaleScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
         val canGoBack = navigation.canGoBack
@@ -2467,6 +2666,9 @@ class MainActivity : ComponentActivity() {
 
         /** Process-local test seam of Autosens (ADR 0074): the readings (now, window) of Bolo, Análisis and the advisor. */
         var autosensReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+
+        /** Process-local test seam of Bolo's safety warnings (ADR 0087): the readings (now, window) they read. */
+        var bolusSafetyReader: ((Long, Long) -> GlucoseChartPresentation)? = null
         var isfRunStoreFactory: ((Context) -> org.bolusai.next.ui.IsfRunStore)? = null
         private val volatileIsfRuns = org.bolusai.next.ui.VolatileIsfRuns()
 
@@ -2573,6 +2775,7 @@ class MainActivity : ComponentActivity() {
         /** ADR 0075: a test gives a scale without Bluetooth; with it no permission is asked. */
         var scaleRadioFactory: ((Context) -> org.bolusai.next.scale.ScaleRadio)? = null
         private const val REQUEST_SCALE_PERMISSIONS = 71
+        private const val REQUEST_CAMERA_PERMISSION = 72
 
         /**
          * During instrumentation a missing synthetic store gives an empty one that forgets, so no test reads or

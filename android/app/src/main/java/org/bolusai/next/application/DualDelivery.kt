@@ -2,21 +2,34 @@ package org.bolusai.next.application
 
 import org.bolusai.engine.candidate.CandidateRequest
 import org.bolusai.engine.candidate.CandidateResult
+import org.bolusai.engine.candidate.CarbsValue
 import org.bolusai.engine.candidate.DeliveryOutcome
 import org.bolusai.engine.candidate.DualSplit
 import org.bolusai.engine.candidate.DualSplitOutcome
 import org.bolusai.engine.candidate.DualSplitRules
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.MealNutrition
+import org.bolusai.engine.candidate.Quantity
 import org.bolusai.engine.candidate.StepOutcome
+import org.bolusai.engine.candidate.WarsawStrategy
 import org.bolusai.insulin.DualPlan
 import org.bolusai.insulin.DualPlanRead
+import org.bolusai.profile.CanonicalDecimal
+import org.bolusai.profile.DualAutoSettings
 import org.bolusai.profile.ProfileGateState
 import org.bolusai.profile.ProfileLimit
 import org.bolusai.profile.ProfileValue
+import org.bolusai.profile.SettingRead
 
 /** The dual delivery settings of the profile version in use (ADR 0038). Nothing here is a default. */
 internal data class DualSettings(val enabledByDefault: Boolean, val percentNow: Int, val afterMinutes: Int)
+
+/** ADR 0089: grams of fat and of protein from which Bolo preselects the dual bolus; null is not configured. */
+internal data class DualAutoAmounts(val fatGrams: Double?, val proteinGrams: Double?) {
+    companion object {
+        val NONE = DualAutoAmounts(null, null)
+    }
+}
 
 /** How the total of a calculation is given. */
 internal sealed interface BolusDelivery {
@@ -67,12 +80,35 @@ internal object DualDelivery {
     }
 
     /**
-     * Whether Bolo starts with dual delivery on: only the default of the profile. Owner decision of 2026-12-05
-     * (ADR 0056): Bolo always starts with «Todo ahora»; the amounts of fat and protein from which the web of Legacy
-     * switches it on no longer preselect it. It only preselects a switch the user can change.
+     * ADR 0089: the amounts of the automatic dual bolus of the latest profile version (content schema 10), in grams.
+     * Copied without defaults: an amount not in the schema, not configured or unreadable is null and never fires.
      */
-    fun preselected(settings: Input<DualSettings>): Boolean =
-        (settings as? Input.Provided)?.value?.enabledByDefault == true
+    fun autoAmounts(state: ProfileGateState?): DualAutoAmounts {
+        val content = (state as? ProfileGateState.Evaluated)?.latest?.content ?: return DualAutoAmounts.NONE
+        fun grams(read: SettingRead<CanonicalDecimal>): Double? = (read as? SettingRead.Provided)?.value?.text?.toDoubleOrNull()
+        return DualAutoAmounts(grams(DualAutoSettings.fatGrams(content)), grams(DualAutoSettings.proteinGrams(content)))
+    }
+
+    /**
+     * Whether Bolo starts with dual delivery on (ADR 0089, which modifies point 2 of ADR 0056). In order:
+     * 1. dual settings unknown or invalid: never (no dual could be planned);
+     * 2. «Bolo dual activado por defecto» = 1: always;
+     * 3. otherwise the rule of the web of Legacy with the user's amounts ([DualSplit.autoEnabled]), only when the Warsaw
+     *    strategy is declared «Automática» and the meal has known carbohydrates above 0 (Legacy: not for a correction
+     *    bolus or `carbs <= 0`). «Factor simple» or an unknown strategy never preselects by fat and protein.
+     * An unknown fat or protein never reaches an amount. Only the preselection of a switch the user can change: the
+     * caller keeps the user's own choice over it ([TestCalculationForm.dual]); the total and the engine never change.
+     */
+    fun preselected(settings: Input<DualSettings>, amounts: DualAutoAmounts, strategy: Input<WarsawStrategy>,
+                    carbs: Input<CarbsValue>, nutrition: MealNutrition): Boolean {
+        val dual = (settings as? Input.Provided)?.value ?: return false
+        if (dual.enabledByDefault) return true
+        if ((strategy as? Input.Provided)?.value != WarsawStrategy.AUTO) return false
+        val carbGrams = (carbs as? Input.Provided)?.value?.grams?.value ?: return false
+        if (!(carbGrams > 0.0)) return false
+        fun grams(input: Input<Quantity>): Double? = (input as? Input.Provided)?.value?.value
+        return DualSplit.autoEnabled(grams(nutrition.fat), grams(nutrition.protein), amounts.fatGrams, amounts.proteinGrams)
+    }
 
     /** The delivery of [result], or null while its total is blocked. */
     fun resolve(request: CandidateRequest, result: CandidateResult, settings: Input<DualSettings>): BolusDelivery? {

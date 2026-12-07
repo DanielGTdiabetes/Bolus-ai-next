@@ -23,15 +23,29 @@
     <string name="profile_preview_unknown">Se guardará: desconocido (versión sin límites)</string>
     <!-- ADR 0025: profile-wide limits used by the test calculation. No value is suggested or filled in. -->
     <string name="profile_limits_title">Límites del cálculo</string>
-    <string name="profile_limits_explanation">En unidades de insulina. Vacío = sin configurar: bloquea el paso del cálculo que lo necesita.</string>
+    <string name="profile_limits_explanation">En unidades de insulina. El bolo máximo es un múltiplo del paso de redondeo: un total recortado por él nunca se sale del paso. Vacío = sin configurar: bloquea el paso del cálculo que lo necesita.</string>
     <string name="profile_limits_not_in_schema_notice">La versión de partida no tiene límites: siguen desconocidos hasta que introduzcas alguno. Nada se rellena automáticamente.</string>
     <string name="profile_limit_round_step">Paso de redondeo</string>
     <string name="profile_limit_max_bolus">Bolo máximo</string>
     <string name="profile_limit_max_correction">Corrección máxima</string>
+    <string name="profile_limit_error_max_bolus_not_on_step">El bolo máximo debe ser múltiplo del paso de redondeo (con paso 0,5: 7 o 7,5, no 7,3) · %1$s</string>
+    <!-- ADR 0090: rounding by the sensor arrow. Ticking proposes 0,5 U in an empty maximum; stored only with Guardar. -->
+    <string name="profile_trend_rounding_enabled">Redondeo según la flecha</string>
+    <string name="profile_trend_rounding_help">Con la flecha del sensor hacia abajo (↘ ↓ ↓↓) el bolo se redondea hacia abajo; hacia arriba (↗ ↑ ↑↑), hacia arriba, salvo con la glucosa por debajo de 100 mg/dL. Solo si el cambio sobre el redondeo normal no pasa del cambio máximo. Con la flecha plana, sin flecha, con glucosa manual, caducada o en mmol/L, o en modo alcohol, se redondea como siempre. Al marcarlo se proponen 0,5 U de cambio máximo; puedes cambiarlo antes de Guardar.</string>
+    <string name="profile_trend_rounding_max_change">Cambio máximo por la flecha</string>
+    <string name="profile_trend_rounding_preview_unknown">Se guardará: desconocido (ajustes sin redondeo según la flecha)</string>
+    <string name="profile_trend_rounding_error_switch">Solo 1 (activado) o 0 (desactivado) · %1$s</string>
+    <string name="profile_trend_rounding_error_required">Falta: con el redondeo según la flecha activado es obligatorio · %1$s</string>
+    <string name="profile_trend_rounding_error_not_positive">Debe ser mayor que 0 · %1$s</string>
+    <!-- ADR 0095: the carb curve of the COB. Off or never chosen, every meal is the 4 h line; stored only with Guardar. -->
+    <string name="profile_carb_curve_enabled">Curva de absorción según la comida</string>
+    <string name="profile_carb_curve_help">Los hidratos por absorber y su gráfica siguen una curva que depende de la fibra, la grasa y la proteína de cada comida: sin grasa se absorben antes; con mucha grasa o proteína, más tarde, hasta 6 horas. Una comida con la fibra, la grasa o la proteína sin anotar sigue la línea recta de 4 horas. Desmarcada, todas van en línea recta de 4 horas. No cambia el bolo.</string>
+    <string name="profile_carb_curve_preview_unknown">Se guardará: desconocido (ajustes sin curva de absorción)</string>
+    <string name="profile_carb_curve_error_switch">Solo 1 (activado) o 0 (desactivado) · %1$s</string>
     <string name="profile_action_title">Acción de la insulina</string>
     <string name="profile_action_explanation">Para el IOB calculado: DIA en horas y pico en minutos. Vacío = sin configurar: bloquea el IOB calculado.</string>
     <string name="profile_action_not_in_schema_notice">La versión de partida no tiene acción de la insulina: sigue desconocida hasta que elijas una curva o introduzcas un valor. Nada se rellena automáticamente.</string>
-    <string name="profile_action_peak_hint">El pico solo lo usan las curvas Walsh y bilineal.</string>
+    <string name="profile_action_peak_hint">El pico solo lo usan las curvas exponencial y bilineal. Exponencial: la insulina empieza a actuar al ponerla, actúa más en el pico y se acaba a la DIA.</string>
     <string name="profile_action_curve_label">Curva de acción</string>
     <string name="profile_action_dia">DIA</string>
     <string name="profile_action_peak">Pico</string>
@@ -48,6 +62,12 @@
     <string name="profile_dual_percent_now">Porcentaje ahora</string>
     <string name="profile_dual_after">Minutos hasta la segunda dosis</string>
     <string name="profile_dual_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual)</string>
+    <string name="profile_dual_auto_enabled">Bolo dual automático por grasa y proteína</string>
+    <string name="profile_dual_auto_help">Si la comida llega a la grasa o a la proteína indicadas, Bolo empieza con «Bolo dual»; en cada bolo puedes cambiarlo. Al marcarlo se proponen 15 g de grasa y 20 g de proteína: súbelos si quieres y pulsa «Guardar». Vacío: esa cantidad no activa nada. No se activa sin los ajustes de arriba, con la estrategia Warsaw «Factor simple» o sin elegir, en un bolo sin hidratos ni con grasa o proteína desconocidas.</string>
+    <string name="profile_dual_auto_fat">Grasa a partir de</string>
+    <string name="profile_dual_auto_protein">Proteína a partir de</string>
+    <string name="profile_dual_auto_preview_unknown">Se guardará: desconocido (ajustes sin bolo dual automático)</string>
+    <string name="profile_dual_auto_error_not_positive">Debe ser mayor que 0; déjalo vacío para que no active nada · %1$s</string>
     <string name="profile_pre_bolus_title">Espera antes de comer</string>
     <string name="profile_pre_bolus_explanation">Bolo dice cuántos minutos esperar entre ponerte la insulina y empezar a comer. No se aconseja esperar con la glucosa por debajo del valor que pongas, con tendencia a la baja, sin tendencia o con una lectura más antigua que el máximo. La glucosa va en la unidad de tus ajustes. Vacío: Bolo dice que la espera no está configurada; la dosis no cambia nunca.</string>
     <string name="profile_pre_bolus_not_in_schema_notice">Los ajustes guardados no tienen espera antes de comer: sigue desconocida hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
@@ -56,7 +76,7 @@
     <string name="profile_pre_bolus_max_age">Antigüedad máxima de la lectura</string>
     <string name="profile_pre_bolus_preview_unknown">Se guardará: desconocido (ajustes sin espera antes de comer)</string>
     <string name="profile_autosens_title">Autosens</string>
-    <string name="profile_autosens_explanation">Ajusta ratio e ISF según tu sensibilidad o resistencia de las últimas 24 h. Nunca aplica un factor fuera del rango entre el ratio mínimo y el máximo. Al activarlo se rellenan los valores de partida (0,7, 1,2 y 180 min) en los campos vacíos; puedes cambiarlos antes de Guardar.</string>
+    <string name="profile_autosens_explanation">Ajusta ratio e ISF según tu sensibilidad o resistencia de las últimas 24 h. Nunca aplica un factor fuera del rango entre el ratio mínimo y el máximo; el mínimo es como mucho 1 y el máximo al menos 1. Al activarlo se rellenan los valores de partida (0,7, 1,2 y 180 min) en los campos vacíos; puedes cambiarlos antes de Guardar.</string>
     <string name="profile_autosens_not_in_schema_notice">Los ajustes guardados no tienen Autosens: sigue desconocido hasta que lo actives o lo desactives y pulses Guardar.</string>
     <string name="profile_autosens_enabled">Autosens activado</string>
     <string name="profile_autosens_switch_unset">Sin elegir todavía: cuenta como desconocido hasta que lo actives o lo desactives.</string>
@@ -70,6 +90,7 @@
     <string name="profile_autosens_error_required">Falta: con Autosens activado es obligatorio · %1$s</string>
     <string name="profile_autosens_error_not_positive">Debe ser mayor que 0 · %1$s</string>
     <string name="profile_autosens_error_min_above_max">El mínimo no puede ser mayor que el máximo · %1$s</string>
+    <string name="profile_autosens_error_bounds_exclude_one">El mínimo no puede pasar de 1 ni el máximo bajar de 1: 1 es «sin ajuste» y debe quedar dentro de los límites · %1$s</string>
     <string name="profile_stacking_preview_unknown">Se guardará: desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
     <string name="profile_nutrition_title">Fibra y grasa/proteína (Warsaw)</string>
     <string name="profile_nutrition_explanation">Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína pasan a hidratos equivalentes con el factor simple, o con el dual a partir del umbral de kcal. Factor 0 = regla desactivada; vacío bloquea la comida que la necesite.</string>
@@ -85,7 +106,8 @@
     <string name="profile_warsaw_strategy_normal">Factor simple</string>
     <string name="profile_warsaw_strategy_not_in_schema_notice">Los ajustes guardados no tienen estrategia Warsaw: sigue desconocida hasta que la elijas, y una comida con grasa y proteína que la necesite queda bloqueada. Nada se rellena automáticamente.</string>
     <string name="profile_nutrition_preview_unknown">Se guardará: desconocido (versión sin reglas de fibra y Warsaw)</string>
-    <string name="profile_curve_walsh">Walsh</string>
+    <!-- ADR 0097: the stored code stays «walsh»; the curve is the published exponential model. -->
+    <string name="profile_curve_walsh">Exponencial (Walsh)</string>
     <string name="profile_curve_bilinear">Bilineal</string>
     <string name="profile_curve_fiasp">Fiasp (tabla)</string>
     <string name="profile_curve_novorapid">NovoRapid (tabla)</string>

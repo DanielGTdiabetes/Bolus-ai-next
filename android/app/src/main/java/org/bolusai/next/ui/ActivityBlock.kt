@@ -113,6 +113,8 @@ internal object HomeSummaryText {
         code.endsWith("read_pending") -> "leyendo los datos"
         code.endsWith("tracking_not_started") -> "registro de comidas sin empezar; se empieza en Historial"
         code == "cob.history.future_entry" -> "hay una comida con hora posterior a la del móvil ($code)"
+        // ADR 0095: the switch of the carb curve in Ajustes cannot be read; no model is guessed.
+        code == "profile.carb_curve_enabled.invalid" -> "no se puede leer la curva de absorción de Ajustes ($code)"
         else -> "no se pudo calcular ($code)"
     }
 

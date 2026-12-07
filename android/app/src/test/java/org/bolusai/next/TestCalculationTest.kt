@@ -26,7 +26,7 @@ import org.bolusai.meals.MealSelection
 import org.bolusai.meals.NutritionBasis
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
-import org.bolusai.next.application.IobChoice
+import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationDependencies
 import org.bolusai.next.application.TestCalculationForm
@@ -233,7 +233,9 @@ class TestCalculationTest {
         val request = TestCalculation.request(at, state(), null, null, TestCalculationForm(carbs = "1.234,5"))
         assertEquals(Input.Unavailable("meal.carbs.invalid"), request.carbs)
         assertEquals(Input.Unavailable("glucose.manual.missing"), request.glucose)
-        assertEquals(Input.Unavailable("iob.unknown"), request.iob)
+        // ADR 0088: without a ledger IOB a blank fallback keeps the ledger's own cause; it is never 0.
+        val ledger = FallbackIob.source(at, state(), null) as FallbackIob.Source.Unavailable
+        assertEquals(Input.Unavailable(ledger.causes.first()), request.iob)
     }
 
     @Test fun limitsComeFromTheProfileVersionWithoutBeingTypedAgain() {
@@ -479,23 +481,22 @@ class TestCalculationTest {
      */
     @Test fun notingTheDoseEmptiesTheFormAndBoloPreselectsItsSourcesAgain() {
         val model = TestCalculationModel()
-        model.update(form.copy(glucoseChoice = GlucoseChoice.MANUAL, iobChoice = IobChoice.MANUAL, exercisePlanned = true,
+        model.update(form.copy(glucoseChoice = GlucoseChoice.MANUAL, exercisePlanned = true,
             exerciseMinutes = "30", mealTimeDeclared = true, mealTime = "14:00", ketones = "1.8", dual = true))
         model.store(TestCalculation.calculate(TestCalculation.request(at, state(), null, null, model.form)), at,
             TestCalculation.dependencies(state(), null, null, model.form))
         // While the typed values are there, Bolo keeps the person's manual choice.
-        model.preselect(dexcomCurrent = true, ledgerStarted = true, mealSelected = false)
+        model.preselect(dexcomCurrent = true, mealSelected = false)
         assertEquals(GlucoseChoice.MANUAL, model.form.glucoseChoice)
-        assertEquals(IobChoice.MANUAL, model.form.iobChoice)
+        assertEquals("0", model.form.iobUnits)
 
         model.startOver()
         assertEquals(TestCalculationForm(), model.form)
         assertNull(model.result)
         assertNull(model.request)
         assertFalse(model.invalidated)
-        model.preselect(dexcomCurrent = true, ledgerStarted = true, mealSelected = false)
+        model.preselect(dexcomCurrent = true, mealSelected = false)
         assertEquals(GlucoseChoice.DEXCOM, model.form.glucoseChoice)
-        assertEquals(IobChoice.DOSE_HISTORY, model.form.iobChoice)
         assertEquals("", model.form.glucoseMgDl)
         assertEquals("", model.form.iobUnits)
     }

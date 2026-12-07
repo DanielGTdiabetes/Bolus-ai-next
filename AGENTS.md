@@ -163,6 +163,8 @@ paralelo para comparar resultados y funciones»). En consecuencia:
   sincronizar nada; anotar una dosis o una comida en Next es una nota local.
 - La promoción de Next a autoridad (y el relevo de la escritura externa) sigue
   exigiendo la autorización expresa del propietario; esta decisión no la da.
+  El relevo de la escritura externa lo autoriza «Relevo de la escritura
+  externa — 2026-12-06», más abajo; la autoridad de tratamiento, no.
 
 ### Campos en blanco y cálculo sin glucosa — 2026-12-04
 
@@ -287,6 +289,201 @@ la máxima seguridad con el cálculo»):
   a ahora deja la dosis diaria sin calcular.
 
 No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Confirmación de valores poco plausibles e IOB de respaldo — 2026-12-06
+
+Decisiones del propietario (ADR 0088), «Glucosa y dosis» y «Solo como
+respaldo»:
+
+- Bolo pregunta, sin bloquear, por una glucosa escrita fuera de 40–400 mg/dL
+  (el intervalo del Dexcom G7) antes de enseñar el resultado, y por un total
+  de más de 12 U (la cifra con la que pregunta `bolus_ai`) antes de poder
+  anotarlo: «Sí, es correcto» o «Corregir». La respuesta vale para ese
+  resultado; un cambio o un recálculo pregunta otra vez. Para hidratos e IOB
+  no hay cifra: no se pregunta ni se inventa umbral;
+- el IOB es siempre el del registro de dosis cuando este lo calcula; solo si
+  no puede (sin empezar, sin leer, ilegible, incoherente, acción de la
+  insulina ausente o inválida) Bolo dice la causa y ofrece escribirlo. En
+  blanco sigue desconocido y bloquea; un número escrito, también 0, queda
+  marcado (`iob.typed_fallback`). Un registro recién empezado calcula;
+- lo confirmado y el IOB escrito van con su código al resultado y a la
+  auditoría; sin ellos, petición, huella y registro son los de antes, byte a
+  byte.
+
+No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Bolo dual automático por grasa y proteína — 2026-12-06
+
+Decisión del propietario (ADR 0089, modifica el punto 2 del ADR 0056): «pedí
+que por defecto siempre estuviera el bolo simple, porque estaba siempre el dual
+[…] y eso era correcto porque lo tenía en modo automático y no en simple»; a
+«¿Vuelvo a preseleccionar el dual automáticamente con 15 g de grasa o 20 g de
+proteína, salvo con la estrategia en simple?»: «Sí, pero voy a subir los
+valores para que se activen a valores más altos».
+
+- Con la estrategia Warsaw «Automática» e hidratos > 0, Bolo empieza con «Bolo
+  dual» si la grasa o la proteína conocidas llegan a la cantidad guardada en
+  Ajustes → Cálculo; con «Factor simple» o sin elegir, nunca. «Bolo dual por
+  defecto» = 1 sigue preseleccionándolo siempre, y la elección de la persona
+  gana y sobrevive al repintado.
+- Las cantidades son ajustes del perfil (esquema de contenido 10) sin valor en
+  el código; el formulario propone al marcar la casilla los 15 g y 20 g de
+  `bolus_ai` y solo se guardan con «Guardar». Vacía, una cantidad no activa
+  nada; solo se valida que sea mayor que 0.
+- Una grasa o proteína desconocida no activa nada ni bloquea. Solo cambia la
+  preselección: total, Warsaw, motor, huella y auditoría son los de antes.
+
+No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Recordatorio de bolo olvidado — 2026-12-06
+
+Decisión del propietario (ADR 0086): «30 min, desde 15 g». Una comida anotada
+de 15 g de hidratos o más sin dosis anotada da una notificación local 30
+minutos después de comer. Son las dos únicas cifras de la capacidad; no se
+añaden ventanas, márgenes ni caducidades.
+
+- El aviso es solo texto: dice la comida y su hora y pide comprobar si la
+  insulina ya se puso; nunca propone, calcula ni pide una dosis.
+- «Sin dosis anotada» exige que el registro de dosis se pueda leer y cubra la
+  hora de la comida; si no, no avisa. Unos hidratos ilegibles no avisan y no
+  cuentan como `0`.
+- Una vez por comida, también corregida. El prebolo anotado aparte y antes de
+  la comida no se tiene en cuenta (límite declarado en el aviso).
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Avisos de seguridad en Bolo — 2026-12-06
+
+Decisiones del propietario (ADR 0087), con fuentes publicadas: aviso de
+glucosa bajando rápido desde 2 mg/dL por minuto («una flecha o más», guía del
+Dexcom G7), con la pendiente de los avisos de glucosa; y, cuando Bolo se para
+por glucosa baja, la guía de la regla del 15 (15 g y volver a medir en
+15 minutos; bajo 54 mg/dL, ayuda o glucagón; ADA 2026 §6, SEEN 2020).
+
+- Solo avisos: la dosis, su huella y su auditoría no cambian y nada bloquea el
+  botón; las reglas son candidatas (`usableForTreatment = false`).
+- Sin lecturas suficientes, vigentes, sin huecos ni duplicadas, el aviso dice
+  «sin comprobar» y su causa; nunca «sin bajada» por defecto.
+- El aviso de hipoglucemia prevista tras la dosis (menos de 70 o 54 mg/dL en
+  30 minutos) está parado: ningún pronóstico del motor cuenta la dosis y no se
+  inventa una fórmula para ello.
+
+### Bolo máximo en el paso — 2026-12-06
+
+Decisión del propietario (ADR 0085), «Bajar al múltiplo y validar»:
+
+- un total recortado por el bolo máximo baja al mayor múltiplo del paso de
+  redondeo que no lo supera (máximo 7,3 U con paso 0,5 U → 7,0 U); nunca
+  sube. Divergencia declarada de `bolus_ai`, que deja el máximo tal cual;
+- Ajustes → Cálculo no guarda un bolo máximo que no sea múltiplo del paso y
+  dice la causa en el campo; uno ya guardado no bloquea: el motor baja al
+  múltiplo y lo deja en los hechos del paso;
+- el redondeo sigue al paso más cercano, como `bolus_ai`, y las partes de un
+  reparto siguen sumando el total.
+
+No cambia la ausencia de valores por defecto ni la regla de fibra, y no
+concede autoridad de tratamiento.
+
+### Flecha de tendencia y redondeo según la flecha — 2026-12-06
+
+Decisión del propietario (ADR 0090, modifica el B5 del ADR 0023): «La flecha
+de tendencia creo que nos hemos olvidado de ella??»; «Debe de verse en
+pantalla y sí que debería de tener impacto, en bolus ai lo que hacíamos era
+cambiar el redondeo»; «si la flecha iba hacia abajo redondeo negativo, si
+subía redondeo hacia arriba» y «además que se muestre en la pantalla en el
+valor de la glucosa».
+
+- Inicio, Bolo y el widget muestran la flecha tras el valor de una lectura
+  actual (↑↑ ↑ ↗ → ↘ ↓ ↓↓), dicha en palabras al lector de pantalla; sin
+  dirección o caducada, ninguna flecha.
+- Con «Redondeo según la flecha» marcado en Ajustes → Cálculo, la parte de
+  ahora se redondea hacia abajo con la flecha bajando y hacia arriba subiendo,
+  salvo por debajo de 100 mg/dL, si el cambio no pasa del «Cambio máximo por
+  la flecha»; plana, sin flecha, con glucosa a mano, caducada o en mmol/L, o
+  en modo alcohol, al más cercano con su causa. Es la regla de `bolus_ai`
+  («Techne»), con las diferencias declaradas en el ADR.
+- Nunca activa por defecto; el formulario propone 0,5 U al marcarla y solo se
+  guarda con «Guardar». Desmarcada o sin elegir, el bolo, su huella y su
+  auditoría son los de antes, byte a byte. Ningún texto la llama «Techne».
+- La regla es candidata (`usableForTreatment = false`); no concede autoridad
+  de tratamiento.
+
+### Relevo de la escritura externa — 2026-12-06
+
+Decisión del propietario (ADR 0092): «Voy a proceder a parar el contenedor del
+NAS de bolus_ai y parar el servicio de Render. Procede a hacer la conexión con
+Nightscout y la escritura en Dexcom para sustituir a bolus_ai.» y «Recuerda que
+la basal también se escribe en Dexcom, puedes comprobar bolus_ai cómo lo hace,
+paro los contenedores cuando me avises.» Autoriza el relevo de la escritura
+externa de §7 y de «Uso en paralelo sin bloqueos de pantalla»:
+
+- Next envía a Dexcom (insulina rápida, insulina lenta e hidratos) y a
+  Nightscout (bolos y comidas, y la glucosa de Dexcom) lo anotado en sus
+  registros, con los contratos de `bolus_ai` y las divergencias del ADR.
+- Cada interruptor nace apagado, también tras restaurar una copia; al
+  encenderlo y guardar se guarda el instante y solo lo anotado desde entonces
+  se envía solo. Lo anterior se envía a mano, anotación por anotación, con la
+  misma clave y las mismas reglas («¿se puede hacer la prueba con la comida de
+  hoy…?»). Nunca dos escritores a la vez: el propietario para `bolus_ai` antes
+  de encender.
+- Los envíos se derivan de los registros en una cola local con clave estable;
+  un reintento no duplica, un fallo dice su causa y nada bloquea el camino
+  local ni el cálculo.
+- No aprueba reglas clínicas ni concede autoridad de tratamiento: el motor no
+  cambia y `usableForTreatment` sigue en `false`.
+
+### Segunda dosis y botones de los avisos — 2026-12-06
+
+Decisión tomada con el informe del propietario (ADR 0091): «no es correcto
+que vuelva a calcular un bolo como si lo hiciera de inicio […] si no
+eliminamos el botón».
+
+- La tarjeta de la segunda dosis no ofrece «Recalcular»: cantidad editable,
+  «Poner X U ahora» y «Cancelar». No se calcula de nuevo la segunda parte: no
+  hay regla aprobada para ello.
+- El aviso de la segunda dosis se comprueba con la alarma, con cada lectura de
+  Dexcom y al abrir Next, y se muestra una sola vez por plan; sin permisos
+  nuevos ni alarmas exactas.
+- Un botón pulsado en un aviso lo quita en el acto, aunque guardar la
+  respuesta falle (que se anota en el registro técnico); Compañero no ofrece
+  «Entendido» para un episodio ya entendido.
+- No cambian umbrales, episodios, reparto del dual ni el motor; no concede
+  autoridad de tratamiento.
+
+### Curva de absorción según la comida — 2026-12-07
+
+Decisión del propietario (ADR 0095): a «¿La implemento así: interruptor
+apagado por defecto y en recta solo la comida a la que le falten datos?»,
+«Ok». Con «Curva de absorción según la comida» marcado en Ajustes → Cálculo,
+el COB de Inicio y las gráficas de hidratos siguen la variante `carbcurves` de
+`bolus_ai` (fibra, grasa y proteína de cada comida; de 2 a 6 h).
+
+- Desmarcado o sin elegir, el COB, su huella y la gráfica son los de antes,
+  byte a byte; nunca se activa por defecto.
+- Una comida con la fibra, la grasa o la proteína sin anotar va en la recta de
+  4 h, sola: nunca como si el nutriente fuera `0` (divergencia declarada de
+  `bolus_ai`, que pasa todo a recta o cuenta `0`).
+- El COB sigue sin entrar en el bolo, el IOB, Autosens ni «Glucosa futura»;
+  la regla es candidata (`usableForTreatment = false`) y no concede autoridad
+  de tratamiento.
+
+### Curva Walsh: modelo exponencial publicado — 2026-12-07
+
+Decisión del propietario (ADR 0097), tras ver que el IOB de Inicio no cuadraba
+con lo que quedaba de su bolo: a «¿Corrijo la curva Walsh con la fórmula
+publicada […]?», «Sí, corrígela». La curva `walsh` de `bolus_ai` no tiene el
+factor `t` en la actividad: la insulina actúa al máximo al ponerla y el IOB
+sale por debajo del real (0,98 U en lugar de 2,23 U a los 97 min de 4 U, DIA
+5,5 h, pico 75 min).
+
+- `walsh` es el modelo exponencial de oref0 y Loop, con la misma `τ`, en el
+  IOB, las gráficas de lo que queda por actuar, Autosens y la comprobación de
+  ISF. Divergencia declarada de `bolus_ai`; los vectores de Legacy se
+  conservan y prueban su fórmula aparte.
+- Un pico desde la mitad de la DIA sigue bloqueando
+  (`iob.action.walsh_peak_incompatible`); nada se rellena ni se supone.
+- El código guardado sigue siendo `walsh`; en pantalla, «Exponencial
+  (Walsh)». Motor `0.14.0-candidate`.
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
 ## 4. Arquitectura obligatoria
 
@@ -421,6 +618,11 @@ la funcionalidad que dependa de ellos.
 - El cambio de autoridad exige criterios aprobados, mecanismo de exclusión mutua,
   despliegue gradual, observabilidad y rollback ensayado. Nunca pueden coexistir
   dos escritores de tratamiento real para el mismo flujo.
+- La escritura externa en Dexcom y Nightscout pasa a Next con «Relevo de la
+  escritura externa — 2026-12-06» (§3, ADR 0092): exclusión por el instante de
+  encendido de cada interruptor, despliegue por interruptor, estado en Estado y
+  Diagnóstico, y vuelta atrás apagándolos. La autoridad de tratamiento sigue
+  sin cambiar.
 
 ## 8. Estrategia Android e iOS
 

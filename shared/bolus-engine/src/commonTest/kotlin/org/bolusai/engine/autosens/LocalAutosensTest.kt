@@ -5,11 +5,33 @@ import org.bolusai.engine.candidate.SegmentValue
 import org.bolusai.engine.iob.CarbCurves
 import org.bolusai.engine.iob.InsulinCurve
 import org.bolusai.engine.iob.InsulinCurves
+import org.bolusai.engine.iob.LegacyWalshReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+
+/** ADR 0097: Legacy vectors whose result changes with the published Walsh activity. */
+private val LOCAL_AUTOSENS_WALSH_DIVERGENT: Set<String> = setOf(
+    "absorption_of_two_hundred_forty",
+    "boluses_every_three_hours_falling",
+    "boluses_every_three_hours_flat",
+    "boluses_walsh_6",
+    "future_treatment",
+    "meal_four_hours_ago",
+    "meal_two_hours_ago",
+    "meal_with_dual_note",
+    "same_instant_kept_in_order",
+    "schedule_moved",
+    "sick_note_eleven_hours_ago",
+    "sick_note_without_amounts",
+    "slots_with_their_own_factors",
+    "small_boluses_falling_normal_band",
+    "small_boluses_normal_band",
+    "treatment_inside_the_extra_eight_hours",
+    "zero_insulin_and_carbs",
+)
 
 class LocalAutosensTest {
     private fun legacyRequest(v: LocalAutosensVector): LocalAutosensRequest = LocalAutosensRequest(
@@ -34,8 +56,16 @@ class LocalAutosensTest {
         assertEquals(LocalAutosensRules.LEGACY_SHA, ACTIVITY_CURVE_VECTORS_SHA)
         assertEquals(391, ACTIVITY_CURVE_VECTORS.size)
         for (v in ACTIVITY_CURVE_VECTORS) {
-            assertEquals(v.activity, InsulinCurves.activity(InsulinCurve.fromCode(v.model)!!, v.tMinutes, v.durationMinutes,
-                v.peakMinutes), "${v.model} ${v.durationMinutes} ${v.peakMinutes} ${v.tMinutes}")
+            val where = "${v.model} ${v.durationMinutes} ${v.peakMinutes} ${v.tMinutes}"
+            val curve = InsulinCurve.fromCode(v.model)!!
+            val mine = InsulinCurves.activity(curve, v.tMinutes, v.durationMinutes, v.peakMinutes)
+            if (curve == InsulinCurve.WALSH && InsulinCurves.walshTau(v.peakMinutes, v.durationMinutes) > 0.0) {
+                // ADR 0097: the vector proves Legacy's formula; the engine follows the published model instead.
+                assertEquals(v.activity, LegacyWalshReference.activity(v.tMinutes, v.peakMinutes, v.durationMinutes), where)
+                if (v.activity != 0.0) assertNotEquals(v.activity, mine, where)
+            } else {
+                assertEquals(v.activity, mine, where)
+            }
         }
         assertEquals(96, CARB_ABSORPTION_VECTORS.size)
         for (v in CARB_ABSORPTION_VECTORS) {
@@ -54,13 +84,22 @@ class LocalAutosensTest {
             val result = LocalAutosens.calculate(legacyRequest(v))
             assertFalse(result.usableForTreatment)
             val outcome = result.outcome as? LocalAutosensOutcome.Computed ?: error("${v.name}: ${result.outcome}")
-            assertEquals(v.ratio, outcome.ratio, v.name)
-            assertEquals(v.reason, outcome.reason, v.name)
-            assertEquals(v.flags, outcome.reasonFlags, v.name)
-            assertEquals(v.clampApplied, outcome.clampApplied, v.name)
-            assertEquals(AutosensInputSummary(v.numCgmPoints, v.numTreatments, v.bgMin, v.bgMax, v.bgAvg),
-                outcome.inputSummary, v.name)
+            val matches = runCatching {
+                assertEquals(v.ratio, outcome.ratio, v.name)
+                assertEquals(v.reason, outcome.reason, v.name)
+                assertEquals(v.flags, outcome.reasonFlags, v.name)
+                assertEquals(v.clampApplied, outcome.clampApplied, v.name)
+                assertEquals(AutosensInputSummary(v.numCgmPoints, v.numTreatments, v.bgMin, v.bgMax, v.bgAvg),
+                    outcome.inputSummary, v.name)
+            }
+            // ADR 0097: the published Walsh activity changes the expected glucose impact of insulin; these vectors are
+            // the declared divergence and must keep differing, every other vector still matches Legacy exactly.
+            if (v.name in LOCAL_AUTOSENS_WALSH_DIVERGENT) {
+                assertEquals("walsh", v.curve, v.name)
+                assertTrue(matches.isFailure, "${v.name} now matches Legacy: remove it from the divergent list")
+            } else matches.getOrThrow()
         }
+        assertTrue(LOCAL_AUTOSENS_WALSH_DIVERGENT.all { name -> LOCAL_AUTOSENS_VECTORS.any { it.name == name } })
     }
 
     private fun base(): LocalAutosensRequest = legacyRequest(LOCAL_AUTOSENS_VECTORS.first { it.name == "boluses_every_three_hours_flat" })
@@ -91,6 +130,11 @@ class LocalAutosensTest {
         assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID), causes(b.copy(minRatio = Input.Provided(1.3))))
         assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID), causes(b.copy(minRatio = Input.Provided(0.0))))
         assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_INVALID), causes(b.copy(maxRatio = Input.Provided(Double.NaN))))
+        // ADR 0084: valid bounds that leave out the neutral ratio 1 are refused with their own cause.
+        assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL),
+            causes(b.copy(minRatio = Input.Provided(1.01), maxRatio = Input.Provided(1.2))))
+        assertEquals(listOf(AutosensCauses.RATIO_BOUNDS_EXCLUDE_NEUTRAL),
+            causes(b.copy(minRatio = Input.Provided(0.7), maxRatio = Input.Provided(0.99))))
         assertEquals(listOf(AutosensCauses.ABSORPTION_NOT_POSITIVE), causes(b.copy(carbAbsorptionMinutes = Input.Provided(0.0))))
         assertEquals(listOf(AutosensCauses.PROFILE_UNCONFIRMED), causes(b.copy(action = Input.Provided(action(confirmed = false)))))
         assertEquals(listOf(AutosensCauses.DIA_NOT_POSITIVE), causes(b.copy(action = Input.Provided(action(dia = "0")))))

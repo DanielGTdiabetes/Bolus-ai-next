@@ -32,7 +32,6 @@ internal object DualText {
     const val CHOICE_HELP = "Bolo dual: una parte ahora y la otra como segunda dosis más tarde."
     const val PANEL_TITLE = "Segunda dosis del bolo dual"
     const val CANCEL = "Cancelar la segunda dosis"
-    const val RECALCULATE = "Recalcular en Bolo"
     const val CANCEL_QUESTION = "¿Cancelar la segunda dosis? No se anota ninguna insulina y deja de avisarse."
     const val REMINDER_TITLE = "Hora de la segunda dosis"
     const val CHANNEL_NAME = "Segunda dosis del bolo dual"
@@ -89,7 +88,7 @@ internal object DualText {
     fun rejection(code: String) = if (code.startsWith("dose.given.")) DoseHistoryText.givenCause(code) else rejected(code)
 
     fun reminderText(laterUnits: String) = "Segunda dosis planificada: ${DoseHistoryText.units(laterUnits)} U. " +
-        "Ábrela en Inicio para ponerla, cancelarla o recalcular."
+        "Ábrela en Inicio para ponerla o cancelarla."
 
     fun rejected(code: String) = "No se ha guardado ($code)"
 
@@ -107,7 +106,6 @@ internal class SecondDoseScreen(
     /** Receives the amount typed as given (ADR 0064), raw; the activity validates it and confirms. */
     private val give: (String) -> Unit,
     private val cancel: () -> Unit,
-    private val recalculate: () -> Unit,
     /** The amount typed so far for this plan, or null to start from the planned one. */
     private val typed: String? = null,
     private val typedChanged: (String) -> Unit = {},
@@ -134,7 +132,8 @@ internal class SecondDoseScreen(
             button.text = DualText.give(GivenDose.shown(text))
         }
         button = kit.views.primary(box, DualText.give(GivenDose.shown(amount)), "dual:give", true) { give(amount) }
-        kit.views.secondary(box, DualText.RECALCULATE, "dual:recalculate", true, recalculate)
+        // ADR 0091: no «Recalcular en Bolo». A new calculation would not know the first part as part of this bolus,
+        // and no rule to work the second part out again from current values is approved; the amount is editable above.
         kit.views.secondary(box, DualText.CANCEL, "dual:cancel", true, cancel)
     }
 }

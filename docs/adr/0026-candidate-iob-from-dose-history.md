@@ -3,6 +3,8 @@
 - Estado: aceptado para desarrollo y pruebas, según la autorización del
   propietario de 2026-10-12 (AGENTS.md §3). No aprueba ningún uso terapéutico
 - Fecha: 2026-10-12
+- Modificado por: [ADR 0097](0097-walsh-curve-published-exponential-model.md), la curva `walsh` es
+  el modelo exponencial publicado (oref0 y Loop), no la fórmula de Legacy
 - Fase y criterio de aceptación: fase 6, puntos 4 y 5 (IOB con DIA, curva y
   eventos explícitos en el motor común; historial insuficiente, duplicado o
   conflictivo bloquea). Cubre en el motor LC-004 y LC-005

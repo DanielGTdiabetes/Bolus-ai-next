@@ -72,6 +72,7 @@ página y obligaría a confiar en un archivo binario ajeno antes de validarlo.
 | `supplies` | `supplies.db` | sí |
 | `glucose-alerts` | `glucose-alerts.db` | sí |
 | `forecast-seed` | `forecast-seed.db` | sí |
+| `meal-path-seed` | `meal-path-seed.db` | sí: siembra del recorrido de las comidas (ADR 0093; añadida el 2026-12-07) |
 | `dexcom-observations` | `dexcom-observations.db` | sí: lecturas recibidas, bloques y conflictos |
 | `morning-summary` | `morning-summary.db` | sí: hora y reglas de eventos de «Resumen de la noche» (ADR 0061) y días mostrados |
 | `appearance` | preferencias `appearance` | sí: el tema |
@@ -91,7 +92,12 @@ Fuera de la copia, con su motivo (`BackupRegistry.excluded`):
   (ADR 0032, `verify.ps1`).
 - `forecast-seed.txt`: archivo de entrada de la semilla, que se borra al
   importarse en `forecast-seed.db` (que sí entra).
+- `meal-path-seed.txt` (ADR 0093): archivo de entrada de la siembra del
+  recorrido, que se borra al importarse en `meal-path-seed.db` (que sí entra).
 - `local-backup` (preferencias): fecha de la última copia y nota tras restaurar.
+- `dual-reminder` (preferencias, ADR 0091): identificador del último bolo dual
+  cuyo aviso de segunda dosis se mostró. Un plan dura como mucho 6 horas: tras
+  restaurar, un plan pendiente se avisaría a lo sumo una vez más.
 - Estado del sistema: receptor de Dexcom habilitado, permisos, alarmas
   programadas, servicio de accesibilidad. Se reconstruyen en el teléfono nuevo.
 - No hay claves de API ni Keystore en Next; si apareciera alguna, quedaría fuera.

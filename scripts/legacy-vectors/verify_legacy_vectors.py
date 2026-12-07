@@ -68,6 +68,11 @@ CAPTURES = [
         ENGINE / "commonMain/kotlin/org/bolusai/engine/cob/CandidateCob.kt",
     ),
     (
+        "capture_cob_curve_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/cob/CandidateCobCurveLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/cob/CandidateCob.kt",
+    ),
+    (
         "capture_injection_rotation_vectors.py",
         REPOSITORY / "shared/injection-sites/src/commonTest/kotlin/org/bolusai/injection/InjectionRotationLegacyVectors.kt",
         REPOSITORY / "shared/injection-sites/src/commonMain/kotlin/org/bolusai/injection/InjectionSites.kt",
@@ -141,6 +146,11 @@ CAPTURES = [
         "capture_autosens_bolus_vectors.py",
         ENGINE / "commonTest/kotlin/org/bolusai/engine/candidate/CandidateAutosensLegacyVectors.kt",
         ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/CandidateEngine.kt",
+    ),
+    (
+        "capture_trend_rounding_vectors.py",
+        ENGINE / "commonTest/kotlin/org/bolusai/engine/candidate/CandidateTrendRoundingLegacyVectors.kt",
+        ENGINE / "commonMain/kotlin/org/bolusai/engine/candidate/TrendRounding.kt",
     ),
     (
         "capture_forecast_vectors.py",

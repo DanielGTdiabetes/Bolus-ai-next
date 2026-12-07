@@ -10,7 +10,8 @@ import kotlin.math.round
  * every result is a test result.
  */
 public object CandidateRuleSet {
-    public const val ID: String = "legacy-backend-core-candidate-v6"
+    /** v7 (ADR 0085): a total cut by a maximum off the rounding step goes down to the step; declared divergence. */
+    public const val ID: String = "legacy-backend-core-candidate-v7"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "bcac891d85e6fb3e84398c118061e6aeae3f73f1"
     public const val LEGACY_SOURCE: String = "backend/app/services/bolus_engine.py::_calculate_core"
@@ -81,6 +82,7 @@ public enum class CandidateStep(public val code: String, public val legacyRefere
         "allowed = max(0, max_iob_u - iob_u); upfront_net = min(upfront_net, allowed); later_base = the rest of allowed"),
     EXERCISE("exercise", "final_upfront = upfront_net * (1 - min(reduction, 0.9)); final_later likewise"),
     ROUNDING("rounding", "final_total = _round_step(final_upfront) + _round_step(final_later)"),
+    /** Legacy cuts to the maximum itself; Next to the multiple of the step below it (ADR 0085, declared divergence). */
     MAX_BOLUS("max_bolus", "if final_total > max_bolus_u: final_total = max_bolus_u"),
     HYPO_STOP("hypo_stop", "if bg_mgdl < 70: final_total = 0"),
 }
@@ -120,6 +122,8 @@ public data class CandidateResult(
     public val sickDay: SickDayOutcome? = null,
     /** The positive correction the alcohol mode did not apply (ADR 0079); null with the mode off or nothing withheld. */
     public val alcoholWithheldCorrectionUnits: Double? = null,
+    /** What the rounding by the sensor arrow decided (ADR 0090); null while it is off or the rounding step is blocked. */
+    public val trendRounding: TrendRoundingOutcome? = null,
 ) {
     public val usableForTreatment: Boolean get() = false
     public val ruleValidation: String get() = CandidateRuleSet.VALIDATION
@@ -544,6 +548,7 @@ public object CandidateEngine {
         // rounded apart and then added, as Legacy does before any delivery split.
         var deliveryUpfront = 0.0
         var deliveryLater = 0.0
+        var trendRounding: TrendRoundingOutcome? = null
         val rounded: StepOutcome = after(exercised, CandidateStep.EXERCISE) { value ->
             val later = extendedAfterExercise
             val step = when (val s = roundStep) {
@@ -551,21 +556,35 @@ public object CandidateEngine {
                 is Input.Provided -> s.value.value
             }
             if (step <= 0.0) return@after blocked("round_step.not_positive")
-            val roundedUpfront = round(value / step) * step
+            // ADR 0090, Legacy `_calculate_core` 353-359: the arrow directs the rounding of the upfront part only; the
+            // extended part is always rounded to the nearest step. Off computes exactly what it computed before.
+            val roundedUpfront = when (val directed = request.trendRounding) {
+                TrendRounding.Off -> round(value / step) * step
+                else -> DirectedRounding.decide(value, step, directed, alcohol != null, glucoseMgDl)
+                    .also { trendRounding = it }.appliedUnits
+            }
             val roundedLater = round(later / step) * step
             deliveryUpfront = roundedUpfront
             deliveryLater = roundedLater
             StepOutcome.Computed(roundedUpfront + roundedLater, listOf(Fact("unrounded_u", value),
                 Fact("round_step_u", step), Fact("rounded_upfront_u", roundedUpfront),
-                Fact("unrounded_extended_u", later), Fact("rounded_extended_u", roundedLater)))
+                Fact("unrounded_extended_u", later), Fact("rounded_extended_u", roundedLater)) +
+                (trendRounding?.let { trendFacts(it) } ?: emptyList()))
         }
         steps += StepResult(CandidateStep.ROUNDING, rounded)
 
         val capped: StepOutcome = after(rounded, CandidateStep.ROUNDING) { value ->
-            val limit = when (val m = maxBolus) {
+            val maximum = when (val m = maxBolus) {
                 is Input.Unavailable -> return@after blocked(m.cause)
-                is Input.Provided -> m.value.value
+                is Input.Provided -> m.value
             }
+            val limit = maximum.value
+            // ADR 0085, owner decision of 2026-12-06: a total cut by the maximum goes down to the largest multiple of
+            // the rounding step that does not exceed it, never up (7.3 U with a 0.5 U step gives 7.0 U). Legacy cuts to
+            // the maximum itself. The step is known here: rounding is computed. Exact decimal arithmetic, no tolerance.
+            val step = (roundStep as Input.Provided).value
+            val onStep = StepArithmetic.floorToStep(maximum, step)
+            val offStep = onStep != limit
             if (value > limit) {
                 warnings += Warnings.MAX_BOLUS_LIMITED
                 // Legacy takes the excess from the upfront part first, and so does this. When the upfront part is
@@ -573,15 +592,17 @@ public object CandidateEngine {
                 // (it reads the upfront part after zeroing it), so its parts add up to less than the total. ADR 0082,
                 // owner decision of 2026-12-06: Next takes from the extended part only what the upfront part did not
                 // cover, so the parts always add up to the total. A declared divergence from Legacy.
-                val excess = value - limit
+                val excess = value - onStep
                 if (deliveryUpfront >= excess) deliveryUpfront -= excess
                 else {
                     deliveryLater = max(0.0, deliveryLater - (excess - deliveryUpfront))
                     deliveryUpfront = 0.0
                 }
             }
-            StepOutcome.Computed(if (value > limit) limit else value, listOf(Fact("before_limit_u", value),
-                Fact("max_bolus_u", limit), Fact("limited", if (value > limit) 1.0 else 0.0)))
+            // A maximum on the step adds nothing, so its step is the one of before byte for byte.
+            StepOutcome.Computed(if (value > limit) onStep else value, listOf(Fact("before_limit_u", value),
+                Fact("max_bolus_u", limit), Fact("limited", if (value > limit) 1.0 else 0.0)) +
+                if (offStep) listOf(Fact("max_bolus_off_step", 1.0), Fact("max_bolus_on_step_u", onStep)) else emptyList())
         }
         steps += StepResult(CandidateStep.MAX_BOLUS, capped)
 
@@ -622,16 +643,32 @@ public object CandidateEngine {
             steps = steps,
             total = total,
             warnings = warnings.toList(),
-            notApplied = if (autosens == null) CandidateRuleSet.NOT_APPLIED
-                else CandidateRuleSet.NOT_APPLIED.filterNot { it == "autosens" },
+            // ADR 0090: with the switch on, the directed rounding is part of the rule set used, applied or not.
+            notApplied = CandidateRuleSet.NOT_APPLIED.filterNot {
+                (it == "autosens" && autosens != null) || (it == "techne_rounding" && request.trendRounding is TrendRounding.On)
+            },
             delivery = delivery,
             sensitivityAdjustment = request.sensitivityAdjustment,
             sickDay = sickDay,
             alcoholWithheldCorrectionUnits = alcoholWithheld,
+            trendRounding = trendRounding,
         )
     }
 
     private fun blocked(cause: String) = StepOutcome.Blocked(listOf(cause))
+
+    /**
+     * ADR 0090: the facts of the rounding by the arrow, after the five of before so a calculation with it off keeps its
+     * facts byte for byte. Direction: 1 rising, -1 falling, 0 flat; absent without an arrow. Applied: 1 when the arrow
+     * changed the upfront part.
+     */
+    private fun trendFacts(outcome: TrendRoundingOutcome): List<Fact> = listOfNotNull(
+        Fact("trend_rounding_nearest_upfront_u", outcome.nearestUnits),
+        outcome.maxChangeUnits?.let { Fact("trend_rounding_max_change_u", it) },
+        outcome.trend?.let { Fact("trend_rounding_direction", if (it.rising) 1.0 else if (it.falling) -1.0 else 0.0) },
+        outcome.proposedUnits?.let { Fact("trend_rounding_proposed_upfront_u", it) },
+        Fact("trend_rounding_applied", if (outcome.applied) 1.0 else 0.0),
+    )
 
     /** Internal decision: the supplement needs a TDD that is unknown; the producer's cause blocks the correction. */
     internal const val SICK_TDD_BLOCKED: String = "sick.supplement.tdd_unavailable"
@@ -978,6 +1015,16 @@ public object CandidateCodec {
         when (val alcohol = request.modes.alcohol) {
             AlcoholMode.Off -> Unit
             is AlcoholMode.On -> line("alcohol_mode", "on:started_ms=${alcohol.startedAtEpochMs}")
+        }
+        // ADR 0090: only a switch that is on adds a line, so every fingerprint with it off stays as it was.
+        when (val directed = request.trendRounding) {
+            TrendRounding.Off -> Unit
+            is TrendRounding.On -> {
+                line("trend_rounding", "on:rule_set=${TrendRoundingRules.ID}:max_change=${directed.maxChange.text}")
+                input("trend_rounding.trend", directed.trend) { it.code }
+            }
+            is TrendRounding.SettingsUnavailable ->
+                line("trend_rounding", "unavailable:rule_set=${TrendRoundingRules.ID}:$MISSING${directed.cause}")
         }
     }
 }

@@ -24,6 +24,15 @@ import org.bolusai.insulin.LedgerRead
 import org.bolusai.insulin.LedgerState
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.meallog.MealLogState
+import org.bolusai.engine.forecast.MealPathCell
+import org.bolusai.engine.forecast.MealPathRules
+import org.bolusai.engine.forecast.MealPathSeed
+import org.bolusai.engine.forecast.MealPathStatistics
+import org.bolusai.engine.forecast.MealSlot
+import org.bolusai.meallog.MealEvent
+import org.bolusai.next.forecast.MealPathSeedCodes
+import org.bolusai.next.forecast.MealPathSeedIntake
+import org.bolusai.next.forecast.MealPathSeedRead
 import org.bolusai.next.forecast.OutcomeSeedCodes
 import org.bolusai.next.forecast.SeedIntake
 import org.bolusai.next.forecast.SeedRead
@@ -63,13 +72,17 @@ class ForecastBandBlockTest {
             deltas.groupingBy { it }.eachCount().map { (delta, n) -> SeedBucket(context, h, delta, n) }
         })
 
+    /** What the band reads, with no seed of the meal path (ADR 0093) unless one is given. */
+    private fun history(series: GlucoseChartPresentation, seed: SeedIntake,
+                        mealSeed: MealPathSeedIntake = MealPathSeedIntake(MealPathSeedRead.None)) = OutcomeHistoryRead(series, seed, mealSeed)
+
     /** Readings every five minutes that end at [at], rising 1 mg/dL each. */
     private fun series(count: Int) = GlucoseChartPresentation.Series(0, at,
         List(count) { GlucoseChartPoint(at - (count - 1 - it) * step, 100 + it) }, emptyList(), 0)
 
     private fun view(series: GlucoseChartPresentation?, seed: SeedRead?, latest: LatestReadingPresentation?,
                      doses: LedgerRead? = ledger(), meals: MealLogRead? = mealLog(), glucoseCause: String? = null): ForecastBandData {
-        val read = if (series == null || seed == null) null else OutcomeHistoryRead(series, SeedIntake(seed))
+        val read = if (series == null || seed == null) null else history(series, SeedIntake(seed))
         val statistics = GlucoseOutcomes.collect(OutcomeInputs.records(read, at, doses, meals), OutcomeInputs.seed(read?.seed?.read))
         val band = GlucoseOutcomes.band(statistics, OutcomeInputs.bandRequest(latest, at, doses, meals))
         assertFalse(band.usableForTreatment)
@@ -206,7 +219,7 @@ class ForecastBandBlockTest {
     /** The card as Inicio and Predicción draw it: the trend line when there is one, the band and the cause otherwise. */
     private fun trendView(series: GlucoseChartPresentation, latest: LatestReadingPresentation?, doses: LedgerRead? = ledger(),
                           meals: MealLogRead? = mealLog(), glucoseCause: String? = null, fit: TrendFit? = null): ForecastBandData {
-        val read = OutcomeHistoryRead(series, SeedIntake(SeedRead.None))
+        val read = history(series, SeedIntake(SeedRead.None))
         val records = OutcomeInputs.records(read, at, doses, meals)
         val band = GlucoseOutcomes.band(GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read)),
             OutcomeInputs.bandRequest(latest, at, doses, meals))
@@ -242,8 +255,8 @@ class ForecastBandBlockTest {
         assertEquals(1, after.lines.size)
         assertTrue(after.lines.single().startsWith("Hacia dónde va: a las 2 h, alrededor de "))
         // The margin is not zero any more and the stated glucose sits inside it.
-        val drawn = GlucoseTrend.line(GlucoseTrend.fit(OutcomeInputs.records(OutcomeHistoryRead(rough, SeedIntake(SeedRead.None)), at,
-            ledger(), mealLog())), OutcomeInputs.trendRequest(current, OutcomeHistoryRead(rough, SeedIntake(SeedRead.None)), at,
+        val drawn = GlucoseTrend.line(GlucoseTrend.fit(OutcomeInputs.records(history(rough, SeedIntake(SeedRead.None)), at,
+            ledger(), mealLog())), OutcomeInputs.trendRequest(current, history(rough, SeedIntake(SeedRead.None)), at,
             ledger(), mealLog())).outcome as TrendOutcome.Drawn
         assertTrue(drawn.points.all { it.lowMgDl < it.medianMgDl && it.medianMgDl < it.highMgDl })
         assertEquals(OutcomeContext.QUIET, drawn.marginContext)
@@ -283,7 +296,7 @@ class ForecastBandBlockTest {
     @Test fun diagnosticoListsTheFitOfTheLineAndItsMeasureOnReadingsItDidNotSee() {
         val doses = ledger()
         val meals = mealLog()
-        val read = OutcomeHistoryRead(waves(3000), SeedIntake(SeedRead.None))
+        val read = history(waves(3000), SeedIntake(SeedRead.None))
         val records = OutcomeInputs.records(read, at, doses, meals)
         val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
         val set = OutcomeInputs.benches(records, statistics, OutcomeInputs.formula(null, at, doses, meals))
@@ -307,7 +320,7 @@ class ForecastBandBlockTest {
         assertFalse((set.trend.fit as TrendFit.Fitted).usableForTreatment)
         assertFalse(set.trend.holdout.usableForTreatment)
         // With few readings Diagnóstico says how many there are and measures nothing with the line.
-        val short = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.None))
+        val short = history(series(44), SeedIntake(SeedRead.None))
         val shortRecords = OutcomeInputs.records(short, at, doses, meals)
         val shortStatistics = GlucoseOutcomes.collect(shortRecords, OutcomeInputs.seed(short.seed.read))
         val shortSet = OutcomeInputs.benches(shortRecords, shortStatistics, OutcomeInputs.formula(null, at, doses, meals))
@@ -321,7 +334,7 @@ class ForecastBandBlockTest {
     @Test fun theBenchOfDiagnosticoListsCasesErrorsAndTheSeed() {
         val doses = ledger()
         val meals = mealLog()
-        val read = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.Loaded(seed(OutcomeContext.QUIET, List(30) { 0 }), at), importedNow = true))
+        val read = history(series(44), SeedIntake(SeedRead.Loaded(seed(OutcomeContext.QUIET, List(30) { 0 }), at), importedNow = true))
         val records = OutcomeInputs.records(read, at, doses, meals)
         val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read)) as OutcomeStatistics.Computed
         val lines = ForecastBenchBlock.lines(read, statistics, GlucoseOutcomes.bench(records, GlucoseOutcomes.PERSISTENCE),
@@ -343,7 +356,7 @@ class ForecastBandBlockTest {
     }
 
     @Test fun theBenchSaysWhyWhenItCannotMeasure() {
-        val read = OutcomeHistoryRead(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x"), SeedIntake(SeedRead.None,
+        val read = history(GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "x"), SeedIntake(SeedRead.None,
             OutcomeSeedCodes.FILE_CHECK_FAILED, 5))
         val records = OutcomeInputs.records(read, at, ledger(), mealLog())
         val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
@@ -386,7 +399,7 @@ class ForecastBandBlockTest {
         // and a DIA of 4 h, 0.25 U act every half hour: at 48 mg/dL per U the formula says 12 less, and 6 more happened.
         val doses = ledger(at - 30 * 24 * hour, at - 43 * step)
         val meals = mealLog()
-        val read = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.None))
+        val read = history(series(44), SeedIntake(SeedRead.None))
         val records = OutcomeInputs.records(read, at, doses, meals)
         val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
         val set = OutcomeInputs.benches(records, statistics, OutcomeInputs.formula(settings(), at, doses, meals))
@@ -412,7 +425,7 @@ class ForecastBandBlockTest {
     @Test fun withoutSettingsThereIsNoFormulaAndTheBenchSaysWhy() {
         val doses = ledger()
         val meals = mealLog()
-        val read = OutcomeHistoryRead(series(44), SeedIntake(SeedRead.None))
+        val read = history(series(44), SeedIntake(SeedRead.None))
         val records = OutcomeInputs.records(read, at, doses, meals)
         val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
         val set = OutcomeInputs.benches(records, statistics, OutcomeInputs.formula(null, at, doses, meals))
@@ -420,6 +433,127 @@ class ForecastBandBlockTest {
         val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, doses, meals, zone, set.formulas)
         assertEquals(listOf("Fórmulas: sin medir — leyendo los datos.", "Con los ajustes de ahora las fórmulas no dicen nada — leyendo los datos."),
             lines.takeLast(2))
+    }
+
+    /** ADR 0093: a meal log opened a month ago with one meal of [carbs] g eaten [minutesAgo] minutes before [at]. */
+    private fun mealLogWith(carbs: String, minutesAgo: Long = 10) = MealLogRead.Available(MealLogState(at - 30 * 24 * hour,
+        listOf(MealEvent.Meal("m1", at - minutesAgo * minute, "test", carbs, null, null, null, null, null)), emptyList()))
+
+    /**
+     * Synthetic cells of a lunch eaten up to half an hour ago, built against [fit] so the path adds exactly 10 mg/dL at
+     * every horizon and the carbohydrates of the meal move nothing: 20 meals of 30 g on average, with variance.
+     */
+    private fun mealPathAddingTen(fit: TrendFit.Fitted): MealPathStatistics.Computed {
+        val n = 20
+        val cells = fit.horizons.map { h ->
+            val change = n * (h.intercept + 10.0)
+            MealPathCell(MealSlot.LUNCH, 0, h.horizonMinutes, n, n, change, 0.0, 0.0, 0.0, n * 30.0, n * 1000.0, n * 30.0 * (h.intercept + 10.0),
+                0.0, 0.0, 0.0)
+        }
+        return MealPathStatistics.Computed("test", MealPathRules.ID, at, cells, cells, null, n, null,
+            org.bolusai.engine.forecast.MealPathExclusions(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), "f".repeat(64))
+    }
+
+    @Test fun thePathOfTheLastMealMovesTheLineAndTheCardSaysTheSame() {
+        val read = history(waves(2400), SeedIntake(SeedRead.None))
+        val meals = mealLogWith("30")
+        val records = OutcomeInputs.records(read, at, ledger(), meals)
+        val fit = GlucoseTrend.fit(records) as TrendFit.Fitted
+        val request = OutcomeInputs.trendRequest(reading(117, ageMinutes = 0), read, at, ledger(), meals)
+        val plain = GlucoseTrend.line(fit, request).outcome as TrendOutcome.Drawn
+        val withPath = GlucoseTrend.line(fit, request, OutcomeInputs.mealPathInput(mealPathAddingTen(fit), meals, settings()))
+        assertFalse(withPath.usableForTreatment)
+        val drawn = withPath.outcome as TrendOutcome.Drawn
+        val applied = requireNotNull(drawn.mealPath)
+        assertEquals(MealSlot.LUNCH, applied.slot)
+        assertEquals(0, applied.sinceMinutes)
+        plain.points.zip(drawn.points).forEach { (a, b) -> assertEquals(a.medianMgDl + 10.0, b.medianMgDl, 1e-6) }
+        // Only the line moves: the card says the estimate in the same words, now 10 mg/dL higher.
+        val band = GlucoseOutcomes.band(GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read)),
+            OutcomeInputs.bandRequest(reading(117, ageMinutes = 0), at, ledger(), meals))
+        assertEquals(listOf("Hacia dónde va: a las 2 h, alrededor de 117 mg/dL."),
+            ForecastBandBlock.view(GlucoseTrend.line(fit, request), band, null, ledger(), meals, zone).lines)
+        assertEquals(listOf("Hacia dónde va: a las 2 h, alrededor de 127 mg/dL."),
+            ForecastBandBlock.view(withPath, band, null, ledger(), meals, zone).lines)
+        // Without the time zone of the settings the slot of the meal is unknown and nothing is added.
+        val noZone = GlucoseTrend.line(fit, request, OutcomeInputs.mealPathInput(mealPathAddingTen(fit), meals, null))
+        val unzoned = noZone.outcome as TrendOutcome.Drawn
+        assertNull(unzoned.mealPath)
+        assertNotNull(unzoned.mealPathCause)
+        assertEquals(plain.points, unzoned.points)
+        // Unreadable carbohydrates are never 0 g nor the usual ones: nothing is added.
+        val unreadable = GlucoseTrend.line(fit, request, OutcomeInputs.mealPathInput(mealPathAddingTen(fit), mealLogWith("abc"), settings()))
+        assertEquals(plain.points, (unreadable.outcome as TrendOutcome.Drawn).points)
+    }
+
+    @Test fun theCarbsOfTheMealLogAreReadWithoutInventingAnything() {
+        assertEquals(Input.Unavailable("cob.history.read_pending"), OutcomeInputs.mealCarbs(null))
+        assertEquals(Input.Unavailable("cob.history.unreadable"), OutcomeInputs.mealCarbs(MealLogRead.Failed("x")))
+        assertEquals(Input.Unavailable("cob.history.tracking_not_started"),
+            OutcomeInputs.mealCarbs(MealLogRead.Available(MealLogState(null, emptyList(), emptyList()))))
+        val log = (OutcomeInputs.mealCarbs(mealLogWith("42.5")) as Input.Provided).value
+        assertEquals(at - 30 * 24 * hour, log.coveredFromEpochMs)
+        assertEquals(42.5, log.meals.single().carbsGrams)
+        assertNull((OutcomeInputs.mealCarbs(mealLogWith("abc")) as Input.Provided).value.meals.single().carbsGrams)
+        assertNull((OutcomeInputs.mealCarbs(mealLogWith("-3")) as Input.Provided).value.meals.single().carbsGrams)
+        assertEquals(0.0, (OutcomeInputs.mealCarbs(mealLogWith("0")) as Input.Provided).value.meals.single().carbsGrams)
+        assertEquals(MealPathSeedRead.None.let { org.bolusai.engine.forecast.MealPathSeedInput.None }, OutcomeInputs.mealPathSeed(MealPathSeedRead.None))
+        assertEquals(org.bolusai.engine.forecast.MealPathSeedInput.Unavailable(MealPathSeedCodes.READ_PENDING), OutcomeInputs.mealPathSeed(null))
+        assertEquals(Input.Provided(12), OutcomeInputs.localHour(settings(), at))
+        assertTrue(OutcomeInputs.localHour(null, at) is Input.Unavailable)
+    }
+
+    @Test fun diagnosticoSaysWhetherThePathIsAddedNowItsSeedAndItsMeasure() {
+        val meals = mealLogWith("30")
+        val seedCells = listOf(MealPathCell(MealSlot.LUNCH, 0, 30, 21, 63, 210.0, 7560.0, 63.0, 126.0, 2520.0, 105840.0, 8820.0,
+            302400.0, 2205.0, 4410.0))
+        val intake = MealPathSeedIntake(MealPathSeedRead.Loaded(MealPathSeed("synthetic", "synthetic-0001-abcdef", at - 40 * 24 * hour,
+            at - 20 * 24 * hour, seedCells), at), importedNow = true)
+        val read = history(waves(3000), SeedIntake(SeedRead.None), intake)
+        val records = OutcomeInputs.records(read, at, ledger(), meals)
+        val statistics = GlucoseOutcomes.collect(records, OutcomeInputs.seed(read.seed.read))
+        val set = OutcomeInputs.benches(records, statistics, OutcomeInputs.formula(null, at, ledger(), meals),
+            OutcomeInputs.mealPathRecords(read, at, meals, settings()), OutcomeInputs.mealPathSeed(read.mealPathSeed.read))
+        val bench = requireNotNull(set.mealPath)
+        assertFalse(bench.holdout.usableForTreatment)
+        val fit = set.trend.fit as TrendFit.Fitted
+        val request = OutcomeInputs.trendRequest(reading(117, ageMinutes = 0), read, at, ledger(), meals)
+        val line = GlucoseTrend.line(fit, request, OutcomeInputs.mealPathInput(mealPathAddingTen(fit), meals, settings()))
+        val lines = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, ledger(), meals, zone, set.formulas, set.trend,
+            bench, line, read.mealPathSeed)
+        val first = lines.indexOfFirst { it.startsWith("Recorrido de la comida") }
+        assertTrue(first > 0)
+        assertEquals("Siembra del recorrido: origen synthetic · ref. synthetic-00, 02/09/2026–22/09/2026, importada el 12/10/2026 12:00.",
+            lines[first + 1])
+        assertEquals("Siembra del recorrido importada ahora desde el archivo.", lines[first + 2])
+        assertTrue(lines.any { it.startsWith("Recorrido · ") && "comidas de Next" in it })
+        assertTrue(lines.any { it.startsWith("Recorrido · sin contar: ") })
+        assertTrue(lines.contains("Recorrido ahora: se suma, comida de 0 a 30 min después · 20 comidas (20 de Next, 0 importadas) · " +
+            "comida de 30,0 g frente a 30,0 g habituales · a las 2 h +10,0 mg/dL."))
+        assertTrue(lines.any { it.startsWith("Con recorrido · 30 min: ") })
+        assertTrue(lines.last().startsWith("Reglas ${MealPathRules.ID} · huella "))
+        // No policy warnings and no project names in what Diagnóstico says of the path.
+        val path = lines.drop(first)
+        assertTrue(path.none { "bolus_ai" in it || "Legacy" in it || "Hermes" in it || "tratamiento" in it })
+        // Not added now: the real cause in plain words.
+        val noMeal = GlucoseTrend.line(fit, OutcomeInputs.trendRequest(reading(117, ageMinutes = 0), read, at, ledger(), mealLog()),
+            OutcomeInputs.mealPathInput(mealPathAddingTen(fit), mealLog(), settings()))
+        val without = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, ledger(), mealLog(), zone, set.formulas,
+            set.trend, bench, noMeal, read.mealPathSeed)
+        assertTrue(without.contains("Recorrido ahora: no se suma — no hay ninguna comida anotada en las últimas 3 h."))
+        // A rejected file and an unreadable store say so, with the line of the file.
+        val rejected = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, ledger(), meals, zone, set.formulas,
+            set.trend, bench, line, MealPathSeedIntake(MealPathSeedRead.None, MealPathSeedCodes.FILE_CHECK_FAILED, 7))
+        assertTrue(rejected.contains("Siembra del recorrido: no hay. El recorrido usa solo los registros de Next."))
+        assertTrue(rejected.contains("Archivo de siembra del recorrido rechazado (meal_path_seed.file_check_failed, línea 7)."))
+        val blocked = ForecastBenchBlock.lines(read, statistics, set.persistence, set.median, ledger(), meals, zone, set.formulas,
+            set.trend, org.bolusai.next.ui.MealPathBench(MealPathStatistics.Blocked(listOf(OutcomeInputs.MEAL_PATH_PENDING)),
+                bench.holdout), null, null)
+        assertTrue(blocked.contains("Siembra del recorrido: leyendo."))
+        assertTrue(blocked.contains("Recorrido: sin calcular — leyendo los datos."))
+        assertTrue(blocked.contains("Recorrido ahora: sin línea de tendencia."))
+        assertEquals("no se sabe la hora local de la comida", ForecastBenchBlock.mealCause("meal_path.local_hour_invalid", null, null))
+        assertEquals("su tramo tiene menos de 20 comidas", ForecastBenchBlock.mealCause("meal_path.too_few_meals", null, null))
     }
 
     /**
@@ -439,7 +573,7 @@ class ForecastBandBlockTest {
         assertEquals(GlucoseHeading.OUT_OF_RANGE, ForecastBandBlock.heading(points(150.0, 170.0, 180.0)))
         // The furthest point wins: a line that only nears a limit after going out of range is red.
         assertEquals(GlucoseHeading.OUT_OF_RANGE, ForecastBandBlock.heading(points(60.0, 85.0)))
-        assertEquals(R.color.error_text, GlucoseHeading.OUT_OF_RANGE.ink)
+        assertEquals(R.color.glucose_out, GlucoseHeading.OUT_OF_RANGE.ink)
         assertEquals(R.color.glucose_near, GlucoseHeading.NEAR_LIMIT.ink)
         assertEquals(null, GlucoseHeading.IN_RANGE.ink)
         // A card without an estimate never changes colour.

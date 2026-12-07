@@ -6,7 +6,7 @@ import org.bolusai.engine.autosens.TddBolus
 /**
  * Provenance of the sick-day and alcohol rules (ADR 0079). They do not come from Legacy: `bolus_ai` `main`
  * `e48c4ab896751091f323379b17c6211aff793487` never changes a dose in its sick or sport modes and its alcohol mode only
- * switches off Techne rounding, which Next does not have. By owner decision of 2026-12-06 the rules follow published
+ * switches off Techne rounding, which Next follows since ADR 0090 (the alcohol mode keeps the nearest step there too). By owner decision of 2026-12-06 the rules follow published
  * adult guidance read that day, cited in the ADR: DAFNE «Sick day rules» (2018), TREND-UK «Type 1 diabetes: what to do
  * when you are ill» (2018), NHS Scotland «Sick day guidance for type 1 diabetes» (2025) and the Leeds Teaching
  * Hospitals leaflet «Alcohol and type 1 diabetes» (2025). Candidate rules: [VALIDATION] stays pending and every result

@@ -13,7 +13,6 @@ import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.InMemoryDoseLedger
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.next.application.CalculationAudit
-import org.bolusai.next.application.IobChoice
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
 import org.bolusai.next.ui.DoseHistoryText
@@ -85,7 +84,7 @@ class DoseHistoryCalculationTest {
 
     /** 60 g and 190 mg/dL: meal 6 U, correction 2 U, 8 U without IOB. */
     private val form = TestCalculationForm(carbs = "60", fiber = "0", fat = "0", protein = "0", glucoseMgDl = "190",
-        glucoseEnteredAtEpochMs = at - 60_000, iobChoice = IobChoice.DOSE_HISTORY)
+        glucoseEnteredAtEpochMs = at - 60_000)
 
     private fun calculate(profile: ProfileGateState = profile(), doses: LedgerRead? = log.read()) =
         TestCalculation.calculate(TestCalculation.request(at, profile, null, null, form, doses))
@@ -129,11 +128,17 @@ class DoseHistoryCalculationTest {
         val value = (request.iob as Input.Provided).value
         assertEquals(IobValue.CALCULATED, value.origin)
         assertEquals(iob.inputFingerprintSha256, value.reference)
-        val manual = TestCalculation.request(at, profile(), null, null, form.copy(iobChoice = IobChoice.MANUAL, iobUnits = "1"),
-            log.read())
-        assertEquals(TestCalculation.calculate(request).total, TestCalculation.calculate(manual).total)
+        // ADR 0088: while the ledger computes the IOB a typed one is never used, so the request is the same one.
+        val typed = TestCalculation.request(at, profile(), null, null, form.copy(iobUnits = "1"), log.read())
+        assertEquals(request, typed)
+        assertEquals(TestCalculation.calculate(request).inputFingerprintSha256,
+            TestCalculation.calculate(typed).inputFingerprintSha256)
+        // Without an insulin action the ledger cannot compute it: the typed 1 U is the manual IOB of before, with its
+        // own fingerprint.
+        val fallback = TestCalculation.request(at, profile(action = false), null, null, form.copy(iobUnits = "1"), log.read())
+        assertEquals(IobValue.MANUAL_ENTRY, (fallback.iob as Input.Provided).value.origin)
         assertNotEquals(TestCalculation.calculate(request).inputFingerprintSha256,
-            TestCalculation.calculate(manual).inputFingerprintSha256)
+            TestCalculation.calculate(fallback).inputFingerprintSha256)
     }
 
     @Test fun aVoidedDoseStopsCounting() {
@@ -180,24 +185,31 @@ class DoseHistoryCalculationTest {
         assertEquals(listOf("iob.history.future_dose"), blockedBy())
     }
 
-    @Test fun theManualChoiceIgnoresTheLedgerAndKeepsItsBehaviour() {
+    /** ADR 0088: a typed IOB never overrides the ledger; it is used only while the ledger cannot compute it. */
+    @Test fun aTypedIobIsIgnoredWhileTheLedgerComputesAndUsedWhenItCannot() {
         log.startTracking("t1")
         now = at - 2 * hour
         log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
-        val manual = form.copy(iobChoice = IobChoice.MANUAL, iobUnits = "0")
-        val result = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, manual, log.read()))
-        assertEquals(8.0, (result.total as StepOutcome.Computed).units, 0.0)
-        assertTrue(Warnings.MANUAL_IOB in result.warnings)
-        // The ledger stays a dependency: the stacking warning reads it whatever the IOB choice is (ADR 0033).
-        assertEquals(log.read(), TestCalculation.dependencies(profile(), null, null, manual, log.read()).doses)
+        val typed = form.copy(iobUnits = "0")
+        val result = TestCalculation.calculate(TestCalculation.request(at, profile(), null, null, typed, log.read()))
+        assertEquals(7.0, (result.total as StepOutcome.Computed).units, 0.0)
+        assertTrue(Warnings.CALCULATED_IOB in result.warnings)
+        assertFalse(Warnings.MANUAL_IOB in result.warnings)
+        // Without an insulin action the typed 0 is the explicit declaration of the person, and it is marked.
+        val fallback = TestCalculation.calculate(TestCalculation.request(at, profile(action = false), null, null, typed,
+            log.read()))
+        assertEquals(8.0, (fallback.total as StepOutcome.Computed).units, 0.0)
+        assertTrue(Warnings.MANUAL_IOB in fallback.warnings)
+        // The ledger stays a dependency: the stacking warning reads it wherever the IOB comes from (ADR 0033).
+        assertEquals(log.read(), TestCalculation.dependencies(profile(), null, null, typed, log.read()).doses)
     }
 
     /** ADR 0033: the stacking check reads the last bolus from the ledger, only warns and says when it cannot check. */
     @Test fun theStackingWarningReadsTheLastBolusFromTheLedgerAndNeverChangesTheDose() {
-        val manual = form.copy(iobChoice = IobChoice.MANUAL, iobUnits = "0")
+        val manual = form.copy(iobUnits = "0")
         val codes = setOf(Warnings.STACKING_BELOW_MIN_INTERVAL, Warnings.STACKING_LAST_BOLUS_UNKNOWN,
             Warnings.STACKING_INTERVAL_UNKNOWN)
-        fun check(doses: LedgerRead?, profile: ProfileGateState = profile(minInterval = "120")): Set<String> {
+        fun check(doses: LedgerRead?, profile: ProfileGateState = profile(action = false, minInterval = "120")): Set<String> {
             val result = TestCalculation.calculate(TestCalculation.request(at, profile, null, null, manual, doses))
             // 8 U whatever the check says.
             assertEquals(8.0, (result.total as StepOutcome.Computed).units, 0.0)
@@ -215,7 +227,7 @@ class DoseHistoryCalculationTest {
         assertEquals(Input.Provided(LastBolus.NoneInLast(30)), TestCalculation.lastBolus(at, log.read()))
         assertEquals(unknown, check(log.read()))
         // The same ledger four hours later does.
-        assertEquals(emptySet<String>(), TestCalculation.calculate(TestCalculation.request(at + 4 * hour, profile(minInterval = "120"),
+        assertEquals(emptySet<String>(), TestCalculation.calculate(TestCalculation.request(at + 4 * hour, profile(action = false, minInterval = "120"),
             null, null, manual.copy(glucoseEnteredAtEpochMs = at + 4 * hour), log.read())).warnings.toSet().intersect(codes))
 
         // A dose 20 minutes and 59 seconds ago: whole minutes, rounded down, as Legacy.
@@ -224,7 +236,7 @@ class DoseHistoryCalculationTest {
         assertEquals(Input.Provided(LastBolus.MinutesAgo(20)), TestCalculation.lastBolus(at, log.read()))
         assertEquals(setOf(Warnings.STACKING_BELOW_MIN_INTERVAL), check(log.read()))
         // Declared off: nothing is said, even one minute after a dose.
-        assertEquals(emptySet<String>(), check(log.read(), profile()))
+        assertEquals(emptySet<String>(), check(log.read(), profile(action = false)))
         // A voided dose is not a bolus: the ledger is back to vouching only since it started.
         now = at - 60_000
         log.voidDose("v1", "d1")
@@ -240,8 +252,8 @@ class DoseHistoryCalculationTest {
         log.noteDose("d2", "1", DoseOrigin.USER_NOTE, null)
         assertEquals(Input.Provided(LastBolus.MinutesAgo(120)), TestCalculation.lastBolus(at, log.read()))
         // Exactly at the interval there is no warning.
-        val manual = form.copy(iobChoice = IobChoice.MANUAL, iobUnits = "0")
-        val atInterval = TestCalculation.calculate(TestCalculation.request(at, profile(minInterval = "120"), null, null, manual,
+        val manual = form.copy(iobUnits = "0")
+        val atInterval = TestCalculation.calculate(TestCalculation.request(at, profile(action = false, minInterval = "120"), null, null, manual,
             log.read()))
         assertFalse(Warnings.STACKING_BELOW_MIN_INTERVAL in atInterval.warnings)
         now = at + 60_000

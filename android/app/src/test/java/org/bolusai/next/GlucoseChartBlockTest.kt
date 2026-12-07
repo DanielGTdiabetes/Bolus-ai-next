@@ -15,6 +15,7 @@ import org.bolusai.next.ui.ChartMarker
 import org.bolusai.next.ui.ChartTick
 import org.bolusai.next.ui.GlucoseChartBlock
 import org.bolusai.next.ui.GlucoseChartData
+import org.bolusai.next.ui.GlucoseHeading
 import org.bolusai.next.ui.UiText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -39,7 +40,8 @@ class GlucoseChartBlockTest {
             GlucoseChartPoint(from, 100), GlucoseChartPoint(10_800_000L, 175), GlucoseChartPoint(to, 250))), utc)
         val plot = requireNotNull(view.plot)
         // Scale 100..250 in steps of 50; time across the three hours.
-        assertEquals(listOf(ChartDot(0f, 0f), ChartDot(0.5f, 0.5f), ChartDot(1f, 1f)), plot.dots)
+        assertEquals(listOf(ChartDot(0f, 0f), ChartDot(0.5f, 0.5f, GlucoseHeading.NEAR_LIMIT),
+            ChartDot(1f, 1f, GlucoseHeading.OUT_OF_RANGE)), plot.dots)
         assertEquals(listOf(ChartTick(0f, "100"), ChartTick(1f / 3f, "150"), ChartTick(2f / 3f, "200"), ChartTick(1f, "250")),
             plot.valueTicks)
         // Whole hours of the window in the given zone.
@@ -57,7 +59,18 @@ class GlucoseChartBlockTest {
             GlucoseChartPoint(from, 1), GlucoseChartPoint(to, 400))), utc).plot)
         assertEquals("0", wide.valueTicks.first().label)
         assertEquals("400", wide.valueTicks.last().label)
-        assertEquals(listOf(ChartDot(0f, 1f / 400f), ChartDot(1f, 1f)), wide.dots)
+        assertEquals(listOf(ChartDot(0f, 1f / 400f, GlucoseHeading.OUT_OF_RANGE), ChartDot(1f, 1f, GlucoseHeading.OUT_OF_RANGE)),
+            wide.dots)
+    }
+
+    /** ADR 0080: each reading is coloured with the limits of the glucose alerts, as «Glucosa futura»; nothing else changes. */
+    @Test fun eachReadingTakesTheColourOfWhereItStands() {
+        val values = listOf(69, 70, 90, 91, 159, 160, 179, 180)
+        val plot = requireNotNull(GlucoseChartBlock.view(series(values.mapIndexed { i, v ->
+            GlucoseChartPoint(from + i * 600_000L, v) }), utc).plot)
+        assertEquals(listOf(GlucoseHeading.OUT_OF_RANGE, GlucoseHeading.NEAR_LIMIT, GlucoseHeading.NEAR_LIMIT,
+            GlucoseHeading.IN_RANGE, GlucoseHeading.IN_RANGE, GlucoseHeading.NEAR_LIMIT, GlucoseHeading.NEAR_LIMIT,
+            GlucoseHeading.OUT_OF_RANGE), plot.dots.map { it.heading })
     }
 
     @Test fun timeLabelsFollowTheZoneOfTheDevice() {

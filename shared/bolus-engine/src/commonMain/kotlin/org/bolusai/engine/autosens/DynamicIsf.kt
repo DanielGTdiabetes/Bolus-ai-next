@@ -17,7 +17,8 @@ import kotlin.math.min
  * `except → 1.0` is not ported: an absent or invalid input is unavailable with its causes.
  */
 public object DynamicIsfRules {
-    public const val ID: String = "legacy-dynamic-isf-tdd-candidate-v1"
+    /** v2 since ADR 0084: bounds that leave out the neutral ratio 1 are refused, as invalid bounds were. */
+    public const val ID: String = "legacy-dynamic-isf-tdd-candidate-v2"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "e48c4ab896751091f323379b17c6211aff793487"
     public const val LEGACY_SOURCE: String =

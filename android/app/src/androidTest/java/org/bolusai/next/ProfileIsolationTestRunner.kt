@@ -35,6 +35,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.morning.MorningSummaryGuard.activateForInstrumentation()
         // ADR 0057: no test opens the app's own forecast-seed.db or imports a seed file waiting in the app's files.
         org.bolusai.next.forecast.OutcomeSeedGuard.activateForInstrumentation()
+        // ADR 0093: nor the app's own meal-path-seed.db, nor a seed file of the meal path waiting in the app's files.
+        org.bolusai.next.forecast.MealPathSeedGuard.activateForInstrumentation()
         // ADR 0032: no test reaches MyFitnessPal, the app's own cookies or its stored switch.
         org.bolusai.next.mfp.MfpLinkGuard.activateForInstrumentation()
         // ADR 0060: no test reads or changes the limits of «Estadísticas» stored by the installed app.
@@ -49,10 +51,14 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.modes.TemporaryModeGuard.activateForInstrumentation()
         // Bolo calculates only with the modes read: every activity gets a synthetic in-memory store with both modes off.
         MainActivity.temporaryModeStoreFactory = { org.bolusai.next.application.InMemoryTemporaryModeStore() }
+        // ADR 0086: no test opens the app's own missed-bolus.db, runs the reminder, sets its alarm or shows its notice.
+        org.bolusai.next.missedbolus.MissedBolusGuard.activateForInstrumentation()
         // ADR 0065: no test opens the app's own diagnostic-log.db, and «Estado» looks at no file of the app.
         org.bolusai.next.status.LocalStatusGuard.activateForInstrumentation()
         // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.
         org.bolusai.next.backup.LocalBackupGuard.activateForInstrumentation()
+        // ADR 0092: no test opens external-sync.db or the Nightscout secret, sends a Dexcom note or opens a connection.
+        org.bolusai.next.externalsync.ExternalSyncGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }

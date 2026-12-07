@@ -63,10 +63,10 @@ try {
                 $scanPermission[0].GetAttribute("usesPermissionFlags", $permissionNs) -notmatch '^(neverForLocation|0x0*10000)$') {
             throw "BLUETOOTH_SCAN must be declared once and never for location (ADR 0075): $manifest"
         }
-        if (($androidPermissions -join ",") -cne "android.permission.BLUETOOTH_CONNECT,android.permission.BLUETOOTH_SCAN,android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.QUERY_ALL_PACKAGES" -or
+        if (($androidPermissions -join ",") -cne "android.permission.BLUETOOTH_CONNECT,android.permission.BLUETOOTH_SCAN,android.permission.CAMERA,android.permission.INTERNET,android.permission.POST_NOTIFICATIONS,android.permission.QUERY_ALL_PACKAGES" -or
                 $permissionApplication.GetAttribute("usesCleartextTraffic", $permissionNs) -cne "false" -or
                 $permissionApplication.GetAttribute("networkSecurityConfig", $permissionNs) -cne "@xml/network_security_config") {
-            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032; plate photo estimate, ADR 0062), POST_NOTIFICATIONS (its review notice, ADR 0035), BLUETOOTH_SCAN and BLUETOOTH_CONNECT (Prozis scale, ADR 0075) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
+            throw "The app may request only INTERNET (MyFitnessPal link, ADR 0032; plate photo estimate, ADR 0062), POST_NOTIFICATIONS (its review notice, ADR 0035), BLUETOOTH_SCAN and BLUETOOTH_CONNECT (Prozis scale, ADR 0075), CAMERA (Escanear, ADR 0094) and QUERY_ALL_PACKAGES, without cleartext traffic and with the network security configuration of the link: $manifest"
         }
     }
     # ADR 0032, "Limite de red impuesto por el sistema": the request filter of the session runs in a web view callback
@@ -122,7 +122,11 @@ try {
         throw "The network security configuration must trust nothing by default and the system authorities only for the hosts of MfpHosts.kt (ADR 0032). Found:`n$securityShape"
     }
     # Overriding a certificate error would undo that limit: production code never handles one.
+    # ADR 0092: the Nightscout transport is the one exception, and only to trust the authorities the system ships for
+    # the address the user saved; its exact shape is checked with the rest of the external writes.
+    $nightscoutTransportSource = Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\externalsync\NightscoutTransport.kt"
     $certificateOverrides = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main") -Recurse -File -Include *.kt, *.java |
+        Where-Object { $_.FullName -ne $nightscoutTransportSource } |
         Select-String -Pattern 'onReceivedSslError|SslErrorHandler|TrustManager|HostnameVerifier|SSLContext' -List)
     if ($certificateOverrides.Count -gt 0) {
         throw "Production code must not handle certificate errors nor build its own trust (ADR 0032): $($certificateOverrides.Path -join ', ')"
@@ -132,7 +136,22 @@ try {
     foreach ($manifest in @($mergedManifest, $releaseManifest)) {
         [xml]$serviceXml = Get-Content -Raw -LiteralPath $manifest
         $serviceNs = "http://schemas.android.com/apk/res/android"
-        $services = @($serviceXml.SelectNodes("//service"))
+        # ADR 0094: CameraX's metadata holder is the one other service: disabled, not exported, without intent filters,
+        # holding only the Camera2 configuration. The system never starts it; CameraX reads its meta-data.
+        $cameraHolders = @($serviceXml.SelectNodes("//service") |
+            Where-Object { $_.GetAttribute("name", $serviceNs) -ceq "androidx.camera.core.impl.MetadataHolderService" })
+        foreach ($holder in $cameraHolders) {
+            $holderMeta = @($holder.SelectNodes("meta-data"))
+            if ($holder.GetAttribute("enabled", $serviceNs) -cne "false" -or $holder.GetAttribute("exported", $serviceNs) -cne "false" -or
+                    $holder.SelectNodes("intent-filter").Count -ne 0 -or $holder.HasAttribute("permission", $serviceNs) -or
+                    $holderMeta.Count -ne 1 -or
+                    $holderMeta[0].GetAttribute("value", $serviceNs) -cne 'androidx.camera.camera2.Camera2Config$DefaultProvider') {
+                throw "CameraX's metadata holder must stay disabled, not exported and hold only the Camera2 configuration (ADR 0094): $manifest"
+            }
+        }
+        if ($cameraHolders.Count -gt 1) { throw "CameraX's metadata holder must be declared once (ADR 0094): $manifest" }
+        $services = @($serviceXml.SelectNodes("//service") |
+            Where-Object { $_.GetAttribute("name", $serviceNs) -cne "androidx.camera.core.impl.MetadataHolderService" })
         $service = if ($services.Count -eq 1) { $services[0] } else { $null }
         $serviceActions = @(if ($null -ne $service) { $service.SelectNodes("intent-filter/*") | ForEach-Object { $_.GetAttribute("name", $serviceNs) } })
         $serviceMeta = @(if ($null -ne $service) { $service.SelectNodes("meta-data") })
@@ -172,10 +191,11 @@ try {
         # alarm and nothing else: not exported, no intent filter, no permission, never disabled by a test.
         # ADR 0051: the basal reminder is the same kind of receiver, for its own alarm and notice buttons.
         # ADR 0061: and the alarm of the morning summary. ADR 0073: and the buttons of an ISF suggestion notice.
-        # ADR 0079: and the alarm of the sick-mode reminder.
+        # ADR 0079: and the alarm of the sick-mode reminder. ADR 0086: and the alarm and dismissals of the reminder of
+        # a meal noted without a dose.
         $reminderNames = @("org.bolusai.next.doses.DualReminderReceiver", "org.bolusai.next.basal.BasalReminderReceiver",
             "org.bolusai.next.morning.MorningSummaryReceiver", "org.bolusai.next.suggestions.IsfSuggestionReceiver",
-            "org.bolusai.next.modes.SickReminderReceiver")
+            "org.bolusai.next.modes.SickReminderReceiver", "org.bolusai.next.missedbolus.MissedBolusReceiver")
         foreach ($reminderName in $reminderNames) {
             $reminders = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $reminderName })
             if ($reminders.Count -ne 1 -or $reminders[0].GetAttribute("exported", $androidNs) -cne "false" -or
@@ -190,8 +210,25 @@ try {
                 $alertReceivers[0].SelectNodes("*").Count -ne 0 -or $alertReceivers[0].HasAttribute("permission", $androidNs)) {
             throw "The glucose alert receiver must be declared once, not exported and without filters (ADR 0053): $manifest"
         }
+        # ADR 0083: the home-screen widget. Not exported, no permission, one intent filter with only the widget update
+        # the system needs to list it, and its provider description.
+        $widgetName = "org.bolusai.next.widget.GlucoseWidgetProvider"
+        $widgetReceivers = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $widgetName })
+        $widgetFilters = @(if ($widgetReceivers.Count -eq 1) { $widgetReceivers[0].SelectNodes("intent-filter") })
+        $widgetFilterChildren = @(if ($widgetFilters.Count -eq 1) { $widgetFilters[0].SelectNodes("*") })
+        $widgetMeta = @(if ($widgetReceivers.Count -eq 1) { $widgetReceivers[0].SelectNodes("meta-data") })
+        if ($widgetReceivers.Count -ne 1 -or $widgetReceivers[0].GetAttribute("exported", $androidNs) -cne "false" -or
+                $widgetReceivers[0].HasAttribute("permission", $androidNs) -or
+                $widgetReceivers[0].SelectNodes("*").Count -ne 2 -or
+                $widgetFilters.Count -ne 1 -or $widgetFilterChildren.Count -ne 1 -or
+                $widgetFilterChildren[0].LocalName -cne "action" -or
+                $widgetFilterChildren[0].GetAttribute("name", $androidNs) -cne "android.appwidget.action.APPWIDGET_UPDATE" -or
+                $widgetMeta.Count -ne 1 -or
+                $widgetMeta[0].GetAttribute("name", $androidNs) -cne "android.appwidget.provider") {
+            throw "The glucose widget must be declared once, not exported, without a permission and with only the widget update filter (ADR 0083): $manifest"
+        }
         $receivers = @($allReceivers | Where-Object { $reminderNames -cnotcontains $_.GetAttribute("name", $androidNs) -and
-            $_.GetAttribute("name", $androidNs) -cne $alertName })
+            $_.GetAttribute("name", $androidNs) -cne $alertName -and $_.GetAttribute("name", $androidNs) -cne $widgetName })
         $dexcomValues = @($manifestXml.SelectNodes("//@*[starts-with(., 'com.dexcom.')]"))
         $dexcomRequests = @($manifestXml.SelectNodes("/manifest/uses-permission") |
             Where-Object { $_.GetAttribute("name", $androidNs).StartsWith("com.dexcom.") })
@@ -318,6 +355,11 @@ try {
         # ADR 0069: the pre-bolus wait is checked with synthetic presented readings, as the calculation tests are.
         "android\app\src\test\java\org\bolusai\next\PreBolusWaitTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\TestCalculationDeviceTest.kt",
+        # ADR 0084: Bolo's tick ages a synthetic Dexcom reading with an injected clock.
+        "android\app\src\test\java\org\bolusai\next\BolusRefreshTest.kt",
+        # ADR 0087: Bolo's safety warnings read the readings of the presented chart; their tests use synthetic charts only.
+        "android\app\src\main\java\org\bolusai\next\application\BolusSafetyInputs.kt",
+        "android\app\src\test\java\org\bolusai\next\BolusSafetyScreenTest.kt",
         # ADR 0053: the glucose alerts read the readings Inicio's chart reads; their tests use synthetic charts only.
         "android\app\src\main\java\org\bolusai\next\alerts\GlucoseAlerts.kt",
         "android\app\src\test\java\org\bolusai\next\alerts\GlucoseAlertInputsTest.kt",
@@ -349,7 +391,16 @@ try {
         "android\app\src\main\java\org\bolusai\next\backup\BackupRegistry.kt",
         "android\app\src\main\java\org\bolusai\next\ui\LocalBackupBlock.kt",
         "android\app\src\test\java\org\bolusai\next\backup\LocalBackupStoresTest.kt",
-        # ADR 0085: the clinic report reads the presented chart of its period and the shared statistics; its tests use
+        # ADR 0083: the home-screen widget composes the presentation Inicio reads; its tests use synthetic readings only.
+        "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidget.kt",
+        "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidgetBlock.kt",
+        "android\app\src\test\java\org\bolusai\next\widget\GlucoseWidgetBlockTest.kt",
+        # ADR 0090: the arrow of the presented reading on Inicio, Bolo and the widget; its test uses synthetic readings only.
+        "android\app\src\test\java\org\bolusai\next\TrendRoundingAppTest.kt",
+        # ADR 0092: the external writes read the stored readings, read-only, for the glucose of a Dexcom note and the
+        # upload to Nightscout; the planner never sees the parser.
+        "android\app\src\main\java\org\bolusai\next\externalsync\ExternalSyncSources.kt",
+        # ADR 0099: the clinic report reads the presented chart of its period and the shared statistics; its tests use
         # synthetic charts only.
         "android\app\src\main\java\org\bolusai\next\report\ClinicReport.kt",
         "android\app\src\main\java\org\bolusai\next\report\ClinicReportText.kt",
@@ -428,12 +479,16 @@ try {
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\FormulaCandidates.kt"; Rules = "FormulaCandidateRules" },
             # ADR 0076: the trend line is informative, fitted to the stored readings, and enters no dose.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\GlucoseTrend.kt"; Rules = "GlucoseTrendRules" },
+            # ADR 0093: the path of the last meal on the trend line is informative and enters no dose.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\MealPath.kt"; Rules = "MealPathRules" },
             # ADR 0064: what a meal already has covered is a candidate rule too.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\coverage\CandidateMealCoverage.kt"; Rules = "CandidateMealCoverageRules" },
             # ADR 0071: local Autosens, dynamic ISF by TDD and their hybrid combination are candidate rules.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\LocalAutosens.kt"; Rules = "LocalAutosensRules" },
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\DynamicIsf.kt"; Rules = "DynamicIsfRules" },
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\HybridAutosens.kt"; Rules = "HybridAutosensRules" })) {
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\autosens\HybridAutosens.kt"; Rules = "HybridAutosensRules" },
+            # ADR 0087: Bolo's safety warnings are warnings only and enter no dose.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\safety\BolusSafetyWarnings.kt"; Rules = "BolusSafetyRules" })) {
         $engineResultSource = Join-Path $repositoryRoot $engineResult.Path
         if (-not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public val usableForTreatment: Boolean get() = false') -or
                 -not (Select-String -LiteralPath $engineResultSource -SimpleMatch -Quiet -Pattern 'public const val VALIDATION: String = "pending"') -or
@@ -618,6 +673,19 @@ try {
             -Pattern 'TemporaryModeGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the temporary modes barrier (ADR 0079)"
     }
+    # ADR 0086: the reminder of a meal noted without a dose stays on the phone, uses an inexact alarm, never writes to
+    # the logs it reads, never names a dose amount in its notice and is closed to instrumentation.
+    $missedBolusSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\missedbolus"),
+            (Join-Path $repositoryRoot "shared\missed-bolus\src\commonMain") -Recurse -File)
+    $missedBolusNetwork = @($missedBolusSources |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast|setExact|USE_EXACT_ALARM|SCHEDULE_EXACT_ALARM|\.append\(|noteDose|noteMeal|unitsText' -List)
+    if ($missedBolusNetwork.Count -gt 0) {
+        throw "The missed-bolus reminder must use an inexact local alarm, send nothing, write to no log and name no dose (ADR 0086): $($missedBolusNetwork.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'MissedBolusGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the missed-bolus reminder barrier (ADR 0086)"
+    }
     # ADR 0053: the glucose alerts stay on the phone and closed to instrumentation.
     $alertSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\alerts") -Recurse -File)
     $alertNetwork = @($alertSources | Select-String -Pattern 'java\.net|HttpURLConnection|okhttp|WebView|Socket' -List)
@@ -717,13 +785,14 @@ try {
     $appMain = Join-Path $repositoryRoot "android\app\src\main\java"
     $mfpSessionSource = Join-Path $appMain "org\bolusai\next\mfp\MfpWebSession.kt"
     $mfpHostsSource = Join-Path $appMain "org\bolusai\next\mfp\MfpHosts.kt"
-    # ADR 0062: the photo transport is the second and last class that opens connections.
+    # ADR 0062: the photo transport is the second class that opens connections; ADR 0092: the Nightscout transport the
+    # third and last.
     $photoTransportSource = Join-Path $appMain "org\bolusai\next\mealphoto\PhotoHttpTransport.kt"
     $networkUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
-        Where-Object { $_.FullName -ne $mfpSessionSource -and $_.FullName -ne $photoTransportSource } |
+        Where-Object { $_.FullName -ne $mfpSessionSource -and $_.FullName -ne $photoTransportSource -and $_.FullName -ne $nightscoutTransportSource } |
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|CookieManager|WebStorage|loadUrl|evaluateJavascript|DownloadManager' -List)
     if ($networkUsers.Count -gt 0) {
-        throw "Only the MyFitnessPal session and the photo transport may open connections (ADR 0032, ADR 0062): $($networkUsers.Path -join ', ')"
+        throw "Only the MyFitnessPal session, the photo transport and the Nightscout transport may open connections (ADR 0032, ADR 0062, ADR 0092): $($networkUsers.Path -join ', ')"
     }
     $addressUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
         Where-Object { $_.FullName -ne $mfpHostsSource } |
@@ -742,15 +811,16 @@ try {
         throw "The app must not expose a JavaScript interface nor name Legacy, NAS, Render or private addresses (ADR 0032): $($mfpForbidden.Path -join ', ')"
     }
     # ADR 0078: no text of the app names bolus_ai, Legacy or Hermes; someone else using it would not know what they are.
+    # ADR 0090 adds Techne, the name the rounding by the arrow had there: the app calls it Redondeo segun la flecha.
     # Comments, identifiers and the origin a seed file declares (shown as data in Diagnostico) are not texts of the app.
     $namedInCode = @(Get-ChildItem -LiteralPath $appMain -Recurse -File -Filter *.kt |
-        Select-String -CaseSensitive -Pattern '"[^"]*(bolus_ai|Legacy|Hermes)[^"]*"')
+        Select-String -CaseSensitive -Pattern '"[^"]*(bolus_ai|Legacy|Hermes|Techne)[^"]*"')
     $appValues = Join-Path $repositoryRoot "android\app\src\main\res\values"
     $namedInValues = @(Get-ChildItem -LiteralPath $appValues -File -Filter *.xml |
-        Select-String -CaseSensitive -Pattern '>[^<]*(bolus_ai|Legacy|Hermes)')
+        Select-String -CaseSensitive -Pattern '>[^<]*(bolus_ai|Legacy|Hermes|Techne)')
     $named = @($namedInCode) + @($namedInValues)
     if ($named.Count -gt 0) {
-        throw "No screen text may name bolus_ai, Legacy or Hermes (ADR 0078): $(($named | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')"
+        throw "No screen text may name bolus_ai, Legacy, Hermes or Techne (ADR 0078, ADR 0090): $(($named | ForEach-Object { "$($_.Filename):$($_.LineNumber)" }) -join ', ')"
     }
     $mfpSessionText = Get-Content -Raw -LiteralPath $mfpSessionSource
     if ($mfpSessionText -notmatch 'check\(!MfpLinkGuard\.active \|\| answers != null\)' -or
@@ -792,6 +862,20 @@ try {
     if ($photoNetwork.Count -gt 0) {
         throw "The photo estimate module must not open connections (ADR 0062): $($photoNetwork.Path -join ', ')"
     }
+    # ADR 0094: CameraX is used by the camera class of Escanear only, which takes the photo into memory: no output
+    # file, no MediaStore entry and no file stream.
+    $plateCameraSource = Join-Path $appMain "org\bolusai\next\mealphoto\PlateCamera.kt"
+    $cameraUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File -Filter *.kt |
+        Where-Object { $_.FullName -ne $plateCameraSource } |
+        Select-String -Pattern 'androidx\.camera\.' -List)
+    if ($cameraUsers.Count -gt 0) {
+        throw "Only the camera of Escanear may use CameraX (ADR 0094): $($cameraUsers.Path -join ', ')"
+    }
+    $plateCameraText = Get-Content -Raw -LiteralPath $plateCameraSource
+    if (-not $plateCameraText.Contains('ImageCapture.OnImageCapturedCallback()') -or
+            $plateCameraText -match 'OutputFileOptions|MediaStore|FileOutputStream|java\.io\.File\b|Log\.|println|printStackTrace') {
+        throw "The camera of Escanear must take the photo into memory and write and log nothing (ADR 0094)"
+    }
     $photoTransportText = Get-Content -Raw -LiteralPath $photoTransportSource
     if (-not $photoTransportText.Contains('if (MealPhotoGuard.active) return PhotoExchange.Refused(EstimateFailure.UNREACHABLE)') -or
             -not $photoTransportText.Contains('if (url.host !in ProviderEndpoints.httpsHosts || url.port != HTTPS_PORT)') -or
@@ -803,6 +887,74 @@ try {
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'MealPhotoGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the photo estimate barrier (ADR 0062)"
+    }
+    # ADR 0092: the external writes. The planner module is pure and self-contained; only the Nightscout transport opens
+    # a connection and only the Dexcom emitter sends a broadcast, to the Dexcom app alone; every switch is born off;
+    # instrumentation reaches neither the stored settings nor the network nor the Dexcom app; no log, register or
+    # other shared module knows the outbox.
+    $externalSyncRoot = Join-Path $repositoryRoot "shared\external-sync"
+    $externalSyncReferences = @(Get-ChildItem -LiteralPath $externalSyncRoot -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|profileunavailability|meals|dexcomg7|basal|mfp|mealphoto|next)|^import (android|androidx|java|javax|platform)\.' -List)
+    if ($externalSyncReferences.Count -gt 0) {
+        throw "The external-sync module must stay self-contained (ADR 0092): $($externalSyncReferences.Path -join ', ')"
+    }
+    $externalSyncNetwork = @(Get-ChildItem -LiteralPath (Join-Path $externalSyncRoot "src\commonMain") -Recurse -File |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|ContentResolver|sendBroadcast' -List)
+    if ($externalSyncNetwork.Count -gt 0) {
+        throw "The external-sync module must not open connections nor send broadcasts (ADR 0092): $($externalSyncNetwork.Path -join ', ')"
+    }
+    $externalSyncKnownBy = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($externalSyncRoot + "\") } |
+        Select-String -Pattern 'org\.bolusai\.externalsync|external-sync' -List)
+    if ($externalSyncKnownBy.Count -gt 0) {
+        throw "No other shared module may know the external writes (ADR 0092): $($externalSyncKnownBy.Path -join ', ')"
+    }
+    $dexcomEmitterSource = Join-Path $appMain "org\bolusai\next\externalsync\DexcomEventEmitter.kt"
+    $broadcastSenders = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
+        Where-Object { $_.FullName -ne $dexcomEmitterSource } |
+        Select-String -Pattern 'EventInjectorReceiver|ADD_INSULIN_EVENT|ADD_MEAL_EVENT|DexcomContract\.(PACKAGE|RECEIVER|ACTION_)' -List)
+    if ($broadcastSenders.Count -gt 0) {
+        throw "Only the Dexcom emitter may address the Dexcom app (ADR 0092): $($broadcastSenders.Path -join ', ')"
+    }
+    $externalSyncSendBroadcast = @(Get-ChildItem -LiteralPath (Join-Path $appMain "org\bolusai\next\externalsync") -File |
+        Where-Object { $_.FullName -ne $dexcomEmitterSource } | Select-String -Pattern 'sendBroadcast' -List)
+    $emitterText = Get-Content -Raw -LiteralPath $dexcomEmitterSource
+    if ($externalSyncSendBroadcast.Count -gt 0 -or
+            ([regex]::Matches($emitterText, 'sendBroadcast\(')).Count -ne 1 -or
+            -not $emitterText.Contains('if (ExternalSyncGuard.active)') -or
+            -not $emitterText.Contains('setClassName(DexcomContract.PACKAGE, DexcomContract.RECEIVER)') -or
+            $emitterText -match 'sendOrderedBroadcast|sendStickyBroadcast|Log\.|println') {
+        throw "The Dexcom emitter must be the only sender, send one explicit broadcast to the Dexcom receiver, refuse under instrumentation and never log (ADR 0092)"
+    }
+    $nightscoutTransportText = Get-Content -Raw -LiteralPath $nightscoutTransportSource
+    if (-not $nightscoutTransportText.Contains('if (ExternalSyncGuard.active) return NsExchange.Refused(ExternalSyncCodes.UNAVAILABLE_IN_INSTRUMENTATION)') -or
+            -not $nightscoutTransportText.Contains('connection.instanceFollowRedirects = false') -or
+            -not $nightscoutTransportText.Contains('addresses.any { !LocalNetwork.isLocal(it.address) }') -or
+            -not $nightscoutTransportText.Contains('KeyStore.getInstance("AndroidCAStore")') -or
+            -not $nightscoutTransportText.Contains('.filter { it.startsWith(SYSTEM_ALIAS) }') -or
+            -not $nightscoutTransportText.Contains('TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(system) }') -or
+            ([regex]::Matches($nightscoutTransportText, 'SSLContext\.getInstance')).Count -ne 1 -or
+            $nightscoutTransportText -match 'X509TrustManager|HostnameVerifier|hostnameVerifier|checkServerTrusted|onReceivedSslError|SslErrorHandler|ALLOW_ALL|setDefault|Log\.|println|printStackTrace') {
+        throw "The Nightscout transport must refuse under instrumentation, trust only the system authorities, keep the hostname verification, never follow redirects, reach plain HTTP only on checked local addresses and never log (ADR 0092)"
+    }
+    $externalSettingsText = Get-Content -Raw -LiteralPath (Join-Path $appMain "org\bolusai\next\externalsync\ExternalSyncSettingsStore.kt")
+    # Review S1: a switch is on only with its flag and its instant; while a restore is marked, every switch reads off.
+    if (-not $externalSettingsText.Contains('override fun flag(key: String) = preferences.getBoolean(key, false)') -or
+            -not $externalSettingsText.Contains('return if (values.flag(ON + name) && since != null) WriteSwitch(true, since) else WriteSwitch.OFF') -or
+            -not $externalSettingsText.Contains('ExternalSettingsRules.whileRestoring(') -or
+            $externalSettingsText -match 'Log\.|println') {
+        throw "Every external write must be off by default and while a restore is marked, and the settings must never be logged (ADR 0092)"
+    }
+    $externalSyncKnownByLogs = @(Get-ChildItem -LiteralPath (Join-Path $appMain "org\bolusai\next\doses"), (Join-Path $appMain "org\bolusai\next\meallog"),
+            (Join-Path $appMain "org\bolusai\next\basal") -Recurse -File |
+        Select-String -Pattern 'externalsync|sendBroadcast|java\.net\.' -List)
+    if ($externalSyncKnownByLogs.Count -gt 0) {
+        throw "The dose, meal and basal stores must not know the external writes (ADR 0092): $($externalSyncKnownByLogs.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'ExternalSyncGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the external writes barrier (ADR 0092)"
     }
     if (Select-String -LiteralPath (Join-Path $appMain "org\bolusai\next\application\ImportPhotoEstimate.kt") -Pattern 'org\.bolusai\.(engine|insulin|profile)|\.select\(|TestCalculation' -Quiet) {
         throw "The photo estimate must only write meal drafts (ADR 0062)"
@@ -1136,7 +1288,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Could not wake the display for UI instrumentation" }
             # Direct instrumentation avoids collecting unrelated device logcat or clinical data.
             $instrumentation = @(adb shell am instrument -w -r `
-                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.modes.SqliteTemporaryModeStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.suggestions.SqliteIsfSuggestionStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileAutosensDeviceTest,org.bolusai.next.AutosensDeviceTest,org.bolusai.next.ScaleDeviceTest `
+                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.forecast.SqliteMealPathSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.modes.SqliteTemporaryModeStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.suggestions.SqliteIsfSuggestionStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileAutosensDeviceTest,org.bolusai.next.profile.ClinicalProfileDualAutoDeviceTest,org.bolusai.next.profile.ClinicalProfileTrendRoundingDeviceTest,org.bolusai.next.profile.ClinicalProfileCarbCurveDeviceTest,org.bolusai.next.AutosensDeviceTest,org.bolusai.next.ScaleDeviceTest `
                 "$testPackage/$isolationRunner")
             $instrumentationExit = $LASTEXITCODE
             $instrumentation | Write-Output

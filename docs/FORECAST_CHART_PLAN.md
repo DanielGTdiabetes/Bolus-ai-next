@@ -226,6 +226,38 @@ petición del propietario («Apliquemos lo en la app»):
   del periodo, que su ajuste no ve, junto a «se queda igual».
 - No anuncia hipoglucemias ni simula un bolo: la decisión 8 no cambia.
 
+**Medición del 2026-12-07**
+([respuesta a las comidas](audit/legacy-meal-response-2026-12-07-e48c4ab8.md)),
+pedida por el propietario para estudiar un pronóstico que cuente la dosis:
+
+- La fórmula predice bajadas que no llegan porque solo ve los hidratos y sus
+  comidas llevan sobre todo grasa y proteína, que también piden insulina.
+- Corregida con el ratio observado de cada franja, o con grasa y proteína
+  ajustadas, sigue fallando más que «se queda igual» a 4 h (43 y 34 frente a
+  25 mg/dL) y anuncia hipos que no ocurren en una de cada seis comidas.
+- En su historial la dosis es siempre la calculada para la comida: los datos
+  no pueden validar qué pasaría con otra dosis, con ninguna fórmula.
+- La línea «con este bolo» y el aviso de hipoglucemia prevista tras la dosis
+  (ADR 0087) siguen parados. La decisión 8 no cambia.
+- Segunda medición del día (§6 del informe): la línea actual falla más que
+  «se queda igual» una hora después de una comida. Sumarle el recorrido típico
+  de la franja (desayuno, comida, cena) la mejora tras una comida, sobre todo
+  al mediodía (a 1 h, 22 frente a 34 mg/dL). No está dibujado: necesita su ADR.
+
+**Hecho el 2026-12-07** ([ADR 0093](adr/0093-meal-path-on-the-trend-line.md)),
+con «Sí, siembra» y «Sí, constrúyelo»:
+
+- Motor: `MealPath` suma a la línea, tras una comida con hidratos anotados,
+  el recorrido de su franja y tramo de 30 min, movido por los hidratos de esa
+  comida frente a los habituales (pendiente por tramo y plazo). Con 20
+  comidas o más por celda; si falta algo, la línea de antes.
+- Siembra única de agregados en `meal-path-seed.db`; las lecturas propias
+  hasta el final de su periodo no cuentan dos veces.
+- La tarjeta dice lo mismo; solo se mueve la línea. Diagnóstico dice si se
+  suma ahora o por qué no, la siembra y la medida en el último cuarto.
+- No cuenta dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un
+  bolo: la decisión 8 no cambia.
+
 ## 5. Decisiones del propietario
 
 | N.º | Decisión | Recomendación | Motivo |

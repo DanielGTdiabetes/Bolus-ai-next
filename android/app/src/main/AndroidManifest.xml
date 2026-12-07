@@ -16,7 +16,11 @@
          The network security configuration makes the system enforce the same hosts: no certificate is trusted
          anywhere else, whatever route a request takes (redirect, web socket, service worker).
          ADR 0062: the photo estimate also uses it, only when the user presses «Enviar», only to the provider chosen in
-         Ajustes (two fixed HTTPS hosts, or a compatible server checked to be in the local network). -->
+         Ajustes (two fixed HTTPS hosts, or a compatible server checked to be in the local network).
+         ADR 0092: the external writes send to the user's own Nightscout, only with its switches on in Ajustes, over
+         HTTPS with the system authorities (or plain HTTP to a server checked to be in the local network). -->
+    <!-- ADR 0092: the Dexcom notes go to the Dexcom app by an explicit broadcast; QUERY_ALL_PACKAGES above already lets
+         Next see whether its receiver is installed. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- ADR 0035: the local notice that asks to review a meal read on leaving MyFitnessPal. It replaces the review
          message Legacy sends through Telegram and never leaves the phone. Without it the drafts are saved all the same. -->
@@ -27,6 +31,11 @@
         android:usesPermissionFlags="neverForLocation"
         tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- ADR 0094: the camera of Escanear, asked for only when the user presses «Hacer foto». The photo stays in memory
+         and is never written to storage; without the permission the gallery picker keeps working. The camera is not
+         required, so a phone without one can still install Next. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
@@ -105,6 +114,29 @@
         <receiver
             android:name=".modes.SickReminderReceiver"
             android:exported="false" />
+        <!--
+            ADR 0086: the alarm of the reminder of a meal noted without a dose and the dismissal of its notices. Only
+            Next's own explicit intents reach it: not exported, without an intent filter and without a permission.
+        -->
+        <receiver
+            android:name=".missedbolus.MissedBolusReceiver"
+            android:exported="false" />
+        <!--
+            ADR 0083: the home-screen widget of the current glucose. Not exported and without a permission: only the
+            system's widget updates and Next's own alarm reach it. Its single intent filter is the widget update the
+            system needs to list it. It reads the local log read-only and shows; it never writes or uses the network.
+        -->
+        <receiver
+            android:name=".widget.GlucoseWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/glucose_widget_info" />
+        </receiver>
         <!--
             ADR 0035: tells Next that the user left the MyFitnessPal app, so today's diary is read then. Android runs
             it only after the user enables it in the accessibility settings, and only the system can bind to it. It

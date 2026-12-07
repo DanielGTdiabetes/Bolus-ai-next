@@ -17,6 +17,11 @@ import org.bolusai.engine.forecast.SeedBucket
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.meallog.MealEvent
 import org.bolusai.next.doses.SqliteDoseLedger
+import org.bolusai.engine.forecast.MealPathCell
+import org.bolusai.engine.forecast.MealPathSeed
+import org.bolusai.engine.forecast.MealSlot
+import org.bolusai.next.forecast.MealPathSeedIntake
+import org.bolusai.next.forecast.MealPathSeedRead
 import org.bolusai.next.forecast.SeedIntake
 import org.bolusai.next.forecast.SeedRead
 import org.bolusai.next.meallog.SqliteMealLog
@@ -53,6 +58,10 @@ class ForecastBandDeviceTest {
 
     private fun seed(cases: Int) = OutcomeSeed("bolus_ai", "0123456789ab", at - 20 * day, at - day,
         listOf(30, 60, 90, 120).flatMap { h -> (1..cases).map { SeedBucket(OutcomeContext.QUIET, h, it, 1) } })
+
+    /** What the band reads, with no seed of the meal path (ADR 0093) unless one is given. */
+    private fun history(series: GlucoseChartPresentation, seed: SeedIntake,
+                        mealSeed: MealPathSeedIntake = MealPathSeedIntake(MealPathSeedRead.None)) = OutcomeHistoryRead(series, seed, mealSeed)
 
     /** Readings every five minutes that end now, rising 1 mg/dL each. */
     private fun series(count: Int) = GlucoseChartPresentation.Series(0, at,
@@ -153,7 +162,7 @@ class ForecastBandDeviceTest {
                 "ab12cd34", "SYNTHETIC_TREND")
         }
         // 3000 readings: the three quarters the bench fits apart are still more than the week a fit needs.
-        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(waves(3000), SeedIntake(SeedRead.None)) }
+        MainActivity.outcomeHistoryReader = { history(waves(3000), SeedIntake(SeedRead.None)) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "trend line on Inicio") { activity ->
                 text(activity, "forecast_band_line_0")?.startsWith("Hacia dónde va") == true &&
@@ -164,10 +173,10 @@ class ForecastBandDeviceTest {
             click(scenario, "tab:/menu")
             click(scenario, "link:native/diagnostics")
             await(scenario, "trend bench") { activity ->
-                (0..60).any { text(activity, "forecast_bench_line_$it")?.startsWith("Reglas glucose-trend-v1 · huella ") == true }
+                (0..90).any { text(activity, "forecast_bench_line_$it")?.startsWith("Reglas glucose-trend-v1 · huella ") == true }
             }
             scenario.onActivity { activity ->
-                val lines = (0..60).mapNotNull { text(activity, "forecast_bench_line_$it") }
+                val lines = (0..90).mapNotNull { text(activity, "forecast_bench_line_$it") }
                 val first = lines.indexOfFirst { it.startsWith("Línea de tendencia: ") }
                 assertTrue(first > 0)
                 assertEquals("Tendencia · 30 min: 2988 casos · constante +240,0 · a −2,000 · b 0,000 · c +1,000 · margen 0,0…0,0",
@@ -176,13 +185,16 @@ class ForecastBandDeviceTest {
                     lines[first + 6].endsWith("tranquilo 0,0…0,0 (2970 casos)"))
                 assertEquals("Tendencia medida en el último cuarto del periodo, que su ajuste no ve:", lines[first + 7])
                 assertTrue(lines[first + 10].startsWith("Tendencia · 120 min: ") && "error 0,0 (0,0)" in lines[first + 10])
-                assertEquals(first + 12, lines.size)
+                assertTrue(lines[first + 11].startsWith("Reglas glucose-trend-v1 · huella "))
+                // ADR 0093: the path of the meals follows the trend line.
+                assertTrue(lines[first + 12].startsWith("Recorrido de la comida: "))
+                assertTrue(lines.last().startsWith("Reglas meal-path-v1"))
             }
         }
     }
 
     @Test fun inicioDrawsTheBandWithItsCasesAndTheWhatIfScreenDoesNotRepeatIt() {
-        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(1), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
+        MainActivity.outcomeHistoryReader = { history(series(1), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "laid out band on Inicio") { activity ->
                 text(activity, "forecast_band_line_3") != null &&
@@ -211,7 +223,7 @@ class ForecastBandDeviceTest {
 
     @Test fun withTooFewCasesThereIsNoBandAndItSaysHowManyAreMissing() {
         // One reading has no later one, so the only cases are the 7 seeded: 13 are missing.
-        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(1), SeedIntake(SeedRead.Loaded(seed(7), at - day))) }
+        MainActivity.outcomeHistoryReader = { history(series(1), SeedIntake(SeedRead.Loaded(seed(7), at - day))) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "missing cases") { text(it, "forecast_band_line_1") != null }
             scenario.onActivity { activity ->
@@ -236,7 +248,7 @@ class ForecastBandDeviceTest {
     }
 
     @Test fun diagnosticoShowsTheBenchAndTheSeed() {
-        MainActivity.outcomeHistoryReader = { OutcomeHistoryRead(series(44), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
+        MainActivity.outcomeHistoryReader = { history(series(44), SeedIntake(SeedRead.Loaded(seed(21), at - day))) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click(scenario, "tab:/menu")
             click(scenario, "link:native/diagnostics")
@@ -261,8 +273,37 @@ class ForecastBandDeviceTest {
                 assertEquals("Tendencia: sin ajustar — hay 14 situaciones de 2016, faltan 2002.",
                     text(activity, "forecast_bench_line_23"))
                 assertEquals("Reglas glucose-trend-v1", text(activity, "forecast_bench_line_24"))
-                assertNull(view(activity, "forecast_bench_line_25"))
+                // ADR 0093: then the path of the meals, with its seed.
+                assertTrue(requireNotNull(text(activity, "forecast_bench_line_25")).startsWith("Recorrido de la comida: "))
+                assertEquals("Siembra del recorrido: no hay. El recorrido usa solo los registros de Next.",
+                    text(activity, "forecast_bench_line_26"))
                 assertTrue(lines.none { ForecastBenchBlock.TITLE in it })
+            }
+        }
+    }
+
+    @Test fun diagnosticoShowsTheSeedOfTheMealPathAndWhetherItIsAddedNow() {
+        // ADR 0093: a synthetic seed of the meal path, injected; the app's own meal-path-seed.db is never opened.
+        val cell = MealPathCell(MealSlot.LUNCH, 0, 30, 21, 63, 210.0, 7560.0, 63.0, 126.0, 2520.0, 105840.0, 8820.0, 302400.0,
+            2205.0, 4410.0)
+        val mealSeed = MealPathSeedIntake(MealPathSeedRead.Loaded(MealPathSeed("synthetic", "synthetic-0001-abcdef", at - 40 * day,
+            at - 20 * day, listOf(cell)), at - day))
+        MainActivity.outcomeHistoryReader = { history(series(44), SeedIntake(SeedRead.None), mealSeed) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            click(scenario, "tab:/menu")
+            click(scenario, "link:native/diagnostics")
+            await(scenario, "meal path bench") { activity ->
+                (0..90).any { text(activity, "forecast_bench_line_$it")?.startsWith("Reglas meal-path-v1") == true }
+            }
+            scenario.onActivity { activity ->
+                val lines = (0..90).mapNotNull { text(activity, "forecast_bench_line_$it") }
+                val first = lines.indexOfFirst { it.startsWith("Recorrido de la comida: ") }
+                assertTrue(first > 0)
+                assertTrue(lines[first + 1].startsWith("Siembra del recorrido: origen synthetic · ref. synthetic-00, "))
+                // 44 readings fit no trend line, so there is no line to add the path to, and it says so.
+                assertTrue(lines.contains("Recorrido ahora: sin línea de tendencia."))
+                val path = lines.drop(first).joinToString(" ")
+                assertFalse("bolus_ai" in path || "Legacy" in path || "Hermes" in path || "tratamiento" in path)
             }
         }
     }

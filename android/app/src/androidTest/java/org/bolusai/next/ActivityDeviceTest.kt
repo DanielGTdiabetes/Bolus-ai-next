@@ -96,6 +96,15 @@ class ActivityDeviceTest {
 
     private fun text(activity: MainActivity, tag: String): String? = (view(activity, tag) as? TextView)?.text?.toString()
 
+    /**
+     * Bolo's tick and [View.isShown] answer only while MainActivity is in the foreground: a screen that went off, a lock
+     * screen or another window over it pauses it. Waits for it and says so, instead of failing as a Bolo defect.
+     */
+    private fun awaitForeground(scenario: ActivityScenario<MainActivity>) =
+        await(scenario, "MainActivity in the foreground (screen on, unlocked, nothing over it)") {
+            it.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+        }
+
     private fun await(scenario: ActivityScenario<MainActivity>, what: String, check: (MainActivity) -> Boolean) {
         val until = SystemClock.uptimeMillis() + 8_000
         while (SystemClock.uptimeMillis() < until) {
@@ -251,6 +260,7 @@ class ActivityDeviceTest {
             click(scenario, "link:/history")
             await(scenario, "Historial without a ledger") { text(it, "history:state") == HistoryText.NOT_STARTED }
             // ADR 0047: both logs start from Historial, open while not started; Bolo no longer shows them.
+            awaitForeground(scenario)
             scenario.onActivity { activity ->
                 assertTrue(requireNotNull(view(activity, "doses:start")).isShown)
                 assertTrue(requireNotNull(view(activity, "meals_log:start")).isShown)
@@ -275,14 +285,16 @@ class ActivityDeviceTest {
                 assertEquals("Planificada: 2,4 U", text(activity, "dual:planned"))
                 assertEquals("Poner 2,4 U ahora", (view(activity, "dual:give") as android.widget.Button).text.toString())
                 assertNotNull(view(activity, "dual:cancel"))
-                assertNotNull(view(activity, "dual:recalculate"))
+                // ADR 0091: the card offers no new calculation; only the amount, «Poner» and «Cancelar».
+                assertNull(view(activity, "dual:recalculate"))
                 // The planned dose is not insulin given: the last bolus is still the first part.
                 assertEquals("5,6 U", text(activity, "home:last_bolus"))
             }
-            click(scenario, "dual:recalculate")
+            click(scenario, "tab:/bolus")
             await(scenario, "Bolo") { view(it, "test_calc:dual:on") != null && view(it, "test_calc:dual:off") != null }
             scenario.onActivity { activity ->
-                // ADR 0056: Bolo starts with «Todo ahora» and offers a correction bolus in one touch.
+                // ADR 0056: Bolo starts with «Todo ahora» and offers a correction bolus in one touch. ADR 0089: these
+                // settings declare no amounts of fat and protein, so nothing preselects the dual bolus.
                 assertTrue(requireNotNull(view(activity, "test_calc:dual:off")).isSelected)
                 assertFalse(requireNotNull(view(activity, "test_calc:dual:on")).isSelected)
                 assertNotNull(view(activity, "test_calc:run_correction"))
@@ -339,8 +351,8 @@ class ActivityDeviceTest {
             type(scenario, "test_calc:carbs", "60")
             listOf("fiber", "fat", "protein").forEach { type(scenario, "test_calc:$it", "0") }
             type(scenario, "test_calc:glucose", "190")
-            click(scenario, "test_calc:iob:manual")
-            type(scenario, "test_calc:iob", "0")
+            // ADR 0088: the ledger started 30 h ago without doses gives the IOB, 0 U; there is nothing to type.
+            await(scenario, "ledger IOB") { view(it, "test_calc:iob:ledger") != null && view(it, "test_calc:iob") == null }
             click(scenario, "test_calc:run")
             await(scenario, "amount field") { view(it, "doses:given_units") != null }
             scenario.onActivity { activity ->

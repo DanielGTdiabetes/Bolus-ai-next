@@ -3,7 +3,7 @@ package org.bolusai.next.ui
 import org.bolusai.engine.candidate.ExerciseIntensity
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
-import org.bolusai.next.application.IobChoice
+import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
 
@@ -26,7 +26,8 @@ internal object BolusLayout {
     /** Typing by hand needs the fields; a chosen meal (MyFitnessPal, Mis platos, Comidas) does not. */
     fun carbsOpen(form: TestCalculationForm) = form.carbsChoice == CarbsChoice.MANUAL
     fun glucoseOpen(form: TestCalculationForm) = form.glucoseChoice == GlucoseChoice.MANUAL
-    fun iobOpen(form: TestCalculationForm) = form.iobChoice == IobChoice.MANUAL
+    /** ADR 0088: the IOB needs typing only when the ledger cannot compute it. */
+    fun iobOpen(source: FallbackIob.Source) = source is FallbackIob.Source.Unavailable
     fun exerciseOpen(form: TestCalculationForm) = form.exercisePlanned
     /** ADR 0066: the hour needs typing only when it is not the hour of the calculation. */
     fun mealTimeOpen(form: TestCalculationForm) = form.mealTimeDeclared
@@ -60,14 +61,30 @@ internal object BolusLayout {
 
     /**
      * ADR 0082: a typed glucose always carries how long ago it was typed, and says so once it is no longer used.
-     * [nowEpochMs] null is a caller without a clock: only the value is named.
+     * ADR 0084: the Dexcom reading too, «Dexcom · 123 mg/dL · hace 3 min», and once expired its age without the number,
+     * as the «Glucosa actual» card. [dexcom] is [TestCalculation.dexcomGlucoseAge] at the same instant; null (no
+     * reading yet, withheld or none) names the source only, and the Dexcom block above says why.
      */
-    fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null): String = when (form.glucoseChoice) {
-        GlucoseChoice.DEXCOM -> "Dexcom"
+    fun glucoseSummary(form: TestCalculationForm, nowEpochMs: Long? = null,
+                       dexcom: TestCalculation.DexcomGlucoseAge? = null): String = when (form.glucoseChoice) {
+        // ADR 0090: a current reading carries its sensor arrow after the value; an expired one shows neither.
+        GlucoseChoice.DEXCOM -> listOfNotNull("Dexcom", dexcom?.let {
+            if (it.current) "${TrendArrows.withValue("${it.valueMgDl} mg/dL", it.trend)} · ${age(it.ageMs)}"
+            else "caducada · ${age(it.ageMs)}"
+        }).joinToString(" · ")
         GlucoseChoice.MANUAL -> listOfNotNull("A mano", typed(form.glucoseMgDl, "mg/dL"),
             nowEpochMs?.let { TestCalculation.manualGlucoseAge(form, it) }?.let {
                 if (it.usable) age(it.ageMs) else "caducada · ${age(it.ageMs)}"
             }).joinToString(" · ")
+    }
+
+    /**
+     * What a screen reader says instead of [glucoseSummary] when it shows an arrow (ADR 0090): the arrow in words,
+     * «Dexcom, 142 mg/dL, bajando despacio, hace 3 min». Null when there is no arrow, and the summary is read as it is.
+     */
+    fun glucoseSummaryDescription(form: TestCalculationForm, dexcom: TestCalculation.DexcomGlucoseAge?): String? {
+        if (form.glucoseChoice != GlucoseChoice.DEXCOM || dexcom == null || !dexcom.current || dexcom.trend == null) return null
+        return "Dexcom, ${TrendArrows.described("${dexcom.valueMgDl} mg/dL", dexcom.trend)}, ${age(dexcom.ageMs)}"
     }
 
     /** Under the typed glucose once it has expired: why it is not used and what to do. Null while it is usable. */
@@ -89,10 +106,7 @@ internal object BolusLayout {
         }
     }
 
-    fun iobSummary(form: TestCalculationForm): String = when (form.iobChoice) {
-        IobChoice.DOSE_HISTORY -> "Del registro"
-        IobChoice.MANUAL -> "A mano · ${typed(form.iobUnits, "U")}"
-    }
+    fun iobSummary(source: FallbackIob.Source, form: TestCalculationForm): String = EntryCheckText.iobSummary(source, form.iobUnits)
 
     fun exerciseSummary(form: TestCalculationForm): String = if (!form.exercisePlanned) "Sin ejercicio" else
         listOfNotNull("Previsto", form.exerciseMinutes.trim().takeIf { it.isNotEmpty() }?.let { "$it min" },

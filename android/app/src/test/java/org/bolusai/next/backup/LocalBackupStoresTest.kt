@@ -65,11 +65,14 @@ class LocalBackupStoresTest {
         "supplies" to ("supplies.db" to JvmStore(mapOf(1 to SupplySchema.V1))),
         "glucose-alerts" to ("glucose-alerts.db" to JvmStore(mapOf(1 to GlucoseAlertSchema.V1))),
         "forecast-seed" to ("forecast-seed.db" to JvmStore(mapOf(1 to OutcomeSeedSchema.V1))),
+        "meal-path-seed" to ("meal-path-seed.db" to JvmStore(mapOf(1 to org.bolusai.next.forecast.MealPathSeedSchema.V1))),
         "dexcom-observations" to ("dexcom-observations.db" to JvmStore(mapOf(1 to emptyList<String>(),
             2 to DexcomObservationSchema.SCHEMA_V2))),
         "morning-summary" to ("morning-summary.db" to JvmStore(mapOf(1 to MorningSummarySchema.V1))),
         "isf-suggestions" to ("isf-suggestions.db" to
             JvmStore(mapOf(1 to org.bolusai.next.suggestions.IsfSuggestionSchema.V1))),
+        "missed-bolus" to ("missed-bolus.db" to JvmStore(mapOf(1 to org.bolusai.next.missedbolus.MissedBolusSchema.V1))),
+        "external-sync" to ("external-sync.db" to JvmStore(mapOf(1 to org.bolusai.next.externalsync.ExternalSyncSchema.V1))),
     )
 
     /** Synthetic rows that satisfy every check and trigger of their store; ids out of order where order matters. */
@@ -101,6 +104,21 @@ class LocalBackupStoresTest {
                 "VALUES (2, 's2', 2000, 'w', 'supplies_needles', 'use', 'e-dose', 'local_inventory_not_clinical')",
             "INSERT INTO supply_events (seq, event_id, at_ms, writer, item, kind, quantity, day, status) " +
                 "VALUES (3, 's3', 3000, 'w', 'supplies_sensors', 'notice', 1, '2026-12-05', 'local_inventory_not_clinical')",
+        ),
+        "external-sync" to listOf(
+            "INSERT INTO deliveries (delivery_key, kind, source_event_id, occurred_at_ms, state, code, detail, payload, " +
+                "sent_payload, remote_id, attempts, next_attempt_at_ms, manual, created_at_ms, updated_at_ms) VALUES " +
+                "('nightscout:d-b:treatment', 'treatment', 'd-b', 3000, 'sent', NULL, NULL, '{}', '{}', 'r1', 1, NULL, 0, 3000, 3100)",
+            "INSERT INTO deliveries (delivery_key, kind, source_event_id, occurred_at_ms, state, code, detail, payload, " +
+                "sent_payload, remote_id, attempts, next_attempt_at_ms, manual, created_at_ms, updated_at_ms) VALUES " +
+                "('dexcom:d-a:rapid', 'rapid', 'd-a', 2000, 'sent', NULL, NULL, 'n', 'n', NULL, 1, NULL, 1, 2000, 2100)",
+            "INSERT INTO glucose_uploads (measured_at_ms, mg_dl, uploaded_at_ms) VALUES (1000, 120, 1100)",
+            "INSERT INTO glucose_pass (id, at_ms, code, pending, oldest_pending_ms) VALUES (1, 1100, NULL, 0, NULL)",
+        ),
+        "missed-bolus" to listOf(
+            "INSERT INTO reminder_start (id, started_at_ms) VALUES (1, 1000)",
+            "INSERT INTO reminder_meals (meal_id, status, at_ms) VALUES ('m-b', 'notified', 3000)",
+            "INSERT INTO reminder_meals (meal_id, status, at_ms) VALUES ('m-a', 'dismissed', 2000)",
         ),
         "temporary-modes" to listOf(
             "INSERT INTO temporary_modes (id, sick_since_ms, alcohol_since_ms) VALUES (1, 1000, NULL)",

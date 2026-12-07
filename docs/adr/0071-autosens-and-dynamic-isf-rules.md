@@ -4,6 +4,8 @@
   motor y vectores de Legacy; véase «Pruebas»). Sin pantalla ni uso en la app:
   eso es el ADR 0074
 - Fecha: 2026-12-05
+- Modificado por: [ADR 0097](0097-walsh-curve-published-exponential-model.md), la curva `walsh` es
+  el modelo exponencial publicado (oref0 y Loop), no la fórmula de Legacy
 - Fase y criterio de aceptación: la parte de motor de LF-017 (Autosens,
   ISF dinámico por TDD y sugerencias de ISF de Autosens)
 - Responsables de decisión: el propietario, que pide conservar todas las

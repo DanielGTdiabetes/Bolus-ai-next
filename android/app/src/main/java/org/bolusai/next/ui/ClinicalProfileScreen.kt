@@ -242,6 +242,11 @@ internal class ClinicalProfileScreen(
         ProfileLimit.AUTOSENS_MAX_RATIO -> R.string.profile_autosens_max_ratio
         ProfileLimit.TDD_TYPICAL -> R.string.profile_autosens_tdd
         ProfileLimit.CARB_ABSORPTION -> R.string.profile_autosens_absorption
+        ProfileLimit.DUAL_AUTO_FAT -> R.string.profile_dual_auto_fat
+        ProfileLimit.DUAL_AUTO_PROTEIN -> R.string.profile_dual_auto_protein
+        ProfileLimit.TREND_ROUNDING_ENABLED -> R.string.profile_trend_rounding_enabled
+        ProfileLimit.TREND_ROUNDING_MAX_CHANGE -> R.string.profile_trend_rounding_max_change
+        ProfileLimit.CARB_CURVE_ENABLED -> R.string.profile_carb_curve_enabled
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -510,6 +515,35 @@ internal class ClinicalProfileScreen(
             ui.notice(card, s(R.string.profile_limits_not_in_schema_notice), "profile:limits:not_in_schema")
         }
         limitFields(card, ProfileFieldGroup.CALCULATION_LIMITS, refresh)
+        trendRounding(card, editor, refresh)
+    }
+
+    /**
+     * The rounding by the sensor arrow of content schema 11 (ADR 0090), under the rounding step it changes: a box shown
+     * ticked only while the version declares `1`, then the maximum change in U. Ticking it proposes 0,5 U in an empty
+     * maximum (owner decision of 2026-12-06); it is only stored with «Guardar». Unticked or never chosen, Bolo rounds
+     * to the nearest step as before.
+     */
+    private fun trendRounding(card: LinearLayout, editor: ProfileEditor, refresh: () -> Unit) {
+        val switchKey = ClinicalProfileModel.limitKey(ProfileLimit.TREND_ROUNDING_ENABLED)
+        CheckBox(context).apply {
+            tag = "profile:limit:${ProfileLimit.TREND_ROUNDING_ENABLED.code}"
+            text = s(R.string.profile_trend_rounding_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = TrendRoundingForm.isOn(editor.content)
+            // Attached after the initial state so rendering never declares anything.
+            setOnCheckedChangeListener { _, checked -> model.setTrendRoundingEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        ui.help(card, s(R.string.profile_trend_rounding_help), "profile:trend_rounding:help")
+        model.error(switchKey)?.let {
+            ui.notice(card, previewText(ProfileEditorField.Limit(ProfileLimit.TREND_ROUNDING_ENABLED)), "profile:preview:$switchKey")
+        }
+        limitField(card, TrendRoundingForm.MAX_CHANGE, refresh)
     }
 
     /**
@@ -568,6 +602,32 @@ internal class ClinicalProfileScreen(
         }
         limitFields(card, ProfileFieldGroup.NUTRITION_RULES, refresh)
         warsawStrategy(card, editor, refresh)
+        carbCurve(card, editor)
+    }
+
+    /**
+     * The switch of the carb curve of content schema 12 (ADR 0095): a box shown ticked only while the version declares
+     * `1`. Unticked or never chosen, the COB and its chart are the 4 h line of before. Stored only with «Guardar».
+     */
+    private fun carbCurve(card: LinearLayout, editor: ProfileEditor) {
+        val key = ClinicalProfileModel.limitKey(ProfileLimit.CARB_CURVE_ENABLED)
+        CheckBox(context).apply {
+            tag = "profile:limit:${ProfileLimit.CARB_CURVE_ENABLED.code}"
+            text = s(R.string.profile_carb_curve_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = CarbCurveForm.isOn(editor.content)
+            // Attached after the initial state so rendering never declares anything.
+            setOnCheckedChangeListener { _, checked -> model.setCarbCurveEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        ui.help(card, s(R.string.profile_carb_curve_help), "profile:carb_curve:help")
+        model.error(key)?.let {
+            ui.notice(card, previewText(ProfileEditorField.Limit(ProfileLimit.CARB_CURVE_ENABLED)), "profile:preview:$key")
+        }
     }
 
     /** Radio group of the Warsaw strategy (ADR 0048), built like the insulin curve: rendering never declares one. */
@@ -634,6 +694,30 @@ internal class ClinicalProfileScreen(
             ui.notice(card, s(R.string.profile_dual_not_in_schema_notice), "profile:dual:not_in_schema")
         }
         limitFields(card, ProfileFieldGroup.DUAL_DELIVERY, refresh)
+        dualAuto(card, editor, refresh)
+    }
+
+    /**
+     * The automatic dual bolus of content schema 10 (ADR 0089), in the «Bolo dual» card: a box shown on while an amount
+     * is entered and the grams of fat and of protein. Ticking it proposes the amounts of the web (15 g and 20 g, owner
+     * decision of 2026-12-06) in the empty fields; they are only stored with «Guardar». Unticking empties both.
+     */
+    private fun dualAuto(card: LinearLayout, editor: ProfileEditor, refresh: () -> Unit) {
+        CheckBox(context).apply {
+            tag = "profile:dual_auto"
+            text = s(R.string.profile_dual_auto_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = DualAutoForm.isOn(editor.content)
+            // Attached after the initial state so rendering never types anything.
+            setOnCheckedChangeListener { _, checked -> model.setDualAutoEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        ui.help(card, s(R.string.profile_dual_auto_help), "profile:dual_auto:help")
+        limitFields(card, ProfileFieldGroup.DUAL_AUTO, refresh)
     }
 
     /**
@@ -797,7 +881,11 @@ internal class ClinicalProfileScreen(
 
     private fun previewText(field: ProfileEditorField): String {
         model.error(field.key)?.let { failure ->
-            return AutosensForm.message(failure)?.let { s(it, failure.code) } ?: s(R.string.profile_preview_error, failure.code)
+            return (
+                AutosensForm.message(failure) ?: CalculationLimitsForm.message(failure)
+                    ?: DualAutoForm.message(failure) ?: TrendRoundingForm.message(failure) ?: CarbCurveForm.message(failure)
+                )?.let { s(it, failure.code) }
+                ?: s(R.string.profile_preview_error, failure.code)
         }
         val editor = model.editor ?: return ""
         return when (field) {
@@ -823,6 +911,9 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.DUAL_DELIVERY -> R.string.profile_dual_preview_unknown
                     ProfileFieldGroup.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_preview_unknown
                     ProfileFieldGroup.AUTOSENS -> R.string.profile_autosens_preview_unknown
+                    ProfileFieldGroup.DUAL_AUTO -> R.string.profile_dual_auto_preview_unknown
+                    ProfileFieldGroup.TREND_ROUNDING -> R.string.profile_trend_rounding_preview_unknown
+                    ProfileFieldGroup.CARB_CURVE -> R.string.profile_carb_curve_preview_unknown
                 })
             }
         }

@@ -78,12 +78,45 @@ internal class BackupStores(
     }
 }
 
+/**
+ * A part of the app that must know a restore is replacing its files (ADR 0092, review S1): [begin] runs before any file
+ * is touched and may refuse the restore with a stable code; [end] runs after it with `true` (the files were replaced),
+ * `false` (nothing was replaced) or `null` (unknown: the restore threw).
+ */
+internal interface RestoreParticipant {
+    fun begin(): String?
+    fun end(restored: Boolean?)
+
+    companion object {
+        /** The id a refusal of the external writes is reported under, as the store of the backup. */
+        const val EXTERNAL_WRITES = "external-sync"
+    }
+}
+
+/** Runs a restore between [RestoreParticipant.begin] and [RestoreParticipant.end]; pure, so the JVM tests check it. */
+internal object GuardedRestore {
+    fun run(participant: RestoreParticipant, restore: () -> RestoreOutcome): RestoreOutcome {
+        participant.begin()?.let { return RestoreOutcome.Rejected(it, listOf(RestoreParticipant.EXTERNAL_WRITES)) }
+        var restored: Boolean? = null
+        try {
+            return restore().also { restored = it is RestoreOutcome.Restored }
+        } finally {
+            participant.end(restored)
+        }
+    }
+}
+
 internal fun OutputStream.asSink(): ByteSink = ByteSink { bytes -> write(bytes) }
 
 internal fun InputStream.asSource(): ByteSource = ByteSource { buffer, offset, length -> read(buffer, offset, length) }
 
 /** The backup of this phone: the registry over the app's real files, and the record of the last copy made. */
-internal class LocalBackups(context: Context, private val prefix: String = "") : LocalBackupOperations {
+internal class LocalBackups(
+    context: Context,
+    private val prefix: String = "",
+    /** ADR 0092: the external writes stop and are turned off around a restore. */
+    private val externalWrites: RestoreParticipant = org.bolusai.next.externalsync.ExternalSync.restoreParticipant(context),
+) : LocalBackupOperations {
     private val app = context.applicationContext
     private val record = app.getSharedPreferences(prefix + PREFERENCES, Context.MODE_PRIVATE)
 
@@ -128,7 +161,9 @@ internal class LocalBackups(context: Context, private val prefix: String = "") :
     override fun restore(open: () -> InputStream): RestoreOutcome {
         val streams = ArrayList<InputStream>()
         try {
-            val outcome = stores.restore { BufferedInputStream(open()).also { streams += it }.asSource() }
+            val outcome = GuardedRestore.run(externalWrites) {
+                stores.restore { BufferedInputStream(open()).also { streams += it }.asSource() }
+            }
             if (outcome is RestoreOutcome.Restored) {
                 record.edit(commit = true) {
                     putLong(RESTORED_FROM, outcome.summary.header.createdAtEpochMs)

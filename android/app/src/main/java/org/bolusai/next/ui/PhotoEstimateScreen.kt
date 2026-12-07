@@ -31,20 +31,24 @@ import org.bolusai.next.mealphoto.PlatePhotos
  */
 internal object PhotoEstimateText {
     const val TITLE = "Estimar hidratos desde una foto"
-    const val ABOUT = "La foto sale del móvil solo al pulsar «Enviar», y solo al proveedor elegido en Ajustes → " +
-        "IA / Visión. No se guarda: se borra al llegar la respuesta. La estimación no calcula ninguna dosis; " +
-        "pasa a un borrador de Comidas que revisas."
     const val PEN_HINT = "Si puedes, deja junto al plato tu pluma de insulina entera y a la misma altura que la comida: " +
         "sirve de referencia de tamaño."
-    const val PICK = "Elegir foto"
-    const val PICK_OTHER = "Elegir otra foto"
+    const val TAKE = "Hacer foto"
+    const val TAKE_OTHER = "Hacer otra foto"
+    const val PICK = "Elegir de la galería"
+    const val PICK_OTHER = "Elegir otra de la galería"
+    const val SHOOT = "Disparar"
+    const val CAPTURING = "Haciendo la foto…"
+    const val CAMERA_CLOSE = "Cerrar la cámara"
+    const val NOTE = "Comentario (opcional)"
+    const val NOTE_HINT = "Qué lleva el plato, cómo está hecho o cuánto hay. Se envía con la foto."
+
     const val PREPARING = "Preparando la foto…"
     const val SEND = "Enviar"
     const val SENDING = "Enviando la foto y esperando la respuesta…"
     const val DISCARD = "Descartar"
     const val IMPORT = "Pasar a borrador"
     const val IMPORTING = "Pasando a borrador…"
-    const val CAMERA = "Hacer la foto con la cámara aún no está en Next: haz la foto con la app de cámara y elígela aquí."
     const val OPEN_SETTINGS = "Ajustes de IA / Visión"
     const val WITH_SCALE = "Con la báscula conectada, el peso que marque al pulsar «Enviar» acompaña a la foto."
     fun sentWeight(grams: Int): String = "Peso enviado con la foto: $grams g."
@@ -59,7 +63,12 @@ internal object PhotoEstimateText {
         "Foto lista: $width × $height px, ${(bytes + 1023) / 1024} KB, sin ubicación ni otros datos de la foto original."
 
     fun notice(code: String): String = when (code) {
-        PlatePhotos.UNREADABLE -> "No se pudo leer la foto elegida ($code)."
+        PlatePhotos.UNREADABLE -> "No se pudo leer la foto ($code)."
+        PhotoEstimateModel.CAMERA_PERMISSION_DENIED -> "Next no tiene permiso para usar la cámara. Puedes darlo en " +
+            "los ajustes del sistema o elegir una foto de la galería ($code)."
+        org.bolusai.next.mealphoto.PlateCamera.UNAVAILABLE -> "No se pudo abrir la cámara trasera; puedes elegir una " +
+            "foto de la galería ($code)."
+        org.bolusai.next.mealphoto.PlateCamera.CAPTURE_FAILED -> "No se pudo hacer la foto; vuelve a intentarlo ($code)."
         PhotoEstimateModel.SETTINGS_NOT_STORED -> "No se pudieron guardar los ajustes; siguen como estaban ($code)."
         else -> code
     }
@@ -117,10 +126,6 @@ internal object PhotoEstimateText {
             "proteína ${grams(food.protein)}")
     }
 
-    fun provenance(estimate: MealPhotoEstimate): String =
-        "Estimado por ${PhotoNames.provider(estimate.provenance.provider)} · modelo ${estimate.provenance.model} · " +
-            estimate.provenance.promptVersion
-
     fun reference(estimate: MealPhotoEstimate): String = "Referencia de tamaño: ${PhotoNames.reference(estimate)}"
 
     fun total(estimate: MealPhotoEstimate): String {
@@ -175,12 +180,21 @@ internal object PhotoEstimateText {
     }
 }
 
-/** Views of the Escanear screen: pick a photo, send it, read the answer and pass it to a draft. */
+/**
+ * Views of the Escanear screen: take a photo with the camera or pick one, add a note, send them, read the answer and
+ * pass it to a draft.
+ */
 internal class PhotoEstimateScreen(
     private val context: Context,
     private val content: LinearLayout,
     private val model: PhotoEstimateModel,
     private val pick: () -> Unit,
+    /** Asks for the camera permission when needed and opens the camera (ADR 0094). */
+    private val openCamera: () -> Unit,
+    /** The camera preview while the camera is open; null when it is closed. */
+    private val cameraPreview: View?,
+    /** Presses the shutter. */
+    private val shoot: () -> Unit,
     private val import: (PhotoAnswer, MealPhotoEstimate) -> Unit,
     private val openSettings: () -> Unit,
     private val repaint: () -> Unit,
@@ -191,19 +205,34 @@ internal class PhotoEstimateScreen(
 
     fun render() {
         views.label(PhotoEstimateText.TITLE, size = 18f, bold = true)
-        views.label(PhotoEstimateText.ABOUT, "photo:about", 13f, ink = R.color.secondary_text)
-        when (val setup = model.setup()) {
-            is PhotoSetup.Ready -> views.label(PhotoEstimateText.ready(setup), "photo:setup")
-            is PhotoSetup.NotReady -> {
-                views.label(PhotoEstimateText.notReady(setup), "photo:setup", ink = R.color.error_text)
-                views.button(PhotoEstimateText.OPEN_SETTINGS, "photo:open_settings", run = openSettings)
-            }
+        // Only the real cause when nothing can be sent; the provider, model and prompt are in the draft notes.
+        (model.setup() as? PhotoSetup.NotReady)?.let { setup ->
+            views.label(PhotoEstimateText.notReady(setup), "photo:setup", ink = R.color.error_text)
+            views.button(PhotoEstimateText.OPEN_SETTINGS, "photo:open_settings", run = openSettings)
         }
         views.label(PhotoEstimateText.PEN_HINT, "photo:pen_hint", 13f, ink = R.color.secondary_text)
-        val busy = model.preparing || model.sending
-        views.button(if (model.photo == null) PhotoEstimateText.PICK else PhotoEstimateText.PICK_OTHER, "photo:pick", !busy, pick)
-        views.label(PhotoEstimateText.CAMERA, "photo:camera", 12f, ink = R.color.secondary_text)
+        val busy = model.preparing || model.sending || model.capturing
+        val hasPhoto = model.photo != null
+        if (model.cameraOpen && cameraPreview != null) {
+            (cameraPreview.parent as? android.view.ViewGroup)?.removeView(cameraPreview)
+            content.addView(cameraPreview, LinearLayout.LayoutParams(-1,
+                (context.resources.displayMetrics.heightPixels * CAMERA_SHARE).toInt()))
+            views.button(if (model.capturing) PhotoEstimateText.CAPTURING else PhotoEstimateText.SHOOT, "photo:shoot",
+                !model.capturing) { shoot() }
+            views.button(PhotoEstimateText.CAMERA_CLOSE, "photo:camera_close", !model.capturing) {
+                model.closeCamera(); repaint()
+            }
+        } else {
+            views.button(if (hasPhoto) PhotoEstimateText.TAKE_OTHER else PhotoEstimateText.TAKE, "photo:take", !busy, openCamera)
+        }
+        views.button(if (hasPhoto) PhotoEstimateText.PICK_OTHER else PhotoEstimateText.PICK, "photo:pick", !busy, pick)
         model.notice?.let { views.label(PhotoEstimateText.notice(it), "photo:notice", ink = R.color.error_text) }
+        views.label(PhotoEstimateText.NOTE, size = 13f, ink = R.color.secondary_text)
+        views.field("photo:note", model.note, PhotoEstimateText.NOTE_HINT,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+            multiLine = true, maxLength = org.bolusai.mealphoto.PlatePhoto.MAX_NOTE_CHARS, enabled = !model.sending) {
+            model.note = it
+        }
         if (model.preparing) views.label(PhotoEstimateText.PREPARING, "photo:preparing")
         model.photo?.let { photo ->
             views.label(PhotoEstimateText.photo(photo.width, photo.height, photo.photo.bytes.size), "photo:ready")
@@ -230,12 +259,16 @@ internal class PhotoEstimateScreen(
                 views.label(PhotoEstimateText.total(estimate), "photo:total", bold = true)
                 views.label(PhotoEstimateText.reference(estimate), "photo:reference")
                 estimate.foods.forEachIndexed { index, food -> views.label(PhotoEstimateText.food(food), "photo:food:$index") }
-                views.label(PhotoEstimateText.provenance(estimate), "photo:provenance", 12f, ink = R.color.secondary_text)
                 model.imported?.let { views.label(PhotoEstimateText.outcome(it), "photo:outcome", bold = true) }
                 views.button(if (model.importing) PhotoEstimateText.IMPORTING else PhotoEstimateText.IMPORT, "photo:import",
                     !model.importing) { import(answer, estimate) }
             }
         }
+    }
+
+    private companion object {
+        /** Part of the screen height the camera preview takes. Layout only. */
+        const val CAMERA_SHARE = 0.55f
     }
 }
 
@@ -315,14 +348,27 @@ private class PhotoViews(private val context: Context, private val content: Line
     }
 
     /** A text field. A [secret] field is never autofilled or saved by the system and shows dots, but accepts paste. */
-    fun field(tag: String, value: String, hint: String, type: Int, secret: Boolean = false, changed: (String) -> Unit) =
+    fun field(
+        tag: String,
+        value: String,
+        hint: String,
+        type: Int,
+        secret: Boolean = false,
+        multiLine: Boolean = false,
+        maxLength: Int? = null,
+        enabled: Boolean = true,
+        changed: (String) -> Unit,
+    ) =
         EditText(context).apply {
             this.tag = tag
             this.hint = hint
             contentDescription = hint
             // Single line first: setting it after the type would replace the dots of a password with plain text.
-            isSingleLine = true
+            isSingleLine = !multiLine
+            if (multiLine) { minLines = 2; maxLines = 6 }
             inputType = type
+            maxLength?.let { filters = arrayOf(android.text.InputFilter.LengthFilter(it)) }
+            isEnabled = enabled
             setText(value)
             if (secret) {
                 importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
