@@ -141,6 +141,16 @@ class HypoFullScreenDeviceTest {
         }
     }
 
+    private fun episode(status: AlertStatus) = AlertEpisode("e1", "hypo_risk:active", AlertKind.HYPO_RISK,
+        AlertSeverity.CRITICAL, status, AlertVariant.HYPO_RISK, AlertRoute.FORECAST, null, at - 600_000, at - 600_000,
+        at - 600_000, null, if (status == AlertStatus.SNOOZED) at + 1_800_000 else null, null, null)
+
+    /** The screen checks, back in front, that its episode is still pending: these tests keep one pending. */
+    private fun seedPending() {
+        seeded = GlucoseAlertData(AlertPreferences(true, AlertMode.QUIET, 23 * 60, 7 * 60, 20, 120),
+            listOf(episode(AlertStatus.NOTIFIED)))
+    }
+
     private fun launchHypo(id: String = "e1"): ActivityScenario<HypoAlertActivity> = ActivityScenario.launch(
         HypoAlertActivity.intent(context, id, "🚨 Riesgo de hipoglucemia", "Comprueba la lectura."))
 
@@ -151,6 +161,7 @@ class HypoFullScreenDeviceTest {
     }
 
     @Test fun theFullScreenShowsTheNoticeAndEachButtonActsAndCloses() {
+        seedPending()
         for (action in AlertAction.entries) {
             pressed.clear()
             launchHypo().use { scenario ->
@@ -172,6 +183,7 @@ class HypoFullScreenDeviceTest {
     }
 
     @Test fun theFullScreenClosesWhenItsNoticeIsWithdrawn() {
+        seedPending()
         launchHypo().use { scenario ->
             until("shown") { screen(scenario, HypoAlertActivity.TAG_TITLE) != null }
             HypoAlertActivity.close("other")
@@ -187,10 +199,8 @@ class HypoFullScreenDeviceTest {
     }
 
     @Test fun theFullScreenClosesWhenItsEpisodeIsNoLongerPending() {
-        val snoozed = AlertEpisode("e1", "hypo_risk:active", AlertKind.HYPO_RISK, AlertSeverity.CRITICAL,
-            AlertStatus.SNOOZED, AlertVariant.HYPO_RISK, AlertRoute.FORECAST, null, at - 600_000, at - 600_000,
-            at - 600_000, null, at + 1_800_000, null, null)
-        seeded = GlucoseAlertData(AlertPreferences(true, AlertMode.QUIET, 23 * 60, 7 * 60, 20, 120), listOf(snoozed))
+        seeded = GlucoseAlertData(AlertPreferences(true, AlertMode.QUIET, 23 * 60, 7 * 60, 20, 120),
+            listOf(episode(AlertStatus.SNOOZED)))
         launchHypo().use { scenario ->
             until("closed") { scenario.state == Lifecycle.State.DESTROYED }
         }
