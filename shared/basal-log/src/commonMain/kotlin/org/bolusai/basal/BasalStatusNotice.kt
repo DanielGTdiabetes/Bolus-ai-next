@@ -55,3 +55,37 @@ object BasalStatusNoticeEpisodes {
         return BasalStatusNoticeDecision.Notify(assessed, signal)
     }
 }
+
+/**
+ * The notice with the basal adjustment suggestion (ADR 0096, part 2). [notify] says whether to show it; [open] and
+ * [openKind] are what the store must hold after this evaluation.
+ */
+data class BasalNoticeOutcome(
+    val notify: Boolean,
+    /** The finding to say, or null when «Estado basal» is OK or has no data. */
+    val status: BasalStatus.Assessed?,
+    val signal: Boolean,
+    /** The suggestion to say: a raise or a lower; null when there is none. */
+    val suggestion: BasalAdjustment?,
+    val open: BasalStatusFinding?,
+    val openKind: String?,
+)
+
+object BasalNoticeOutcomes {
+    /**
+     * [BasalStatusNoticeEpisodes.decide] plus the suggestion's own episode: a raise or a lower is said once when it
+     * appears or changes kind and closes when no change is suggested (or the switch is off, [suggestion] null). An
+     * unknown suggestion neither opens nor closes it. One notice says both when both are new; when only one is new the
+     * other is said with it for context.
+     */
+    fun decide(status: BasalStatus, signal: Boolean, open: BasalStatusFinding?, suggestion: BasalAdjustment?,
+               openKind: String?): BasalNoticeOutcome {
+        val statusDecision = BasalStatusNoticeEpisodes.decide(status, signal, open)
+        val kind = suggestion?.kind
+        val nextKind = if (suggestion is BasalAdjustment.Unknown) openKind else kind
+        val newKind = kind != null && kind != openKind
+        val notify = statusDecision is BasalStatusNoticeDecision.Notify || newKind
+        val assessed = (status as? BasalStatus.Assessed)?.takeIf { it.finding != BasalStatusFinding.OK }
+        return BasalNoticeOutcome(notify, assessed, signal, suggestion?.takeIf { kind != null }, statusDecision.open, nextKind)
+    }
+}

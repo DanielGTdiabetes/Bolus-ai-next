@@ -309,6 +309,13 @@ internal class ClinicalProfileModel(
         changed?.invoke()
     }
 
+    /** The box «Sugerir ajuste de la basal» (ADR 0096): `1` ticked, `0` unticked, stored only with «Guardar». */
+    fun setBasalAdjustmentEnabled(on: Boolean) {
+        if (editor == null || busy) return
+        setInput(limitKey(ProfileLimit.BASAL_ADJUSTMENT_ENABLED), if (on) "1" else "0")
+        changed?.invoke()
+    }
+
     /** The box «Curva de absorción según la comida» (ADR 0095): `1` ticked, `0` unticked, stored only with «Guardar». */
     fun setCarbCurveEnabled(on: Boolean) {
         if (editor == null || busy) return
@@ -569,7 +576,8 @@ internal class ClinicalProfileModel(
             // ADR 0089: so is an amount of 0 g of the automatic dual bolus; ADR 0090: so is the rounding by the arrow on
             // without a maximum change above 0.
             val refused = CalculationLimitsForm.saveErrors(current) + AutosensForm.saveErrors(current) +
-                DualAutoForm.saveErrors(current) + TrendRoundingForm.saveErrors(current) + CarbCurveForm.saveErrors(current)
+                DualAutoForm.saveErrors(current) + TrendRoundingForm.saveErrors(current) + CarbCurveForm.saveErrors(current) +
+                BasalAdjustmentForm.saveErrors(current)
             if (refused.isNotEmpty()) {
                 errors.putAll(refused)
                 failure = refused.values.first()

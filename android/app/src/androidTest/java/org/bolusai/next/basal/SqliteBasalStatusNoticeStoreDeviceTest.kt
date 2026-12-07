@@ -15,7 +15,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** ADR 0096 on a synthetic database file. Never opens the app's own basal-status-notice.db nor runs the real notice. */
+/** ADR 0096 (store v2) on a synthetic database file. Never opens the app's own basal-status-notice.db nor runs the real notice. */
 @RunWith(AndroidJUnit4::class)
 class SqliteBasalStatusNoticeStoreDeviceTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -52,6 +52,8 @@ class SqliteBasalStatusNoticeStoreDeviceTest {
                 "UPDATE notice_episode SET open_finding = 'ok' WHERE id = 1",
                 "UPDATE notice_episode SET open_finding = 'tired' WHERE id = 1",
                 "UPDATE notice_episode SET at_ms = -1 WHERE id = 1",
+                "INSERT INTO notice_suggestion (id, open_kind, at_ms) VALUES (2, NULL, 1)",
+                "INSERT INTO notice_suggestion (id, open_kind, at_ms) VALUES (1, 'raise', -1)",
             )) {
                 try {
                     db.execSQL(sql)
@@ -74,8 +76,53 @@ class SqliteBasalStatusNoticeStoreDeviceTest {
         raw().use { db -> db.rawQuery("SELECT COUNT(*) FROM other", null).use { it.moveToFirst(); assertEquals(0, it.getInt(0)) } }
         context.deleteDatabase(name)
         withStore { it.save(null, 1L) }
-        raw().use { it.version = 2 }
+        raw().use { it.version = 3 }
         withStore { assertEquals(BasalStatusNoticeRead.Failed(BasalStatusNoticeCodes.UNSUPPORTED_SCHEMA), it.read()) }
+    }
+
+    @Test fun theKindOfTheSuggestionSaidSurvivesReopeningApartFromTheFinding() {
+        withStore { assertNull(it.saveKind("raise", 1_000L)) }
+        withStore { assertEquals(BasalStatusNoticeRead.Available(null, "raise"), it.read()) }
+        withStore { s ->
+            assertNull(s.save(BasalStatusFinding.WAKE_MEAN_HIGH, 2_000L))
+            assertEquals(BasalStatusNoticeRead.Available(BasalStatusFinding.WAKE_MEAN_HIGH, "raise"), s.read())
+            assertNull(s.saveKind(null, 3_000L))
+        }
+        withStore { assertEquals(BasalStatusNoticeRead.Available(BasalStatusFinding.WAKE_MEAN_HIGH, null), it.read()) }
+        raw().use { db ->
+            try {
+                db.execSQL("UPDATE notice_suggestion SET open_kind = 'double' WHERE id = 1")
+                fail("an unknown kind must be refused")
+            } catch (_: SQLiteConstraintException) {
+            }
+        }
+    }
+
+    @Test fun aVersionOneFileIsMigratedForwardKeepingItsEpisode() {
+        raw().use { db ->
+            BasalStatusNoticeSchema.V1.forEach(db::execSQL)
+            db.execSQL("INSERT INTO notice_episode (id, open_finding, at_ms) VALUES (1, 'one_night_hypo', 5)")
+            db.version = 1
+        }
+        withStore { assertEquals(BasalStatusNoticeRead.Available(BasalStatusFinding.ONE_NIGHT_HYPO, null), it.read()) }
+        raw().use { assertEquals(2, it.version) }
+        withStore { s ->
+            assertNull(s.saveKind("lower", 6L))
+            assertEquals(BasalStatusNoticeRead.Available(BasalStatusFinding.ONE_NIGHT_HYPO, "lower"), s.read())
+        }
+    }
+
+    @Test fun aForeignVersionOneFileIsNotMigrated() {
+        raw().use { db ->
+            db.execSQL("CREATE TABLE notice_episode (id INTEGER PRIMARY KEY, x TEXT)")
+            db.version = 1
+        }
+        withStore { assertEquals(BasalStatusNoticeRead.Failed(BasalStatusNoticeCodes.UNSUPPORTED_SCHEMA), it.read()) }
+        raw().use { db ->
+            assertEquals(1, db.version)
+            db.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE name = 'notice_suggestion'", null)
+                .use { it.moveToFirst(); assertEquals(0, it.getInt(0)) }
+        }
     }
 
     @Test fun theAppDatabaseIsDeniedDuringInstrumentation() {

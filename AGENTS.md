@@ -485,6 +485,21 @@ sale por debajo del real (0,98 U en lugar de 2,23 U a los 97 min de 4 U, DIA
   (Walsh)». Motor `0.14.0-candidate`.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Sugerencia de ajuste de la basal — 2026-12-07
+
+Decisión del propietario (ADR 0096, parte 2): a «¿Hay recomendación de algún
+tipo para variar la insulina basal […]?», «Ambas»; y, con las guías de DM1 del
+ADR, «2 U fijas», «−2 U», «130 mg/dL», «Mirar la subida nocturna» y «Toujeo».
+
+- Con «Sugerir ajuste de la basal» marcado en Ajustes → Cálculo, Basal y el
+  aviso de «Estado basal» sugieren en texto bajar 2 U tras una hipo nocturna o
+  un ayuno por debajo de 70 mg/dL, y subir 2 U con 3 mañanas por encima de
+  130 mg/dL, noches que suben más de 27 mg/dL, sin bajas y 5 días con la dosis.
+- Nunca activa por defecto; nunca cambia, rellena ni anota la basal. Lo que no
+  se puede leer o falta deja la sugerencia sin calcular con su causa.
+- La regla es candidata (`usableForTreatment = false`); no concede autoridad
+  de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

@@ -25,7 +25,8 @@ class ProfileCarbCurveTest {
     }
 
     @Test fun schemaTwelveAddsItAndEverySchemaBeforeKeepsItUnknownAndLinear() {
-        assertEquals(12, ProfileCatalog.CURRENT_SCHEMA)
+        // ADR 0096: schema 13 came after, with the basal adjustment suggestion.
+        assertEquals(13, ProfileCatalog.CURRENT_SCHEMA)
         assertEquals(ProfileCatalog.limits(11).orEmpty() + CarbCurveSettings.FIELDS, ProfileCatalog.limits(12))
         val empty = ProfileContent.empty()
         assertEquals(ProfileValue.NotConfigured, empty.limit(ProfileLimit.CARB_CURVE_ENABLED))

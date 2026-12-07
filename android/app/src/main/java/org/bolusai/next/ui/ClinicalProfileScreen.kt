@@ -203,6 +203,7 @@ internal class ClinicalProfileScreen(
         dualDelivery(editor, ::refresh)
         preBolusWait(editor, ::refresh)
         autosens(editor, ::refresh)
+        basalAdjustment(editor)
         actions(ui.card(content, "profile:actions", R.color.page_background), ":bottom")
         refresh()
     }
@@ -247,6 +248,7 @@ internal class ClinicalProfileScreen(
         ProfileLimit.TREND_ROUNDING_ENABLED -> R.string.profile_trend_rounding_enabled
         ProfileLimit.TREND_ROUNDING_MAX_CHANGE -> R.string.profile_trend_rounding_max_change
         ProfileLimit.CARB_CURVE_ENABLED -> R.string.profile_carb_curve_enabled
+        ProfileLimit.BASAL_ADJUSTMENT_ENABLED -> R.string.profile_basal_adjustment_enabled
     })
 
     private fun curveName(curve: InsulinCurveCode): String = s(when (curve) {
@@ -771,6 +773,33 @@ internal class ClinicalProfileScreen(
         }
     }
 
+    /**
+     * The switch of the basal adjustment suggestion of content schema 13 (ADR 0096), in its own card: a box shown ticked
+     * only while the version declares `1`. Unticked or never chosen, Basal and its notice suggest no change. Stored only
+     * with «Guardar».
+     */
+    private fun basalAdjustment(editor: ProfileEditor) {
+        val card = groupCard(R.string.profile_basal_adjustment_title, "profile:basal_adjustment",
+            R.string.profile_basal_adjustment_help, "profile:basal_adjustment:help")
+        val key = ClinicalProfileModel.limitKey(ProfileLimit.BASAL_ADJUSTMENT_ENABLED)
+        CheckBox(context).apply {
+            tag = "profile:limit:${ProfileLimit.BASAL_ADJUSTMENT_ENABLED.code}"
+            text = s(R.string.profile_basal_adjustment_enabled)
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+            isEnabled = !model.busy
+            isChecked = BasalAdjustmentForm.isOn(editor.content)
+            // Attached after the initial state so rendering never declares anything.
+            setOnCheckedChangeListener { _, checked -> model.setBasalAdjustmentEnabled(checked) }
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        model.error(key)?.let {
+            ui.notice(card, previewText(ProfileEditorField.Limit(ProfileLimit.BASAL_ADJUSTMENT_ENABLED)), "profile:preview:$key")
+        }
+    }
+
     private fun groupCard(title: Int, tag: String, help: Int, helpTag: String): LinearLayout {
         val card = ui.card(content, "$tag:card")
         ui.title(card, s(title), tag)
@@ -884,6 +913,7 @@ internal class ClinicalProfileScreen(
             return (
                 AutosensForm.message(failure) ?: CalculationLimitsForm.message(failure)
                     ?: DualAutoForm.message(failure) ?: TrendRoundingForm.message(failure) ?: CarbCurveForm.message(failure)
+                    ?: BasalAdjustmentForm.message(failure)
                 )?.let { s(it, failure.code) }
                 ?: s(R.string.profile_preview_error, failure.code)
         }
@@ -914,6 +944,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.DUAL_AUTO -> R.string.profile_dual_auto_preview_unknown
                     ProfileFieldGroup.TREND_ROUNDING -> R.string.profile_trend_rounding_preview_unknown
                     ProfileFieldGroup.CARB_CURVE -> R.string.profile_carb_curve_preview_unknown
+                    ProfileFieldGroup.BASAL_ADJUSTMENT -> R.string.profile_basal_adjustment_preview_unknown
                 })
             }
         }

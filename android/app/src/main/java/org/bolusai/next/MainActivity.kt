@@ -1282,7 +1282,9 @@ class MainActivity : ComponentActivity() {
             // ADR 0054: «Estado basal», the 14-day history and the late-dose calculation; nights from the Dexcom log.
             org.bolusai.next.ui.BasalStatusScreen(this, findViewById(R.id.screen_content), basal, zone, clock(),
                 basalNightsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart },
-                { rememberScroll(); render() }).render(part)
+                { rememberScroll(); render() },
+                // ADR 0096: the suggestion of a basal change follows the switch of Ajustes → Cálculo.
+                org.bolusai.next.basal.BasalAdjustmentInputs.settings(insulinProfile())).render(part)
             return
         }
         val state = (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state

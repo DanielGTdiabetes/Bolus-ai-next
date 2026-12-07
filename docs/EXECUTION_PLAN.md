@@ -1056,11 +1056,16 @@ dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un bolo.
 basal» cuando «Estado basal» (ADR 0054) encuentra hipoglucemias nocturnas o la
 glucosa al levantarse alta o baja, una vez por hallazgo, valorando el día de la
 última noche terminada; sin dosis, sin reglas nuevas y sin avisar si algo no se
-puede leer. `basal-status-notice.db` v1, fuera de la copia local. Parte 2,
-propuesta: sugerencia de texto de cuánto subir o bajar la basal según guías de
-DM1 (Osakidetza, DAFNE, NHS Tayside, CUH), con las decisiones del propietario
-(+2 U, −2 U, 130 mg/dL, subida nocturna de más de 27 mg/dL, Toujeo: 5 días),
-pendiente de implementar; nunca cambia la basal.
+puede leer. Parte 2, implementada: con «Sugerir ajuste de la basal» marcado en
+Ajustes → Cálculo (esquema de contenido 13, apagado por defecto), Basal y el
+aviso dicen en texto cuánto subir o bajar la basal según guías de DM1
+(Osakidetza, DAFNE, NHS Tayside, CUH, UHB) con las decisiones del propietario:
+−2 U tras una hipo nocturna o un ayuno por debajo de 70 mg/dL; +2 U con 3
+mañanas por encima de 130 mg/dL, noches que suben más de 27 mg/dL, sin bajas y
+5 días con la dosis (Toujeo). La sugerencia tiene su propio episodio de aviso;
+`basal-status-notice.db` v2 (migra la v1), fuera de la copia local. Regla
+candidata `guideline-basal-titration-candidate-v1`; nunca cambia ni rellena la
+basal.
 
 ### Curva de absorción según la comida — 2026-12-07
 
