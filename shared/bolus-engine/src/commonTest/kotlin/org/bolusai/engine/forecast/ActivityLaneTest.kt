@@ -6,6 +6,7 @@ import org.bolusai.engine.candidate.Quantity
 import org.bolusai.engine.cob.CandidateCob
 import org.bolusai.engine.cob.CarbEntry
 import org.bolusai.engine.cob.CarbHistory
+import org.bolusai.engine.cob.CobModel
 import org.bolusai.engine.cob.CobOutcome
 import org.bolusai.engine.cob.CobRequest
 import org.bolusai.engine.cob.LEGACY_COB_VECTORS
@@ -251,5 +252,25 @@ class ActivityLaneTest {
         val clash = whatIf(amount("1"), Hypothetical.None,
             doses = doses(listOf(InsulinDose(ActivityLaneRules.HYPOTHETICAL_DOSE_ID, NOW - HOUR, Quantity("1"), 0))))
         assertTrue("iob.history.duplicate_identity" in (clash.iob as LaneSeries.Blocked).causes)
+    }
+
+    /** ADR 0095: with the carb curve the lane follows it point by point, is no straight line and ends at its duration. */
+    @Test fun withTheCarbCurveTheLaneFollowsItAndIsNoStraightLine() {
+        val meal = CarbEntry("m", NOW - 30 * MINUTE, Quantity("60"), Quantity("0"), Quantity("40"), Quantity("40"))
+        val request = CobRequest(NOW, carbs(listOf(meal)), CobModel.CARB_CURVES)
+        val series = computed(CandidateActivityLane.calculate(IobRequest(NOW, action(), doses(emptyList())), request).cob)
+        series.points.forEach { point ->
+            val direct = CandidateCob.calculate(request.copy(calculationAtEpochMs = point.atEpochMs,
+                history = carbs(listOf(meal)).let { Input.Provided(it.value.copy(coveredUntilEpochMs = point.atEpochMs)) }))
+            assertEquals((direct.outcome as CobOutcome.Computed).grams.toRawBits(), point.value.toRawBits())
+        }
+        // The fatty meal lasts 360 min from when it was eaten, 30 min ago.
+        assertEquals(NOW + 330 * MINUTE, series.exhaustedAtEpochMs)
+        val drops = series.points.zipWithNext { a, b -> a.value - b.value }.dropLast(1)
+        assertTrue(drops.max() - drops.min() > 0.1, "a straight line drops the same every step")
+        // The same meal without the curve is the 4 h line.
+        val linear = computed(CandidateActivityLane.calculate(IobRequest(NOW, action(), doses(emptyList())),
+            CobRequest(NOW, carbs(listOf(meal)))).cob)
+        assertEquals(NOW + 210 * MINUTE, linear.exhaustedAtEpochMs)
     }
 }

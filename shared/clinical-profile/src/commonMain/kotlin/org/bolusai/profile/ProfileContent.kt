@@ -46,7 +46,7 @@ enum class ProfileParameter(val code: String, val glucoseDependent: Boolean) {
 /** What a profile-wide field is for. The UI groups them; storage, codec and confirmation treat them alike. */
 enum class ProfileFieldGroup {
     CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY, PRE_BOLUS_WAIT, AUTOSENS,
-    DUAL_AUTO, TREND_ROUNDING,
+    DUAL_AUTO, TREND_ROUNDING, CARB_CURVE,
 }
 
 /**
@@ -87,6 +87,9 @@ enum class ProfileFieldGroup {
  * - Content schema 11 (ADR 0090): the rounding by the sensor arrow of Legacy `TechneRoundingConfig` (`enabled`,
  *   `max_step_change`). The switch is `0` or `1`, a declaration like [AUTOSENS_ENABLED]; the maximum change is in U.
  *   Nothing is defaulted here (Legacy: off, 0.5 U); the readers and the coherence are [TrendRoundingSettings].
+ * - Content schema 12 (ADR 0095): the switch «Curva de absorción según la comida», Legacy `COB_MODEL=carbcurves`
+ *   (an environment variable there, never set in production). `0` or `1`, a declaration like [AUTOSENS_ENABLED];
+ *   nothing is defaulted here; the reader and the coherence are [CarbCurveSettings].
  */
 enum class ProfileLimit(
     val code: String,
@@ -122,6 +125,7 @@ enum class ProfileLimit(
     DUAL_AUTO_PROTEIN("dual_auto_protein", "g", ProfileFieldGroup.DUAL_AUTO, false),
     TREND_ROUNDING_ENABLED("trend_rounding_enabled", "0/1", ProfileFieldGroup.TREND_ROUNDING, true),
     TREND_ROUNDING_MAX_CHANGE("trend_rounding_max_change", "U", ProfileFieldGroup.TREND_ROUNDING, false),
+    CARB_CURVE_ENABLED("carb_curve_enabled", "0/1", ProfileFieldGroup.CARB_CURVE, true),
     ;
 
     /** Unit label; a [glucoseDependent] field takes the version's own unit and has none while it is not declared. */
@@ -181,9 +185,10 @@ enum class WarsawStrategyCode(val code: String) {
  * keep them unknown. Schema 9 (ADR 0072) adds the five Autosens settings; schemas 1 to 8 keep them unknown. Schema 10
  * (ADR 0089) adds the two amounts of the automatic dual bolus; schemas 1 to 9 keep them unknown. Schema 11 (ADR 0090)
  * adds the switch and the maximum change of the rounding by the sensor arrow; schemas 1 to 10 keep them unknown.
+ * Schema 12 (ADR 0095) adds the switch of the carb curve; schemas 1 to 11 keep it unknown.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 11
+    const val CURRENT_SCHEMA = 12
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
@@ -196,6 +201,7 @@ object ProfileCatalog {
     private val limits9 = limits8 + ProfileLimit.of(ProfileFieldGroup.AUTOSENS)
     private val limits10 = limits9 + ProfileLimit.of(ProfileFieldGroup.DUAL_AUTO)
     private val limits11 = limits10 + ProfileLimit.of(ProfileFieldGroup.TREND_ROUNDING)
+    private val limits12 = limits11 + ProfileLimit.of(ProfileFieldGroup.CARB_CURVE)
 
     fun parameters(schemaVersion: Int): List<ProfileParameter>? = if (schemaVersion in 1..CURRENT_SCHEMA) schema1 else null
 
@@ -210,6 +216,7 @@ object ProfileCatalog {
         9 -> limits9
         10 -> limits10
         11 -> limits11
+        12 -> limits12
         else -> null
     }
 

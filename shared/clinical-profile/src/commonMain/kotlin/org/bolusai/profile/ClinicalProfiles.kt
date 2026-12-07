@@ -180,6 +180,9 @@ data class ProfileEditor(
     /** Why the rounding by the arrow of [content] cannot be saved, per field (ADR 0090); empty when it can. */
     val trendRoundingProblems: Map<ProfileLimit, ProfileFailure> get() = TrendRoundingSettings.problems(content)
 
+    /** Why the switch of the carb curve of [content] cannot be saved (ADR 0095); empty when it can. */
+    val carbCurveProblems: Map<ProfileLimit, ProfileFailure> get() = CarbCurveSettings.problems(content)
+
     /** Declares the insulin curve (ADR 0027), with the same schema rule as [withLimit]. */
     fun withInsulinCurve(curve: Setting<InsulinCurveCode>): ProfileEditor =
         copy(content = content.withInsulinCurve(curve).compactedTo(start.schemaVersion))
@@ -288,6 +291,8 @@ class ClinicalProfiles(
         editor.limitsProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         // ADR 0090: the rounding by the arrow on without a maximum change above 0 is never stored.
         editor.trendRoundingProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
+        // ADR 0095: a switch of the carb curve other than 0 or 1 is never stored.
+        editor.carbCurveProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         return repository.save(editor.toWrite(), clock.nowEpochMs(), writer)
     }
 }

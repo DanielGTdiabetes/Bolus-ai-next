@@ -449,6 +449,23 @@ eliminamos el botón».
 - No cambian umbrales, episodios, reparto del dual ni el motor; no concede
   autoridad de tratamiento.
 
+### Curva de absorción según la comida — 2026-12-07
+
+Decisión del propietario (ADR 0095): a «¿La implemento así: interruptor
+apagado por defecto y en recta solo la comida a la que le falten datos?»,
+«Ok». Con «Curva de absorción según la comida» marcado en Ajustes → Cálculo,
+el COB de Inicio y las gráficas de hidratos siguen la variante `carbcurves` de
+`bolus_ai` (fibra, grasa y proteína de cada comida; de 2 a 6 h).
+
+- Desmarcado o sin elegir, el COB, su huella y la gráfica son los de antes,
+  byte a byte; nunca se activa por defecto.
+- Una comida con la fibra, la grasa o la proteína sin anotar va en la recta de
+  4 h, sola: nunca como si el nutriente fuera `0` (divergencia declarada de
+  `bolus_ai`, que pasa todo a recta o cuenta `0`).
+- El COB sigue sin entrar en el bolo, el IOB, Autosens ni «Glucosa futura»;
+  la regla es candidata (`usableForTreatment = false`) y no concede autoridad
+  de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

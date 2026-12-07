@@ -4,6 +4,7 @@
   dispositivo; véase «Pruebas»)
 - Fecha: 2026-12-03
 - Ampliado por: ADR 0045 (corregir un registro con un evento enlazado, hora declarada, nota, periodo a medida; esquemas v2)
+- Modificado por: ADR 0095 (`carbcurves` portado detrás de un interruptor apagado por defecto; punto 2)
 - Fase y criterio de aceptación: fases 3 (regla trazada en el motor único), 4
   (persistencia local) y 7; cobertura funcional de LF-009, LF-010 y LF-029
 - Responsables de decisión: el propietario decidió el 2026-12-03 que el COB

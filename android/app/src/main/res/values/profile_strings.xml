@@ -37,6 +37,11 @@
     <string name="profile_trend_rounding_error_switch">Solo 1 (activado) o 0 (desactivado) · %1$s</string>
     <string name="profile_trend_rounding_error_required">Falta: con el redondeo según la flecha activado es obligatorio · %1$s</string>
     <string name="profile_trend_rounding_error_not_positive">Debe ser mayor que 0 · %1$s</string>
+    <!-- ADR 0095: the carb curve of the COB. Off or never chosen, every meal is the 4 h line; stored only with Guardar. -->
+    <string name="profile_carb_curve_enabled">Curva de absorción según la comida</string>
+    <string name="profile_carb_curve_help">Los hidratos por absorber y su gráfica siguen una curva que depende de la fibra, la grasa y la proteína de cada comida: sin grasa se absorben antes; con mucha grasa o proteína, más tarde, hasta 6 horas. Una comida con la fibra, la grasa o la proteína sin anotar sigue la línea recta de 4 horas. Desmarcada, todas van en línea recta de 4 horas. No cambia el bolo.</string>
+    <string name="profile_carb_curve_preview_unknown">Se guardará: desconocido (ajustes sin curva de absorción)</string>
+    <string name="profile_carb_curve_error_switch">Solo 1 (activado) o 0 (desactivado) · %1$s</string>
     <string name="profile_action_title">Acción de la insulina</string>
     <string name="profile_action_explanation">Para el IOB calculado: DIA en horas y pico en minutos. Vacío = sin configurar: bloquea el IOB calculado.</string>
     <string name="profile_action_not_in_schema_notice">La versión de partida no tiene acción de la insulina: sigue desconocida hasta que elijas una curva o introduzcas un valor. Nada se rellena automáticamente.</string>

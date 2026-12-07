@@ -1,7 +1,6 @@
 # ADR 0095: curva de absorción de hidratos según la comida (fibra, grasa y proteína)
 
-- Estado: **propuesta, pendiente de decisión del propietario** (preguntas al
-  final). No hay nada implementado
+- Estado: **aceptado e implementado el 2026-12-07**
 - Fecha: 2026-12-07
 - Fase y criterio de aceptación: fase 7 (uso en paralelo); LF-009 (COB) y
   LF-015 (gráfica «Lo que queda por actuar»)
@@ -10,12 +9,13 @@
   tomamos […]?»; a «¿Quieres que prepare la propuesta (ADR) para portar el
   perfil de absorción por grasa y fibra de bolus_ai?»: «Sí, prepáralo»; y «que
   modifique la curva también de la gráfica de absorción de hidratos que se
-  muestra, que ahora es solo una línea en descenso totalmente lineal»). Claude,
-  lo técnico (delegación de 2026-11-28)
+  muestra, que ahora es solo una línea en descenso totalmente lineal»); a «¿La
+  implemento así: interruptor apagado por defecto y en recta solo la comida a la
+  que le falten datos?»: «Ok». Claude, lo técnico (delegación de 2026-11-28)
 - Evidencia clínica requerida: regla observada en Legacy, candidata y con
   validación pendiente. El COB es informativo y no entra en ninguna dosis
   (ADR 0037)
-- Modifica, si se acepta: ADR 0037, punto 2 («`carbcurves` no se porta»), y la
+- Modifica: ADR 0037, punto 2 («`carbcurves` no se porta»), y la
   decisión del propietario del 2026-12-03 de que el COB sea el lineal de
   `bolus_ai`, solo con el interruptor encendido
 - Legacy: `main` `e48c4ab896751091f323379b17c6211aff793487` (resuelto con
@@ -83,21 +83,29 @@ grasa, más tarde y con una cola de hasta 6 h. La gráfica pasa de una recta a
 una curva que empieza suave, cae más deprisa en la primera hora o dos y se
 alarga con la grasa.
 
-## Propuesta
+## Decisión
 
 1. **Regla.** `CandidateCob` gana un segundo modelo,
    `legacy-cob-carbcurves-candidate-v1`, que reimplementa la variante A tal
    cual: mismos literales, pasos de 5 min, mismo orden de suma. Paridad bit a
-   bit con vectores capturados de Legacy por un script como
-   `capture_cob_vectors.py`, que `verify.ps1` reproduce desde el SHA fijado.
-   Validación `pending`, `usableForTreatment = false`.
+   bit en 15 vectores capturados de Legacy con
+   `scripts/legacy-vectors/capture_cob_curve_vectors.py` (total, parámetros y
+   gramos de cada comida), que `verify_legacy_vectors.py` reproduce desde el SHA
+   fijado. Validación `pending`, `usableForTreatment = false`. La versión del
+   motor no cambia: el modelo lineal no se toca.
 2. **Interruptor.** Ajustes → Cálculo, «Curva de absorción según la comida».
    Apagado o sin elegir, el COB, la gráfica, la huella y la auditoría son los
    de antes, byte a byte (`legacy-cob-linear-candidate-v1`). Nunca se activa
-   por defecto; solo se guarda con «Guardar» (ADR 0034).
+   por defecto; solo se guarda con «Guardar» (ADR 0034). Es el campo
+   `carb_curve_enabled` del esquema de contenido 12, `0` o `1`
+   (`CarbCurveSettings`); una versión anterior lo tiene desconocido y calcula
+   en recta. Un valor que no se puede leer deja el COB sin dato con
+   `profile.carb_curve_enabled.invalid`, nunca un modelo supuesto. Va en la
+   tarjeta «Fibra y grasa/proteína (Warsaw)», tras la estrategia Warsaw.
 3. **Dónde se ve.** Con el interruptor encendido usan la curva la celda COB de
    Inicio, la gráfica «Lo que queda por actuar» y la de «¿Y si…?». La gráfica
-   cambia sola porque dibuja el COB del motor en cada instante (ADR 0040).
+   cambia sola porque dibuja el COB del motor en cada instante (ADR 0040). La
+   comida hipotética de «¿Y si…?» solo tiene hidratos, así que va en recta.
 4. **Macronutrientes desconocidos, nunca 0** (divergencia declarada). Una
    comida usa la curva solo si su fibra, su grasa y su proteína se conocen. Un
    campo en blanco del formulario manual de Bolo es `0` conocido (ADR 0039).
@@ -105,7 +113,7 @@ alarga con la grasa.
    comida**, y su contribución lleva el código
    `cob.curve.macros_unknown_linear`. Legacy pasa todo el COB a lineal o
    cuenta lo que falta como 0; ninguna de las dos cosas cabe en «ausente no es
-   cero». Diagnóstico dice qué comida va en recta y por qué.
+   cero». El resultado lleva el código en la advertencia y en la comida.
 5. **Ventana.** Con la curva una comida puede durar hasta 360 min. Por eso el
    COB pide un historial de 6 h en lugar de 4. Si el registro es más reciente,
    calcula con lo que hay y deja `cob.history.shorter_than_window`, como ahora
@@ -117,8 +125,10 @@ alarga con la grasa.
    dónde cortarla.
 7. **Pantalla.** Sin textos nuevos fuera de Ajustes y Diagnóstico. La tarjeta
    bajo la gráfica dice solo la cifra (decisión del 2026-12-05). En
-   Diagnóstico van el modelo, los parámetros f, tR, tL y la duración de cada
-   comida.
+   Diagnóstico → «Cálculo de Bolo», bajo «Hidratos por absorber (COB)», van el
+   modelo, cada comida por absorber con su curva (parte rápida, picos y
+   duración) o «recta de 4 h: sin anotar …», y reglas, referencia y huella
+   (`CobDiagnosticText`).
 
 ## Fuera de esta propuesta
 
@@ -131,14 +141,16 @@ alarga con la grasa.
 - **Curva aprendida por plato** a partir de la glucosa real
   (`meal_learning_service.py` en Legacy, no auditado). Sería otro ADR.
 
-## Preguntas al propietario
+## Respuestas del propietario
 
-1. ¿Se porta la variante A (la del COB `carbcurves`) con un interruptor
-   apagado por defecto, o prefieres que sustituya directamente a la recta?
-2. Una comida con fibra, grasa o proteína desconocida: ¿va en recta solo esa
-   comida (propuesta), o todo el COB en recta, como Legacy?
+Se le preguntó si portar la variante A con un interruptor apagado por defecto o
+sustituir la recta, y si una comida con un nutriente desconocido iba en recta
+sola o con todo el COB, como Legacy. A la propuesta tal cual respondió «Ok».
 
 ## Riesgos y límites
+
+- La duración del COB de una comida grasa llega a 6 h: con el interruptor
+  marcado la celda de Inicio puede tener hidratos cuando la recta ya diría 0.
 
 - La regla nunca estuvo en uso en `bolus_ai`: no hay historial que diga si
   describe mejor la glucosa real que la recta. Se puede medir después en el
@@ -154,15 +166,25 @@ alarga con la grasa.
 Todo en `shared/bolus-engine` (común), sin API de plataforma. El interruptor es
 un ajuste del perfil como los demás.
 
-## Pruebas (cuando se implemente)
+## Pruebas
 
-- `CandidateCobTest`: vectores de Legacy de la variante A (sin macros, fibra
-  por debajo y por encima de 5 g, grasa y proteína por debajo y por encima del
-  umbral, límites de f y tL, duración mínima y máxima, varias comidas),
-  comida con un macronutriente desconocido en recta, interruptor apagado byte
-  a byte, huella.
-- `ActivityLaneTest`: la gráfica con la curva.
-- JVM y dispositivo: el interruptor en Ajustes y Diagnóstico.
+- `CandidateCobCurveTest` (motor): los 15 vectores de Legacy bit a bit (sin
+  nutrientes, fibra por debajo, en y por encima de 5 g, fibra igual a los
+  hidratos, grasa y proteína en y por encima del umbral, límites de f y tL,
+  duración de 270 y 360 min, al instante, en el final y un segundo antes,
+  decimales y tres comidas desordenadas); comida con cada nutriente
+  desconocido en recta y distinta de contarlo como `0`; ventana de 6 h; modelo
+  lineal byte a byte; huella con el modelo y cada nutriente.
+- `CandidateCobTest` y `ActivityLaneTest` sin cambios y una prueba nueva de la
+  gráfica con la curva.
+- `ProfileCarbCurveTest` (perfil): esquema 12, lector, rechazo y
+  migración desde el 11.
+- `CarbCurveAppTest` (JVM): nutrientes del registro, petición de antes byte a
+  byte apagado, Inicio y gráfica con la curva, interruptor ilegible,
+  Diagnóstico y casilla.
+- `ClinicalProfileCarbCurveDeviceTest` (teléfono): el campo en
+  `clinical-profile.db` v6 sin migración y la fila falsificada en una versión
+  del esquema 11.
 
 ## Reversión
 

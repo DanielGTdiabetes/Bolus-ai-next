@@ -1049,6 +1049,22 @@ tarjeta dice lo mismo; solo se mueve la línea. Informativo
 (`usableForTreatment = false`), sin cambio de versión del motor; no cuenta
 dosis, grasa ni proteína, no anuncia hipoglucemias ni simula un bolo.
 
+### Curva de absorción según la comida — 2026-12-07
+
+[ADR 0095](adr/0095-carb-absorption-curve-by-meal.md), con el «Ok» del
+propietario a «interruptor apagado por defecto y en recta solo la comida a la
+que le falten datos». `CandidateCob` gana el modelo `carbcurves` de Legacy
+`e48c4ab` (reglas `legacy-cob-carbcurves-candidate-v1`, 15 vectores bit a bit
+con `capture_cob_curve_vectors.py`): la curva de cada comida depende de su
+fibra, grasa y proteína y dura de 2 a 6 h. Interruptor «Curva de absorción
+según la comida» en Ajustes → Cálculo (esquema de contenido 12), nunca activo
+por defecto; desmarcado, el COB, su huella y la gráfica son los de antes, byte
+a byte. Con él, la celda COB de Inicio y las gráficas «Lo que queda por actuar»
+y «¿Y si…?» siguen la curva; una comida con un nutriente sin anotar va en
+recta de 4 h, sola. Diagnóstico → «Cálculo de Bolo» dice el modelo y la curva
+de cada comida. Informativo (`usableForTreatment = false`): no entra en el
+bolo, el IOB, Autosens ni la línea de «Glucosa futura».
+
 ### Gráfica de pronóstico, línea de tendencia — 2026-12-05
 
 [ADR 0076](adr/0076-glucose-trend-line.md), a petición del propietario
