@@ -55,6 +55,9 @@ object DiagnosticSources {
     /** The reminder of a meal noted without a dose (ADR 0086). */
     const val MISSED_BOLUS = "missed_bolus"
 
+    /** The notice of «Estado basal» (ADR 0096). */
+    const val BASAL_STATUS_NOTICE = "basal_status_notice"
+
     /** The notes sent to the Dexcom app and the writes to Nightscout (ADR 0092). */
     const val EXTERNAL_SYNC = "external_sync"
     const val SUPPLIES_NOTICE = "supplies_notice"
