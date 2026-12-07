@@ -463,11 +463,14 @@ class ExternalSyncEngineTest {
         val insulin = DexcomExtras.of(DexcomNote(DexcomContract.ACTION_INSULIN, DexcomContract.FAST_ACTING, 3.25, null, t0, 123))
         assertEquals(listOf("insulinType", "insulinUnits", "timestamp", "glucose"), insulin.map { it.first })
         assertEquals(listOf(String::class.javaObjectType, Double::class.javaObjectType, Long::class.javaObjectType,
-            Double::class.javaObjectType), insulin.map { it.second.javaClass })
-        assertEquals(listOf("FAST_ACTING", 3.25, t0, 123.0), insulin.map { it.second })
+            Int::class.javaObjectType), insulin.map { it.second.javaClass })
+        assertEquals(listOf("FAST_ACTING", 3.25, t0, 123), insulin.map { it.second })
         val carbs = DexcomExtras.of(DexcomNote(DexcomContract.ACTION_MEAL, null, null, 43, t0, 99))
         assertEquals(listOf("carbs", "timestamp", "glucose"), carbs.map { it.first })
         assertSame(Int::class.javaObjectType, carbs[0].second.javaClass)
+        // Regression (2026-12-07): a Double glucose reached the Dexcom app as 0 («BAJO»); its receiver reads an Int.
+        assertEquals(listOf<Any>(43, t0, 99), carbs.map { it.second })
+        assertSame(Int::class.javaObjectType, carbs[2].second.javaClass)
     }
 
     @Test

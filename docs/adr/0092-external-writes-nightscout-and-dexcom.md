@@ -105,8 +105,8 @@ guardar el resultado de cada envío. Nada se ejecuta durante la instrumentación
 intent explícito `setClassName("com.dexcom.g7", "com.bolusai.EventInjectorReceiver")`,
 acciones `com.bolusai.ADD_INSULIN_EVENT` y `com.bolusai.ADD_MEAL_EVENT`, extras
 `insulinType` (String, `FAST_ACTING` o `LONG_ACTING`), `insulinUnits` (Double),
-`carbs` (Int), `timestamp` (Long, ms de la anotación) y `glucose` (Double,
-1–400); disponibilidad con `queryBroadcastReceivers(…, MATCH_DEFAULT_ONLY)`
+`carbs` (Int), `timestamp` (Long, ms de la anotación) y `glucose` (Int,
+1–400; ver la enmienda del 2026-12-07); disponibilidad con `queryBroadcastReceivers(…, MATCH_DEFAULT_ONLY)`
 (Next ya declara `QUERY_ALL_PACKAGES`). Como Legacy: una lectura de glucosa a
 15 minutos o menos de la anotación, nada de más de 48 h, hidratos redondeados a
 gramos y solo desde 1 g.
@@ -343,3 +343,23 @@ usaría `URLSession` con la confianza del sistema.
    la comida; un segundo toque no crea nada.
 7. Basal: anotar y ver «Dexcom: anotado…»; en Nightscout no aparece.
 8. Estado → «Glucosa en Nightscout»: sin lecturas pendientes tras unos minutos.
+
+## Enmienda 2026-12-07: la glucosa va como Int
+
+En el Pixel, Dexcom mostraba «BAJO» en anotaciones de Next con glucosa real
+(104 y 135 mg/dL en la cola de envíos) y, en otras, su propia lectura en vivo
+en lugar de la enviada (108 por 91, 118 por 117). Causa: el receptor
+`com.bolusai.EventInjectorReceiver` instalado en la app Dexcom (parche del
+2026-11-15, `Deexom/HANDOFF.md`) lee `glucose` con `getIntExtra` y, si sale 0,
+llama a `getDoubleExtra` sin guardar el resultado; un Double se pierde, la
+anotación toma la lectura en vivo de la app y, si no la hay, 0, que Dexcom
+pinta como «BAJO». El compañero instalado de Legacy (jadx en el mismo
+`HANDOFF.md`) manda la glucosa como Int, por eso a él no le pasaba; la
+versión de `DexcomEventWriter.kt` en GitHub, con `toDouble()`, no es la que
+recibe ese receptor.
+
+Next envía ahora `glucose` como Int (`DexcomExtras`), con prueba de tipos. Las
+anotaciones ya enviadas siguen como enviadas y no se reenvían: reenviarlas
+crearía otra anotación en Dexcom (su identidad sale del intent, que cambia con
+el tipo), así que las afectadas se corrigen a mano en la app Dexcom. El defecto del receptor (rama Double) queda anotado en ese proyecto;
+esta enmienda no lo modifica.
