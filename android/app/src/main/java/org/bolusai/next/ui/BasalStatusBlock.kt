@@ -257,6 +257,8 @@ internal class BasalStatusScreen(
     private val nowEpochMs: Long,
     private val readings: (Long, Long) -> GlucoseChartPresentation,
     private val repaint: () -> Unit,
+    /** ADR 0096: the switch «Sugerir ajuste de la basal»; off, Basal is as before. */
+    private val adjustment: org.bolusai.profile.BasalAdjustmentProfile = org.bolusai.profile.BasalAdjustmentProfile.Off,
 ) {
     private val kit = FormKit(context)
     private val status get() = model.status
@@ -291,6 +293,32 @@ internal class BasalStatusScreen(
         }
         BasalStatusText.signal(model.state, nowEpochMs, zone)?.let { label(it, "basal:status:signal", box) }
         kit.views.help(box, BasalStatusText.STATUS_HELP, "basal:status:help")
+        adjustment()
+    }
+
+    /** ADR 0096: the suggestion of a basal change, only with the switch on; text only, it fills nothing in. */
+    private fun adjustment() {
+        val lines = when (val settings = adjustment) {
+            org.bolusai.profile.BasalAdjustmentProfile.Off -> return
+            is org.bolusai.profile.BasalAdjustmentProfile.Unavailable ->
+                org.bolusai.next.basal.BasalAdjustmentText.unavailable(settings.cause)
+            org.bolusai.profile.BasalAdjustmentProfile.On -> {
+                val read = model.state ?: return
+                val chart = try {
+                    readings(nowEpochMs, maxOf(1L, nowEpochMs -
+                        org.bolusai.next.basal.BasalAdjustmentInputs.windowStart(nowEpochMs, zone)))
+                } catch (_: RuntimeException) {
+                    GlucoseChartPresentation.Unavailable(org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
+                }
+                org.bolusai.next.basal.BasalAdjustmentText.lines(
+                    org.bolusai.next.basal.BasalAdjustmentInputs.suggest(nowEpochMs, zone, read, chart))
+            }
+        }
+        val box = kit.card(content, org.bolusai.next.basal.BasalAdjustmentText.TITLE, "basal:adjustment")
+        lines.forEachIndexed { index, line ->
+            label(line, "basal:adjustment:line:$index", box, if (index == 0) 16f else 14f, bold = index == 0)
+        }
+        kit.views.help(box, org.bolusai.next.basal.BasalAdjustmentText.HELP, "basal:adjustment:help")
     }
 
     private fun timeline() {

@@ -31,8 +31,8 @@ class ProfileTrendRoundingTest {
     }
 
     @Test fun schemaElevenAddsThemAndEverySchemaBeforeKeepsThemUnknown() {
-        // ADR 0095: schema 12 came after, with the carb curve.
-        assertEquals(12, ProfileCatalog.CURRENT_SCHEMA)
+        // ADR 0095 and 0096: schemas 12 and 13 came after, with the carb curve and the basal adjustment.
+        assertEquals(13, ProfileCatalog.CURRENT_SCHEMA)
         assertEquals(ProfileCatalog.limits(10).orEmpty() + fields, ProfileCatalog.limits(11))
         val empty = ProfileContent.empty()
         // Legacy would start off with 0.5 U; here nothing is configured.

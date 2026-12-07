@@ -15,7 +15,7 @@ class ProfileWarsawStrategyTest {
 
     @Test fun newProfilesStartNotChosenAndEarlierSchemasKeepItUnknown() {
         val empty = ProfileContent.empty()
-        assertEquals(12, empty.schemaVersion)
+        assertEquals(13, empty.schemaVersion)
         // Legacy would send `auto` with each request; here nothing is chosen.
         assertEquals(Setting.NotConfigured, empty.warsawStrategy)
         (1..6).forEach { assertFalse(ProfileCatalog.hasWarsawStrategy(it), "$it") }

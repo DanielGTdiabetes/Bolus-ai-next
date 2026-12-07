@@ -62,3 +62,50 @@ class BasalStatusNoticeTest {
         assertNull(BasalStatusNoticeRules.fromCode(""))
     }
 }
+
+/** ADR 0096, part 2: the suggestion has its own episode in the same notice. Synthetic data only. */
+class BasalNoticeOutcomeTest {
+    private val ok = BasalStatus.Assessed(BasalStatusFinding.OK, BasalStatusConfidence.HIGH, 3, 3, 0, 110.0)
+    private val high = BasalStatus.Assessed(BasalStatusFinding.WAKE_MEAN_HIGH, BasalStatusConfidence.HIGH, 3, 3, 0, 160.0)
+    private val raise = BasalAdjustment.Raise("2026-12-20", 16.0, 18.0, listOf(160.0, 150.0, 170.0), emptyList())
+    private val lower = BasalAdjustment.Lower("2026-12-20", 16.0, 14.0, BasalLowerReason.WAKE_LOW, 65.0)
+    private val hold = BasalAdjustment.Hold("2026-12-20", 16.0, BasalHoldReason.WAKES_NOT_ALL_HIGH)
+
+    @Test fun aRaiseAfterAnOpenHighEpisodeIsSaidWithTheFindingForContext() {
+        val outcome = BasalNoticeOutcomes.decide(high, true, BasalStatusFinding.WAKE_MEAN_HIGH, raise, null)
+        assertTrue(outcome.notify)
+        assertEquals(high, outcome.status)
+        assertEquals(raise, outcome.suggestion)
+        assertEquals("raise", outcome.openKind)
+        assertEquals(BasalStatusFinding.WAKE_MEAN_HIGH, outcome.open)
+    }
+
+    @Test fun theSameSuggestionIsNotSaidAgain() {
+        val outcome = BasalNoticeOutcomes.decide(high, true, BasalStatusFinding.WAKE_MEAN_HIGH, raise, "raise")
+        assertEquals(false, outcome.notify)
+        assertEquals("raise", outcome.openKind)
+    }
+
+    @Test fun aLowerAloneWithStatusOkIsSaid() {
+        val outcome = BasalNoticeOutcomes.decide(ok, false, null, lower, null)
+        assertTrue(outcome.notify)
+        assertNull(outcome.status)
+        assertEquals("lower", outcome.openKind)
+    }
+
+    @Test fun noChangeClosesTheSuggestionAndUnknownKeepsIt() {
+        assertNull(BasalNoticeOutcomes.decide(ok, false, null, hold, "raise").openKind)
+        assertNull(BasalNoticeOutcomes.decide(ok, false, null, null, "raise").openKind)
+        val unknown = BasalNoticeOutcomes.decide(ok, false, null, BasalAdjustment.Unknown("x"), "raise")
+        assertEquals("raise", unknown.openKind)
+        assertEquals(false, unknown.notify)
+        assertNull(unknown.suggestion)
+    }
+
+    @Test fun withTheSwitchOffItIsTheNoticeOfBefore() {
+        val outcome = BasalNoticeOutcomes.decide(high, false, null, null, null)
+        assertTrue(outcome.notify)
+        assertNull(outcome.suggestion)
+        assertEquals(BasalStatusFinding.WAKE_MEAN_HIGH, outcome.open)
+    }
+}

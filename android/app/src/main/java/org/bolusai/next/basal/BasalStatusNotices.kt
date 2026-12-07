@@ -12,11 +12,12 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteOpenHelper
 import org.bolusai.basal.AssessBasalStatus
+import org.bolusai.basal.BasalAdjustment
+import org.bolusai.basal.BasalNoticeOutcome
+import org.bolusai.basal.BasalNoticeOutcomes
 import org.bolusai.basal.BasalLogRead
 import org.bolusai.basal.BasalStatus
 import org.bolusai.basal.BasalStatusFinding
-import org.bolusai.basal.BasalStatusNoticeDecision
-import org.bolusai.basal.BasalStatusNoticeEpisodes
 import org.bolusai.basal.BasalStatusNoticeRules
 import org.bolusai.basal.BasalStatusRules
 import org.bolusai.basal.BasalTimelines
@@ -26,9 +27,12 @@ import org.bolusai.next.MainActivity
 import org.bolusai.next.R
 import org.bolusai.next.glucose.dexcom.readDexcomScreen
 import org.bolusai.next.morning.MorningNightWindow
+import org.bolusai.next.profile.AndroidTimeZoneRules
 import org.bolusai.next.status.TechnicalLog
 import org.bolusai.next.ui.BasalImpactReader
 import org.bolusai.next.ui.BasalStatusText
+import org.bolusai.profile.BasalAdjustmentProfile
+import org.bolusai.profile.ProfileGateState
 import org.bolusai.status.DiagnosticOutcome
 import org.bolusai.status.DiagnosticSources
 import java.io.Closeable
@@ -60,9 +64,12 @@ internal object BasalStatusNoticeGuard {
     }
 }
 
-/** What the store answers: the finding of the episode already said (null = none), or why it cannot be read. */
+/**
+ * What the store answers: the finding of the episode already said (null = none) and the kind of the suggestion already
+ * said (`lower`, `raise`, null = none; ADR 0096 part 2), or why it cannot be read.
+ */
 internal sealed interface BasalStatusNoticeRead {
-    data class Available(val open: BasalStatusFinding?) : BasalStatusNoticeRead
+    data class Available(val open: BasalStatusFinding?, val openKind: String? = null) : BasalStatusNoticeRead
     data class Failed(val code: String) : BasalStatusNoticeRead
 }
 
@@ -85,6 +92,9 @@ internal interface BasalStatusNoticeStore : Closeable {
 
     /** Stores [open] (null: no episode); null when stored, else a stable code. */
     fun save(open: BasalStatusFinding?, atEpochMs: Long): String?
+
+    /** Stores the kind of the suggestion said ([kind] null: none); null when stored, else a stable code. */
+    fun saveKind(kind: String?, atEpochMs: Long): String?
 }
 
 /** Store used when no synthetic one was injected during instrumentation: unknown, never «no episode». */
@@ -92,12 +102,19 @@ internal object UnavailableBasalStatusNoticeStore : BasalStatusNoticeStore {
     override fun read(): BasalStatusNoticeRead =
         BasalStatusNoticeRead.Failed(BasalStatusNoticeCodes.UNAVAILABLE_IN_INSTRUMENTATION)
     override fun save(open: BasalStatusFinding?, atEpochMs: Long) = BasalStatusNoticeCodes.UNAVAILABLE_IN_INSTRUMENTATION
+    override fun saveKind(kind: String?, atEpochMs: Long) = BasalStatusNoticeCodes.UNAVAILABLE_IN_INSTRUMENTATION
     override fun close() = Unit
 }
 
-/** Schema text of `basal-status-notice.db` v1 (ADR 0096), frozen: SQLite keeps it in `sqlite_master.sql`. */
+/**
+ * Schema text of `basal-status-notice.db` (ADR 0096), frozen: SQLite keeps it in `sqlite_master.sql`. v1 holds the
+ * finding of the episode; v2 adds the kind of the suggestion said, so a v1 file is migrated forward in place.
+ */
 internal object BasalStatusNoticeSchema {
-    const val VERSION = 1
+    const val VERSION = 2
+
+    /** The kinds of suggestion a notice can have said. */
+    val KINDS: List<String> = listOf("lower", "raise")
 
     val V1: List<String> = listOf(
         "CREATE TABLE notice_episode (id INTEGER PRIMARY KEY CHECK (id = 1), open_finding TEXT CHECK (open_finding IS NULL " +
@@ -105,11 +122,20 @@ internal object BasalStatusNoticeSchema {
             "at_ms INTEGER NOT NULL CHECK (at_ms >= 0))",
     )
 
-    private val expected: Map<String, String?> by lazy {
+    /** What v2 adds to a v1 file. */
+    val V2_ADDED: List<String> = listOf(
+        "CREATE TABLE notice_suggestion (id INTEGER PRIMARY KEY CHECK (id = 1), open_kind TEXT CHECK (open_kind IS NULL " +
+            "OR open_kind IN (${KINDS.joinToString(", ") { "'$it'" }})), at_ms INTEGER NOT NULL CHECK (at_ms >= 0))",
+    )
+
+    private val expected: Map<String, String?> by lazy { objectsOf(V1 + V2_ADDED) }
+    private val expectedV1: Map<String, String?> by lazy { objectsOf(V1) }
+
+    private fun objectsOf(statements: List<String>): Map<String, String?> {
         val db = SQLiteDatabase.create(null)
         try {
-            V1.forEach(db::execSQL)
-            objects(db)
+            statements.forEach(db::execSQL)
+            return objects(db)
         } finally {
             db.close()
         }
@@ -124,6 +150,9 @@ internal object BasalStatusNoticeSchema {
     }
 
     fun matches(db: SQLiteDatabase): Boolean = objects(db) == expected
+
+    /** A file of v1 exactly, the only one migrated forward. */
+    fun matchesV1(db: SQLiteDatabase): Boolean = objects(db) == expectedV1
 }
 
 /** Device store of the notice. A foreign or later file is reported and left untouched. */
@@ -141,19 +170,29 @@ internal class SqliteBasalStatusNoticeStore(context: Context, name: String? = DA
         override fun onCreate(db: SQLiteDatabase) {
             db.rawQuery("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
                 null).use { if (it.moveToFirst()) throw UnsupportedSchema() }
-            BasalStatusNoticeSchema.V1.forEach(db::execSQL)
+            (BasalStatusNoticeSchema.V1 + BasalStatusNoticeSchema.V2_ADDED).forEach(db::execSQL)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            // Inside the open transaction: a throw rolls back, so a foreign file is left untouched.
+            if (oldVersion != 1 || newVersion != 2 || !BasalStatusNoticeSchema.matchesV1(db)) throw UnsupportedSchema()
+            BasalStatusNoticeSchema.V2_ADDED.forEach(db::execSQL)
+        }
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
         override fun onOpen(db: SQLiteDatabase) { if (!BasalStatusNoticeSchema.matches(db)) throw UnsupportedSchema() }
     }
 
     override fun read(): BasalStatusNoticeRead = try {
-        helper.readableDatabase.rawQuery("SELECT open_finding FROM notice_episode WHERE id = 1", null).use {
-            if (!it.moveToFirst() || it.isNull(0)) BasalStatusNoticeRead.Available(null)
-            else BasalStatusNoticeRead.Available(BasalStatusNoticeRules.fromCode(it.getString(0)) ?: throw UnsupportedSchema())
+        val db = helper.readableDatabase
+        val open = db.rawQuery("SELECT open_finding FROM notice_episode WHERE id = 1", null).use {
+            if (!it.moveToFirst() || it.isNull(0)) null
+            else BasalStatusNoticeRules.fromCode(it.getString(0)) ?: throw UnsupportedSchema()
         }
+        val kind = db.rawQuery("SELECT open_kind FROM notice_suggestion WHERE id = 1", null).use {
+            if (!it.moveToFirst() || it.isNull(0)) null
+            else it.getString(0).takeIf { k -> k in BasalStatusNoticeSchema.KINDS } ?: throw UnsupportedSchema()
+        }
+        BasalStatusNoticeRead.Available(open, kind)
     } catch (_: UnsupportedSchema) {
         BasalStatusNoticeRead.Failed(BasalStatusNoticeCodes.UNSUPPORTED_SCHEMA)
     } catch (_: RuntimeException) {
@@ -168,6 +207,20 @@ internal class SqliteBasalStatusNoticeStore(context: Context, name: String? = DA
             put("at_ms", atEpochMs)
         }
         if (helper.writableDatabase.insertWithOnConflict("notice_episode", null, row, SQLiteDatabase.CONFLICT_REPLACE) < 0)
+            BasalStatusNoticeCodes.WRITE_FAILED else null
+    } catch (_: UnsupportedSchema) {
+        BasalStatusNoticeCodes.UNSUPPORTED_SCHEMA
+    } catch (_: RuntimeException) {
+        BasalStatusNoticeCodes.WRITE_FAILED
+    }
+
+    override fun saveKind(kind: String?, atEpochMs: Long): String? = try {
+        val row = ContentValues().apply {
+            put("id", 1)
+            if (kind == null) putNull("open_kind") else put("open_kind", kind)
+            put("at_ms", atEpochMs)
+        }
+        if (helper.writableDatabase.insertWithOnConflict("notice_suggestion", null, row, SQLiteDatabase.CONFLICT_REPLACE) < 0)
             BasalStatusNoticeCodes.WRITE_FAILED else null
     } catch (_: UnsupportedSchema) {
         BasalStatusNoticeCodes.UNSUPPORTED_SCHEMA
@@ -230,6 +283,19 @@ internal object BasalStatusNoticeText {
     private fun mgDl(value: Double): String =
         BigDecimal.valueOf(value).setScale(0, RoundingMode.HALF_EVEN).toPlainString()
 
+    /**
+     * ADR 0096 part 2: the notice of [outcome]. The suggestion, when there is one, leads; the finding follows for
+     * context. Never a dose to inject: the suggestion is a figure for the person to decide.
+     */
+    fun notice(outcome: BasalNoticeOutcome): Pair<String, String> {
+        val status = outcome.status?.let { notice(it, outcome.signal) }
+        val suggestion = outcome.suggestion?.let { BasalAdjustmentText.lines(it) }
+        val short = suggestion?.first() ?: status!!.first
+        val long = listOfNotNull(suggestion?.joinToString(". ")?.plus(if (suggestion.last().endsWith(".")) "" else "."),
+            status?.second).joinToString(" ")
+        return short to long
+    }
+
     /** The short line and the full text of [status]; [signal] adds the notice of three high waking values. */
     fun notice(status: BasalStatus.Assessed, signal: Boolean): Pair<String, String> {
         val days = BasalStatusRules.STATUS_DAYS
@@ -249,11 +315,12 @@ internal object BasalStatusNoticeText {
 }
 
 /**
- * The notice of «Estado basal» on Android (ADR 0096, part 1). One evaluation runs on its own worker when Next is
- * opened, after a waking glucose is noted and after every reading the Dexcom receiver takes in; the episodes are
- * [BasalStatusNoticeEpisodes]. No alarm: the status only changes with a reading (a night that ends) or a noted waking
- * glucose. The episode is recorded before the notice is shown, so a finding is said at most once. Nothing leaves the
- * phone, nothing is noted in the logs and no dose is computed or suggested: the notice only opens Basal.
+ * The notice of «Estado basal» on Android (ADR 0096). One evaluation runs on its own worker when Next is opened, after
+ * a waking glucose is noted and after every reading the Dexcom receiver takes in; the episodes are
+ * [BasalNoticeOutcomes]. No alarm: the status only changes with a reading (a night that ends) or a noted waking
+ * glucose. Each episode is recorded before the notice is shown, so a finding or a suggestion is said at most once.
+ * With «Sugerir ajuste de la basal» ticked (part 2) the notice leads with the suggested figure; it is only text.
+ * Nothing leaves the phone, nothing is noted in the logs and no dose is filled in: the notice only opens Basal.
  */
 internal object BasalStatusNotices {
     const val CHANNEL = "basal-status"
@@ -289,28 +356,46 @@ internal object BasalStatusNotices {
         store(app).use { store ->
             val read = store.read()
             if (read is BasalStatusNoticeRead.Failed) return note(app, DiagnosticOutcome.FAILED, read.code, now)
-            val open = (read as BasalStatusNoticeRead.Available).open
+            read as BasalStatusNoticeRead.Available
             val basal = MainActivity.basalLog(app).use { it.read() }
-            val chart = readDexcomScreen(app, now,
-                windowMs = maxOf(1L, now - BasalStatusNoticeReader.windowStart(now, zone))).chart
+            val from = minOf(BasalStatusNoticeReader.windowStart(now, zone), BasalAdjustmentInputs.windowStart(now, zone))
+            val chart = readDexcomScreen(app, now, windowMs = maxOf(1L, now - from)).chart
             val input = BasalStatusNoticeReader.input(now, zone, basal, chart)
-            // Unknown: the episode is neither opened nor closed, and nothing is said.
+            // Unknown: neither episode is opened nor closed, and nothing is said.
             if (input is BasalStatusNoticeInput.Unknown) return note(app, DiagnosticOutcome.SKIPPED, input.code, now)
             input as BasalStatusNoticeInput.Known
-            when (val decision = BasalStatusNoticeEpisodes.decide(input.status, input.signal, open)) {
-                is BasalStatusNoticeDecision.Quiet -> if (decision.open != open) {
-                    store.save(decision.open, now)?.let { note(app, DiagnosticOutcome.FAILED, it, now) }
-                }
-                is BasalStatusNoticeDecision.Notify -> {
-                    // Recorded before it is shown: a failure after this point never shows it a second time.
-                    val failed = store.save(decision.open, now)
-                    if (failed != null) note(app, DiagnosticOutcome.FAILED, failed, now)
-                    else {
-                        notify(app, decision)
-                        note(app, DiagnosticOutcome.OK, BasalStatusNoticeCodes.NOTIFIED, now)
-                    }
+            val suggestion = suggestion(app, now, zone, basal, chart)
+            val outcome = BasalNoticeOutcomes.decide(input.status, input.signal, read.open, suggestion, read.openKind)
+            // Recorded before it is shown: a failure after this point never shows it a second time.
+            val failed = listOfNotNull(
+                if (outcome.open != read.open) store.save(outcome.open, now) else null,
+                if (outcome.openKind != read.openKind) store.saveKind(outcome.openKind, now) else null,
+            ).firstOrNull()
+            when {
+                failed != null -> note(app, DiagnosticOutcome.FAILED, failed, now)
+                outcome.notify -> {
+                    notify(app, outcome)
+                    note(app, DiagnosticOutcome.OK, BasalStatusNoticeCodes.NOTIFIED, now)
                 }
             }
+        }
+    }
+
+    /**
+     * ADR 0096 part 2: the suggestion when «Sugerir ajuste de la basal» is ticked; null when it is not, so an episode
+     * said closes. A profile that cannot be read is an unknown suggestion: the episode said is kept, nothing is said.
+     */
+    private fun suggestion(app: Context, now: Long, zone: ZoneId, basal: BasalLogRead,
+                           chart: GlucoseChartPresentation): BasalAdjustment? {
+        val profile = try {
+            MainActivity.profileRepository(app).use { ProfileGateState.of(it.readRecord(), AndroidTimeZoneRules) }
+        } catch (_: RuntimeException) {
+            null
+        }
+        return when (val settings = BasalAdjustmentInputs.settings(profile)) {
+            BasalAdjustmentProfile.Off -> null
+            is BasalAdjustmentProfile.Unavailable -> BasalAdjustment.Unknown(settings.cause)
+            BasalAdjustmentProfile.On -> BasalAdjustmentInputs.suggest(now, zone, basal, chart)
         }
     }
 
@@ -318,14 +403,14 @@ internal object BasalStatusNotices {
         TechnicalLog.record(context, DiagnosticSources.BASAL_STATUS_NOTICE, outcome, code, now)
     }
 
-    private fun notify(context: Context, decision: BasalStatusNoticeDecision.Notify) {
+    private fun notify(context: Context, outcome: BasalNoticeOutcome) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.areNotificationsEnabled()) return
         manager.createNotificationChannel(NotificationChannel(CHANNEL, BasalStatusNoticeText.CHANNEL_NAME,
             NotificationManager.IMPORTANCE_DEFAULT).apply { description = BasalStatusNoticeText.CHANNEL_ABOUT })
         val open = Intent(context, MainActivity::class.java).setAction(BasalReminder.ACTION_OPEN_BASAL)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val (short, long) = BasalStatusNoticeText.notice(decision.status, decision.signal)
+        val (short, long) = BasalStatusNoticeText.notice(outcome)
         manager.notify(NOTICE_TAG, NOTICE_ID, Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notice)
             .setContentTitle(BasalStatusNoticeText.TITLE)

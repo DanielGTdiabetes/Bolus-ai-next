@@ -42,6 +42,12 @@
     <string name="profile_carb_curve_help">Los hidratos por absorber y su gráfica siguen una curva que depende de la fibra, la grasa y la proteína de cada comida: sin grasa se absorben antes; con mucha grasa o proteína, más tarde, hasta 6 horas. Una comida con la fibra, la grasa o la proteína sin anotar sigue la línea recta de 4 horas. Desmarcada, todas van en línea recta de 4 horas. No cambia el bolo.</string>
     <string name="profile_carb_curve_preview_unknown">Se guardará: desconocido (ajustes sin curva de absorción)</string>
     <string name="profile_carb_curve_error_switch">Solo 1 (activado) o 0 (desactivado) · %1$s</string>
+    <!-- ADR 0096: the suggestion of a basal change. Off or never chosen, nothing is suggested; stored only with Guardar. -->
+    <string name="profile_basal_adjustment_title">Basal</string>
+    <string name="profile_basal_adjustment_enabled">Sugerir ajuste de la basal</string>
+    <string name="profile_basal_adjustment_help">Basal y su aviso proponen cuánto cambiar la dosis diaria de basal: 2 U menos tras una noche con hipoglucemia o una glucosa al levantarte por debajo de 70 mg/dL; 2 U más tras 3 mañanas seguidas por encima de 130 mg/dL si la glucosa subió más de 27 mg/dL de 00:00 a 06:00 esas noches y la dosis lleva 5 días. Solo es texto: la dosis la cambias tú en la pluma y la anotas en Basal.</string>
+    <string name="profile_basal_adjustment_preview_unknown">Se guardará: desconocido (ajustes sin sugerencia de basal)</string>
+    <string name="profile_basal_adjustment_error_switch">Solo 1 (activado) o 0 (desactivado) · %1$s</string>
     <string name="profile_action_title">Acción de la insulina</string>
     <string name="profile_action_explanation">Para el IOB calculado: DIA en horas y pico en minutos. Vacío = sin configurar: bloquea el IOB calculado.</string>
     <string name="profile_action_not_in_schema_notice">La versión de partida no tiene acción de la insulina: sigue desconocida hasta que elijas una curva o introduzcas un valor. Nada se rellena automáticamente.</string>

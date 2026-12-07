@@ -1,8 +1,8 @@
 # ADR 0096: aviso de «Estado basal» y propuesta de ajuste de la basal
 
 - Estado: **parte 1 aceptada e implementada el 2026-12-07**; **parte 2
-  aceptada el 2026-12-07** con las decisiones del propietario de la sección
-  «Decisiones del propietario», pendiente de implementar
+  aceptada e implementada el 2026-12-07** con las decisiones del propietario
+  de la sección «Decisiones del propietario»
 - Fecha: 2026-12-07
 - Fase y criterio de aceptación: LF-016 (basal: check-ins, estado y
   recomendaciones) del inventario funcional
@@ -63,7 +63,7 @@ basal. Usa plumas (sin bomba), basal una vez al día.
 8. Sin interruptor, como el aviso de bolo olvidado (ADR 0086); el canal
    «Estado de la basal» se puede silenciar en Android.
 
-## Parte 2: sugerencia de ajuste de la basal (propuesta)
+## Parte 2: sugerencia de ajuste de la basal (implementada)
 
 ### Fuentes
 
@@ -160,10 +160,46 @@ Preguntadas el 2026-12-07; las respuestas van al final de cada punto.
 
 - La parte 1 no cambia el motor, el bolo, Basal ni lo que se persiste de la
   basal; añade un almacén de avisos y una fila en Estado.
-- La parte 2 se implementa en un cambio aparte con las cinco respuestas. Ninguna sugerencia aplicará nunca un cambio: la basal la cambia la
-  persona en su pluma y la anota en Basal.
+- La parte 2 añade un interruptor al perfil (esquema de contenido 13) y una
+  tabla al almacén de avisos (v2); no cambia el motor, el bolo, el formulario
+  de Basal ni lo que se persiste de la basal. Ninguna sugerencia aplica un
+  cambio: la basal la cambia la persona en su pluma y la anota en Basal.
 
-## Pruebas (parte 1)
+## Implementación de la parte 2
+
+- Regla: `SuggestBasalAdjustment` y `BasalAdjustmentRules` en
+  `shared/basal-log` (`BasalAdjustment.kt`), con las cinco respuestas como
+  constantes con su procedencia: +2 U, −2 U, más de 130 mg/dL, 3 días, subida
+  nocturna de más de 27 mg/dL y 5 días entre cambios.
+- Día valorado: el de la última noche terminada (00:00–06:00), como el aviso
+  de la parte 1. La dosis actual es el total del último día con dosis
+  (`EvaluateBasalChange.dailyTotals`); el día del cambio, el que encuentra
+  «Impacto cambios» o, sin cambio, el primero del registro.
+- Bajar: una hipo en la noche del día valorado o una glucosa al levantarse de
+  ese día por debajo de 70 mg/dL. Si la dosis cambió ese día o después, la baja
+  ya es anterior a la dosis y se dice «Sin cambio sugerido». Una bajada que
+  dejaría 0 U o menos no se sugiere.
+- Subir: los 3 días que acaban en el día valorado, con glucosa al levantarse
+  por encima de 130 mg/dL, sus tres noches leídas, ninguna baja y una subida de
+  00:00 a 06:00 de más de 27 mg/dL cada noche, y la dosis en uso desde hace 5
+  días contando el del cambio; antes, «todavía no» con el día desde el que se
+  podrá. La subida de una noche va de su primera lectura a su última: si no se
+  ve el principio o el final (hueco de más de 7 min, el hueco técnico de la
+  gráfica), la subida es desconocida y no se sube.
+- Ajustes → Cálculo, tarjeta «Basal»: casilla «Sugerir ajuste de la basal»
+  (`basal_adjustment_enabled`, 0/1), sin valor por defecto; vacía o de un
+  esquema anterior, apagada.
+- Basal → «Estado basal»: con la casilla marcada, tarjeta «Ajuste de la
+  basal» con la sugerencia o por qué no la hay. Sin botón: no rellena la dosis.
+- Aviso: el de la parte 1 lleva delante la sugerencia («Sugerencia: subir la
+  basal de 16 U a 18 U») y detrás el hallazgo. La sugerencia tiene su propio
+  episodio (`notice_suggestion`, «lower» o «raise»): se avisa al aparecer o
+  cambiar de tipo, aunque el hallazgo ya se hubiera dicho; se cierra cuando no
+  hay sugerencia y se conserva si no se puede saber (perfil o datos ilegibles).
+  `basal-status-notice.db` pasa a v2: un archivo v1 exacto se migra en su
+  sitio; uno ajeno o posterior no se toca.
+
+## Pruebas
 
 - `BasalStatusNoticeTest` (módulo): hallazgo nuevo una vez, sin repetirse en el
   episodio, cambio de hallazgo, cierre con «Basal OK» y «Sin datos», códigos.
@@ -175,3 +211,13 @@ Preguntadas el 2026-12-07; las respuestas van al final de cada punto.
 - `SqliteBasalStatusNoticeStoreDeviceTest` (Pixel): guardado, reapertura,
   restricciones del esquema, archivo ajeno o posterior y barrera de
   instrumentación.
+- Parte 2: `BasalAdjustmentTest` y `BasalNoticeOutcomeTest` (módulo): cifras
+  del propietario, subida, bajada por hipo o ayuno bajo, ya cambiada, bajada a
+  0, cada motivo de no subir, espera de 5 días y subida nocturna con ambos
+  extremos; episodio propio de la sugerencia.
+  `ProfileBasalAdjustmentTest`: esquema 13, solo 0 o 1, apagada por defecto.
+  `BasalAdjustmentAppTest` (JVM): casilla, lecturas y registro sintéticos,
+  día valorado antes de las 06:00, textos y aviso, sin nombres propios.
+  `ClinicalProfileBasalAdjustmentDeviceTest` y
+  `SqliteBasalStatusNoticeStoreDeviceTest` (Pixel): fila del perfil,
+  corrupción, migración v1→v2 y archivo v1 ajeno sin tocar.

@@ -183,6 +183,9 @@ data class ProfileEditor(
     /** Why the switch of the carb curve of [content] cannot be saved (ADR 0095); empty when it can. */
     val carbCurveProblems: Map<ProfileLimit, ProfileFailure> get() = CarbCurveSettings.problems(content)
 
+    /** Why the switch of the basal adjustment suggestion of [content] cannot be saved (ADR 0096); empty when it can. */
+    val basalAdjustmentProblems: Map<ProfileLimit, ProfileFailure> get() = BasalAdjustmentSettings.problems(content)
+
     /** Declares the insulin curve (ADR 0027), with the same schema rule as [withLimit]. */
     fun withInsulinCurve(curve: Setting<InsulinCurveCode>): ProfileEditor =
         copy(content = content.withInsulinCurve(curve).compactedTo(start.schemaVersion))
@@ -293,6 +296,8 @@ class ClinicalProfiles(
         editor.trendRoundingProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         // ADR 0095: a switch of the carb curve other than 0 or 1 is never stored.
         editor.carbCurveProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
+        // ADR 0096: so is a switch of the basal adjustment suggestion other than 0 or 1.
+        editor.basalAdjustmentProblems.values.firstOrNull()?.let { return ProfileSave.Failed(it) }
         return repository.save(editor.toWrite(), clock.nowEpochMs(), writer)
     }
 }
