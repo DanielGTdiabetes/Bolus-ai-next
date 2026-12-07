@@ -991,7 +991,8 @@ separado, sin ejecutar nada ni escribir en Legacy). Sustenta el
 ## 41. Fuentes de la medición de la respuesta a las comidas — lote 2026-12-07
 
 Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`. Sustentan la
-[medición del 2026-12-07](audit/legacy-meal-response-2026-12-07-e48c4ab8.md).
+[medición del 2026-12-07](audit/legacy-meal-response-2026-12-07-e48c4ab8.md),
+que aplica el [ADR 0093](adr/0093-meal-path-on-the-trend-line.md).
 La lectura fue de la base de datos de producción (contenedor `bolus_db` del
 NAS, arrancado solo y vuelto a parar con autorización del propietario), con la
 transacción forzada a solo lectura; solo salieron agregados.
