@@ -120,3 +120,41 @@ SELECT per, coalesce(slot, 'ALL'), count(*),
        sum((bg0 + p2 < 70 AND bg0 + d >= 70)::int),
        round(corr(d - pr, u - x1)::numeric, 2), round(corr(d - pr, x1)::numeric, 2), round(corr(d - pr, x2)::numeric, 2)
 FROM y GROUP BY per, ROLLUP(slot) ORDER BY 1, 2;
+
+-- 3. The typical path after a meal against the trend line Next draws (measurement of the same day, second run).
+--    Anchors: the time of every logged meal (carbs > 0) and 30 and 60 min later while no other meal is logged in
+--    between; no isolation here. Slot as above. :line holds the rows `(<h>,ARRAY[intercept,c1,c2,c3])` of the
+--    line (glucose - 120, change of the last 15 and of the last 30 min) fitted on every five-minute point before
+--    :split; they are personal and never committed. Per minutes since the meal, horizon and slot, on period B:
+--    meals; meals of A; mean change of A; mean of (real - line) in A; mean absolute error of "stays", the line,
+--    the slot's mean change, a line on the level fitted per group in A, and the line plus the slot's mean
+--    departure; bias of the line and of the last one; standard deviation of the real change, of the line and of
+--    the last one; lows the last one announced that did not happen; lows that happened.
+WITH g AS MATERIALIZED (
+  SELECT floor(extract(epoch FROM measured_at) / 300)::bigint b, avg(glucose_mgdl)::float v
+  FROM glucose_readings WHERE validation_status = 'accepted' GROUP BY 1),
+m AS (
+  SELECT id, created_at t0, extract(epoch FROM created_at AT TIME ZONE 'UTC') ep,
+         extract(hour FROM (created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Madrid') hr
+  FROM treatments WHERE created_at >= '2026-08-09' AND carbs > 0),
+x AS (
+  SELECT CASE WHEN m.t0 + kk.k * interval '1 min' < :split THEN 'A' ELSE 'B' END per,
+         CASE WHEN m.hr >= 5 AND m.hr < 11 THEN '1desayuno' WHEN m.hr >= 11 AND m.hr < 17 THEN '2comida' ELSE '3cena' END slot,
+         kk.k, c.h, a.v bg0, t.v - a.v y,
+         c.c[1] + c.c[2] * (a.v - 120) + c.c[3] * (a.v - a3.v) + c.c[4] * (a.v - a6.v) pb
+  FROM m CROSS JOIN (VALUES (0), (30), (60)) kk(k) CROSS JOIN (VALUES :line) c(h, c)
+         JOIN g a ON a.b = floor((m.ep + kk.k * 60) / 300)::bigint JOIN g a3 ON a3.b = a.b - 3
+         JOIN g a6 ON a6.b = a.b - 6 JOIN g t ON t.b = a.b + c.h / 5
+  WHERE NOT EXISTS (SELECT 1 FROM treatments o WHERE o.id <> m.id AND o.carbs > 0
+                      AND o.created_at > m.t0 AND o.created_at <= m.t0 + kk.k * interval '1 min')),
+f AS (
+  SELECT slot, k, h, count(*) na, avg(y) md, avg(y - pb) mr, regr_slope(y, bg0) rs, regr_intercept(y, bg0) ri
+  FROM x WHERE per = 'A' GROUP BY slot, k, h)
+SELECT k, h, coalesce(slot, 'ALL'), count(*), CASE WHEN slot IS NOT NULL THEN max(na) END,
+       CASE WHEN slot IS NOT NULL THEN round(max(md)::numeric, 1) END, CASE WHEN slot IS NOT NULL THEN round(max(mr)::numeric, 1) END,
+       round(avg(abs(y))::numeric, 1), round(avg(abs(y - pb))::numeric, 1), round(avg(abs(y - md))::numeric, 1),
+       round(avg(abs(y - ri - rs * bg0))::numeric, 1), round(avg(abs(y - pb - mr))::numeric, 1),
+       round(avg(pb - y)::numeric, 1), round(avg(pb + mr - y)::numeric, 1),
+       round(stddev_pop(y)::numeric, 1), round(stddev_pop(pb)::numeric, 1), round(stddev_pop(pb + mr)::numeric, 1),
+       sum((bg0 + pb + mr < 70 AND bg0 + y >= 70)::int), sum((bg0 + y < 70)::int)
+FROM x JOIN f USING (slot, k, h) WHERE per = 'B' GROUP BY k, h, ROLLUP(slot) ORDER BY 1, 2, 3;

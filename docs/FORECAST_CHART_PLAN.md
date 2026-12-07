@@ -239,6 +239,10 @@ pedida por el propietario para estudiar un pronóstico que cuente la dosis:
   no pueden validar qué pasaría con otra dosis, con ninguna fórmula.
 - La línea «con este bolo» y el aviso de hipoglucemia prevista tras la dosis
   (ADR 0087) siguen parados. La decisión 8 no cambia.
+- Segunda medición del día (§6 del informe): la línea actual falla más que
+  «se queda igual» una hora después de una comida. Sumarle el recorrido típico
+  de la franja (desayuno, comida, cena) la mejora tras una comida, sobre todo
+  al mediodía (a 1 h, 22 frente a 34 mg/dL). No está dibujado: necesita su ADR.
 
 ## 5. Decisiones del propietario
 

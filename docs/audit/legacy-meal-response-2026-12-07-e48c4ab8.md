@@ -172,3 +172,78 @@ cambia el motor.
 - Las comidas con otra dosis o más hidratos en las 4 h siguientes quedan
   fuera: el resultado no describe esos casos.
 - El IOB guardado es el de `bolus_ai`, con sus reglas.
+
+## 6. Recorrido típico tras cada comida (segunda medición del día)
+
+El propietario, al ver los resultados: «la predicción de ahora siempre es
+"positiva", no predice nunca subidas ni bajadas». Preguntado «¿Mido el
+recorrido típico tras cada comida a 30, 60 y 120 minutos, arrancando otra vez
+solo `bolus_db` en solo lectura?»: «Sí, mídelo». `bolus_db` se arrancó solo y
+se volvió a parar (comprobado con la lista de contenedores: ninguno del
+proyecto en marcha). Dos consultas `SELECT` más, con las mismas condiciones
+del §2: los agregados para ajustar la línea actual y la tercera de
+`scripts/shadow/meal_response.sql`.
+
+### 6.1 Qué se comparó
+
+- **Puntos:** la hora de cada comida anotada (hidratos mayores que cero) y 30
+  y 60 min después, mientras no haya otra comida anotada entre medias. Aquí
+  **no** se exige que la comida esté aislada: es el caso real de la gráfica.
+  Ajuste con el periodo A (unas 270 comidas, entre 86 y 93 por franja) y
+  medida con el B (92 a 94 comidas, entre 28 y 34 por franja).
+- **Línea actual:** el modelo B del 2026-12-05 (nivel y cambio de los últimos
+  15 y 30 min), ajustado con todas las lecturas del periodo A. Sus
+  coeficientes no están en el repositorio.
+- **Recorrido de la franja:** el cambio medio en el periodo A para esa franja,
+  ese tiempo desde la comida y ese plazo.
+- **Línea más recorrido:** la línea actual más lo que, de media en el periodo
+  A, la glucosa se apartó de ella en esa franja, tiempo desde la comida y
+  plazo.
+
+### 6.2 Recorrido típico desde la hora de la comida (periodo A, mg/dL)
+
+| Franja | A 30 min | A 1 h | A 2 h |
+|---|---:|---:|---:|
+| Desayuno | −3 | +2 | +14 |
+| Comida | +4 | +23 | +31 |
+| Cena | −3 | +2 | −4 |
+
+Solo la comida del mediodía tiene una subida clara. Tras el desayuno y la cena
+la glucosa, de media, casi no se mueve en dos horas.
+
+### 6.3 Error absoluto medio en el periodo B (mg/dL), todas las franjas
+
+| Desde | Plazo | Se queda igual | Línea actual | Recorrido de la franja | Línea más recorrido |
+|---|---|---:|---:|---:|---:|
+| la comida | 30 min | 7,8 | 6,6 | 6,9 | **6,1** |
+| la comida | 1 h | 19,9 | 16,8 | 14,7 | **13,6** |
+| la comida | 2 h | 25,0 | 19,0 | 17,5 | **16,2** |
+| 30 min después | 30 min | 15,3 | 13,2 | **10,4** | 10,5 |
+| 30 min después | 1 h | 17,2 | 13,0 | **11,8** | 11,9 |
+| 30 min después | 2 h | 23,6 | 17,2 | **15,5** | 16,0 |
+| 1 h después | 30 min | 9,1 | 10,5 | **8,2** | 8,8 |
+| 1 h después | 1 h | 14,3 | 15,1 | **12,4** | 12,5 |
+| 1 h después | 2 h | 16,5 | 17,6 | **16,3** | 16,9 |
+
+- «Línea más recorrido» mejora a la línea actual en las nueve filas (entre un
+  4 % y un 20 %) y a «se queda igual» en ocho; en la última queda 0,4 mg/dL
+  por detrás.
+- **La línea actual falla más que «se queda igual» una hora después de una
+  comida**, en los tres plazos. Hasta ahora no se había medido ese punto.
+- Casi toda la mejora viene del mediodía: a 1 h desde la comida, 42,2 «se
+  queda igual», 33,5 la línea y 22,2 con el recorrido. En desayuno y cena hay
+  filas donde el recorrido empeora algo a la línea (desayuno, 30 min después,
+  a 2 h: 16,1 → 17,2) y filas de la cena donde «se queda igual» sigue siendo
+  lo mejor (1 h después, a 2 h: 8,0 frente a 13,8).
+- En estas comidas la glucosa real no bajó de 70 mg/dL ninguna vez; la «línea
+  más recorrido» anunció una que no ocurrió.
+
+### 6.4 Conclusión y límites
+
+Añadir a la línea el recorrido típico de la franja la mejora después de una
+comida, sobre todo al mediodía, y corrige el punto en que la línea es peor que
+no decir nada. La mejora fuera del mediodía es del tamaño del ruido: unas 30
+comidas por franja en el periodo de medida. No cuenta la dosis ni los
+hidratos de la comida concreta, no anuncia hipoglucemias y no sirve para
+simular un bolo. Dibujarla exige su propio ADR y decidir de dónde salen los
+recorridos en el teléfono (registros de Next o siembra de agregados).
