@@ -48,6 +48,36 @@ class DexcomPlannerTest {
         assertNull(settings.copy(dexcom = WriteSwitch.OFF).activation(DeliveryKind.DEXCOM_RAPID))
     }
 
+    /**
+     * Regression of 2026-12-07: a dose and its meal recorded 22 ms apart reached the Dexcom app, but its web upload kept
+     * only the meal. As bolus_ai's one treatment, both notes take the dose's instant and the insulin goes first.
+     */
+    @Test
+    fun aMealBolusSendsBothNotesWithTheDoseInstantInsulinFirst() {
+        val mealAt = T0 + 22
+        val sources = Fx.sources(doses = listOf(Fx.dose("d", "1.5", T0)), meals = listOf(Fx.meal("a-meal", "5", mealAt, "d")),
+            readings = listOf(reading))
+        val map = Fx.pass(T0 + MIN, Fx.allOn(T0), sources)
+        assertEquals("action=com.bolusai.ADD_INSULIN_EVENT;insulinType=FAST_ACTING;insulinUnits=1.5;timestamp=$T0;glucose=123",
+            map.getValue(Fx.rapidKey("d")).payload)
+        assertEquals("action=com.bolusai.ADD_MEAL_EVENT;carbs=5;timestamp=$T0;glucose=123", map.getValue(Fx.carbsKey("a-meal")).payload)
+        val due = ExternalSyncPlanner.due(map.values, T0 + MIN, Fx.allOn(T0)).filter { it.kind.destination == Destination.DEXCOM }
+        assertEquals(listOf(Fx.rapidKey("d"), Fx.carbsKey("a-meal")), due.map { it.key })
+    }
+
+    @Test
+    fun aMealWithoutADoseOrWithTheSecondPartOfADualKeepsItsOwnInstant() {
+        val sources = Fx.sources(doses = listOf(Fx.dose("first", "2", T0), Fx.dose("second", "1", T0 + HOUR)),
+            meals = listOf(Fx.meal("alone", "10", T0 + 5 * MIN), Fx.meal("late", "20", T0 + HOUR + 22, "second")),
+            plans = listOf(Fx.plan("p", "first", T0, "second")),
+            readings = listOf(reading, GlucoseReading(T0 + HOUR, 140)))
+        val map = Fx.pass(T0 + 2 * HOUR, Fx.allOn(T0), sources)
+        assertEquals("action=com.bolusai.ADD_MEAL_EVENT;carbs=10;timestamp=${T0 + 5 * MIN};glucose=123",
+            map.getValue(Fx.carbsKey("alone")).payload)
+        assertEquals("action=com.bolusai.ADD_MEAL_EVENT;carbs=20;timestamp=${T0 + HOUR + 22};glucose=140",
+            map.getValue(Fx.carbsKey("late")).payload)
+    }
+
     /** Vectors of bolus_ai `test_treatment_produces_separate_rapid_and_rounded_carbs_events` (e48c4ab). */
     @Test
     fun aRapidDoseAndItsMealBecomeTwoNotesWithTheLegacyExtras() {

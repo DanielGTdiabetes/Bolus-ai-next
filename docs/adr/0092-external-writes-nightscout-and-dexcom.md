@@ -267,6 +267,32 @@ antiguo sigue en Nightscout y hay que quitarlo a mano
 - Los botones de Historial y Basal no lanzan dos envíos de la misma línea a la
   vez (M7).
 
+## Bolo con comida en Dexcom: un solo instante (2026-12-07)
+
+Informe del propietario tras la primera cena enviada: la app de Dexcom del
+móvil anotó la dosis (1,5 U) y los hidratos (5 g), pero en la web de Dexcom
+solo apareció la comida; la basal enviada sola sí llegó. La cola de Next tenía
+las dos anotaciones «enviadas» con instantes separados por 22 ms (la dosis y la
+comida se anotan aparte). `bolus_ai` mandaba las dos anotaciones de un bolo
+con comida con el único `created_at` de su tratamiento, la insulina primero
+(`backend/app/api/integrations.py`, `_dexcom_events_from_treatment`, y el
+bucle de `NutritionActiveSyncService.kt`, `e48c4ab8`), y así llegaban las dos.
+El receptor dentro de la app de Dexcom (`com.bolusai.EventInjectorReceiver`,
+leído en el APK del móvil) trata cada anotación por separado con una identidad
+propia y las pone las dos en la cola de subida; la pérdida ocurre después, en
+la subida de la app de Dexcom, que Next no ve.
+
+Por eso, como `bolus_ai`: la anotación de hidratos de una comida que forma un
+bolo con comida con una dosis (el mismo emparejamiento que el tratamiento de
+Nightscout) lleva el instante de esa dosis, y con el mismo instante la
+insulina rápida sale antes que los hidratos. Una comida sola o la de la
+segunda parte de un dual conserva su instante; si no se pueden leer las dosis
+o los planes del dual, también. `DexcomPlannerTest`
+(`aMealBolusSendsBothNotesWithTheDoseInstantInsulinFirst`, que fallaba antes,
+y `aMealWithoutADoseOrWithTheSecondPartOfADualKeepsItsOwnInstant`). Lo ya
+enviado no se reenvía. Se confirma con la siguiente comida en la web de
+Dexcom.
+
 ## Divergencias declaradas de `bolus_ai`
 
 1. Dexcom: los hidratos se deduplican por anotación, no por gramos en 45 min; la
