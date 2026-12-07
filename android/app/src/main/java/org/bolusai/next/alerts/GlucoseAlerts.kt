@@ -96,25 +96,41 @@ internal object GlucoseAlertInputs {
  * The phone's notices of the alerts (ADR 0053), in place of bolus_ai's Telegram message: the same title, text and three
  * buttons. One notice per episode, tagged with its id. Nothing leaves the phone. During instrumentation nothing is shown.
  */
-internal class AndroidAlertNotices(private val context: Context) : AlertNotices {
+internal class AndroidAlertNotices(
+    private val context: Context,
+    /** ADR 0098: the switch «Aviso a pantalla completa», read when a notice is shown. */
+    private val fullScreen: () -> Boolean = { false },
+) : AlertNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
     override fun show(episode: AlertEpisode, iob: AlertIob) {
         if (GlucoseAlertStorageGuard.active || !manager.areNotificationsEnabled()) return
-        manager.createNotificationChannel(NotificationChannel(GlucoseAlerts.CHANNEL, GlucoseAlertText.CHANNEL_NAME,
-            NotificationManager.IMPORTANCE_HIGH).apply { description = GlucoseAlertText.CHANNEL_ABOUT })
+        // ADR 0098: only the risk of hypoglycaemia with the switch on changes how the notice looks; with it off or for
+        // any other episode the notice is the one of ADR 0053, on the same channel, unchanged.
+        val full = HypoFullScreen.wanted(episode, try { fullScreen() } catch (_: RuntimeException) { false })
+        if (full) {
+            HypoFullScreen.channel(manager)
+        } else {
+            manager.createNotificationChannel(NotificationChannel(GlucoseAlerts.CHANNEL, GlucoseAlertText.CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_HIGH).apply { description = GlucoseAlertText.CHANNEL_ABOUT })
+        }
         val open = Intent(context, MainActivity::class.java).setAction(GlucoseAlerts.ACTION_OPEN)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val title = GlucoseAlertText.noticeTitle(episode)
         val text = GlucoseAlertText.message(episode, iob)
-        val builder = Notification.Builder(context, GlucoseAlerts.CHANNEL)
+        val builder = Notification.Builder(context, if (full) HypoFullScreen.CHANNEL else GlucoseAlerts.CHANNEL)
             .setSmallIcon(R.drawable.ic_notice)
-            .setContentTitle(GlucoseAlertText.noticeTitle(episode))
+            .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setCategory(Notification.CATEGORY_STATUS)
+            .setCategory(if (full) Notification.CATEGORY_ALARM else Notification.CATEGORY_STATUS)
             .setContentIntent(PendingIntent.getActivity(context, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
+        if (full) {
+            builder.setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setFullScreenIntent(HypoAlertActivity.pendingIntent(context, episode.id, title, text), true)
+        }
         for (action in AlertAction.entries) {
             builder.addAction(Notification.Action.Builder(null, GlucoseAlertText.action(action),
                 GlucoseAlerts.actionIntent(context, episode.id, action)).build())
@@ -124,17 +140,20 @@ internal class AndroidAlertNotices(private val context: Context) : AlertNotices 
 
     override fun keepOnly(keep: Set<String>) {
         if (GlucoseAlertStorageGuard.active) return
-        manager.activeNotifications.filter { it.notification.channelId == GlucoseAlerts.CHANNEL && it.tag !in keep }
+        manager.activeNotifications.filter { it.notification.channelId in CHANNELS && it.tag !in keep }
             .forEach { manager.cancel(it.tag, it.id) }
+        HypoAlertActivity.closeUnless(keep)
     }
 
     override fun withdraw(episodeId: String) {
         if (GlucoseAlertStorageGuard.active) return
         manager.cancel(episodeId, NOTICE_ID)
+        HypoAlertActivity.close(episodeId)
     }
 
     companion object {
         const val NOTICE_ID = 49
+        private val CHANNELS = setOf(GlucoseAlerts.CHANNEL, HypoFullScreen.CHANNEL)
     }
 }
 
@@ -167,10 +186,20 @@ internal object GlucoseAlerts {
     fun store(context: Context): GlucoseAlertStore = storeFactory?.invoke(context)
         ?: if (GlucoseAlertStorageGuard.active) UnavailableGlucoseAlertStore else SqliteGlucoseAlertStore(context)
 
+    /** Process-local test seam for the switch «Aviso a pantalla completa» (ADR 0098). */
+    @Volatile var fullScreenSwitchFactory: ((Context) -> FullScreenAlertSwitch)? = null
+
+    /**
+     * The switch of ADR 0098. During instrumentation a missing synthetic switch gives one that is off and forgets, so
+     * no test reads or changes the switch of the installed app.
+     */
+    fun fullScreenSwitch(context: Context): FullScreenAlertSwitch = fullScreenSwitchFactory?.invoke(context)
+        ?: if (GlucoseAlertStorageGuard.active) VolatileFullScreenAlertSwitch() else StoredFullScreenAlertSwitch(context)
+
     fun service(context: Context): GlucoseAlertService {
         val app = context.applicationContext
-        return GlucoseAlertService({ store(app) }, { now -> GlucoseAlertInputs.read(app, now) }, AndroidAlertNotices(app),
-            ZoneId::systemDefault) { UUID.randomUUID().toString() }
+        return GlucoseAlertService({ store(app) }, { now -> GlucoseAlertInputs.read(app, now) },
+            AndroidAlertNotices(app) { fullScreenSwitch(app).enabled }, ZoneId::systemDefault) { UUID.randomUUID().toString() }
     }
 
     /** One evaluation off the caller's thread, then the alarm. Never during instrumentation; never throws. */
@@ -220,6 +249,7 @@ internal object GlucoseAlerts {
     fun withdraw(context: Context, episodeId: String) {
         if (GlucoseAlertStorageGuard.active) return
         context.getSystemService(NotificationManager::class.java).cancel(episodeId, AndroidAlertNotices.NOTICE_ID)
+        HypoAlertActivity.close(episodeId)
     }
 
     const val ACT_FAILED = "glucose_alerts.act_failed"
