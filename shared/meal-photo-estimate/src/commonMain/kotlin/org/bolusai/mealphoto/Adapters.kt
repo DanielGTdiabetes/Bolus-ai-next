@@ -77,7 +77,7 @@ class AnthropicEstimator(
                             "data" to jsonString(base64(photo)),
                         ),
                     ),
-                    jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.user(photo.weightGrams))),
+                    jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.user(photo.weightGrams, photo.note))),
                 ),
             )),
             "output_config" to jsonObject(
@@ -153,7 +153,7 @@ class ChatCompletionsEstimator(
                 jsonObject(
                     "role" to jsonString("user"),
                     "content" to jsonArray(
-                        jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.user(photo.weightGrams))),
+                        jsonObject("type" to jsonString("text"), "text" to jsonString(EstimatePrompt.user(photo.weightGrams, photo.note))),
                         jsonObject(
                             "type" to jsonString("image_url"),
                             "image_url" to jsonObject(

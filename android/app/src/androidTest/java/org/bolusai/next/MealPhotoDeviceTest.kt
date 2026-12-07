@@ -98,6 +98,11 @@ class MealPhotoDeviceTest {
                 val setup = text(activity, "photo:setup")
                 assertTrue(setup, setup.contains(EstimateFailure.NO_KEY.code) && setup.contains("Anthropic"))
                 assertTrue(viewOrNull(activity, "photo:pick")!!.isEnabled)
+                // ADR 0094: the camera and the note are on the screen; the camera opens only on «Hacer foto».
+                assertTrue(viewOrNull(activity, "photo:take")!!.isEnabled)
+                assertTrue(viewOrNull(activity, "photo:note") is EditText)
+                assertTrue(viewOrNull(activity, "photo:camera:preview") == null)
+                assertTrue(viewOrNull(activity, "photo:about") == null)
                 assertTrue(viewOrNull(activity, "photo:send") == null)
                 assertEquals(PhotoEstimateText.PEN_HINT, text(activity, "photo:pen_hint"))
             }

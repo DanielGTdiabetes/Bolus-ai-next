@@ -853,6 +853,7 @@ SHA de `bolus_ai/main` resuelto antes de leer: `e48c4ab896751091f323379b17c6211a
 | `frontend/src/components/scale/ScaleSection.jsx` | `handleUseWeight`, botones | «Conectar», «Tarar», «Usar Peso» (gramos a hidratos de Bolo; apagado sin conexión o con 0). |
 | `frontend/src/pages/ScalePage.jsx`, `ScanPage.jsx` | `ScalePage`, `CameraSection` | Pantalla propia y báscula dentro de Escanear; el peso neto va con la foto (`plate_weight_grams`). |
 | `backend/app/services/vision.py` | `_build_user_prompt` (269-285), `estimate_meal_from_image` (146-147) | Frases del peso en la petición y referencia «báscula» con confianza alta. |
+| `backend/app/services/vision.py` | `_build_user_prompt` (287-288, `image_description`); `PROMPT_SYSTEM` línea 25 (densidad de proteína) | comentario de la foto con «Use this to identify the item accurately.» y línea de proteína del prompt v3 (ADR 0094, `e48c4ab8`) |
 
 ## 32. Fuentes de Autosens y del ISF dinámico — lote 2026-12-05
 

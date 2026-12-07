@@ -52,20 +52,24 @@ internal object PhotoDraftImport {
         fiber = field(food.fiber),
     )
 
-    fun content(estimate: MealPhotoEstimate, estimatedAtEpochMs: Long, zone: ZoneId): MealContent = MealFoods.withFoods(
+    fun content(estimate: MealPhotoEstimate, estimatedAtEpochMs: Long, zone: ZoneId, note: String? = null): MealContent = MealFoods.withFoods(
         MealContent(
             name = draftField("Foto · ${PhotoNames.provider(estimate.provenance.provider)} · " +
                 DAY.format(Instant.ofEpochMilli(estimatedAtEpochMs).atZone(zone))),
-            notes = draftField(notes(estimate, estimatedAtEpochMs)),
+            notes = draftField(notes(estimate, estimatedAtEpochMs, note)),
             basis = NutritionBasis.TOTAL_GRAMS,
         ),
         estimate.foods.map(::food),
     )
 
-    fun notes(estimate: MealPhotoEstimate, estimatedAtEpochMs: Long): String = buildList {
+    /** ADR 0094: the note sent with the photo, on one line, so the draft keeps what the model was told. */
+    const val NOTE_PREFIX = "Comentario enviado con la foto: "
+
+    fun notes(estimate: MealPhotoEstimate, estimatedAtEpochMs: Long, note: String? = null): String = buildList {
         val provenance = estimate.provenance
         add("Origen: estimación de una foto del plato por ${PhotoNames.provider(provenance.provider)} " +
             "(${oneLine(provenance.model)}). Estimación de un modelo, no medida; revisar antes de usar.")
+        note?.let(::oneLine)?.takeIf { it.isNotEmpty() }?.let { add(NOTE_PREFIX + it) }
         add("Referencia de tamaño: ${PhotoNames.reference(estimate)}")
         add(PROVIDER_MARKER + provenance.provider.code)
         add(MODEL_MARKER + oneLine(provenance.model))
@@ -123,13 +127,19 @@ internal class ImportPhotoEstimate(
     private val drafts: () -> MealRead,
     private val save: (MealRecord) -> MealSave,
 ) {
-    fun import(estimateId: String, estimate: MealPhotoEstimate, estimatedAtEpochMs: Long, zone: ZoneId): PhotoImportOutcome {
+    fun import(
+        estimateId: String,
+        estimate: MealPhotoEstimate,
+        estimatedAtEpochMs: Long,
+        zone: ZoneId,
+        note: String? = null,
+    ): PhotoImportOutcome {
         val id = PhotoDraftImport.draftId(estimateId)
         when (val read = drafts()) {
             is MealRead.Failed -> return PhotoImportOutcome.Failed(read.reason.code)
             is MealRead.Loaded -> read.records.singleOrNull { it.id == id }?.let { return PhotoImportOutcome.AlreadyImported(it) }
         }
-        val record = MealRecord(id, 0, MealKind.DRAFT, PhotoDraftImport.content(estimate, estimatedAtEpochMs, zone))
+        val record = MealRecord(id, 0, MealKind.DRAFT, PhotoDraftImport.content(estimate, estimatedAtEpochMs, zone, note))
         return when (val saved = save(record)) {
             is MealSave.Saved -> PhotoImportOutcome.Imported(saved.record)
             is MealSave.Failed -> PhotoImportOutcome.Failed(saved.reason.code)

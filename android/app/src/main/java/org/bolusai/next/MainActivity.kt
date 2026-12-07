@@ -361,6 +361,10 @@ class MainActivity : ComponentActivity() {
     private val pickPhoto = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
     ) { uri -> if (uri != null) photo.prepare { org.bolusai.next.mealphoto.PlatePhotos.prepare(contentResolver, uri) } }
+
+    /** ADR 0094: the camera of Escanear; the photo is taken into memory and never written to storage. */
+    private val plateCameraLazy = lazy { org.bolusai.next.mealphoto.PlateCamera(this) }
+    private val plateCamera by plateCameraLazy
     /** Historial (ADR 0036, 0045): page, unfolded calculations, period and edit form; reset on leaving the screen. */
     private lateinit var history: HistoryModel
     /**
@@ -688,6 +692,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CAMERA_PERMISSION) {
+            // ADR 0094: the answer to «Hacer foto». A denial is shown as the cause; the gallery keeps working.
+            if (cameraPermitted()) photo.openCamera() else photo.cameraFailed(org.bolusai.next.ui.PhotoEstimateModel.CAMERA_PERMISSION_DENIED)
+            if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+            return
+        }
         if (requestCode == REQUEST_SCALE_PERMISSIONS) {
             // ADR 0075: the answer to «Conectar». A denial is shown as the cause; nothing is retried by itself.
             if (scalePermitted()) scale.connect() else scale.refuse(org.bolusai.scale.ScaleCodes.PERMISSION_MISSING)
@@ -716,7 +726,10 @@ class MainActivity : ComponentActivity() {
     private fun open(destination: Destination) {
         rememberScroll()
         // ADR 0062: a photo or an answer never outlives the Escanear screen.
-        if (navigation.current == Destination.SCAN && destination != Destination.SCAN) photo.discard()
+        if (navigation.current == Destination.SCAN && destination != Destination.SCAN) {
+            photo.discard()
+            if (plateCameraLazy.isInitialized()) plateCamera.stop()
+        }
         if (navigation.current == Destination.SETTINGS && destination != Destination.SETTINGS) photo.closeForm()
         navigation.open(destination)
         refreshReview(destination)
@@ -836,6 +849,7 @@ class MainActivity : ComponentActivity() {
         outcomes.changed = null
         mfp.changed = null
         photo.changed = null
+        if (plateCameraLazy.isInitialized()) plateCamera.close()
         scale.changed = null
         scaleScreen = null
         status.changed = null
@@ -866,6 +880,9 @@ class MainActivity : ComponentActivity() {
             carbs = carbs, fat = "", protein = "", fiber = ""))
         open(Destination.BOLUS)
     }
+
+    private fun cameraPermitted(): Boolean =
+        checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
     private fun scalePermitted(): Boolean =
         scaleRadioFactory != null || org.bolusai.next.scale.AndroidProzisRadio.permitted(this)
@@ -2254,17 +2271,43 @@ class MainActivity : ComponentActivity() {
      * settings; an accepted answer reaches a meal draft only on «Pasar a borrador», and Comidas opens it for review.
      */
     private fun renderPhoto() {
+        // ADR 0094: the camera is bound only while it is open on this screen.
+        if (photo.cameraOpen) plateCamera.start { code -> photo.cameraFailed(code) }
+        else if (plateCameraLazy.isInitialized()) plateCamera.stop()
         org.bolusai.next.ui.PhotoEstimateScreen(this, findViewById(R.id.screen_content), photo,
             pick = {
+                photo.closeCamera()
+                if (plateCameraLazy.isInitialized()) plateCamera.stop()
                 pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(
                     androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            openCamera = {
+                if (cameraPermitted()) {
+                    photo.openCamera()
+                    rememberScroll()
+                    render()
+                } else {
+                    requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQUEST_CAMERA_PERMISSION)
+                }
+            },
+            cameraPreview = if (photo.cameraOpen) plateCamera.preview else null,
+            shoot = {
+                photo.captureStarted()
+                plateCamera.take({ bitmap, rotation ->
+                    runOnUiThread {
+                        plateCamera.stop()
+                        photo.prepare { org.bolusai.next.mealphoto.PlatePhotos.fromCapture(bitmap, rotation) }
+                    }
+                }) { code -> runOnUiThread { photo.cameraFailed(code) } }
+                rememberScroll()
+                render()
             },
             import = { answer, estimate ->
                 if (!photo.importing) {
                     photo.importing = true
                     meals.importDraft({ history, save ->
                         org.bolusai.next.application.ImportPhotoEstimate(history, save)
-                            .import(answer.estimateId, estimate, answer.atEpochMs, java.time.ZoneId.systemDefault())
+                            .import(answer.estimateId, estimate, answer.atEpochMs, java.time.ZoneId.systemDefault(), answer.note)
                     }) { outcome ->
                         photo.importing = false
                         photo.imported = outcome
@@ -2666,6 +2709,7 @@ class MainActivity : ComponentActivity() {
         /** ADR 0075: a test gives a scale without Bluetooth; with it no permission is asked. */
         var scaleRadioFactory: ((Context) -> org.bolusai.next.scale.ScaleRadio)? = null
         private const val REQUEST_SCALE_PERMISSIONS = 71
+        private const val REQUEST_CAMERA_PERMISSION = 72
 
         /**
          * During instrumentation a missing synthetic store gives an empty one that forgets, so no test reads or
