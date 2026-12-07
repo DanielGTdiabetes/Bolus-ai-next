@@ -160,6 +160,8 @@ class NavigationDeviceTest {
                     (destination == Destination.SETTINGS && tag.startsWith("nightscout:")) ||
                     // ADR 0060: the limits of «Estadísticas».
                     (destination == Destination.STATISTICS && tag.startsWith("stats:form:")) ||
+                    // ADR 0094: the note that goes with the plate photo of Escanear.
+                    (destination == Destination.SCAN && tag == "photo:note") ||
                     // ADR 0061: the time of the notice and the declared rules of the events of the morning summary.
                     (destination == Destination.MORNING && tag in setOf("morning:time", "morning:hypo_mg_dl",
                         "morning:hypo_readings", "morning:hyper_mg_dl", "morning:hyper_readings"))
@@ -401,7 +403,8 @@ class NavigationDeviceTest {
                     views(navigation).filterIsInstance<Button>().forEach { tab ->
                         assertTrue(tab.width >= (48 * density).toInt())
                         assertTrue(tab.layout.height <= tab.height - tab.compoundPaddingTop - tab.compoundPaddingBottom)
-                        assertEquals("Navigation labels must not split within a word", 2, tab.layout.lineCount)
+                        // ADR 0100: the icon is a drawable over the label, so the label is one line of its own.
+                        assertEquals("Navigation labels must not split within a word", 1, tab.layout.lineCount)
                     }
                     saveImage(shell, File(activity.filesDir, "ui-review/shell-$widthDp.png"))
                 }

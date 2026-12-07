@@ -58,7 +58,7 @@
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/status_background"
+        android:background="@drawable/bottom_bar_background"
         android:fillViewport="true">
         <LinearLayout
             android:id="@+id/bottom_navigation"

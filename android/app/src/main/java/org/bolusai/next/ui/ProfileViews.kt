@@ -35,7 +35,11 @@ internal class ProfileViews(private val context: Context) {
             orientation = LinearLayout.VERTICAL
             this.tag = tag
             setPadding(dp(16), dp(14), dp(16), dp(10))
-            background = shape(fill, border = fill == R.color.status_background)
+            if (fill == R.color.status_background) {
+                // ADR 0100: the plain card is raised; a tinted one stays flat.
+                background = Surfaces.raised(context, dp(18).toFloat())
+                Surfaces.lift(this, Surfaces.Level.CARD)
+            } else background = shape(fill, border = false)
             parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         }
 
@@ -46,6 +50,8 @@ internal class ProfileViews(private val context: Context) {
         textSize = size
         setTextColor(color(ink))
         if (bold) setTypeface(typeface, Typeface.BOLD)
+        // ADR 0100: figures of fixed width, so a figure that changes does not move the rest of the line.
+        fontFeatureSettings = "tnum"
         setLineSpacing(dp(2).toFloat(), 1f)
         setPadding(0, dp(3), 0, dp(3))
         parent.addView(this, LinearLayout.LayoutParams(-1, -2))
@@ -113,9 +119,19 @@ internal class ProfileViews(private val context: Context) {
         stateListAnimator = null
         setPadding(dp(16), dp(10), dp(16), dp(10))
         setTextColor(color(ink))
-        background = RippleDrawable(PressFeedback.ripple(context, filled = fill == R.color.accent),
-            if (fill == null) null else shape(fill, border = fill == R.color.status_background, radius = 14),
+        // ADR 0100: the accent button and the plain one are raised; the inline one stays flat.
+        val surface = when (fill) {
+            null -> null
+            R.color.accent -> Surfaces.accent(context, dp(14).toFloat())
+            R.color.status_background -> Surfaces.raised(context, dp(14).toFloat())
+            else -> shape(fill, border = false, radius = 14)
+        }
+        background = RippleDrawable(PressFeedback.ripple(context, filled = fill == R.color.accent), surface,
             if (fill == null) shape(R.color.status_background, false, 14) else null)
+        when (fill) {
+            R.color.accent -> Surfaces.lift(this, Surfaces.Level.PRIMARY)
+            R.color.status_background -> Surfaces.lift(this, Surfaces.Level.BUTTON)
+        }
         enable(this, enabled)
         setOnClickListener { run() }
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })

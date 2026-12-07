@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="page_background">#101722</color>
-    <color name="status_background">#182334</color>
-    <color name="status_border">#39485D</color>
-    <color name="primary_text">#E7EDF6</color>
-    <color name="secondary_text">#B5C2D6</color>
+    <color name="page_background">#0D131E</color>
+    <color name="status_background">#151E2C</color>
+    <color name="status_border">#243248</color>
+    <color name="primary_text">#EAF0F8</color>
+    <color name="secondary_text">#A3B1C6</color>
     <color name="error_text">#FFB4A9</color>
     <!-- ADR 0080: a glucose near its limits. -->
     <color name="glucose_near">#FDBA74</color>
@@ -12,19 +12,22 @@
     <color name="glucose_out">#F87171</color>
     <color name="non_authoritative_background">#392B14</color>
     <color name="non_authoritative_text">#FFD995</color>
-    <color name="accent">#9CC2FF</color>
-    <color name="accent_surface">#243B5B</color>
+    <color name="accent">#7AA7FF</color>
+    <color name="accent_surface">#273752</color>
     <color name="hero_start">#17365D</color>
     <color name="hero_end">#204D74</color>
     <color name="on_hero">#FFFFFF</color>
-    <color name="lane_insulin">#9CC2FF</color>
-    <color name="lane_carbs">#FFB870</color>
+    <color name="lane_insulin">#6EA8FF</color>
+    <color name="lane_carbs">#F5A524</color>
     <!-- ADR 0058: text on a filled accent button, and the tones of the «Más» groups. -->
-    <color name="on_accent">#0B1A33</color>
+    <color name="on_accent">#0B1424</color>
     <color name="tone_teal">#5EEAD4</color>
     <color name="tone_violet">#C4B5FD</color>
     <color name="tone_amber">#FCD34D</color>
     <!-- ADR 0098: the full screen of the risk of hypoglycaemia is the same red in both themes. -->
     <color name="hypo_alert_bright">#C62828</color>
     <color name="hypo_alert_dark">#7F1010</color>
+    <!-- ADR 0100: the relief. The top of the gradient of a raised card and of the accent button. -->
+    <color name="surface_top">#252E3B</color>
+    <color name="accent_top">#8EB4FF</color>
 </resources>

@@ -68,6 +68,8 @@ class PresentationTest {
         val pairs = listOf("on_accent" to "accent", "accent" to "page_background", "accent" to "status_background",
             "accent" to "accent_surface", "secondary_text" to "status_background", "tone_teal" to "page_background",
             "tone_violet" to "page_background", "tone_amber" to "page_background",
+            // ADR 0100: the tops of the gradients of a raised card and of the accent button.
+            "on_accent" to "accent_top", "secondary_text" to "surface_top", "accent" to "surface_top",
             // ADR 0098: the white text of the full screen on both reds of its blink, and its buttons.
             "on_hero" to "hypo_alert_bright", "on_hero" to "hypo_alert_dark", "hypo_alert_dark" to "on_hero")
         for (folder in listOf("values", "values-night")) {
