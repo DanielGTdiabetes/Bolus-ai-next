@@ -34,7 +34,15 @@ internal data class GlucoseChartPlot(
     val valueTicks: List<ChartTick>,
     val timeTicks: List<ChartTick>,
     val markers: List<ChartMarker> = emptyList(),
+    /**
+     * ADR 0102: the stretch between the limits the dots are coloured with (ADR 0080), from [ChartBand.low] to
+     * [ChartBand.high] up the scale, cut to it; null when it falls wholly outside. Not a target range.
+     */
+    val band: ChartBand? = null,
 )
+
+/** A stretch of the value scale, in 0..1. */
+internal data class ChartBand(val low: Float, val high: Float)
 
 /** The chart card of Inicio. [plot] is null when there is nothing to draw; [lines] always say what is shown or why not. */
 internal data class GlucoseChartData(val title: UiText, val plot: GlucoseChartPlot?, val lines: List<UiText>)
@@ -42,7 +50,8 @@ internal data class GlucoseChartData(val title: UiText, val plot: GlucoseChartPl
 /**
  * Pure composition of the glucose chart of Inicio from [GlucoseChartPresentation]: one dot per real reading, at its
  * measurement time and its producer value in mg/dL. Nothing is joined, interpolated, predicted or converted, and no
- * target range is drawn: Next has no approved one to show. A reading out of range is drawn in red and one near the
+ * target range is drawn: Next has no approved one to show; the faint band is the stretch between the alert limits the
+ * dots are already coloured with (ADR 0080, ADR 0102). A reading out of range is drawn in red and one near the
  * limits in orange, with the limits the glucose alerts already use, as «Glucosa futura» and the current value (ADR
  * 0080). The scales are technical presentation choices.
  */
@@ -116,7 +125,17 @@ internal object GlucoseChartBlock {
                 .map { ChartTick(across(it), time(it, zone)) }
                 .toList(),
             markers = markers(series, doses, meals, ::across),
+            band = band(low, high),
         )
+    }
+
+    /** ADR 0102: the alert limits of [GlucoseHeading] placed on the scale from [low] to [high], cut to it. */
+    private fun band(low: Int, high: Int): ChartBand? {
+        val rules = org.bolusai.engine.alerts.CandidateGlucoseAlertRules
+        fun at(mgDl: Int) = ((mgDl - low).toFloat() / (high - low)).coerceIn(0f, 1f)
+        val bottom = at(rules.PREDICTED_LOW_BELOW_MGDL)
+        val top = at(rules.HIGH_AT_OR_ABOVE_MGDL)
+        return if (top > bottom) ChartBand(bottom, top) else null
     }
 
     private fun markers(series: GlucoseChartPresentation.Series, doses: LedgerRead?, meals: MealLogRead?,
@@ -158,6 +177,18 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
     private val mealMark = Paint(doseMark)
     private val grid = Paint().apply { strokeWidth = density }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * resources.displayMetrics.scaledDensity }
+    private val bandFill = Paint()
+    private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * density }
+
+    init {
+        // ADR 0102: the chart speaks the app's typeface, with figures of one width.
+        val inter = runCatching { resources.getFont(org.bolusai.next.R.font.inter) }.getOrNull()
+        listOf(label, doseMark, mealMark).forEach {
+            if (inter != null) it.typeface = inter
+            it.fontFeatureSettings = "tnum"
+        }
+    }
     private var plot: GlucoseChartPlot? = null
 
     fun show(plot: GlucoseChartPlot, dotColor: Int, gridColor: Int, labelColor: Int, doseColor: Int = dotColor,
@@ -170,6 +201,8 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
         dot.color = dotColor
         grid.color = gridColor
         label.color = labelColor
+        bandFill.color = (dotColor and 0x00FFFFFF) or 0x1A000000
+        ring.color = context.getColor(org.bolusai.next.R.color.status_background)
         invalidate()
     }
 
@@ -185,6 +218,7 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
         if (right <= left || bottom <= top) return
         fun x(position: Float) = left + position * (right - left)
         fun y(position: Float) = bottom - position * (bottom - top)
+        plot.band?.let { canvas.drawRect(left, y(it.high), right, y(it.low), bandFill) }
         plot.valueTicks.forEach {
             canvas.drawLine(left, y(it.position), right, y(it.position), grid)
             canvas.drawText(it.label, left - gap - label.measureText(it.label), y(it.position) + label.textSize / 3f, label)
@@ -198,6 +232,8 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
             val paint = if (it.kind == ChartMarker.Kind.DOSE) doseMark else mealMark
             val row = if (it.kind == ChartMarker.Kind.DOSE) 1f else 2f
             canvas.drawLine(x(it.x), top - label.textSize * 0.6f, x(it.x), bottom, paint)
+            // ADR 0102: a small knob where the mark meets the plot, so a dose or a meal reads at a glance.
+            canvas.drawCircle(x(it.x), bottom, 3f * density, paint)
             val width = paint.measureText(it.label)
             canvas.drawText(it.label, (x(it.x) - width / 2f).coerceIn(left, right - width), label.textSize * row, paint)
         }
@@ -208,6 +244,18 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
                 GlucoseHeading.OUT_OF_RANGE -> outDot
             }
             canvas.drawCircle(x(it.x), y(it.y), 2.5f * density, paint)
+        }
+        // ADR 0102: the latest reading stands out: larger, with a soft halo and a ring of the card's colour.
+        plot.dots.maxByOrNull { it.x }?.let {
+            val paint = when (it.heading) {
+                GlucoseHeading.IN_RANGE -> dot
+                GlucoseHeading.NEAR_LIMIT -> nearDot
+                GlucoseHeading.OUT_OF_RANGE -> outDot
+            }
+            halo.color = (paint.color and 0x00FFFFFF) or 0x33000000
+            canvas.drawCircle(x(it.x), y(it.y), 9f * density, halo)
+            canvas.drawCircle(x(it.x), y(it.y), 5f * density, paint)
+            canvas.drawCircle(x(it.x), y(it.y), 5f * density, ring)
         }
     }
 }

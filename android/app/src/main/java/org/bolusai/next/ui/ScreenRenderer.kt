@@ -571,7 +571,21 @@ internal class ScreenRenderer(
                 intArrayOf(color(R.color.hero_start), color(R.color.hero_end))).apply { cornerRadius = dp(22).toFloat() }
             Surfaces.lift(it, Surfaces.Level.PRIMARY)
             // Owner decision 2026-12-05: no link to Predicción here; Inicio draws the same chart, lane and band below.
-            currentGlucose(it, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
+            // ADR 0102: the texts on the left and, while a number is shown, the ring of its validity on the right.
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                it.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+            val words = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            currentGlucose(words, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero)
+            reading?.current?.remaining?.takeIf { reading.current.value != null }?.let { left ->
+                row.addView(FreshnessRing(context).apply { show(left, color(R.color.on_hero)) },
+                    LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginStart = dp(12) })
+            }
         }
         glucoseChart(chart)
         forecastBand(band)
@@ -631,9 +645,43 @@ internal class ScreenRenderer(
             if (summary.recent.isEmpty()) {
                 text(box, summary.recentEmpty, 14f, ink = R.color.secondary_text).tag = "home:recent:empty"
             }
-            summary.recent.forEachIndexed { index, line -> text(box, line, 14f).tag = "home:recent:$index" }
+            // ADR 0102: one row per entry: its icon on a tile, the time, and what was noted; the line is read whole.
+            summary.recentRows.forEachIndexed { index, row -> recentRow(box, row, summary.recent[index], index) }
         }
         link(Destination.HISTORY, R.string.view_all)
+    }
+
+    private fun recentRow(box: LinearLayout, row: RecentRow, line: String, index: Int) {
+        val dose = row.kind == RecentRow.Kind.DOSE
+        val ink = if (dose) R.color.lane_insulin else R.color.lane_carbs
+        val item = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            contentDescription = line
+            setPadding(0, dp(6), 0, dp(6))
+            box.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        item.addView(android.widget.ImageView(context).apply {
+            setImageDrawable(tinted(if (dose) R.drawable.ic_pen else R.drawable.ic_meal, ink, 20))
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+            background = GradientDrawable().apply {
+                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color(ink), 0x29))
+                cornerRadius = dp(10).toFloat()
+            }
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) })
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            item.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        text(words, row.detail, 15f, true).apply {
+            tag = "home:recent:$index"
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+        }
+        text(words, row.time, 12f, ink = R.color.secondary_text).apply {
+            (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
+        }
     }
 
     private fun menu() {

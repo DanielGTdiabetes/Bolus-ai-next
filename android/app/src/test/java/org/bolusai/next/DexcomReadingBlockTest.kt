@@ -39,10 +39,21 @@ class DexcomReadingBlockTest {
             UiText(R.string.dexcom_reading_details, listOf("ab12cd34", "SYNTHETIC_TREND")),
         ), view.lines)
         assertEquals(CurrentGlucoseView(UiText(R.string.dexcom_reading_value, listOf(123)),
-            UiText(R.string.glucose_current_source), measured), view.current)
+            UiText(R.string.glucose_current_source), measured, remaining = 1.0 - 185.0 / 600.0), view.current)
         // Exactly 10 minutes after the measurement it is still current.
         assertEquals(UiText(R.string.dexcom_reading_value, listOf(123)),
             DexcomReadingBlock.view(shown, utc, 3_600_000L + 600_000L).current.value)
+    }
+
+    /** ADR 0102: the ring empties over the approved 10 minutes and never leaves 0..1. */
+    @Test fun theRingShowsWhatIsLeftOfTheApprovedValidity() {
+        assertEquals(1.0, DexcomReadingBlock.remaining(0L), 0.0)
+        assertEquals(0.5, DexcomReadingBlock.remaining(300_000L), 1e-9)
+        assertEquals(0.0, DexcomReadingBlock.remaining(600_000L), 0.0)
+        assertEquals(1.0, DexcomReadingBlock.remaining(-5_000L), 0.0)
+        assertEquals(0.0, DexcomReadingBlock.remaining(900_000L), 0.0)
+        // An expired reading shows no number and no ring.
+        assertNull(DexcomReadingBlock.view(shown, utc, 3_600_000L + 600_001L).current.remaining)
     }
 
     /** ADR 0080: the current value is red out of range and orange near the limits the glucose alerts use. */

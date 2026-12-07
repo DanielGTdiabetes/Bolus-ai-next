@@ -50,6 +50,17 @@ class GlucoseChartBlockTest {
         assertEquals(listOf(UiText(R.string.glucose_chart_range, listOf("01:30", "04:30", 3))), view.lines)
     }
 
+    /** ADR 0102: the band is the stretch between the alert limits the dots are coloured with, cut to the scale. */
+    @Test fun theBandSpansTheAlertLimitsCutToTheScale() {
+        // Scale 100..250: 70 is below it, so the band starts at the bottom; 180 is 80/150 up.
+        val plot = requireNotNull(GlucoseChartBlock.view(series(listOf(
+            GlucoseChartPoint(from, 100), GlucoseChartPoint(to, 250))), utc).plot)
+        assertEquals(org.bolusai.next.ui.ChartBand(0f, 80f / 150f), plot.band)
+        // Scale 200..300 lies wholly above 180: no band.
+        assertEquals(null, requireNotNull(GlucoseChartBlock.view(series(listOf(
+            GlucoseChartPoint(from, 200), GlucoseChartPoint(to, 300))), utc).plot).band)
+    }
+
     @Test fun theValueScaleIsNeverNarrowerThanItsMinimumAndNeverConverted() {
         val flat = requireNotNull(GlucoseChartBlock.view(series(listOf(GlucoseChartPoint(10_800_000L, 123))), utc).plot)
         assertEquals(listOf("100", "150", "200"), flat.valueTicks.map { it.label })
