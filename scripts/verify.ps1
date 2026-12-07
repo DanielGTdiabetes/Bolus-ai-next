@@ -400,6 +400,16 @@ try {
         # ADR 0092: the external writes read the stored readings, read-only, for the glucose of a Dexcom note and the
         # upload to Nightscout; the planner never sees the parser.
         "android\app\src\main\java\org\bolusai\next\externalsync\ExternalSyncSources.kt",
+        # ADR 0099: the clinic report reads the presented chart of its period and the shared statistics; its tests use
+        # synthetic charts only.
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReport.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportText.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportCsv.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportLayout.kt",
+        "android\app\src\main\java\org\bolusai\next\report\ClinicReportExport.kt",
+        "android\app\src\test\java\org\bolusai\next\report\ClinicReportFixtures.kt",
+        "android\app\src\test\java\org\bolusai\next\report\ClinicReportTest.kt",
+        "android\app\src\test\java\org\bolusai\next\report\ClinicReportFilesTest.kt",
         # ADR 0096: the notice of «Estado basal» reads the presented readings of its three nights, as Basal does; its
         # test uses synthetic readings only.
         "android\app\src\main\java\org\bolusai\next\basal\BasalStatusNotices.kt",

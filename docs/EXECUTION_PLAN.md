@@ -1092,6 +1092,17 @@ divergencia declarada. En Ajustes la curva se llama «Exponencial (Walsh)», y l
 gráfica ya no monta la etiqueta de una hora sobre «Ahora». Candidata
 (`usableForTreatment = false`).
 
+### Informe para la consulta — 2026-12-07
+
+[ADR 0099](adr/0099-clinic-report-export.md), con el «Súbelo y abre PR» del
+propietario. «Estadísticas» guarda un informe en PDF y CSV del periodo elegido
+(7, 14, 30 o 90 días o dos fechas, ninguno preseleccionado): las cifras de
+glucosa con el rango declarado, el GMI y el perfil por hora, la insulina
+rápida y basal por día y las comidas de los registros locales. Lo que falta se
+dice, nunca se cuenta como 0. Se escribe solo en el documento que la persona
+crea con el selector del sistema; no se envía nada. Queda pendiente la
+decisión D1 (periodo inicial y contenido definitivo).
+
 ### Gráfica de pronóstico, línea de tendencia — 2026-12-05
 
 [ADR 0076](adr/0076-glucose-trend-line.md), a petición del propietario

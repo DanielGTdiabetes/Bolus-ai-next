@@ -344,6 +344,13 @@ class MainActivity : ComponentActivity() {
     private lateinit var supplies: SupplyModel
     /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
+    /** ADR 0099: the report card of «Estadísticas»; the period starts unchosen (decisión pendiente D1 del ADR 0099). */
+    private val clinicReport = org.bolusai.next.ui.ClinicReportModel()
+    /** ADR 0099: the system's document picker; Next writes only the document the user creates there. */
+    private val reportPdf = registerForActivityResult(ActivityResultContracts.CreateDocument(
+        org.bolusai.next.report.ReportFormat.PDF.mime)) { uri -> writeClinicReport(uri, org.bolusai.next.report.ReportFormat.PDF) }
+    private val reportCsv = registerForActivityResult(ActivityResultContracts.CreateDocument(
+        org.bolusai.next.report.ReportFormat.CSV.mime)) { uri -> writeClinicReport(uri, org.bolusai.next.report.ReportFormat.CSV) }
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
     /** ADR 0079: the sick and alcohol modes, switched in Bolo and shown in Inicio. */
@@ -1703,6 +1710,57 @@ class MainActivity : ComponentActivity() {
             },
             save = { glucoseStats.save(); repaint() },
         ).render()
+        renderClinicReport(::repaint)
+    }
+
+    /** ADR 0099: «Informe para la consulta», below the figures. A save opens the system's document picker. */
+    private fun renderClinicReport(repaint: () -> Unit) {
+        val zone = java.time.ZoneId.systemDefault()
+        org.bolusai.next.ui.ClinicReportScreen(this, findViewById(R.id.screen_content), clinicReport, clock(), zone,
+            choose = { choice ->
+                clinicReport.choice = choice
+                clinicReport.choosingDates = false
+                clinicReport.outcome = null
+                repaint()
+            },
+            openDates = { clinicReport.choosingDates = true; clinicReport.choice = null; clinicReport.outcome = null; repaint() },
+            useDates = { clinicReport.chooseDates(); repaint() },
+            save = save@{ format ->
+                val choice = clinicReport.choice ?: return@save
+                when (val resolution = org.bolusai.next.report.ReportPeriod.resolve(choice, clock(), zone)) {
+                    is org.bolusai.next.report.ReportPeriod.Companion.Resolution.Rejected -> {
+                        clinicReport.outcome = org.bolusai.next.ui.ClinicReportOutcome.Rejected(resolution.code)
+                        repaint()
+                    }
+                    is org.bolusai.next.report.ReportPeriod.Companion.Resolution.Resolved -> {
+                        val name = org.bolusai.next.report.ClinicReportExport.fileName(resolution.period, format)
+                        if (format == org.bolusai.next.report.ReportFormat.PDF) reportPdf.launch(name) else reportCsv.launch(name)
+                    }
+                }
+            },
+        ).render()
+    }
+
+    /** ADR 0099: builds the report from the local reads at this instant and writes it into the picked document. */
+    private fun writeClinicReport(uri: android.net.Uri?, format: org.bolusai.next.report.ReportFormat) {
+        if (uri == null) return
+        val choice = clinicReport.choice ?: run {
+            // The activity was recreated while the picker was open: the period is gone, never guessed.
+            clinicReport.outcome = org.bolusai.next.ui.ClinicReportOutcome.Rejected(
+                org.bolusai.next.report.ClinicReportExport.PERIOD_LOST)
+            if (navigation.current == Destination.STATISTICS) { rememberScroll(); render() }
+            return
+        }
+        doseHistory.load()
+        mealLog.load()
+        basal.load()
+        val reader = glucoseStatsReader ?: { end, window -> readDexcomScreen(applicationContext, end, windowMs = window).chart }
+        val failure = org.bolusai.next.report.ClinicReportExport(reader, { glucoseStats.store.read() },
+            { doseHistory.state }, { basal.state }, { mealLog.state })
+            .write(applicationContext, uri, format, choice, clock(), java.time.ZoneId.systemDefault())
+        clinicReport.outcome = failure?.let { org.bolusai.next.ui.ClinicReportOutcome.Rejected(it) }
+            ?: org.bolusai.next.ui.ClinicReportOutcome.Saved(format)
+        if (navigation.current == Destination.STATISTICS) { rememberScroll(); render() }
     }
 
     /** The readings of the chosen period from the local Dexcom log, as the charts present them, and the stored limits. */
@@ -2457,6 +2515,7 @@ class MainActivity : ComponentActivity() {
             if (destination == Destination.STATUS) status.load()
             // ADR 0060: each entry into «Estadísticas» reads the readings and the limits afresh, for 24 h.
             glucoseStats.reset()
+            clinicReport.reset()
             if (destination == Destination.STATISTICS) loadGlucoseStats()
             alerts.reset()
         }
