@@ -72,4 +72,13 @@ class NotedPhotoTest {
             "Do not ignore protein density (meat, eggs, legumes).",
         ).forEach { assertTrue(EstimatePrompt.SYSTEM.contains(it), it) }
     }
+
+    @Test fun carbohydrateIsAskedWithoutFiberAsOnEuropeanLabels() {
+        // Owner, 2026-12-07 («Sí, sin fibra»): decision 2 of ADR 0062, so Bolo's fiber rule never counts it twice.
+        assertEquals("meal-photo-prompt-v4", EstimatePrompt.VERSION)
+        listOf(
+            "carbs_g never includes fiber", "as European nutrition labels do, without the fiber",
+            "give the fiber only in fiber_g", "take the fiber out of it before writing carbs_g",
+        ).forEach { assertTrue(EstimatePrompt.SYSTEM.contains(it), it) }
+    }
 }

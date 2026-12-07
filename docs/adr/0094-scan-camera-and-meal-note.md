@@ -94,6 +94,23 @@ siguen mostrando la causa cuando no se puede enviar, la ayuda de la pluma, el
 peso de la báscula y la respuesta. Proveedor, modelo y versión del prompt
 siguen en las notas del borrador.
 
+### 5. Hidratos sin fibra (`meal-photo-prompt-v4`, 2026-12-07)
+
+Resuelve la decisión pendiente 2 del ADR 0062. En la primera prueba real (mini
+hamburguesas de espinacas) el modelo dio 43 g de hidratos y 7 g de fibra sin
+que se supiera si los 43 g incluían la fibra. A «¿Quieres que el prompt pida
+los hidratos sin la fibra, como en las etiquetas europeas?» el propietario
+respondió: «Sí, sin fibra».
+
+- `carbs_g` son hidratos sin fibra, como en las etiquetas europeas, y la fibra
+  va solo en `fiber_g`; si el modelo parte de un total con fibra (etiqueta
+  estadounidense), la resta antes de escribir `carbs_g`.
+- Es la misma base que los borradores de MyFitnessPal y de las etiquetas de
+  aquí. La regla de fibra de Bolo (ADR 0029) no cambia y se aplica igual a una
+  comida de la foto que a cualquier otra.
+- Sin números ni valores nutricionales nuevos (`EstimatePromptTest`);
+  `NotedPhotoTest` sujeta el texto y la versión.
+
 ## iOS
 
 `PlateCamera` → `AVCaptureSession` + `AVCapturePhotoOutput` con
