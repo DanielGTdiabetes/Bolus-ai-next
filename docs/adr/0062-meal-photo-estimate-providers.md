@@ -179,6 +179,16 @@ proveedor (que puede repetir parte de la clave).
   con nombre «Foto · proveedor · fecha», alimentos y notas con origen,
   proveedor, modelo, versión del prompt, referencia e instante. No calcula ni
   elige para Bolo.
+- **Modificado el 2026-12-11** (informe del propietario tras probar foto y
+  báscula en el Pixel: «no he podido enviar la comida a la calculadora del
+  bolo, solo me indicaba guardar en borrador»; Bolo seguía con el desayuno
+  elegido antes): «Usar en el bolo» guarda el mismo borrador `photo:<id>`, lo
+  elige para Bolo y abre Bolo, como «Usar en el bolo» de Comidas. La comida
+  elegida se ve en Bolo con sus valores y «Editar» antes de calcular. No cambia
+  nada más: un nutriente sin dato sigue desconocido, un fallo al guardar no
+  elige nada (Bolo conserva la comida que tenía) y dice su código, la misma
+  respuesta no crea un segundo borrador y el motor no cambia. «Pasar a
+  borrador» sigue igual.
 
 ### 7. iOS
 

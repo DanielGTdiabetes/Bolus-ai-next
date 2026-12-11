@@ -351,7 +351,8 @@ class MainActivity : ComponentActivity() {
     /** ADR 0061: the summary of the night and the form of its notice. */
     private lateinit var morning: MorningSummaryModel
     private lateinit var mfp: MfpLinkModel
-    private lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+    /** Internal so a device test can hand it a synthetic photo; the system picker and the camera cannot be driven. */
+    internal lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
     /** ADR 0092: the switches, the outbox and the forms of the external writes. */
     private lateinit var externalSync: org.bolusai.next.ui.ExternalSyncModel
     private lateinit var scale: org.bolusai.next.ui.ScaleModel
@@ -2298,7 +2299,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * ADR 0062: the plate photo estimate. The photo leaves the phone only on «Enviar», to the provider of the
-     * settings; an accepted answer reaches a meal draft only on «Pasar a borrador», and Comidas opens it for review.
+     * settings; an accepted answer reaches a meal draft on «Pasar a borrador», for review in Comidas, or on «Usar en el
+     * bolo», which also chooses that draft for Bolo and opens Bolo (owner report 2026-12-11).
      */
     private fun renderPhoto() {
         // ADR 0094: the camera is bound only while it is open on this screen.
@@ -2332,16 +2334,24 @@ class MainActivity : ComponentActivity() {
                 rememberScroll()
                 render()
             },
-            import = { answer, estimate ->
+            import = { answer, estimate, useInBolus ->
                 if (!photo.importing) {
                     photo.importing = true
+                    photo.notUsedBusy = false
                     meals.importDraft({ history, save ->
                         org.bolusai.next.application.ImportPhotoEstimate(history, save)
                             .import(answer.estimateId, estimate, answer.atEpochMs, java.time.ZoneId.systemDefault(), answer.note)
                     }) { outcome ->
                         photo.importing = false
                         photo.imported = outcome
-                        if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+                        val record = if (useInBolus) outcome.forBolus() else null
+                        when {
+                            // Only from Escanear: a user who already left is not taken to Bolo.
+                            record != null && navigation.current == Destination.SCAN ->
+                                if (meals.select(record)) open(Destination.BOLUS)
+                                else { photo.notUsedBusy = true; rememberScroll(); render() }
+                            navigation.current == Destination.SCAN -> { rememberScroll(); render() }
+                        }
                     }
                     rememberScroll()
                     render()

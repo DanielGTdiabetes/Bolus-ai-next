@@ -46,6 +46,7 @@ class MealPhotoDeviceTest {
         MainActivity.profileRepositoryFactory = null
         MainActivity.photoSettingsStoreFactory = null
         MainActivity.photoTransportFactory = null
+        MainActivity.mealRepositoryFactory = null
     }
 
     private companion object {
@@ -108,6 +109,58 @@ class MealPhotoDeviceTest {
             }
         }
         assertTrue(sent.isEmpty())
+    }
+
+    /**
+     * Owner report 2026-12-11: an accepted estimate reaches Bolo from Escanear with «Usar en el bolo», replacing the
+     * meal Bolo had. Synthetic photo, key, answer and meal store; a nutrient the answer leaves out stays without data.
+     */
+    @Test fun anAcceptedEstimateIsUsedInBoloFromScan() {
+        MainActivity.mealRepositoryFactory = { org.bolusai.next.meals.SqliteMealRepository(it, null) }
+        assertTrue(store.save(org.bolusai.mealphoto.PhotoSettingsChange(EstimateProvider.ANTHROPIC, mapOf(
+            EstimateProvider.ANTHROPIC to org.bolusai.mealphoto.ProviderChange("claude-opus-5-5", null,
+                org.bolusai.mealphoto.KeyChange.Replace(org.bolusai.mealphoto.ApiKey(KEY_A)))))))
+        val answer = org.json.JSONObject()
+            .put("foods", org.json.JSONArray()
+                .put(org.json.JSONObject().put("name", "Arroz blanco").put("quantity", "1 plato hondo").put("carbs_g", 52.5)
+                    .put("fiber_g", org.json.JSONObject.NULL).put("fat_g", 2).put("protein_g", 5.25))
+                .put(org.json.JSONObject().put("name", "Pollo a la plancha").put("quantity", "1 filete").put("carbs_g", 0)
+                    .put("fiber_g", 0).put("fat_g", org.json.JSONObject.NULL).put("protein_g", org.json.JSONObject.NULL)))
+            .put("reference", org.json.JSONObject().put("type", "scale").put("confidence", "high")
+                .put("pen_fully_visible", org.json.JSONObject.NULL))
+        val envelope = org.json.JSONObject().put("id", "msg_synthetic").put("type", "message").put("role", "assistant")
+            .put("model", "claude-opus-5-5").put("stop_reason", "end_turn")
+            .put("content", org.json.JSONArray().put(org.json.JSONObject().put("type", "text").put("text", answer.toString())))
+            .toString()
+        MainActivity.photoTransportFactory = {
+            PhotoTransport { request -> sent += request.url.text; PhotoExchange.Answered(200, envelope) }
+        }
+        launch().use { scenario ->
+            click(scenario, "tab:/scan")
+            await(scenario, "photo:pick")
+            scenario.onActivity { activity ->
+                activity.photo.prepare {
+                    org.bolusai.next.mealphoto.PlatePhotos.fromCapture(
+                        androidx.core.graphics.createBitmap(64, 64), 0)
+                }
+            }
+            click(scenario, "photo:send")
+            await(scenario, "photo:use_in_bolus")
+            scenario.onActivity { activity ->
+                assertTrue(view(activity, "photo:import").isEnabled)
+                view(activity, "photo:use_in_bolus").performClick()
+            }
+            await(scenario, "selection:name")
+            scenario.onActivity { activity ->
+                assertTrue(text(activity, "selection:name"), text(activity, "selection:name").startsWith("Foto · Anthropic"))
+                assertEquals("52.5", text(activity, "selection:carbs"))
+                // One food has no fat in the answer: the total stays without data, never 0 or a partial sum.
+                assertEquals(context.getString(R.string.draft_missing), text(activity, "selection:fat"))
+                assertEquals(context.getString(R.string.draft_missing), text(activity, "selection:protein"))
+                assertEquals(context.getString(R.string.draft_missing), text(activity, "selection:fiber"))
+            }
+        }
+        assertEquals(1, sent.size)
     }
 
     @Test fun keysAreSavedPerProviderNeverShownAndSurviveSwitchingProviders() {

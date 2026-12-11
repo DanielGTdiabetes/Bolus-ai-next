@@ -70,6 +70,9 @@ internal class PhotoEstimateModel(
     var imported: PhotoImportOutcome? = null
     var importing = false
 
+    /** «Usar en el bolo» saved the draft but could not choose it because another meal was being saved. */
+    var notUsedBusy = false
+
     var form: PhotoSettingsForm? = null
         private set
     var formNotice: String? = null
@@ -171,6 +174,7 @@ internal class PhotoEstimateModel(
         sentWeight = null
         imported = null
         importing = false
+        notUsedBusy = false
         preparing = false
         sending = false
         notice = null

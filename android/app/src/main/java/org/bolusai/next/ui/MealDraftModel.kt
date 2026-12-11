@@ -119,8 +119,9 @@ internal class MealDraftModel(
         }
     }
 
-    fun select(record: MealRecord) {
-        if (disposed.get() || busy) return
+    /** Chooses [record] for Bolo. False when nothing was started because the model is busy or gone. */
+    fun select(record: MealRecord): Boolean {
+        if (disposed.get() || busy) return false
         busy = true
         ++selectionRequest
         readingSelection = false
@@ -135,6 +136,7 @@ internal class MealDraftModel(
                 changed?.invoke()
             }
         }
+        return true
     }
 
     fun clearSelection() {

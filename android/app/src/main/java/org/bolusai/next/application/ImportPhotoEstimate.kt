@@ -20,8 +20,9 @@ import java.time.format.DateTimeFormatter
 
 /**
  * ADR 0062: an estimate from a photo of the plate becomes a meal draft the user reviews in Comidas, like a meal read
- * from MyFitnessPal. Nothing here calculates, selects the meal for Bolo or sends anything. The notes say where the
- * values come from (provider, model, prompt version) and which size reference the model says it used; a nutrient the
+ * from MyFitnessPal. Nothing here calculates or sends anything, and nothing here selects the meal for Bolo: «Usar en
+ * el bolo» of Escanear selects the saved draft afterwards ([PhotoImportOutcome.forBolus], ADR 0062 §6, 2026-12-11).
+ * The notes say where the values come from (provider, model, prompt version) and which size reference the model says it used; a nutrient the
  * model did not give stays a missing field, never `0` (AGENTS.md section 3).
  *
  * The draft identity is `photo:<estimate id>`, an identity made once for each accepted answer, so pressing
@@ -120,6 +121,17 @@ internal sealed interface PhotoImportOutcome {
 
     /** Nothing was written. [code] is the stable code of the meal store. */
     data class Failed(val code: String) : PhotoImportOutcome
+
+    /**
+     * The saved draft «Usar en el bolo» selects for Bolo, or null when nothing was saved: a failed import never
+     * selects anything and the meal Bolo had stays. A draft passed before is used as it is saved now, with the
+     * user's edits.
+     */
+    fun forBolus(): MealRecord? = when (this) {
+        is Imported -> record
+        is AlreadyImported -> record
+        is Failed -> null
+    }
 }
 
 /** Writes one estimate into its own draft. Ports are functions, as in [ImportMfpMeal]; it writes drafts only. */
