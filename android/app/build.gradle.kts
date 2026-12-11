@@ -88,7 +88,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     // ADR 0070: real SQLite files in the JVM tests of the backup (round trip, migrations, failures). Tests only.
-    testImplementation("org.xerial:sqlite-jdbc:3.54.1.0")
+    testImplementation("org.xerial:sqlite-jdbc:3.55.0.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

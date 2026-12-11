@@ -49,6 +49,9 @@ internal object PhotoEstimateText {
     const val DISCARD = "Descartar"
     const val IMPORT = "Pasar a borrador"
     const val IMPORTING = "Pasando a borrador…"
+    const val USE_IN_BOLUS = "Usar en el bolo"
+    const val NOT_USED_BUSY = "Guardada en un borrador de Comidas, pero no se ha podido elegir para el bolo porque " +
+        "se estaba guardando otra comida. Pulsa otra vez «Usar en el bolo»."
     const val OPEN_SETTINGS = "Ajustes de IA / Visión"
     const val WITH_SCALE = "Con la báscula conectada, el peso que marque al pulsar «Enviar» acompaña a la foto."
     fun sentWeight(grams: Int): String = "Peso enviado con la foto: $grams g."
@@ -182,7 +185,7 @@ internal object PhotoEstimateText {
 
 /**
  * Views of the Escanear screen: take a photo with the camera or pick one, add a note, send them, read the answer and
- * pass it to a draft.
+ * use it in Bolo or pass it to a draft.
  */
 internal class PhotoEstimateScreen(
     private val context: Context,
@@ -195,7 +198,8 @@ internal class PhotoEstimateScreen(
     private val cameraPreview: View?,
     /** Presses the shutter. */
     private val shoot: () -> Unit,
-    private val import: (PhotoAnswer, MealPhotoEstimate) -> Unit,
+    /** Saves the answer as a draft; with `true` it also chooses that draft for Bolo and opens Bolo. */
+    private val import: (PhotoAnswer, MealPhotoEstimate, Boolean) -> Unit,
     private val openSettings: () -> Unit,
     private val repaint: () -> Unit,
     /** The weight of the connected scale right now, or why there is none; null when no scale is connected (ADR 0075). */
@@ -261,8 +265,13 @@ internal class PhotoEstimateScreen(
                 views.label(PhotoEstimateText.reference(estimate), "photo:reference")
                 estimate.foods.forEachIndexed { index, food -> views.label(PhotoEstimateText.food(food), "photo:food:$index") }
                 model.imported?.let { views.label(PhotoEstimateText.outcome(it), "photo:outcome", bold = true) }
+                if (model.notUsedBusy) views.label(PhotoEstimateText.NOT_USED_BUSY, "photo:not_used", ink = R.color.error_text)
+                // Owner report 2026-12-11: the estimate goes to the calculation from here, without a detour by Comidas.
+                views.button(PhotoEstimateText.USE_IN_BOLUS, "photo:use_in_bolus", !model.importing) {
+                    import(answer, estimate, true)
+                }.also { Surfaces.primary(it) }
                 views.button(if (model.importing) PhotoEstimateText.IMPORTING else PhotoEstimateText.IMPORT, "photo:import",
-                    !model.importing) { import(answer, estimate) }
+                    !model.importing) { import(answer, estimate, false) }
             }
         }
     }

@@ -103,6 +103,19 @@ class ImportPhotoEstimateTest {
         assertEquals(1, drafts.records.size)
     }
 
+    @Test fun useInBolusTakesTheSavedDraftAndNothingWhenTheImportFailed() {
+        val drafts = Drafts()
+        val first = drafts.import.import("e1", estimate(pen), at, ZoneOffset.UTC)
+        val saved = (first as PhotoImportOutcome.Imported).record
+        assertTrue(saved.revision > 0)
+        assertEquals(saved, first.forBolus())
+        // The same answer again: the draft as it is saved now, never a second one.
+        assertEquals(drafts.records.single(), drafts.import.import("e1", estimate(pen), at, ZoneOffset.UTC).forBolus())
+        // A failed import selects nothing, so Bolo keeps the meal it had.
+        val failing = Drafts().apply { failSave = MealFailure.SAVE_FAILED }
+        assertEquals(null, failing.import.import("e1", estimate(pen), at, ZoneOffset.UTC).forBolus())
+    }
+
     @Test fun storageFailuresWriteNothingAndKeepTheirCode() {
         val drafts = Drafts().apply { failRead = MealFailure.CORRUPT_STORAGE }
         assertEquals(PhotoImportOutcome.Failed("meal.storage.corrupt"), drafts.import.import("e1", estimate(pen), at, ZoneOffset.UTC))
