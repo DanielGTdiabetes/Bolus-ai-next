@@ -298,11 +298,11 @@ internal class ScreenRenderer(
                blocking: BlockingView? = null, dexcomLog: DexcomLogView? = null, dexcomReading: DexcomReadingView? = null,
                glucoseChart: GlucoseChartData? = null, homeSummary: HomeSummary? = null,
                activityLane: ActivityLaneData? = null, forecastBand: ForecastBandData? = null,
-               forecastBench: List<String>? = null) {
+               forecastBench: List<String>? = null, rangeRing: RangeRing? = null) {
         check(!state.allowsCalculation && !state.allowsTreatment)
         content.removeAllViews()
         when (destination) {
-            Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand)
+            Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand, rangeRing)
             Destination.MORE -> menu()
             Destination.BOLUS, Destination.MANUAL -> bolus(state, destination, dexcomReading)
             // Owner decision 2026-12-05: Compañero is the pending alerts and nothing else. Their preferences are in
@@ -433,7 +433,7 @@ internal class ScreenRenderer(
                 // ADR 0080: the value in red out of range and in orange near the limits. ADR 0090: with the sensor
                 // arrow after it, said in words to a screen reader.
                 val value = resolve(current.value)
-                // ADR 0103: on Inicio the arrow sits inside the validity ring instead.
+                // ADR 0103: on Inicio the arrow sits inside the ring instead (ADR 0106: the ring of the time in range).
                 val shown = if (arrowInRing) value else TrendArrows.withValue(value, current.trend)
                 // On the blue card of Inicio the value takes the pale ink of its ring, which reads on blue.
                 val valueInk = if (arrowInRing) when (current.heading) {
@@ -578,13 +578,14 @@ internal class ScreenRenderer(
      * the local dose ledger, each absent value with its cause. Without it the cells say only that nothing is known.
      */
     private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?,
-                     summary: HomeSummary?, lane: ActivityLaneData?, band: ForecastBandData?) {
+                     summary: HomeSummary?, lane: ActivityLaneData?, band: ForecastBandData?, range: RangeRing?) {
         card().also {
             it.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(color(R.color.hero_start), color(R.color.hero_end))).apply { cornerRadius = dp(22).toFloat() }
             Surfaces.lift(it, Surfaces.Level.PRIMARY)
             // Owner decision 2026-12-05: no link to Predicción here; Inicio draws the same chart, lane and band below.
-            // ADR 0102: the texts on the left and, while a number is shown, the ring of its validity on the right.
+            // ADR 0102: the texts on the left and the ring on the right. ADR 0106: the ring is the time in range of
+            // the last 24 h, with its figure in words under it; the arrow of a current reading sits inside it.
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -594,20 +595,36 @@ internal class ScreenRenderer(
                 orientation = LinearLayout.VERTICAL
                 row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
             }
-            val ring = reading?.current?.remaining?.takeIf { reading.current.value != null }
+            val shown = range as? RangeRing.Shown
+            val current = reading?.current?.takeIf { it.value != null }
             currentGlucose(words, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero,
-                arrowInRing = ring != null)
-            ring?.let { left ->
-                val arrow = reading.current.trend?.let(TrendArrows::glyph)
-                // ADR 0103: the ring and its arrow take the colour of the reading: green, orange near the limits, red out.
-                val ringInk = when (reading.current.heading) {
+                arrowInRing = shown != null && current != null)
+            shown?.let { ring ->
+                val arrow = current?.trend?.let(TrendArrows::glyph)
+                // ADR 0103 and owner report of 2026-12-12 («¿no debería seguir el color verde, naranja o rojo?»): the
+                // ring and its arrow take the colour of the current reading: green, orange near the limits, red out.
+                // Without a current reading there is no colour to take: the ring keeps the ink of the card.
+                val ringInk = when (current?.heading) {
                     GlucoseHeading.IN_RANGE -> R.color.ring_in
                     GlucoseHeading.NEAR_LIMIT -> R.color.ring_near
                     GlucoseHeading.OUT_OF_RANGE -> R.color.ring_out
+                    null -> R.color.on_hero
                 }
-                row.addView(FreshnessRing(context).apply { show(left, color(ringInk), arrow) },
-                    LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginStart = dp(12) })
+                val column = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    row.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+                }
+                column.addView(ShareRing(context).apply { show(ring.share, color(ringInk), arrow) },
+                    LinearLayout.LayoutParams(dp(64), dp(64)))
+                text(column, ring.caption, 12f, ink = R.color.on_hero).apply {
+                    tag = "range_ring:caption"
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) }
+                }
             }
+            // The real cause of a figure that is not there, instead of an empty ring.
+            (range as? RangeRing.Missing)?.let { text(words, it.cause, 12f, ink = R.color.on_hero).tag = "range_ring:missing" }
         }
         glucoseChart(chart)
         forecastBand(band)

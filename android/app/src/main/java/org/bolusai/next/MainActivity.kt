@@ -2492,6 +2492,10 @@ class MainActivity : ComponentActivity() {
             // ADR 0046: Basal draws the last 24 h; every other chart the last 3 h.
             dexcomReading.windowMs = if (destination == Destination.BASAL) PresentGlucoseChart.BASAL_WINDOW_MS
             else PresentGlucoseChart.WINDOW_MS
+            // ADR 0106: Inicio also reads the last 24 h, for the time in range of its ring.
+            dexcomReading.dayWindowMs = if (destination == Destination.HOME) {
+                org.bolusai.dexcomg7.GlucoseStatsWindow.DAY.windowMs
+            } else null
             if (showsDexcomReading(destination)) dexcomReading.load()
             if (showsOutcomes(destination)) outcomes.load()
             // ADR 0028: each entry into Bolo reads the local dose ledger afresh. ADR 0057: Diagnóstico reads both logs
@@ -2541,7 +2545,11 @@ class MainActivity : ComponentActivity() {
         renderer.render(destination, state, settingsSection, blockingView(destination, state), dexcomLogView(destination),
             reading, chart, if (destination == Destination.HOME) homeSummary() else null,
             if (laned) activityLane() else null, if (charted) forecastBand(reading) else null,
-            if (destination == Destination.DIAGNOSTICS) forecastBench() else null)
+            if (destination == Destination.DIAGNOSTICS) forecastBench() else null,
+            // ADR 0106: the same figure as «Estadísticas» for 24 h, with the limits declared there.
+            if (destination == Destination.HOME) {
+                org.bolusai.next.ui.RangeRingText.of(dexcomReading.day, glucoseStats.store.read())
+            } else null)
         val bar = findViewById<LinearLayout>(R.id.bottom_navigation)
         bar.removeAllViews()
         Destination.primary.forEach { tab ->
