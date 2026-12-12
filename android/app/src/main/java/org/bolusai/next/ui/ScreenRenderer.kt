@@ -601,19 +601,21 @@ internal class ScreenRenderer(
                 arrowInRing = shown != null && current != null)
             shown?.let { ring ->
                 val arrow = current?.trend?.let(TrendArrows::glyph)
-                // ADR 0103: the arrow takes the colour of the reading: green, orange near the limits, red out. The
-                // ring is not the reading, so it keeps the ink of the card.
-                val arrowInk = when (current?.heading) {
+                // ADR 0103 and owner report of 2026-12-12 («¿no debería seguir el color verde, naranja o rojo?»): the
+                // ring and its arrow take the colour of the current reading: green, orange near the limits, red out.
+                // Without a current reading there is no colour to take: the ring keeps the ink of the card.
+                val ringInk = when (current?.heading) {
+                    GlucoseHeading.IN_RANGE -> R.color.ring_in
                     GlucoseHeading.NEAR_LIMIT -> R.color.ring_near
                     GlucoseHeading.OUT_OF_RANGE -> R.color.ring_out
-                    else -> R.color.ring_in
+                    null -> R.color.on_hero
                 }
                 val column = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     row.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
                 }
-                column.addView(ShareRing(context).apply { show(ring.share, color(R.color.on_hero), arrow, color(arrowInk)) },
+                column.addView(ShareRing(context).apply { show(ring.share, color(ringInk), arrow) },
                     LinearLayout.LayoutParams(dp(64), dp(64)))
                 text(column, ring.caption, 12f, ink = R.color.on_hero).apply {
                     tag = "range_ring:caption"

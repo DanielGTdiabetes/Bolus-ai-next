@@ -34,14 +34,11 @@ internal class ShareRing(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    /**
-     * [share] from 0 to 1; [ink] the colour of the arc, the track the same at a quarter of its opacity; [arrowInk] the
-     * colour of the arrow, which is the one of the reading and not of the share.
-     */
-    fun show(share: Double, ink: Int, arrow: String? = null, arrowInk: Int = ink) {
+    /** [share] from 0 to 1; [ink] the colour of the arc and the arrow, the track the same at a quarter of its opacity. */
+    fun show(share: Double, ink: Int, arrow: String? = null) {
         this.share = share.coerceIn(0.0, 1.0)
         this.arrow = arrow
-        arrowPaint.color = arrowInk
+        arrowPaint.color = ink
         arc.color = ink
         track.color = (ink and 0x00FFFFFF) or 0x40000000
         tag = "glucose_ring"

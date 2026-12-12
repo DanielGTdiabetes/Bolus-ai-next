@@ -10,8 +10,8 @@
   - A la propuesta de tres significados (tiempo en rango de 24 h, insulina que
     queda del último bolo, posición dentro del rango): «Tiempo en rango 24 h».
 - Modifica: **ADR 0102** (el aro ya no es la validez de la lectura) y **ADR
-  0103** (la flecha sigue dentro del aro con el color de la lectura; el aro ya
-  no toma ese color).
+  0103** (el aro y su flecha conservan el color de la lectura; cambia lo que
+  mide el aro).
 - Evidencia clínica requerida: ninguna. La cifra es la de «Estadísticas» (ADR
   0060) para 24 h, con los límites que el usuario declaró allí. No hay rango por
   defecto ni cifra nueva; el motor, los bloqueos y lo que se persiste no cambian.
@@ -28,10 +28,12 @@
    causa real («escribe tu rango en Estadísticas», «sin lecturas de Dexcom»,
    lecturas que no se pueden leer con su código, límites guardados que no se
    pueden usar con su código). Mientras se leen las lecturas no se muestra nada.
-3. La flecha de tendencia de una lectura actual sigue en el centro del aro con
-   el color de la lectura (verde, naranja cerca de los límites, rojo fuera). El
-   aro va en la tinta de la tarjeta, porque ya no representa la lectura. Sin
-   aro, la flecha va detrás del valor, como en Bolo y en el widget.
+3. El aro y la flecha de tendencia que lleva dentro toman el color de la
+   lectura actual (verde, naranja cerca de los límites, rojo fuera), como antes
+   (ADR 0103; el propietario, al verlo en blanco: «¿no debería de seguir el
+   color verde, naranja o rojo?»). El color es de la lectura; lo lleno que está
+   el aro, del tiempo en rango. Sin lectura actual el aro va en la tinta de la
+   tarjeta y sin flecha.
 4. La antigüedad y la vigencia de la lectura siguen dichas en texto en la
    tarjeta, como exige «Avisos de política en la interfaz»; solo se quita su
    dibujo.
