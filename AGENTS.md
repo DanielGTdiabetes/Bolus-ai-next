@@ -451,6 +451,26 @@ ese momento?».
 - No cambia el motor ni la regla de «Impacto cambios»; no concede autoridad de
   tratamiento.
 
+### Añadido a una comida — 2026-12-12
+
+Decisión del propietario (ADR 0107): a «¿Quieres que añada a Next ese "añadir
+hidratos a la comida" que calcule solo el extra, sin corrección?», «Sí,
+añádelo»; y «un recálculo, que pueda venir también del escáner o de
+myfitnesspal o manualmente como lo hace ahora el bolo».
+
+- La tarjeta de la comida de Bolo lleva «Comida completa» / «Añadido a una
+  comida». Nunca se preselecciona; vale con hidratos a mano o de la comida
+  elegida, y se vacía con el formulario al anotar la dosis.
+- Declarado, lo indicado se dosifica como siempre y una corrección positiva no
+  se suma; la corrección negativa y la parada por glucosa baja siguen, y el
+  redondeo es al paso más cercano. El cálculo no lee ningún límite de minutos.
+- Con una dosis anotada en los últimos 90 minutos (cifra del propietario:
+  «90 minutos», para cubrir una comida con su postre), Bolo sugiere marcarlo;
+  nunca lo marca solo y esa cifra no entra en ningún cálculo.
+- Sin declarar, la petición, la huella y la auditoría son las de antes, byte a
+  byte. La regla es candidata (`usableForTreatment = false`).
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
 ### Segunda dosis y botones de los avisos — 2026-12-06
 
 Decisión tomada con el informe del propietario (ADR 0091): «no es correcto

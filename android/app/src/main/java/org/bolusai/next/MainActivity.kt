@@ -1807,6 +1807,12 @@ class MainActivity : ComponentActivity() {
                 org.bolusai.next.application.BolusSafetyInputs.evaluate(at, bolusSafetyChart(at), testCalculation.request,
                     testCalculation.result)
             },
+            // ADR 0107: a dose noted in the last 90 minutes suggests declaring the addition; nothing is declared here.
+            additionHintMinute = org.bolusai.next.application.MealAdditionHint
+                .doseAt(clock(), doseHistory.state, testCalculation.form)?.let {
+                    val local = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+                    local.hour * 60 + local.minute
+                },
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))

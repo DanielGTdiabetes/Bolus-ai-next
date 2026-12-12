@@ -131,6 +131,9 @@ public object TrendRoundingCodes {
     /** Legacy: `not inp.alcohol_mode`. With the alcohol mode on the rounding is the ordinary one. */
     public const val ALCOHOL_MODE: String = "trend_rounding.alcohol_mode"
 
+    /** ADR 0107: an addition to a meal already dosed keeps the ordinary rounding, whatever the arrow. */
+    public const val MEAL_ADDITION: String = "trend_rounding.meal_addition"
+
     /** No arrow for this glucose (typed by hand, no reading, an expired or changed one, or one without direction). */
     public const val TREND_UNAVAILABLE: String = "trend_rounding.trend_unavailable"
 
@@ -172,11 +175,12 @@ internal object DirectedRounding {
      * otherwise up (`ceil`) or down (`floor`) to the step, unless that moves more than the maximum change (plus the
      * Legacy tolerance) away from [value]. Legacy then keeps the nearest multiple when `abs(proposed - standard) <=
      * 0.001`; here the two multiples are compared as whole numbers of steps, the exact form of that test (ADR 0090).
-     * Before it, what Next adds: the switch on without readable settings, the alcohol mode, an absent trend and an
+     * Before it, what Next adds: the switch on without readable settings, the alcohol mode, an addition to a meal already
+     * dosed (ADR 0107), an absent trend and an
      * absent glucose in mg/dL keep the nearest multiple with their cause.
      */
-    fun decide(value: Double, step: Double, rounding: TrendRounding, alcohol: Boolean, glucoseMgDl: Input<Double>):
-        TrendRoundingOutcome {
+    fun decide(value: Double, step: Double, rounding: TrendRounding, alcohol: Boolean, glucoseMgDl: Input<Double>,
+               mealAddition: Boolean = false): TrendRoundingOutcome {
         val nearestSteps = round(value / step)
         val nearest = nearestSteps * step
         fun keep(decision: String, trend: SensorTrend? = null, cause: String? = null, max: Double? = null,
@@ -188,6 +192,7 @@ internal object DirectedRounding {
         }
         val max = on.maxChange.value
         if (alcohol) return keep(TrendRoundingCodes.ALCOHOL_MODE, max = max)
+        if (mealAddition) return keep(TrendRoundingCodes.MEAL_ADDITION, max = max)
         val trend = when (val t = on.trend) {
             is Input.Unavailable -> return keep(TrendRoundingCodes.TREND_UNAVAILABLE, cause = t.cause, max = max)
             is Input.Provided -> t.value

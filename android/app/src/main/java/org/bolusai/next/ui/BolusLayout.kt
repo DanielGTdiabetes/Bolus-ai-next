@@ -24,7 +24,9 @@ internal object BolusLayout {
     const val SELECTION_DETAILS = "selection:details"
 
     /** Typing by hand needs the fields; a chosen meal (MyFitnessPal, Mis platos, Comidas) does not. */
-    fun carbsOpen(form: TestCalculationForm) = form.carbsChoice == CarbsChoice.MANUAL
+    fun carbsOpen(form: TestCalculationForm) = form.carbsChoice == CarbsChoice.MANUAL ||
+        // ADR 0107: a declared addition stays in view with its explanation.
+        TestCalculation.mealAddition(form)
     fun glucoseOpen(form: TestCalculationForm) = form.glucoseChoice == GlucoseChoice.MANUAL
     /** ADR 0088: the IOB needs typing only when the ledger cannot compute it. */
     fun iobOpen(source: FallbackIob.Source) = source is FallbackIob.Source.Unavailable
@@ -57,7 +59,17 @@ internal object BolusLayout {
         CarbsChoice.MEAL_SELECTION -> "De la comida elegida"
         CarbsChoice.MANUAL -> "A mano · ${typed(form.carbs, "g")}"
         CarbsChoice.CORRECTION -> "Solo corrección · sin hidratos"
-    }
+    } + if (TestCalculation.mealAddition(form)) " · añadido" else ""
+
+    /** ADR 0107: what is dosed now is a whole meal, or is added to one that already has its dose. */
+    const val ADDITION_WHOLE = "Comida completa"
+    const val ADDITION_ADDED = "Añadido a una comida"
+    /** ADR 0107: the suggestion shown with a dose noted in the last 90 minutes; a touch declares the addition. */
+    fun additionHint(doseMinuteOfDay: Int): String =
+        "Hay una dosis anotada a las ${clock(doseMinuteOfDay)}. Si esto es lo que comes de más en esa comida, toca aquí " +
+            "para marcarlo como añadido"
+    const val ADDITION_HELP = "Para lo que comes de más en una comida que ya tiene su dosis: se calcula solo lo que " +
+        "indicas aquí y no se suma corrección por glucosa alta. Una glucosa baja sigue reduciendo o parando la dosis."
 
     /**
      * ADR 0082: a typed glucose always carries how long ago it was typed, and says so once it is no longer used.
