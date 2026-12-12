@@ -7,12 +7,12 @@ import android.graphics.RectF
 import android.view.View
 
 /**
- * The ring of the glucose card of Inicio (ADR 0102): a full track and, over it, the share of the approved validity of
- * the reading still left, drawn clockwise from the top. Decorative: the age is said in words on the card, so the
- * screen reader skips it. Presentation only; whether the reading is current is decided elsewhere.
+ * The ring of the glucose card of Inicio (ADR 0102): a full track and, over it, a share drawn clockwise from the top.
+ * ADR 0106: the share is the time in range of the last 24 h, said in words under it, so the screen reader skips the
+ * drawing. Presentation only; nothing is computed here.
  */
-internal class FreshnessRing(context: Context) : View(context) {
-    private var remaining = 0.0
+internal class ShareRing(context: Context) : View(context) {
+    private var share = 0.0
     private val stroke = 6f * resources.displayMetrics.density
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = stroke }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -34,9 +34,9 @@ internal class FreshnessRing(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    /** [remaining] from 0 to 1; [ink] the colour of the arc, the track the same at a quarter of its opacity. */
-    fun show(remaining: Double, ink: Int, arrow: String? = null) {
-        this.remaining = remaining.coerceIn(0.0, 1.0)
+    /** [share] from 0 to 1; [ink] the colour of the arc and the arrow, the track the same at a quarter of its opacity. */
+    fun show(share: Double, ink: Int, arrow: String? = null) {
+        this.share = share.coerceIn(0.0, 1.0)
         this.arrow = arrow
         arrowPaint.color = ink
         arc.color = ink
@@ -49,7 +49,7 @@ internal class FreshnessRing(context: Context) : View(context) {
         val inset = stroke / 2f
         bounds.set(inset, inset, width - inset, height - inset)
         canvas.drawOval(bounds, track)
-        if (remaining > 0.0) canvas.drawArc(bounds, -90f, (360.0 * remaining).toFloat(), false, arc)
+        if (share > 0.0) canvas.drawArc(bounds, -90f, (360.0 * share).toFloat(), false, arc)
         arrow?.let { canvas.drawText(it, width / 2f, height / 2f - (arrowPaint.ascent() + arrowPaint.descent()) / 2f, arrowPaint) }
     }
 }

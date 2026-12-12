@@ -175,6 +175,16 @@ internal class DexcomReadingModel(
      */
     var windowMs: Long = org.bolusai.dexcomg7.PresentGlucoseChart.WINDOW_MS
 
+    /**
+     * ADR 0106: the span of a second window read with [state], for the time in range of Inicio; null on every other
+     * screen, where it is not read. Set by the activity on the main thread before a read.
+     */
+    var dayWindowMs: Long? = null
+
+    /** The readings of [dayWindowMs] of the same read as [state]; null while it runs or when it was not asked for. */
+    var day: GlucoseChartPresentation? = null
+        private set
+
     /** Entry and resume: nothing earlier stays on screen while the read runs. */
     fun load() = read(clearFirst = true)
 
@@ -188,11 +198,20 @@ internal class DexcomReadingModel(
     private fun read(clearFirst: Boolean) {
         if (disposed.get()) return
         val current = ++token
-        if (clearFirst) { state = null; chart = null }
+        if (clearFirst) { state = null; chart = null; day = null }
         val window = windowMs
+        val dayWindow = dayWindowMs
         worker.execute {
+            val at = clock()
+            val nextDay = dayWindow?.let {
+                try {
+                    reader(at, it).chart
+                } catch (_: Exception) {
+                    GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_presentation.read_failed")
+                }
+            }
             val next = try {
-                reader(clock(), window)
+                reader(at, window)
             } catch (_: Exception) {
                 DexcomScreenRead(
                     LatestReadingPresentation.NoReading(NoReadingCause.LOG_UNREADABLE, "dexcom_presentation.read_failed"),
@@ -202,6 +221,7 @@ internal class DexcomReadingModel(
                 if (disposed.get() || current != token) return@post
                 state = next.latest
                 chart = next.chart
+                day = nextDay
                 changed?.invoke()
             }
         }
