@@ -41,7 +41,7 @@
 - `DexcomReadingModel` lee, en la misma pasada y en el mismo instante que la
   lectura actual, una segunda ventana de 24 h (`dayWindowMs`) solo cuando la
   pantalla es Inicio.
-- `RangeRingText.of` (texto puro) compone la cifra o su causa; `ShareRing`
+- `RangeRingText.of` (texto puro, en `GlucoseStatsBlock.kt`, uno de los archivos que pueden leer las lecturas presentadas) compone la cifra o su causa; `ShareRing`
   (antes `FreshnessRing`) solo dibuja.
 - Nada se guarda ni se envía.
 
@@ -52,5 +52,5 @@ La cifra sale del módulo compartido `shared/dexcom-g7-payload`
 
 ## Pruebas
 
-- JVM: `RangeRingTest` (misma cifra que «Estadísticas», día con huecos, cada
+- JVM: `GlucoseStatsScreenTest` (misma cifra que «Estadísticas», día con huecos, cada
   causa sin cifra, nada mientras se lee).
