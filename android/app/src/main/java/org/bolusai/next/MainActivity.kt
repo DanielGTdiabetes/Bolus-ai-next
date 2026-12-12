@@ -1289,11 +1289,15 @@ class MainActivity : ComponentActivity() {
         val zone = java.time.ZoneId.systemDefault()
         if (basal.state == null) basal.load()
         // ADR 0077: entering Basal, the form starts with the units of the latest dose in force, when the log has one.
+        // ADR 0104: the box «Anotar también la glucosa al levantarme» starts as it was left; never ticked by default.
+        val wakeChoice = basalWakeChoice(applicationContext)
+        val basalReadings = basalNightsReader
+            ?: { now: Long, window: Long -> readDexcomScreen(applicationContext, now, windowMs = window).chart }
         if (basal.form == null) basal.form = BasalEditing.new(basalEventIds(), clock(), zone,
-            (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state?.latest)
+            (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state?.latest, wakeChoice.read())
         // ADR 0049: the check-in starts from the latest reading; an untouched blank form takes it once it is read.
         val wake = basal.checkIn
-        if (wake == null || (wake.prefill == null && wake.value.isBlank() &&
+        if (wake == null || (wake.prefill == null && wake.value.isBlank() && wake.lookup == null &&
                 org.bolusai.next.ui.BasalCheckIns.prefill(dexcomReading.state) != null)) {
             basal.checkIn = org.bolusai.next.ui.BasalCheckIns.new(wake?.eventId ?: basalEventIds(), dexcomReading.state,
                 clock(), zone)
@@ -1329,6 +1333,9 @@ class MainActivity : ComponentActivity() {
                     is BasalChange.Dose -> {
                         // The site is the one shown when «Guardar» is pressed (ADR 0050).
                         val site = SiteText.formChoice(InsulinKind.BASAL, sites.formChoice, sites.state)
+                        // ADR 0104: the waking glucose of the same «Guardar» is the reading of the time of the dose.
+                        val wake = if (form.withWake) org.bolusai.next.ui.BasalCheckIns.withDose(form.whenText, zone,
+                            basal.state, basalReadings) else null
                         val outcome = basal.log.noteDose(form.eventId, change.unitsText, change.takenAtEpochMs,
                             change.effectiveDate, change.note)
                         if (basal.applied(outcome)) {
@@ -1339,8 +1346,24 @@ class MainActivity : ComponentActivity() {
                             syncReminder()
                             // The next dose is a new intent: a new id and the instant of now. Its units start blank
                             // (ADR 0077), so a second touch of «Guardar» cannot note the dose twice.
-                            basal.form = BasalEditing.new(basalEventIds(), clock(), zone)
+                            basal.form = BasalEditing.new(basalEventIds(), clock(), zone, withWake = form.withWake)
                             basal.saved = true
+                            // The dose is stored first; a waking glucose that is not noted never undoes it.
+                            basal.wakeNote = wake?.let {
+                                val refused = (it as? org.bolusai.next.ui.WakeWithDose.Reading)?.prefill?.let { reading ->
+                                    val noted = basal.log.noteCheckIn(basalEventIds(), reading.mgDlText,
+                                        reading.measuredAtEpochMs, java.time.Instant.ofEpochMilli(reading.measuredAtEpochMs)
+                                            .atZone(zone).toLocalDate().toString(), org.bolusai.basal.BasalEvent.CheckIn.SOURCE_DEXCOM)
+                                    basal.load()
+                                    // A stored waking glucose restarts the check-in form and may change «Estado basal».
+                                    if (noted !is BasalAppendOutcome.Rejected) {
+                                        basal.checkIn = null
+                                        org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
+                                    }
+                                    (noted as? BasalAppendOutcome.Rejected)?.code
+                                }
+                                BasalText.withDoseSaved(it, refused, zone)
+                            }
                         } else basal.saved = false
                         repaint()
                     }
@@ -1400,6 +1423,8 @@ class MainActivity : ComponentActivity() {
             },
             nowEpochMs = clock(),
             beforeSave = { box -> SitePicker.formRow(this, box, InsulinKind.BASAL, sites, "basal:site", siteFolds, ::repaint) },
+            readings = basalReadings,
+            rememberWake = { wakeChoice.save(it) },
             // ADR 0081: the history lists the newest entries; older ones are searched by dates, as in Historial.
             recent = {
                 basal.dates = null
@@ -2625,6 +2650,15 @@ class MainActivity : ComponentActivity() {
         var basalEventIds: () -> String = { UUID.randomUUID().toString() }
         /** Process-local test seam for the readings of the nights of «Impacto cambios» (ADR 0049): (now, window). */
         var basalNightsReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+        /** Process-local test seam for the box of «Anotar basal» (ADR 0104). */
+        var basalWakeChoiceFactory: ((Context) -> org.bolusai.next.basal.BasalWakeChoice)? = null
+        private val volatileBasalWakeChoice = org.bolusai.next.basal.VolatileBasalWakeChoice()
+
+        /** The stored choice; during instrumentation a missing synthetic one forgets, so no test reads the app's own. */
+        internal fun basalWakeChoice(context: Context): org.bolusai.next.basal.BasalWakeChoice =
+            basalWakeChoiceFactory?.invoke(context) ?: if (org.bolusai.next.basal.BasalStorageGuard.active) {
+                volatileBasalWakeChoice
+            } else org.bolusai.next.basal.StoredBasalWakeChoice(context)
 
         /**
          * The basal log the activity uses. During instrumentation a missing synthetic factory gives an unavailable
