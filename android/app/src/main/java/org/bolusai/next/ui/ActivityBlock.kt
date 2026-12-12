@@ -6,7 +6,12 @@ import org.bolusai.engine.cob.CobOutcome
 import org.bolusai.engine.cob.CobResult
 import org.bolusai.engine.iob.IobOutcome
 import org.bolusai.engine.iob.IobResult
+import org.bolusai.injection.InjectionSites
+import org.bolusai.injection.InsulinKind
+import org.bolusai.injection.SiteLogRead
+import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.LedgerRead
+import org.bolusai.insulin.LedgerState
 import org.bolusai.meallog.MealLogRead
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -28,6 +33,11 @@ internal data class HomeSummary(
     val recentEmpty: String,
     /** ADR 0102: the same lines as [recent], split for a row with its icon: the kind, the time and the rest. */
     val recentRows: List<RecentRow> = emptyList(),
+    /**
+     * Owner report 2026-12-12: where the last bolus went, which Bolo only showed before the dose was noted. Null when
+     * that dose has no site noted or the site log cannot say; never a suggestion or the site of another dose.
+     */
+    val lastSite: String? = null,
 )
 
 /** One line of the recent activity of Inicio: `"$time · $detail"` is the line of [HomeSummary.recent]. */
@@ -49,9 +59,12 @@ internal object HomeSummaryText {
     private const val IOB = "IOB"
     private const val COB = "COB"
     private const val LAST_BOLUS = "Último bolo"
+    private const val LAST_SITE = "Punto del último bolo"
+    /** How far back the corrections of one dose are followed to find its site; a size of the search, not clinical. */
+    private const val MAX_CORRECTIONS = 50
 
     fun compose(atEpochMs: Long, iob: IobResult, lastBolus: Input<LastBolus>, doses: LedgerRead?, cob: CobResult,
-                meals: MealLogRead?, zone: ZoneId): HomeSummary {
+                meals: MealLogRead?, zone: ZoneId, sites: SiteLogRead? = null): HomeSummary {
         val causes = mutableListOf<Pair<String, String>>()
         val iobMetric = when (val outcome = iob.outcome) {
             is IobOutcome.Computed -> HomeMetric("${TestCalculationText.units(outcome.units)} U")
@@ -94,7 +107,21 @@ internal object HomeSummaryText {
             doses is LedgerRead.Available && since != null -> NO_RECENT
             else -> cause(ledgerCause(doses), doses).replaceFirstChar { it.uppercase() }
         }
-        return HomeSummary(iobMetric, cobMetric, lastMetric, notes, recent, recentEmpty, recentRows)
+        val lastSite = if ((lastBolus as? Input.Provided)?.value is LastBolus.MinutesAgo) site(newest, state, sites) else null
+        return HomeSummary(iobMetric, cobMetric, lastMetric, notes, recent, recentEmpty, recentRows, lastSite)
+    }
+
+    /**
+     * The site noted with [dose]. A corrected dose (ADR 0045) keeps the site of the note it replaces, since the site is
+     * noted once, with the first one.
+     */
+    private fun site(dose: DoseEvent.Dose?, state: LedgerState?, sites: SiteLogRead?): String? {
+        val log = (sites as? SiteLogRead.Available)?.state ?: return null
+        val chain = generateSequence(dose) { current ->
+            current.replacesEventId?.let { id -> state?.replaced?.firstOrNull { it.eventId == id } }
+        }.take(MAX_CORRECTIONS)
+        val site = chain.firstNotNullOfOrNull { log.ofDose(it.eventId)?.site } ?: return null
+        return "$LAST_SITE: ${InjectionSites.label(InsulinKind.RAPID, site)}"
     }
 
     /** The stable cause of a ledger that cannot vouch for anything, as the test calculation names it. */

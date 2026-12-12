@@ -205,6 +205,7 @@ import org.bolusai.next.supplies.SupplyNotifier
 import org.bolusai.next.supplies.SupplyStorageGuard
 import org.bolusai.next.supplies.UnavailableSupplyStore
 import org.bolusai.next.ui.BodyMapScreen
+import org.bolusai.next.ui.AfterDose
 import org.bolusai.next.ui.InjectionSiteModel
 import org.bolusai.next.ui.PressFeedback
 import org.bolusai.next.ui.ReminderCard
@@ -757,6 +758,7 @@ class MainActivity : ComponentActivity() {
             loadDualPlans()
             if (navigation.current == Destination.HISTORY) render()
         }
+        if (navigation.current == Destination.HOME) sites.load()
         if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
@@ -979,7 +981,7 @@ class MainActivity : ComponentActivity() {
         // the settings choose.
         return HomeSummaryText.compose(now, TestCalculation.iob(now, gate, doses),
             TestCalculation.lastBolus(now, doses), doses, MealActivity.cob(now, mealLog.state, gate), mealLog.state,
-            java.time.ZoneId.systemDefault())
+            java.time.ZoneId.systemDefault(), sites.state)
     }
 
     /**
@@ -2197,6 +2199,11 @@ class MainActivity : ComponentActivity() {
                     testCalculation.startOver()
                     // ADR 0074: as bolus_ai after a bolus is saved; only with Autosens on, only to the technical log.
                     autosensAdvisorAfterDose()
+                    // Owner report 2026-12-12: with the dose noted there is nothing left to do in Bolo, so Next goes to
+                    // Inicio, where the dose, its site and the plan of a second dose are. A note that was not stored
+                    // (site, needle, meal or plan) keeps Bolo open with its cause, which leaving would erase.
+                    if (AfterDose.leavesBolus(doseHistory.rejection, sites.rejection, supplies.rejection,
+                            mealLog.rejection, dualPlans.rejection)) open(Destination.HOME)
                 }
             },
             openHistory = { open(Destination.HISTORY) },
@@ -2503,7 +2510,9 @@ class MainActivity : ComponentActivity() {
             morning.reset()
             if (destination == Destination.BASAL) { basal.load(); reminder.load() }
             if (destination == Destination.MORNING) morning.load()
-            if (destination == Destination.BASAL || destination == Destination.BOLUS || destination == Destination.BODY_MAP) {
+            // Inicio says the site of the last bolus (owner report 2026-12-12).
+            if (destination == Destination.BASAL || destination == Destination.BOLUS || destination == Destination.BODY_MAP ||
+                destination == Destination.HOME) {
                 sites.load()
             }
             if (destination == Destination.SUPPLIES) supplies.load()

@@ -117,3 +117,14 @@ internal object BolusLayout {
                 null -> null
             }).joinToString(" · ")
 }
+
+/**
+ * Owner report 2026-12-12: what Bolo does once the dose is noted. Navigation only; nothing is calculated or stored.
+ */
+internal object AfterDose {
+    /**
+     * Whether Bolo is left for Inicio: only when every note that goes with the dose (the dose, its site, its needle,
+     * its meal and the plan of a second dose) was stored. One rejection keeps Bolo open, where its cause is shown.
+     */
+    fun leavesBolus(vararg rejections: String?): Boolean = rejections.all { it == null }
+}

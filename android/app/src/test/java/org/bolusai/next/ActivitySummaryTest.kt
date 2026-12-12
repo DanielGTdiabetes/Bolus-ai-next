@@ -26,6 +26,10 @@ import org.bolusai.profile.ConfirmationEvent
 import org.bolusai.profile.ConfirmationEventKind
 import org.bolusai.profile.GlucoseUnit
 import org.bolusai.profile.InsulinCurveCode
+import org.bolusai.injection.InsulinKind
+import org.bolusai.injection.SiteEvent
+import org.bolusai.injection.SiteLogRead
+import org.bolusai.injection.SiteLogState
 import org.bolusai.profile.OperationId
 import org.bolusai.profile.ParameterSchedule
 import org.bolusai.profile.ProfileCodec
@@ -88,9 +92,47 @@ class ActivitySummaryTest {
     }
 
     private fun home(doses: LedgerRead? = log.read(), profile: ProfileGateState? = profile(), atMs: Long = at,
-                     meals: MealLogRead? = mealStore.read()): HomeSummary =
+                     meals: MealLogRead? = mealStore.read(), sites: SiteLogRead? = null): HomeSummary =
         HomeSummaryText.compose(atMs, TestCalculation.iob(atMs, profile, doses), TestCalculation.lastBolus(atMs, doses), doses,
-            MealActivity.cob(atMs, meals), meals, zone)
+            MealActivity.cob(atMs, meals), meals, zone, sites)
+
+    private fun sites(vararg events: SiteEvent): SiteLogRead = SiteLogRead.Available(SiteLogState.fold(events.toList())!!)
+
+    private fun site(id: String, siteId: String, dose: String?) =
+        SiteEvent(id, at, "test/synthetic", InsulinKind.RAPID, siteId, at, dose)
+
+    /** Owner report 2026-12-12: after the dose is noted, Inicio says where it went. */
+    @Test fun theSiteOfTheLastBolusIsShownAndNeverTheSiteOfAnotherDose() {
+        log.startTracking("t1")
+        now = at - 3 * hour
+        log.noteDose("d1", "1.5", DoseOrigin.USER_NOTE, null)
+        now = at - 2 * hour
+        log.noteDose("d2", "2", DoseOrigin.USER_NOTE, null)
+        assertEquals("Punto del último bolo: Abdomen Izquierdo (Medio) - Punto 2",
+            home(sites = sites(site("s1", "abd_r_top:1", "d1"), site("s2", "abd_l_mid:2", "d2"))).lastSite)
+        // The last bolus has no site: the site of an older dose, or one marked on the body map, is not shown as its own.
+        assertNull(home(sites = sites(site("s1", "abd_r_top:1", "d1"), site("s3", "abd_l_bot:1", null))).lastSite)
+        // A site log that is unread or failed says nothing.
+        assertNull(home(sites = null).lastSite)
+        assertNull(home(sites = SiteLogRead.Failed("injection_sites.read_failed")).lastSite)
+    }
+
+    @Test fun aCorrectedLastBolusKeepsTheSiteNotedWithIt() {
+        log.startTracking("t1")
+        now = at - 2 * hour
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        now = at - hour
+        val original = (log.read() as LedgerRead.Available).state.doses.single()
+        log.correctDose("d2", original, "2.5", at - 2 * hour, null)
+        val summary = home(sites = sites(site("s1", "abd_r_top:3", "d1")))
+        assertEquals("2,5 U", summary.lastBolus.value)
+        assertEquals("Punto del último bolo: Abdomen Derecho (Arriba) - Punto 3", summary.lastSite)
+    }
+
+    @Test fun withoutABolusThereIsNoSite() {
+        log.startTracking("t1")
+        assertNull(home(sites = sites(site("s3", "abd_l_bot:1", null))).lastSite)
+    }
 
     @Test fun anUnknownLedgerIsNeverShownAsZeroOrAsNoDoses() {
         for (doses in listOf(null, LedgerRead.Failed("dose_ledger.read_failed"), log.read())) {

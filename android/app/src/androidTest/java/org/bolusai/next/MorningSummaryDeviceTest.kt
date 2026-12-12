@@ -187,6 +187,10 @@ class MorningSummaryDeviceTest {
         ActivityScenario.launch<MainActivity>(intent).use { scenario ->
             await(scenario, "summary") { view(it, "morning:summary") != null }
             scenario.onActivity { assertEquals("native/morning", it.findViewById<TextView>(R.id.screen_title).tag) }
+            // Owner report 2026-12-12: the notice lands on the night; the form of the notice waits folded under it.
+            scenario.onActivity { assertEquals(android.view.View.GONE, requireNotNull(view(it, "morning:form:body")).visibility) }
+            click(scenario, "morning:form:toggle")
+            scenario.onActivity { assertEquals(android.view.View.VISIBLE, requireNotNull(view(it, "morning:form:body")).visibility) }
         }
     }
 }
