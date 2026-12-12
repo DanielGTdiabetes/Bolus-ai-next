@@ -127,6 +127,10 @@ Solo lectura, `main` `e48c4ab896751091f323379b17c6211aff793487`
 8. Nada de esto entra en el IOB, la predicción ni el bolo. No se sincroniza ni
    se envía a Legacy, Dexcom o Nightscout.
 
+El [ADR 0104](0104-basal-dose-and-wake-glucose-one-save.md) une la dosis y
+este check-in en un solo «Guardar» (casilla del formulario de la dosis) y
+trae la lectura de la hora que se indique.
+
 ## Fuera de alcance (LF-016 sigue parcial)
 
 - Aviso de «BG matinal elevada en los últimos 3 registros» del check-in

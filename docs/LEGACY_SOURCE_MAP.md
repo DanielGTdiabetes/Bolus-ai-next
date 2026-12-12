@@ -652,6 +652,7 @@ reproduce `scripts/legacy-vectors/capture_basal_change_vectors.py`.
 | `backend/app/api/basal.py`, `services/basal_repo.py` | `/checkin` (Nightscout o manual, fecha de la lectura), `upsert_daily_checkin` (`ON CONFLICT (user_id, checkin_date) DO UPDATE`), aviso `TARGET = 110`, `THRESHOLD = 20` | un check-in por día, el último cuenta; el aviso queda sin portar |
 | `frontend/src/pages/BasalPage.jsx` | `handleCheckinWake` (guarda dosis y check-in), `BasalImpactSection` (7 y 14 días; todo lo que no es mejora o empeoramiento se rotula «INSUFICIENTE») | botones y presentación |
 | `backend/app/models/basal.py` | `BasalCheckin`, `BasalNightSummary`, `BasalChangeEvaluation` | campos; la evaluación guardada no tiene lector |
+| `backend/app/api/basal.py` | `create_checkin`: `get_latest_sgv()` sin usar `created_at` para elegir la lectura | el check-in toma siempre la última lectura; Next toma la de la hora indicada (ADR 0104, divergencia declarada) |
 
 ## 20. Fuentes de los avisos de glucosa — lote 2026-12-04
 

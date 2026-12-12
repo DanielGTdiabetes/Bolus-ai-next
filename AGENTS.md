@@ -431,6 +431,26 @@ externa de §7 y de «Uso en paralelo sin bloqueos de pantalla»:
 - No aprueba reglas clínicas ni concede autoridad de tratamiento: el motor no
   cambia y `usableForTreatment` sigue en `false`.
 
+### Basal y glucosa al levantarme con un «Guardar» — 2026-12-12
+
+Decisión tomada con el informe del propietario (ADR 0104): «En bolus_ai esto
+se hacía con una sola opción, él directamente al aceptar la insulina añadía la
+glucosa» y «¿puedo indicarle la hora y ella añadirá el valor de mi glucosa de
+ese momento?».
+
+- «Anotar basal» lleva la casilla «Anotar también la glucosa al levantarme»:
+  marcada, su único «Guardar» anota la dosis y la lectura Dexcom de la hora de
+  la dosis. Nace sin marcar y recuerda cómo se dejó. Un día que ya tiene
+  glucosa al levantarse no recibe otra desde la dosis.
+- En «Glucosa al levantarme», cambiar la hora trae la lectura Dexcom de esa
+  hora; un valor escrito por la persona no se sustituye.
+- «La lectura de una hora» es la última guardada hasta ese minuto en el mismo
+  día local, siempre con su hora y su antigüedad a la vista. No hay cifra de
+  cercanía y no se inventa; sin lectura, o sin poder leer Dexcom, no se anota
+  nada y se dice la causa.
+- No cambia el motor ni la regla de «Impacto cambios»; no concede autoridad de
+  tratamiento.
+
 ### Segunda dosis y botones de los avisos — 2026-12-06
 
 Decisión tomada con el informe del propietario (ADR 0091): «no es correcto

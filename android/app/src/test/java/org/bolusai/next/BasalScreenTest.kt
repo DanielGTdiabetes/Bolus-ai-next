@@ -29,6 +29,8 @@ import org.bolusai.next.ui.BasalView
 import org.bolusai.next.ui.GlucoseChartBlock
 import org.bolusai.next.ui.HistoryEditing
 import org.bolusai.next.ui.UiText
+import org.bolusai.next.ui.WakeLookup
+import org.bolusai.next.ui.WakeWithDose
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -212,6 +214,99 @@ class BasalScreenTest {
         assertEquals("Lectura Dexcom de las 21:22 (hace 7 min). Si la cambias, se guarda como manual.",
             BasalText.prefillLine(form.prefill, now, madrid))
         assertEquals("Sin lectura Dexcom: escribe la glucosa.", BasalText.prefillLine(null, now, madrid))
+    }
+
+    private fun dec(hour: Int, minute: Int, second: Int = 0, day: Int = 4) =
+        LocalDateTime.of(2026, 12, day, hour, minute, second).atZone(madrid).toInstant().toEpochMilli()
+
+    /** The synthetic readings of the lookups of ADR 0104, cut to the window asked for as the real reader does. */
+    private val asked = mutableListOf<Pair<Long, Long>>()
+    private fun readings(vararg points: GlucoseChartPoint) = { end: Long, window: Long ->
+        asked += end to window
+        GlucoseChartPresentation.Series(end - window, end,
+            points.filter { it.measuredAtEpochMs in (end - window)..end }, emptyList(), 0) as GlucoseChartPresentation
+    }
+
+    /** ADR 0104: a time asked for brings the last reading of that day up to the end of that minute, never another day's. */
+    @Test fun theReadingOfATimeIsTheLastOneOfThatDayUpToIt() {
+        val log = readings(GlucoseChartPoint(dec(23, 50, day = 3), 140), GlucoseChartPoint(dec(7, 23, 10), 118),
+            GlucoseChartPoint(dec(7, 28, 40), 112), GlucoseChartPoint(dec(7, 33, 10), 109))
+        val found = BasalCheckIns.readingAt(dec(7, 28), "04/12/2026 07:28", madrid, log) as WakeLookup.Found
+        assertEquals(CheckInPrefill("112", dec(7, 28, 40), "04/12/2026 07:28"), found.prefill)
+        // The window asked for starts at 00:00 of that day and ends with the minute.
+        assertEquals(dec(7, 28, 59) + 999L to dec(7, 28, 59) + 999L - dec(0, 0), asked.single())
+        assertEquals(WakeLookup.NoReading, BasalCheckIns.readingAt(dec(7, 0), "04/12/2026 07:00", madrid, log))
+        assertEquals(WakeLookup.Unreadable("LOG_UNREADABLE"), BasalCheckIns.readingAt(dec(7, 28), "x", madrid) { _, _ ->
+            GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, null)
+        })
+    }
+
+    /** ADR 0104: a new check-in shows the time of now and keeps the instant of today's latest reading. */
+    @Test fun aNewCheckInStartsAtNowWithTheLatestReadingOfToday() {
+        fun reading(measured: Long) = org.bolusai.dexcomg7.LatestReadingPresentation.Reading(112, measured, now - measured,
+            measured + 3_000L, org.bolusai.dexcomg7.ApprovedPermissionSet("synthetic-policy", "c".repeat(64)), "ab12cd34",
+            "SYNTHETIC_TREND")
+        val measured = now - 7 * 60_000L
+        val form = BasalCheckIns.new("w1", reading(measured), now, madrid)
+        assertEquals(HistoryEditing.whenText(now, madrid) to "112", form.whenText to form.value)
+        assertEquals(CheckInChange.CheckIn("112", measured, "2026-12-04", BasalEvent.CheckIn.SOURCE_DEXCOM),
+            BasalCheckIns.read(form, madrid))
+        // Yesterday's reading is not offered for today; without any reading the form is blank at now.
+        val stale = BasalCheckIns.new("w1", reading(now - 24 * 3_600_000L), now, madrid)
+        assertEquals(Triple("", null, WakeLookup.NoReading), Triple(stale.value, stale.prefill, stale.lookup))
+        val none = BasalCheckIns.new("w1", null, now, madrid)
+        assertEquals(Triple("", HistoryEditing.whenText(now, madrid), null), Triple(none.value, none.whenText, none.lookup))
+    }
+
+    /** ADR 0104: a forgotten check-in takes the reading of the time typed, with its own instant, as Dexcom. */
+    @Test fun aRetimedCheckInTakesTheReadingOfThatTimeAndKeepsATypedValue() {
+        val log = readings(GlucoseChartPoint(dec(7, 28, 40), 112), GlucoseChartPoint(dec(21, 22), 150))
+        val form = CheckInForm("w1", "150", HistoryEditing.whenText(dec(21, 22), madrid), CheckInPrefill("150", dec(21, 22)))
+        val retimed = BasalCheckIns.retimed(form, "04/12/2026 07:30", madrid, log)
+        assertEquals("112" to null, retimed.value to retimed.lookup)
+        assertEquals(CheckInChange.CheckIn("112", dec(7, 28, 40), "2026-12-04", BasalEvent.CheckIn.SOURCE_DEXCOM),
+            BasalCheckIns.read(retimed, madrid))
+        assertEquals("Lectura Dexcom de las 07:28 (hace 14 h 1 min). Si la cambias, se guarda como manual.",
+            BasalText.prefillLine(retimed.prefill, now, madrid, retimed.lookup))
+        // A time still being typed changes nothing; a time without a reading leaves the value blank with its cause.
+        assertEquals(retimed.copy(whenText = "04/12/2026 07:3"), BasalCheckIns.retimed(retimed, "04/12/2026 07:3", madrid, log))
+        val none = BasalCheckIns.retimed(retimed, "04/12/2026 06:00", madrid, log)
+        assertEquals(Triple("", null, WakeLookup.NoReading), Triple(none.value, none.prefill, none.lookup))
+        assertEquals("Sin lectura Dexcom de ese día hasta esa hora: escribe la glucosa.",
+            BasalText.prefillLine(none.prefill, now, madrid, none.lookup))
+        assertEquals(CheckInChange.Invalid(BasalCheckIns.VALUE_INVALID), BasalCheckIns.read(none, madrid))
+        // From blank, a time with a reading fills it again; a value the user typed is never replaced.
+        assertEquals("112", BasalCheckIns.retimed(none, "04/12/2026 07:30", madrid, log).value)
+        val typed = BasalCheckIns.retimed(retimed.copy(value = "99"), "04/12/2026 21:30", madrid, log)
+        assertEquals("99", typed.value)
+        assertEquals(BasalEvent.CheckIn.SOURCE_MANUAL, (BasalCheckIns.read(typed, madrid) as CheckInChange.CheckIn).source)
+    }
+
+    /** ADR 0104: the box of «Anotar basal» notes the reading of the time of the dose, and never replaces a noted day. */
+    @Test fun theDoseNotesTheWakingGlucoseOnlyWhenTheDayHasNone() {
+        val log = readings(GlucoseChartPoint(dec(7, 28, 40), 112))
+        assertEquals(false, BasalEditing.new("a", now, madrid).withWake)
+        assertEquals(true, BasalEditing.new("a", now, madrid, withWake = true).withWake)
+        val reading = BasalCheckIns.withDose("04/12/2026 07:30", madrid, this.log.read(), log) as WakeWithDose.Reading
+        assertEquals("112" to dec(7, 28, 40), reading.prefill.mgDlText to reading.prefill.measuredAtEpochMs)
+        assertEquals("Se anotará 112 mg/dL. Lectura Dexcom de las 07:28 (hace 14 h 1 min).",
+            BasalText.withDoseLine(reading, now, madrid))
+        assertEquals("Glucosa al levantarme guardada: 112 mg/dL, lectura Dexcom de las 07:28.",
+            BasalText.withDoseSaved(reading, null, madrid))
+        assertEquals(WakeWithDose.NoReading, BasalCheckIns.withDose("04/12/2026 07:00", madrid, this.log.read(), log))
+        assertEquals("Sin lectura Dexcom de ese día hasta esa hora: solo se guardará la dosis.",
+            BasalText.withDoseLine(WakeWithDose.NoReading, now, madrid))
+        assertEquals(WakeWithDose.TimeUnread, BasalCheckIns.withDose("04/12/2026 7", madrid, this.log.read(), log))
+        assertEquals(null, BasalText.withDoseLine(WakeWithDose.TimeUnread, now, madrid))
+        // A day with a waking glucose keeps it: the log is not even asked.
+        assertEquals(BasalAppendOutcome.Appended, this.log.noteCheckIn("c1", "101", dec(6, 50), "2026-12-04",
+            BasalEvent.CheckIn.SOURCE_MANUAL))
+        asked.clear()
+        val noted = BasalCheckIns.withDose("04/12/2026 07:30", madrid, this.log.read(), log) as WakeWithDose.AlreadyNoted
+        assertEquals("101", noted.checkIn.mgDlText)
+        assertTrue(asked.isEmpty())
+        assertEquals("Ese día ya tiene glucosa al levantarme (101 mg/dL): no se anota otra.",
+            BasalText.withDoseLine(noted, now, madrid))
     }
 
     private fun at(day: Int, hour: Int, minute: Int = 0) =

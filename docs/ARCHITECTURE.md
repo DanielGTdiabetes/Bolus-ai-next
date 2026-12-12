@@ -270,7 +270,10 @@ registro guarda también la glucosa al levantarse (`basal-doses.db` v2, tabla
 `basal_check_ins`), y el módulo contiene `EvaluateBasalChange`, la regla
 candidata de «Impacto cambios» de Legacy con sus vectores. La pantalla Basal
 calcula las noches de 00:00 a 06:00 con las lecturas Dexcom locales que muestra
-la gráfica y no compara si no puede leerlas.
+la gráfica y no compara si no puede leerlas. Desde el
+[ADR 0104](adr/0104-basal-dose-and-wake-glucose-one-save.md) el «Guardar» de
+la dosis puede anotar también esa glucosa (casilla sin marcar por defecto), y
+la tarjeta trae la lectura Dexcom local de la hora que se indique.
 
 Desde el [ADR 0054](adr/0054-basal-status-timeline-and-late-dose.md) el módulo
 contiene también `BasalStatus.kt`: el historial de 14 días, «Estado basal», el

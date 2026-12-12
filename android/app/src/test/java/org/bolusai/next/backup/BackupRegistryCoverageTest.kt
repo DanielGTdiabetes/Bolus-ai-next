@@ -32,6 +32,8 @@ class BackupRegistryCoverageTest {
             mapOf("FILE" to org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE),
         "org/bolusai/next/doses/DualReminder.kt" to mapOf("FILE" to org.bolusai.next.doses.PreferencesDualReminderRecord.FILE),
         "org/bolusai/next/alerts/HypoFullScreen.kt" to mapOf("FILE" to org.bolusai.next.alerts.StoredFullScreenAlertSwitch.FILE),
+        // ADR 0104: the last choice of the box of the basal form.
+        "org/bolusai/next/basal/BasalWakeChoice.kt" to mapOf("FILE" to org.bolusai.next.basal.StoredBasalWakeChoice.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )
