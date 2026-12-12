@@ -200,6 +200,8 @@ class AutosensDeviceTest {
             await(scenario, "dose noted") {
                 ((ledger?.read() as? LedgerRead.Available)?.state?.doses?.any { it.eventId == "given" }) == true
             }
+            // Owner report 2026-12-12: with the dose noted Bolo is left for Inicio.
+            await(scenario, "home after the dose") { it.findViewById<android.widget.TextView>(R.id.screen_title).tag == "/" }
             val given = (ledger?.read() as LedgerRead.Available).state.doses.single { it.eventId == "given" }
             val audit = requireNotNull(given.calculation).resultText.lines()
             assertEquals("codec=bolus-ai-next/calculation-audit-result/v4", audit.first())

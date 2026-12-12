@@ -241,6 +241,12 @@ internal class MorningSummaryModel(val store: MorningSummaryStore) : ViewModel()
     var rejection: String? = null
     var saved = false
 
+    /**
+     * Owner report 2026-12-12: the screen is the summary; the form of its notice waits folded until it is opened, so
+     * the notice of the morning lands on the night and not on its settings. Not saved.
+     */
+    var formOpen = false
+
     /** The summary read on entering the screen; read again when the night it shows is no longer the last ended one. */
     var view: MorningSummaryView? = null
 
@@ -252,13 +258,14 @@ internal class MorningSummaryModel(val store: MorningSummaryStore) : ViewModel()
         typed = null
         rejection = null
         saved = false
+        formOpen = false
         view = null
     }
 
     override fun onCleared() = store.close()
 }
 
-/** «Resumen de la noche»: the summary of the last ended night and the form of its notice. Views only. */
+/** «Resumen de la noche»: the summary of the last ended night and, folded under it, the form of its notice. Views only. */
 internal class MorningSummaryScreen(
     private val context: Context,
     private val content: LinearLayout,
@@ -279,8 +286,12 @@ internal class MorningSummaryScreen(
         }
         kit.views.help(box, MorningSummaryText.RULES, "morning:rules")
 
-        val form = kit.card(content, MorningSummaryText.FORM_TITLE, "morning:form")
         val read = model.state
+        // Folded, the header says the stored state. What needs an answer opens it: a rejected «Guardar», the «Guardado»
+        // of the one just pressed, and a notice that is set but that the phone will not show.
+        val unseen = !noticesAllowed && (read as? MorningSummaryRead.Available)?.time != null
+        val form = kit.fold(content, MorningSummaryText.FORM_TITLE, MorningSummaryText.state(read), "morning:form",
+            model.formOpen || model.rejection != null || model.saved || unseen) { model.formOpen = it }
         kit.views.text(form, MorningSummaryText.state(read), "morning:state", 15f, false,
             if (read is MorningSummaryRead.Available) R.color.primary_text else R.color.error_text)
         model.rejection?.let {

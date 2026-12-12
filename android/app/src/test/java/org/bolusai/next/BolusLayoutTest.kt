@@ -5,6 +5,7 @@ import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
 import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.TestCalculationForm
+import org.bolusai.next.ui.AfterDose
 import org.bolusai.next.ui.BolusLayout
 import org.bolusai.next.ui.TestCalculationModel
 import org.junit.Assert.assertEquals
@@ -72,5 +73,12 @@ class BolusLayoutTest {
         assertEquals("40", model.form.carbs)
         assertNull(model.folds[BolusLayout.CARBS])
         assertNull(model.result)
+    }
+
+    /** Owner report 2026-12-12: Bolo is left once the dose is noted, unless one of its notes was not stored. */
+    @Test fun boloIsLeftOnlyWhenEveryNoteOfTheDoseWasStored() {
+        assertTrue(AfterDose.leavesBolus(null, null, null, null, null))
+        assertFalse(AfterDose.leavesBolus(null, "injection_sites.invalid_site", null, null, null))
+        assertFalse(AfterDose.leavesBolus(null, null, null, null, "dual_plan.rejected"))
     }
 }

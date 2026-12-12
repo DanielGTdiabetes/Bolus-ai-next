@@ -635,6 +635,8 @@ internal class ScreenRenderer(
                 metric.detail?.let { detail -> text(it, detail, 12f, ink = R.color.secondary_text).tag = "home:$name:detail" }
             }
         }
+        // Owner report 2026-12-12: the site of the last bolus stays in view after the dose is noted.
+        summary?.lastSite?.let { text(content, it, 14f).tag = "home:last_site" }
         summary?.notes?.forEachIndexed { index, note ->
             text(content, note, 13f, ink = R.color.secondary_text).tag = "home:note:$index"
         }
