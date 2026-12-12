@@ -485,7 +485,7 @@ internal class TestCalculationScreen(
      */
     private val safety: ((Long) -> org.bolusai.engine.safety.BolusSafetyWarnings)? = null,
     /**
-     * ADR 0107: the local minute of the day of a dose noted in the last 20 minutes ([MealAdditionHint]), or null. Only
+     * ADR 0107: the local minute of the day of a dose noted in the last 90 minutes ([MealAdditionHint]), or null. Only
      * a suggestion to declare the addition; it never declares it.
      */
     private val additionHintMinute: Int? = null,

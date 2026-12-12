@@ -103,14 +103,14 @@ class MealAdditionAppTest {
         dosesAt.mapIndexed { i, t -> DoseEvent.Dose("d$i", t, "test", "2", DoseOrigin.USER_NOTE, null) }, emptyList()))
 
     @Test
-    fun aDoseNotedInTheLastTwentyMinutesSuggestsTheAdditionAndNothingElseDoes() {
+    fun aDoseNotedInTheLastNinetyMinutesSuggestsTheAdditionAndNothingElseDoes() {
         val form = TestCalculationForm()
-        assertEquals(20 * minute, MealAdditionHint.WINDOW_MS)
-        assertEquals(at - 5 * minute, MealAdditionHint.doseAt(at, ledger(at - 90 * minute, at - 5 * minute), form))
-        assertEquals(at - 20 * minute, MealAdditionHint.doseAt(at, ledger(at - 20 * minute), form))
+        assertEquals(90 * minute, MealAdditionHint.WINDOW_MS)
+        assertEquals(at - 5 * minute, MealAdditionHint.doseAt(at, ledger(at - 200 * minute, at - 5 * minute), form))
+        assertEquals(at - 90 * minute, MealAdditionHint.doseAt(at, ledger(at - 90 * minute), form))
         assertEquals(at, MealAdditionHint.doseAt(at, ledger(at), form))
         // Older than the window, later than now, no dose, a ledger unread or unreadable: nothing is suggested.
-        assertNull(MealAdditionHint.doseAt(at, ledger(at - 20 * minute - 1), form))
+        assertNull(MealAdditionHint.doseAt(at, ledger(at - 90 * minute - 1), form))
         assertNull(MealAdditionHint.doseAt(at, ledger(at + minute), form))
         assertNull(MealAdditionHint.doseAt(at, ledger(), form))
         assertNull(MealAdditionHint.doseAt(at, null, form))

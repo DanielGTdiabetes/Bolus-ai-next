@@ -1807,7 +1807,7 @@ class MainActivity : ComponentActivity() {
                 org.bolusai.next.application.BolusSafetyInputs.evaluate(at, bolusSafetyChart(at), testCalculation.request,
                     testCalculation.result)
             },
-            // ADR 0107: a dose noted in the last 20 minutes suggests declaring the addition; nothing is declared here.
+            // ADR 0107: a dose noted in the last 90 minutes suggests declaring the addition; nothing is declared here.
             additionHintMinute = org.bolusai.next.application.MealAdditionHint
                 .doseAt(clock(), doseHistory.state, testCalculation.form)?.let {
                     val local = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())

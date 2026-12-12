@@ -9,11 +9,12 @@ import org.bolusai.insulin.LedgerRead
  */
 internal object MealAdditionHint {
     /**
-     * How recent the dose must be. Not a published rule for this: the owner accepted the 20 minutes proposed from the
-     * Fiasp summary of product characteristics (a dose «up to 20 minutes after starting the meal»). It selects when a
-     * line is shown and nothing else; no dose, limit or block reads it.
+     * How recent the dose must be. Not a published rule: the owner chose 90 minutes on 2026-12-12 («90 minutos», out
+     * of 60, 90 or 120) so that the suggestion covers a whole meal, dessert included; the 20 minutes first accepted
+     * (the margin of the Fiasp summary of product characteristics for a dose after starting to eat) left the dessert
+     * out. It selects when a line is shown and nothing else; no dose, limit or block reads it.
      */
-    const val WINDOW_MS: Long = 20 * 60_000L
+    const val WINDOW_MS: Long = 90 * 60_000L
 
     /**
      * When the newest dose of the last [WINDOW_MS] was taken, or null when nothing is suggested: the form is already an
