@@ -66,6 +66,7 @@ class BasalDeviceTest {
         MainActivity.dexcomChartReader = null
         MainActivity.basalLogFactory = null
         MainActivity.basalNightsReader = null
+        MainActivity.basalWakeChoiceFactory = null
         MainActivity.basalEventIds = { UUID.randomUUID().toString() }
         MainActivity.clock = { System.currentTimeMillis() }
     }
@@ -336,7 +337,8 @@ class BasalDeviceTest {
             openBasal(scenario)
             await(scenario, "prefilled check-in") { (view(it, "basal:wake:value") as? EditText)?.text?.toString() == "112" }
             scenario.onActivity { activity ->
-                assertEquals(HistoryEditing.whenText(at - 7 * 60_000L, zone),
+                // ADR 0104: the time starts as now; the reading keeps its own instant when stored.
+                assertEquals(HistoryEditing.whenText(at, zone),
                     (view(activity, "basal:wake:when") as EditText).text.toString())
                 assertTrue(text(activity, "basal:wake:source").orEmpty().contains("(hace 7 min)"))
             }
@@ -366,6 +368,48 @@ class BasalDeviceTest {
         // «Estado basal» and the 14-day history (ADR 0054).
         assertEquals(at to at - day(-12).atStartOfDay(zone).toInstant().toEpochMilli(), asked.last())
         assertEquals(2, asked.size)
+    }
+
+    /**
+     * ADR 0104 on the device: the box of «Anotar basal» starts unticked; ticked, one «Guardar» notes the dose and the
+     * Dexcom reading of its time as the waking glucose, and the box stays as it was left.
+     */
+    @Test fun oneSaveNotesTheDoseAndTheWakingGlucose() {
+        val choice = org.bolusai.next.basal.VolatileBasalWakeChoice()
+        MainActivity.basalWakeChoiceFactory = { choice }
+        MainActivity.basalNightsReader = { end, window ->
+            GlucoseChartPresentation.Series(end - window, end, listOf(GlucoseChartPoint(at - 4 * 60_000L, 112)), emptyList(), 0)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            scenario.onActivity { activity ->
+                assertEquals(false, (view(activity, "basal:form:wake") as android.widget.CheckBox).isChecked)
+                assertNull(view(activity, "basal:form:wake:line"))
+            }
+            // A box has no click listener, so performClick() answers false: tick it as a touch does.
+            scenario.onActivity { (view(it, "basal:form:wake") as android.widget.CheckBox).isChecked = true }
+            await(scenario, "reading of the dose time") {
+                text(it, "basal:form:wake:line") == "Se anotará 112 mg/dL. Lectura Dexcom de las " +
+                    "${java.time.format.DateTimeFormatter.ofPattern("HH:mm").format(java.time.Instant.ofEpochMilli(at - 4 * 60_000L).atZone(zone))} (hace 4 min)."
+            }
+            assertTrue(choice.read())
+            type(scenario, "basal:form:units", "18")
+            click(scenario, "basal:form:save")
+            await(scenario, "saved dose and waking glucose") {
+                view(it, "basal:form:saved") != null &&
+                    text(it, "basal:form:wake:saved").orEmpty().startsWith("Glucosa al levantarme guardada: 112 mg/dL")
+            }
+            assertEquals(listOf("18"), stored().doses.map { it.unitsText })
+            val wake = stored().wakeByDate.getValue(day(0).toString())
+            assertEquals(listOf("112", BasalEvent.CheckIn.SOURCE_DEXCOM, (at - 4 * 60_000L).toString()),
+                listOf(wake.mgDlText, wake.source, wake.measuredAtEpochMs.toString()))
+            scenario.onActivity { activity ->
+                assertTrue((view(activity, "basal:form:wake") as android.widget.CheckBox).isChecked)
+                // The day has its waking glucose now: a second dose would not note another.
+                assertEquals("Ese día ya tiene glucosa al levantarme (112 mg/dL): no se anota otra.",
+                    text(activity, "basal:form:wake:line"))
+            }
+        }
     }
 
     /** Without the local Dexcom log the nights are unknown, so nothing is compared. */

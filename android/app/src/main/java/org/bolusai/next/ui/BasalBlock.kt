@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Typeface
 import android.text.InputType
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -54,6 +55,8 @@ internal data class BasalForm(
     val whenText: String,
     val note: String = "",
     val prefill: BasalEvent.Dose? = null,
+    /** ADR 0104: «Guardar» also notes the Dexcom reading of the time of the dose as the waking glucose. */
+    val withWake: Boolean = false,
 )
 
 /** What a «Guardar» of the form amounts to. Nothing is stored when a correction still shows the dose as it is. */
@@ -75,9 +78,10 @@ internal object BasalEditing {
     const val UNITS_INVALID = "basal.form.units_missing_or_invalid"
     const val NOTE_INVALID = "basal.form.note_invalid"
 
-    fun new(eventId: String, nowEpochMs: Long, zone: ZoneId, latest: BasalEvent.Dose? = null) = BasalForm(null, eventId,
+    fun new(eventId: String, nowEpochMs: Long, zone: ZoneId, latest: BasalEvent.Dose? = null,
+            withWake: Boolean = false) = BasalForm(null, eventId,
         units = latest?.let { DoseHistoryText.units(it.unitsText) }.orEmpty(),
-        whenText = HistoryEditing.whenText(nowEpochMs, zone), prefill = latest)
+        whenText = HistoryEditing.whenText(nowEpochMs, zone), prefill = latest, withWake = withWake)
 
     /** Whether the form still shows the units it started with from the latest dose. */
     fun showsPrefill(form: BasalForm): Boolean =
@@ -110,14 +114,44 @@ internal object BasalEditing {
     }
 }
 
-/** The Dexcom reading a check-in form starts from: its value and when it was measured. */
-internal data class CheckInPrefill(val mgDlText: String, val measuredAtEpochMs: Long)
+/**
+ * The Dexcom reading a check-in form starts from: its value and when it was measured. [askedWhenText] is the time
+ * the user asked for when the reading was looked up for it (ADR 0104); while the form still shows that time, the
+ * check-in keeps the instant of the reading.
+ */
+internal data class CheckInPrefill(val mgDlText: String, val measuredAtEpochMs: Long, val askedWhenText: String? = null)
+
+/** What the local Dexcom log holds for a moment (ADR 0104). */
+internal sealed interface WakeLookup {
+    data class Found(val prefill: CheckInPrefill) : WakeLookup
+
+    /** The day of that moment has no stored reading up to it. */
+    data object NoReading : WakeLookup
+
+    /** The log cannot be read: unknown, not "no reading". */
+    data class Unreadable(val detail: String) : WakeLookup
+}
+
+/** What ticking «Anotar también la glucosa al levantarme» amounts to for the time of the dose (ADR 0104). */
+internal sealed interface WakeWithDose {
+    data class Reading(val prefill: CheckInPrefill) : WakeWithDose
+
+    /** The day already has a waking glucose: the dose never replaces it. */
+    data class AlreadyNoted(val checkIn: BasalEvent.CheckIn) : WakeWithDose
+    data object NoReading : WakeWithDose
+    data class Unreadable(val detail: String) : WakeWithDose
+
+    /** The time of the form cannot be read yet. */
+    data object TimeUnread : WakeWithDose
+}
 
 /**
  * «Glucosa al levantarme» (ADR 0049), bolus_ai's «Al Levantarme»: the value and its time start as the latest local
  * Dexcom reading when there is one, else blank and now. [eventId] is chosen when the form opens.
  */
-internal data class CheckInForm(val eventId: String, val value: String, val whenText: String, val prefill: CheckInPrefill?)
+internal data class CheckInForm(val eventId: String, val value: String, val whenText: String, val prefill: CheckInPrefill?,
+                                /** ADR 0104: why the time that was asked for left the value blank; null when it was not asked. */
+                                val lookup: WakeLookup? = null)
 
 internal sealed interface CheckInChange {
     data class Invalid(val code: String) : CheckInChange
@@ -135,16 +169,78 @@ internal object BasalCheckIns {
     fun prefill(reading: LatestReadingPresentation?): CheckInPrefill? =
         (reading as? LatestReadingPresentation.Reading)?.let { CheckInPrefill(it.valueMgDl.toString(), it.measuredAtEpochMs) }
 
+    /**
+     * Owner decision of 2026-12-12 (ADR 0104): the time of a new form is now, not the time of the reading. The value
+     * is the latest reading when it is of today, kept with its own instant while the form still shows that time; a
+     * reading of another day is not offered, as in [readingAt].
+     */
     fun new(eventId: String, reading: LatestReadingPresentation?, nowEpochMs: Long, zone: ZoneId): CheckInForm {
-        val prefill = prefill(reading)
-        return CheckInForm(eventId, prefill?.mgDlText.orEmpty(),
-            HistoryEditing.whenText(prefill?.measuredAtEpochMs ?: nowEpochMs, zone), prefill)
+        val whenText = HistoryEditing.whenText(nowEpochMs, zone)
+        fun day(epochMs: Long) = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
+        val latest = prefill(reading)
+        val prefill = latest?.takeIf { day(it.measuredAtEpochMs) == day(nowEpochMs) }?.copy(askedWhenText = whenText)
+        return CheckInForm(eventId, prefill?.mgDlText.orEmpty(), whenText, prefill,
+            if (latest != null && prefill == null) WakeLookup.NoReading else null)
+    }
+
+    /**
+     * ADR 0104: the reading the local Dexcom log holds for the minute of [atEpochMs]: the last one stored up to the
+     * end of that minute, on the same local day. It is what the form would have started with at that moment. No
+     * closeness is required, because no approved figure exists: the time of the reading is always shown. A reading of
+     * another day is never taken, so a check-in cannot land on a day that was not asked for. [readings] gives the
+     * stored readings of a window that ends at its first argument and spans its second.
+     */
+    fun readingAt(atEpochMs: Long, whenText: String, zone: ZoneId,
+                  readings: (Long, Long) -> GlucoseChartPresentation): WakeLookup {
+        val through = atEpochMs + 59_999L
+        val dayStart = Instant.ofEpochMilli(atEpochMs).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        return when (val chart = readings(through, maxOf(1L, through - dayStart))) {
+            is GlucoseChartPresentation.Unavailable -> WakeLookup.Unreadable(chart.detail ?: chart.cause.name)
+            is GlucoseChartPresentation.Series -> chart.points.lastOrNull { it.measuredAtEpochMs in dayStart..through }
+                ?.let { WakeLookup.Found(CheckInPrefill(it.valueMgDl.toString(), it.measuredAtEpochMs, whenText.trim())) }
+                ?: WakeLookup.NoReading
+        }
+    }
+
+    /**
+     * ADR 0104: the form after its time changed to [whenText]. While the value is blank or still the reading the form
+     * put there, it becomes the reading of that time, or blank with the cause when there is none. A typed value is
+     * never replaced, and a time that cannot be read yet changes nothing else.
+     */
+    fun retimed(form: CheckInForm, whenText: String, zone: ZoneId,
+                readings: (Long, Long) -> GlucoseChartPresentation): CheckInForm {
+        val next = form.copy(whenText = whenText)
+        if (form.value.isNotBlank() && form.value.trim() != form.prefill?.mgDlText) return next
+        val at = HistoryEditing.instant(whenText, zone, null).first ?: return next
+        return when (val found = readingAt(at, whenText, zone, readings)) {
+            is WakeLookup.Found -> next.copy(value = found.prefill.mgDlText, prefill = found.prefill, lookup = null)
+            else -> next.copy(value = "", prefill = null, lookup = found)
+        }
+    }
+
+    /**
+     * ADR 0104: what «Guardar» of «Anotar basal» would note as the waking glucose for a dose at [whenText]. A day
+     * that already has one is left as it is; without a reading nothing is noted, never a guessed value.
+     */
+    fun withDose(whenText: String, zone: ZoneId, read: BasalLogRead?,
+                 readings: (Long, Long) -> GlucoseChartPresentation): WakeWithDose {
+        val at = HistoryEditing.instant(whenText, zone, null).first ?: return WakeWithDose.TimeUnread
+        val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toString()
+        (read as? BasalLogRead.Available)?.state?.wakeByDate?.get(day)?.let { return WakeWithDose.AlreadyNoted(it) }
+        return when (val found = readingAt(at, whenText, zone, readings)) {
+            is WakeLookup.Found -> WakeWithDose.Reading(found.prefill)
+            WakeLookup.NoReading -> WakeWithDose.NoReading
+            is WakeLookup.Unreadable -> WakeWithDose.Unreadable(found.detail)
+        }
     }
 
     fun read(form: CheckInForm, zone: ZoneId): CheckInChange {
         val value = (DecimalInputs.parse(form.value) as? DecimalInput.Valid)?.value?.text?.takeIf { it != "0" }
             ?: return CheckInChange.Invalid(VALUE_INVALID)
-        val (at, timeCode) = HistoryEditing.instant(form.whenText, zone, form.prefill?.measuredAtEpochMs)
+        // ADR 0104: a reading looked up for the time still shown keeps its own instant.
+        val asked = form.prefill?.takeIf { it.askedWhenText != null && form.whenText.trim() == it.askedWhenText }
+        val (at, timeCode) = if (asked != null) asked.measuredAtEpochMs to null
+        else HistoryEditing.instant(form.whenText, zone, form.prefill?.measuredAtEpochMs)
         if (at == null) return CheckInChange.Invalid(checkNotNull(timeCode))
         val source = if (form.prefill != null && value == form.prefill.mgDlText && at == form.prefill.measuredAtEpochMs) {
             BasalEvent.CheckIn.SOURCE_DEXCOM
@@ -273,7 +369,9 @@ internal object BasalText {
     const val WAKE_TITLE = "Glucosa al levantarme"
     const val WAKE_VALUE = "Glucosa (mg/dL)"
     const val WAKE_SAVED = "Glucosa al levantarme guardada."
-    const val WAKE_HELP = "Cuenta la última anotada de cada día para comparar los cambios de dosis."
+    const val WAKE_HELP = "Cuenta la última anotada de cada día para comparar los cambios de dosis. " +
+        "Si cambias la hora, se rellena con la lectura Dexcom de esa hora."
+    const val WITH_WAKE = "Anotar también la glucosa al levantarme"
     const val IMPACT_TITLE = "Impacto cambios"
     const val IMPACT_HELP = "Compara los días antes y después del último cambio de dosis: " +
         "glucosa al levantarse y noches de 00:00 a 06:00 de Dexcom. El cambio cuenta desde el primer día de la dosis nueva."
@@ -291,13 +389,39 @@ internal object BasalText {
         } ?: "Sin glucosa al levantarse anotada"
 
     /** Where the value of the form comes from, with the age of the reading: an old value never shows without it. */
-    fun prefillLine(prefill: CheckInPrefill?, nowEpochMs: Long, zone: ZoneId): String = if (prefill == null) {
-        "Sin lectura Dexcom: escribe la glucosa."
-    } else {
+    fun prefillLine(prefill: CheckInPrefill?, nowEpochMs: Long, zone: ZoneId, lookup: WakeLookup? = null): String =
+        if (prefill == null) when (lookup) {
+            WakeLookup.NoReading -> "Sin lectura Dexcom de ese día hasta esa hora: escribe la glucosa."
+            is WakeLookup.Unreadable -> "No se puede leer Dexcom (${lookup.detail}): escribe la glucosa."
+            else -> "Sin lectura Dexcom: escribe la glucosa."
+        } else "${reading(prefill, nowEpochMs, zone)}. Si la cambias, se guarda como manual."
+
+    /** A reading with its time and its age: an old value never shows without it. */
+    private fun reading(prefill: CheckInPrefill, nowEpochMs: Long, zone: ZoneId): String {
         val minutes = maxOf(0L, (nowEpochMs - prefill.measuredAtEpochMs) / 60_000L)
         val age = if (minutes < 60) "hace $minutes min" else "hace ${minutes / 60} h ${minutes % 60} min"
-        "Lectura Dexcom de las ${CLOCK.format(Instant.ofEpochMilli(prefill.measuredAtEpochMs).atZone(zone))} ($age). " +
-            "Si la cambias, se guarda como manual."
+        return "Lectura Dexcom de las ${CLOCK.format(Instant.ofEpochMilli(prefill.measuredAtEpochMs).atZone(zone))} ($age)"
+    }
+
+    /** ADR 0104: under the ticked box, what «Guardar» will note as the waking glucose; null while the time is unread. */
+    fun withDoseLine(wake: WakeWithDose, nowEpochMs: Long, zone: ZoneId): String? = when (wake) {
+        is WakeWithDose.Reading -> "Se anotará ${mgDl(wake.prefill.mgDlText)} mg/dL. ${reading(wake.prefill, nowEpochMs, zone)}."
+        is WakeWithDose.AlreadyNoted ->
+            "Ese día ya tiene glucosa al levantarme (${mgDl(wake.checkIn.mgDlText)} mg/dL): no se anota otra."
+        WakeWithDose.NoReading -> "Sin lectura Dexcom de ese día hasta esa hora: solo se guardará la dosis."
+        is WakeWithDose.Unreadable -> "No se puede leer Dexcom (${wake.detail}): solo se guardará la dosis."
+        WakeWithDose.TimeUnread -> null
+    }
+
+    /** ADR 0104: after «Guardar», what happened to the waking glucose; [rejected] is the code of a refused check-in. */
+    fun withDoseSaved(wake: WakeWithDose, rejected: String?, zone: ZoneId): String? = when (wake) {
+        is WakeWithDose.Reading -> if (rejected != null) "La glucosa al levantarme no se ha guardado ($rejected)." else
+            "Glucosa al levantarme guardada: ${mgDl(wake.prefill.mgDlText)} mg/dL, lectura Dexcom de las " +
+                "${CLOCK.format(Instant.ofEpochMilli(wake.prefill.measuredAtEpochMs).atZone(zone))}."
+        is WakeWithDose.AlreadyNoted -> "Ese día ya tenía glucosa al levantarme: no se ha anotado otra."
+        WakeWithDose.NoReading -> "Sin lectura Dexcom de ese día hasta esa hora: anota la glucosa al levantarme abajo."
+        is WakeWithDose.Unreadable -> "No se puede leer Dexcom (${wake.detail}): anota la glucosa al levantarme abajo."
+        WakeWithDose.TimeUnread -> null
     }
 
     fun checkInRejected(code: String): String = when (code) {
@@ -459,6 +583,8 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
     var rejection: String? = null
     /** «Dosis guardada.» after a stored new dose, until the next action. */
     var saved = false
+    /** ADR 0104: what the same «Guardar» did with the waking glucose; shown with «Dosis guardada.». */
+    var wakeNote: String? = null
     /** «Glucosa al levantarme»; null until the screen opens it from the latest reading (ADR 0049). */
     var checkIn: CheckInForm? = null
     var checkInRejection: String? = null
@@ -491,6 +617,7 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
         searchRejection = null
         rejection = null
         saved = false
+        wakeNote = null
         checkIn = null
         checkInRejection = null
         checkInSaved = false
@@ -534,6 +661,10 @@ internal class BasalScreen(
     private val search: () -> Unit = {},
     /** ADR 0092: where an entry went (Dexcom), drawn under it; nothing without external writes. */
     private val sync: ((BasalEntry, LinearLayout) -> Unit)? = null,
+    /** ADR 0104: the stored Dexcom readings of a window (end, span); null looks nothing up. */
+    private val readings: ((Long, Long) -> GlucoseChartPresentation)? = null,
+    /** ADR 0104: the box of the form changed; the activity remembers it. */
+    private val rememberWake: (Boolean) -> Unit = {},
 ) {
     private val kit = FormKit(context)
 
@@ -572,12 +703,21 @@ internal class BasalScreen(
         }
         model.checkInRejection?.let { label(BasalText.checkInRejected(it), "basal:wake:rejected", ink = R.color.error_text, parent = box) }
         if (model.checkInSaved) label(BasalText.WAKE_SAVED, "basal:wake:saved", parent = box)
-        label(BasalText.prefillLine(form.prefill, nowEpochMs, zone), "basal:wake:source", 13f,
+        val source = label(BasalText.prefillLine(form.prefill, nowEpochMs, zone, form.lookup), "basal:wake:source", 13f,
             ink = R.color.secondary_text, parent = box)
         fun update(change: (CheckInForm) -> CheckInForm) { model.checkIn = model.checkIn?.let(change) }
-        kit.field(box, BasalText.WAKE_VALUE, "basal:wake:value", form.value) { v -> update { it.copy(value = v) } }
-        kit.field(box, BasalText.WHEN, "basal:wake:when", form.whenText) { v -> update { it.copy(whenText = v) } }
+        val value = kit.field(box, BasalText.WAKE_VALUE, "basal:wake:value", form.value) { v -> update { it.copy(value = v) } }
+        // ADR 0104: a new time brings the reading of that time, in place, so the field keeps its focus and caret.
+        fun retime(text: String) {
+            val before = model.checkIn ?: return
+            val after = readings?.let { BasalCheckIns.retimed(before, text, zone, it) } ?: before.copy(whenText = text)
+            model.checkIn = after
+            if (after.value != before.value) value.setText(after.value)
+            source.text = BasalText.prefillLine(after.prefill, nowEpochMs, zone, after.lookup)
+        }
+        kit.field(box, BasalText.WHEN, "basal:wake:when", form.whenText, ::retime)
             .asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL)
+        kit.views.inline(box, BasalText.CALENDAR, "basal:wake:when:pick", true) { pickWhen(form.whenText, ::retime) }
         kit.views.primary(box, BasalText.SAVE, "basal:wake:save", true, saveCheckIn)
         kit.views.help(box, BasalText.WAKE_HELP, "basal:wake:help")
     }
@@ -603,16 +743,40 @@ internal class BasalScreen(
         if (BasalEditing.showsPrefill(form)) form.prefill?.let {
             kit.views.help(box, BasalText.prefillLine(it, zone), "basal:form:prefill")
         }
-        kit.field(box, BasalText.WHEN, "basal:form:when", form.whenText) { v -> update { it.copy(whenText = v) } }
-            .asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL)
+        // ADR 0104: the line under the box says what «Guardar» will note; a typed time updates it in place.
+        var wakeLine: TextView? = null
+        fun wakeText(whenText: String) = readings?.let {
+            BasalText.withDoseLine(BasalCheckIns.withDose(whenText, zone, model.state, it), nowEpochMs, zone)
+        }.orEmpty()
+        kit.field(box, BasalText.WHEN, "basal:form:when", form.whenText) { v ->
+            update { it.copy(whenText = v) }
+            wakeLine?.text = wakeText(v)
+        }.asText(InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL)
         kit.views.inline(box, BasalText.CALENDAR, "basal:form:when:pick", true) {
             pickWhen(form.whenText) { text -> update { it.copy(whenText = text) } }
         }
         kit.field(box, BasalText.NOTE, "basal:form:note", form.note) { v -> update { it.copy(note = v) } }.asText()
+        CheckBox(context).apply {
+            text = BasalText.WITH_WAKE
+            tag = "basal:form:wake"
+            isChecked = form.withWake
+            textSize = 15f
+            minHeight = dp(48)
+            setTextColor(context.getColor(R.color.primary_text))
+            setOnCheckedChangeListener { _, ticked ->
+                update { it.copy(withWake = ticked) }
+                rememberWake(ticked)
+                refresh()
+            }
+            box.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        if (form.withWake) wakeLine = label(wakeText(form.whenText), "basal:form:wake:line", 13f,
+            ink = R.color.secondary_text, parent = box)
         beforeSave?.invoke(box)
         // ADR 0077: what «Guardar» did is said by the button, under the body map, where it is in view.
         if (model.edit == null) {
             model.rejection?.let { label(BasalText.rejected(it), "basal:form:rejected", ink = R.color.error_text, parent = box) }
+            if (model.saved) model.wakeNote?.let { label(it, "basal:form:wake:saved", parent = box) }
             if (model.saved) label(BasalText.SAVED, "basal:form:saved", parent = box)
         }
         kit.views.primary(box, BasalText.SAVE, "basal:form:save", true, save)
