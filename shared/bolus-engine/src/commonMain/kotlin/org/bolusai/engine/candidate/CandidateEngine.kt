@@ -124,6 +124,11 @@ public data class CandidateResult(
     public val alcoholWithheldCorrectionUnits: Double? = null,
     /** What the rounding by the sensor arrow decided (ADR 0090); null while it is off or the rounding step is blocked. */
     public val trendRounding: TrendRoundingOutcome? = null,
+    /**
+     * The positive correction an addition to a meal already dosed did not apply (ADR 0107); null when the request is
+     * not an addition or nothing was withheld.
+     */
+    public val mealAdditionWithheldCorrectionUnits: Double? = null,
 ) {
     public val usableForTreatment: Boolean get() = false
     public val ruleValidation: String get() = CandidateRuleSet.VALIDATION
@@ -179,6 +184,8 @@ public object CandidateEngine {
         val alcohol = request.modes.alcohol as? AlcoholMode.On
         if (sick != null) warnings += TemporaryModeCodes.SICK_ACTIVE
         if (alcohol != null) warnings += TemporaryModeCodes.ALCOHOL_ACTIVE
+        // ADR 0107: an addition to a meal already dosed. Not declared adds nothing at all: no warning, fact or codec line.
+        if (request.mealAddition) warnings += MealAdditionRules.DECLARED
         val profile = request.profile
         val minute = request.localMinuteOfDay
 
@@ -383,6 +390,7 @@ public object CandidateEngine {
             else -> null
         }
         var alcoholWithheld: Double? = null
+        var mealAdditionWithheld: Double? = null
         val correction: StepOutcome = run {
             if (sickBlocked != null) return@run blocked(sickBlocked)
             if (sickCorrection != null) return@run sickCorrection
@@ -417,6 +425,13 @@ public object CandidateEngine {
                 alcoholWithheld = raw
                 warnings += TemporaryModeCodes.ALCOHOL_CORRECTION_WITHHELD
                 return@run StepOutcome.Computed(0.0, facts + listOf(Fact("alcohol_withheld_correction_u", raw)))
+            }
+            // ADR 0107: the meal these carbohydrates are added to is still raising the glucose and its dose is still
+            // acting, so a high glucose is not corrected again. A negative correction still applies.
+            if (request.mealAddition && raw > 0.0) {
+                mealAdditionWithheld = raw
+                warnings += MealAdditionRules.CORRECTION_WITHHELD
+                return@run StepOutcome.Computed(0.0, facts + listOf(Fact("meal_addition_withheld_correction_u", raw)))
             }
             StepOutcome.Computed(raw, facts)
         }
@@ -560,7 +575,7 @@ public object CandidateEngine {
             // extended part is always rounded to the nearest step. Off computes exactly what it computed before.
             val roundedUpfront = when (val directed = request.trendRounding) {
                 TrendRounding.Off -> round(value / step) * step
-                else -> DirectedRounding.decide(value, step, directed, alcohol != null, glucoseMgDl)
+                else -> DirectedRounding.decide(value, step, directed, alcohol != null, glucoseMgDl, request.mealAddition)
                     .also { trendRounding = it }.appliedUnits
             }
             val roundedLater = round(later / step) * step
@@ -652,6 +667,7 @@ public object CandidateEngine {
             sickDay = sickDay,
             alcoholWithheldCorrectionUnits = alcoholWithheld,
             trendRounding = trendRounding,
+            mealAdditionWithheldCorrectionUnits = mealAdditionWithheld,
         )
     }
 
@@ -1026,5 +1042,7 @@ public object CandidateCodec {
             is TrendRounding.SettingsUnavailable ->
                 line("trend_rounding", "unavailable:rule_set=${TrendRoundingRules.ID}:$MISSING${directed.cause}")
         }
+        // ADR 0107: only a declared addition adds a line, so every other fingerprint stays as it was.
+        if (request.mealAddition) line("meal_addition", "declared:rule_set=${MealAdditionRules.ID}")
     }
 }

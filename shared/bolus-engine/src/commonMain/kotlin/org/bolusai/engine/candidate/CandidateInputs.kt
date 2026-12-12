@@ -330,6 +330,12 @@ public data class CandidateRequest(
     public val modes: TemporaryModes = TemporaryModes.OFF,
     /** Rounding by the sensor arrow (ADR 0090). [TrendRounding.Off] leaves every result and fingerprint as before. */
     public val trendRounding: TrendRounding = TrendRounding.Off,
+    /**
+     * ADR 0107: the person declares that these carbohydrates are added to a meal that already has its dose. A positive
+     * correction is then withheld and the upfront part is rounded to the nearest step; a negative correction and the
+     * low-glucose stop still apply. `false` leaves every result and fingerprint as before.
+     */
+    public val mealAddition: Boolean = false,
 ) {
     init {
         val minute = (localMinuteOfDay as? Input.Provided)?.value

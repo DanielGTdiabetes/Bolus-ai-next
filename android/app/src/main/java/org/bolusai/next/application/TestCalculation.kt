@@ -161,6 +161,11 @@ internal data class TestCalculationForm(
     val urineKetones: org.bolusai.engine.candidate.UrineKetoneLevel? = null,
     /** When the ketone test was last entered: the instant it counts as measured, as the typed glucose. */
     val ketonesEnteredAtEpochMs: Long? = null,
+    /**
+     * ADR 0107: the person declares that what is dosed now is added to a meal that already has its dose. Never
+     * preselected; a correction bolus ([CarbsChoice.CORRECTION]) is never an addition.
+     */
+    val mealAddition: Boolean = false,
 )
 
 /**
@@ -243,8 +248,13 @@ internal object TestCalculation {
             modes = modes,
             // ADR 0090: off or never chosen is [TrendRounding.Off], the request of before, byte for byte.
             trendRounding = trendRounding(profile, sensorTrend(dexcom, form, glucose)),
+            // ADR 0107: not declared is the request of before, byte for byte.
+            mealAddition = mealAddition(form),
         )
     }
+
+    /** ADR 0107: whether the calculation is declared as an addition to a meal already dosed. */
+    fun mealAddition(form: TestCalculationForm): Boolean = form.mealAddition && form.carbsChoice != CarbsChoice.CORRECTION
 
     /**
      * ADR 0090: the rounding by the arrow of the latest profile version, with the trend of the very reading the glucose

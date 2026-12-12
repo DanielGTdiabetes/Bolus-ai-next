@@ -275,6 +275,11 @@ la gráfica y no compara si no puede leerlas. Desde el
 la dosis puede anotar también esa glucosa (casilla sin marcar por defecto), y
 la tarjeta trae la lectura Dexcom local de la hora que se indique.
 
+Desde el [ADR 0107](adr/0107-meal-addition-without-correction.md) la petición
+del motor lleva `mealAddition`: declarado en Bolo como «Añadido a una comida»,
+la corrección positiva no se suma y el redondeo es al paso más cercano; sin
+declarar, nada cambia.
+
 Desde el [ADR 0054](adr/0054-basal-status-timeline-and-late-dose.md) el módulo
 contiene también `BasalStatus.kt`: el historial de 14 días, «Estado basal», el
 aviso de glucosa matinal elevada y la dosis con retraso del bot de Legacy, como

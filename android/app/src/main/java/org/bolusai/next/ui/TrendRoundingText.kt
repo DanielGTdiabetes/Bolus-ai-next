@@ -41,6 +41,7 @@ internal object TrendRoundingText {
             TrendRoundingCodes.CHANGE_ABOVE_MAX -> "con la flecha $arrow serían ${o.proposedUnits?.let(::units)} U, más lejos que el cambio " +
                 "máximo de ${o.maxChangeUnits?.let(::units)} U; redondeo normal."
             TrendRoundingCodes.ALCOHOL_MODE -> "modo alcohol activo, redondeo normal."
+            TrendRoundingCodes.MEAL_ADDITION -> "añadido a una comida, redondeo normal."
             TrendRoundingCodes.TREND_UNAVAILABLE -> "${noArrow(o.cause)}, redondeo normal."
             TrendRoundingCodes.GLUCOSE_UNAVAILABLE -> "sin una glucosa en mg/dL que comprobar, redondeo normal."
             TrendRoundingCodes.SETTINGS_UNAVAILABLE -> "el cambio máximo de Ajustes no está configurado o no es válido, redondeo normal."

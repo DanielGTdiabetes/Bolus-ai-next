@@ -9,6 +9,7 @@ import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.SensitivityAdjustment
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.KetoneMeasure
+import org.bolusai.engine.candidate.MealAdditionRules
 import org.bolusai.engine.candidate.TemporaryModeCodes
 import org.bolusai.engine.candidate.TemporaryModeRules
 import org.bolusai.engine.candidate.TrendRounding
@@ -41,7 +42,8 @@ import java.security.MessageDigest
  * a calculation with something the person declared ends with the `entry.*` block. Since v7 (ADR 0090)
  * a calculation made with the rounding by the arrow on ends with its block, after `entry.*` when there is one: the
  * rule set, the decision and its cause, the trend, the maximum change and the nearest, proposed and applied upfront units; with the rounding off nothing of
- * this is written and the version is the one of before. Records already stored stay as they were written: nothing in
+ * this is written and the version is the one of before. Since v8 (ADR 0107) a calculation declared as an addition to a
+ * meal already dosed ends with its block: the rule set and the correction it withheld. Records already stored stay as they were written: nothing in
  * the app or in tools parses any version, the text is only kept and shown.
  */
 internal object CalculationAudit {
@@ -65,6 +67,11 @@ internal object CalculationAudit {
      * `entry.*` block when there is one. v6 keeps the meaning ADR 0088 gave it, so records already written stay readable.
      */
     const val RESULT_CODEC_TREND = "bolus-ai-next/calculation-audit-result/v7"
+    /**
+     * ADR 0107: a calculation declared as an addition to a meal already dosed ends with the `meal_addition.*` block,
+     * after every other one. Without the declaration the record is the one of before, byte for byte.
+     */
+    const val RESULT_CODEC_MEAL_ADDITION = "bolus-ai-next/calculation-audit-result/v8"
     /** A declared value is not the one of the request or result it is recorded with. */
     const val ENTRY_MISMATCH = "calculation_audit.entry_does_not_match_calculation"
 
@@ -88,11 +95,13 @@ internal object CalculationAudit {
             ENTRY_MISMATCH
         }
         return CalculationRecord(result.inputFingerprintSha256, requestText,
-            resultText(result, iob, iobRequest, preBolus, autosens, declared, request.trendRounding !is TrendRounding.Off))
+            resultText(result, iob, iobRequest, preBolus, autosens, declared, request.trendRounding !is TrendRounding.Off,
+                request.mealAddition))
     }
 
     private fun resultText(result: CandidateResult, iob: IobResult?, iobRequest: IobRequest?, preBolus: PreBolusResult?,
-                           autosens: AutosensRun?, declared: EntryChecks.Declared, trendRounding: Boolean): String = buildString {
+                           autosens: AutosensRun?, declared: EntryChecks.Declared, trendRounding: Boolean,
+                           mealAddition: Boolean): String = buildString {
         fun line(key: String, value: Any) { append(key).append('=').append(value).append('\n') }
         fun outcome(key: String, outcome: StepOutcome) = when (outcome) {
             is StepOutcome.Blocked -> line(key, "blocked:" + outcome.causes.joinToString(","))
@@ -102,6 +111,7 @@ internal object CalculationAudit {
             }
         }
         line("codec", when {
+            mealAddition -> RESULT_CODEC_MEAL_ADDITION
             trendRounding -> RESULT_CODEC_TREND
             !declared.isEmpty -> RESULT_CODEC_ENTRY
             result.sickDay != null || result.warnings.contains(TemporaryModeCodes.ALCOHOL_ACTIVE) -> RESULT_CODEC_MODES
@@ -178,6 +188,12 @@ internal object CalculationAudit {
             declared.lines().forEach { line("entry.declared", it) }
         }
         if (trendRounding) trendRoundingLines(result.trendRounding, ::line)
+        // ADR 0107: what the declaration did; nothing here is computed again.
+        if (mealAddition) {
+            line("meal_addition.rule_set", MealAdditionRules.ID)
+            line("meal_addition.validation", MealAdditionRules.VALIDATION)
+            line("meal_addition.withheld_correction_u", result.mealAdditionWithheldCorrectionUnits ?: "none")
+        }
     }
 
     /**

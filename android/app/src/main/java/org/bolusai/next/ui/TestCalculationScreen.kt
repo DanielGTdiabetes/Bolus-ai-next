@@ -30,6 +30,7 @@ import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.KetoneTest
 import org.bolusai.next.R
 import org.bolusai.next.application.AutosensRun
+import org.bolusai.engine.candidate.MealAdditionRules
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.GlucoseChoice
 import org.bolusai.next.application.TestCalculationDependencies
@@ -288,7 +289,14 @@ internal object TestCalculationText {
         Warnings.BELOW_HYPO_STOP to "Glucosa por debajo de la parada por glucosa baja (70 mg/dL)",
         Warnings.NO_GLUCOSE_NO_CORRECTION to "SIN GLUCOSA: no se ha calculado corrección ni se ha comprobado si estás " +
             "bajo. El total es solo el de la comida",
+        MealAdditionRules.DECLARED to "Añadido a una comida que ya tiene su dosis",
+        MealAdditionRules.CORRECTION_WITHHELD to "Añadido a una comida: no se suma corrección por glucosa alta",
     )
+
+    /** ADR 0107: the line of the result card for the correction an addition withheld; null when there is none. */
+    fun mealAdditionLine(result: CandidateResult): String? = result.mealAdditionWithheldCorrectionUnits?.let {
+        "Corrección no sumada por ser un añadido a una comida: ${units(it)} U"
+    }
 
     fun stepLabel(step: CandidateStep): Int = steps.getValue(step)
 
@@ -319,7 +327,8 @@ internal object TestCalculationText {
     /** The warnings the screen lists: every code of the result except the pending-policy ones. Unknown codes stay. */
     fun shownWarnings(codes: Collection<String>): List<String> =
         // ADR 0074: Autosens has its own lines under the result, with the ratio and why; its code stays in the audit.
-        codes.filterNot { it in policyWarnings || it == Warnings.AUTOSENS_APPLIED }
+        // ADR 0107: the correction an addition withheld has its own line with the figure.
+        codes.filterNot { it in policyWarnings || it == Warnings.AUTOSENS_APPLIED || it == MealAdditionRules.CORRECTION_WITHHELD }
 
     /** Display only: the engine value with at most three decimals, half-even, Spanish comma. Not a clinical rounding. */
     fun units(value: Double): String =
@@ -531,6 +540,17 @@ internal class TestCalculationScreen(
                 form.carbsChoice == CarbsChoice.CORRECTION) { model.form.copy(carbsChoice = CarbsChoice.CORRECTION) }))
         if (form.carbsChoice == CarbsChoice.CORRECTION) {
             kit.views.help(meal, s(R.string.test_calc_correction_help), "test_calc:correction_help")
+        }
+        // ADR 0107: a declaration of the person, never preselected; a correction bolus has no meal to add to.
+        if (form.carbsChoice != CarbsChoice.CORRECTION) {
+            kit.choices(meal, listOf(
+                option(BolusLayout.ADDITION_WHOLE, "test_calc:addition:off", !form.mealAddition) {
+                    model.form.copy(mealAddition = false)
+                },
+                option(BolusLayout.ADDITION_ADDED, "test_calc:addition:on", form.mealAddition) {
+                    model.form.copy(mealAddition = true)
+                }))
+            if (form.mealAddition) kit.views.help(meal, BolusLayout.ADDITION_HELP, "test_calc:addition:help")
         }
         if (form.carbsChoice == CarbsChoice.MEAL_SELECTION && coverageLines.isNotEmpty()) {
             label(meal, coverageLines.joinToString("\n"), "test_calc:meal_coverage", 14f)
@@ -794,6 +814,8 @@ internal class TestCalculationScreen(
         TemporaryModeText.resultLines(result, modes?.zone ?: ZoneId.systemDefault()).forEachIndexed { index, line ->
             label(card, line, "test_calc:modes:$index", 15f, true)
         }
+        // ADR 0107: the correction an addition to a meal did not add, with its figure.
+        TestCalculationText.mealAdditionLine(result)?.let { label(card, it, "test_calc:addition:withheld", 15f, true) }
         val shown = TestCalculationText.shownWarnings(result.warnings)
         if (shown.isNotEmpty()) label(card, s(R.string.test_calc_warnings), bold = true)
         shown.forEach {
