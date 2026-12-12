@@ -433,7 +433,7 @@ internal class ScreenRenderer(
                 // ADR 0080: the value in red out of range and in orange near the limits. ADR 0090: with the sensor
                 // arrow after it, said in words to a screen reader.
                 val value = resolve(current.value)
-                // ADR 0103: on Inicio the arrow sits inside the validity ring instead.
+                // ADR 0103: on Inicio the arrow sits inside the ring instead (ADR 0106: the ring of the time in range).
                 val shown = if (arrowInRing) value else TrendArrows.withValue(value, current.trend)
                 // On the blue card of Inicio the value takes the pale ink of its ring, which reads on blue.
                 val valueInk = if (arrowInRing) when (current.heading) {
