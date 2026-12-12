@@ -463,7 +463,10 @@ myfitnesspal o manualmente como lo hace ahora el bolo».
   elegida, y se vacía con el formulario al anotar la dosis.
 - Declarado, lo indicado se dosifica como siempre y una corrección positiva no
   se suma; la corrección negativa y la parada por glucosa baja siguen, y el
-  redondeo es al paso más cercano. Sin cifras nuevas: no hay límite de minutos.
+  redondeo es al paso más cercano. El cálculo no lee ningún límite de minutos.
+- Con una dosis anotada en los últimos 20 minutos (cifra aceptada por el
+  propietario: «Añade la sugerencia»), Bolo sugiere marcarlo; nunca lo marca
+  solo y esa cifra no entra en ningún cálculo.
 - Sin declarar, la petición, la huella y la auditoría son las de antes, byte a
   byte. La regla es candidata (`usableForTreatment = false`).
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.

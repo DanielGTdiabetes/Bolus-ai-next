@@ -4,7 +4,12 @@ import org.bolusai.engine.candidate.CandidateCodec
 import org.bolusai.engine.candidate.MealAdditionRules
 import org.bolusai.engine.candidate.TrendRoundingCodes
 import org.bolusai.engine.candidate.TrendRoundingOutcome
+import org.bolusai.insulin.DoseEvent
+import org.bolusai.insulin.DoseOrigin
+import org.bolusai.insulin.LedgerRead
+import org.bolusai.insulin.LedgerState
 import org.bolusai.next.application.CalculationAudit
+import org.bolusai.next.application.MealAdditionHint
 import org.bolusai.next.application.CarbsChoice
 import org.bolusai.next.application.TestCalculation
 import org.bolusai.next.application.TestCalculationForm
@@ -91,6 +96,37 @@ class MealAdditionAppTest {
         assertEquals(listOf(MealAdditionRules.DECLARED), shown)
         assertEquals("Añadido a una comida que ya tiene su dosis (${MealAdditionRules.DECLARED})",
             TestCalculationText.warning(MealAdditionRules.DECLARED))
+    }
+
+    private val minute = 60_000L
+    private fun ledger(vararg dosesAt: Long): LedgerRead = LedgerRead.Available(LedgerState(at - 24 * 60 * minute,
+        dosesAt.mapIndexed { i, t -> DoseEvent.Dose("d$i", t, "test", "2", DoseOrigin.USER_NOTE, null) }, emptyList()))
+
+    @Test
+    fun aDoseNotedInTheLastTwentyMinutesSuggestsTheAdditionAndNothingElseDoes() {
+        val form = TestCalculationForm()
+        assertEquals(20 * minute, MealAdditionHint.WINDOW_MS)
+        assertEquals(at - 5 * minute, MealAdditionHint.doseAt(at, ledger(at - 90 * minute, at - 5 * minute), form))
+        assertEquals(at - 20 * minute, MealAdditionHint.doseAt(at, ledger(at - 20 * minute), form))
+        assertEquals(at, MealAdditionHint.doseAt(at, ledger(at), form))
+        // Older than the window, later than now, no dose, a ledger unread or unreadable: nothing is suggested.
+        assertNull(MealAdditionHint.doseAt(at, ledger(at - 20 * minute - 1), form))
+        assertNull(MealAdditionHint.doseAt(at, ledger(at + minute), form))
+        assertNull(MealAdditionHint.doseAt(at, ledger(), form))
+        assertNull(MealAdditionHint.doseAt(at, null, form))
+        assertNull(MealAdditionHint.doseAt(at, LedgerRead.Failed("iob.history.unreadable"), form))
+        // Already declared, or a correction bolus: nothing to suggest.
+        assertNull(MealAdditionHint.doseAt(at, ledger(at - minute), form.copy(mealAddition = true)))
+        assertNull(MealAdditionHint.doseAt(at, ledger(at - minute), form.copy(carbsChoice = CarbsChoice.CORRECTION)))
+    }
+
+    @Test
+    fun theSuggestionNeverDeclaresTheAdditionByItself() {
+        val request = TestCalculation.request(at, null, null, null, TestCalculationForm(carbs = "20"), ledger(at - minute))
+        assertFalse(request.mealAddition)
+        assertFalse(CandidateCodec.encode(request).contains("meal_addition"))
+        assertEquals("Hay una dosis anotada a las 14:05. Si esto es lo que comes de más en esa comida, toca aquí para " +
+            "marcarlo como añadido", BolusLayout.additionHint(14 * 60 + 5))
     }
 
     @Test

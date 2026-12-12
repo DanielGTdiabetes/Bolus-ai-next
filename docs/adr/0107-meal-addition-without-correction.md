@@ -55,13 +55,24 @@ la glucosa otra vez. No hay regla de Legacy que portar.
    regla la que retiene la corrección. Con modo enfermo, el suplemento sigue sus propias reglas, que ya esperan 2 h
    desde cualquier insulina rápida (ADR 0082). El techo de IOB, el bolo máximo, el ejercicio, Warsaw y el reparto del
    dual se aplican igual. El aviso de apilamiento sigue saliendo cuando corresponde: es cierto.
-4. **Sin cifras nuevas.** No hay límite de minutos desde la comida ni desde la primera dosis: el propietario no ha
-   dado ninguna y no se inventa. Tampoco se detecta solo que un cálculo es un añadido: es una declaración.
+4. **Sin cifras en el cálculo.** No hay límite de minutos desde la comida ni desde la primera dosis: el cálculo no
+   lee ninguno. Tampoco se detecta solo que un cálculo es un añadido: es una declaración.
 5. **Trazabilidad.** La declaración entra en la huella (`meal_addition=declared:rule_set=…`, solo cuando está) y el
    resultado lleva `meal_addition.declared` y, si retuvo algo, `meal_addition.correction_withheld`. El registro de
    auditoría de una dosis anotada así es v8 y termina con el bloque `meal_addition.*`.
 6. **En pantalla.** La cabecera de la tarjeta dice «· añadido»; bajo la elección, una ayuda de dos frases. El
    resultado dice «Añadido a una comida que ya tiene su dosis» y, si retuvo corrección, la cifra no sumada.
+7. **Sugerencia** (propietario, 2026-12-12: a «¿Qué es lo más recomendable?», la recomendación fue mantener la
+   declaración manual y sugerirla; «Añade la sugerencia»). Con una dosis anotada en los últimos 20 minutos, Bolo
+   muestra sobre «Calcular» «Hay una dosis anotada a las hh:mm. Si esto es lo que comes de más en esa comida, toca
+   aquí para marcarlo como añadido». Un toque marca «Añadido a una comida»; nada más.
+   - Los 20 minutos no son una regla publicada para esto: es el margen de la ficha técnica de Fiasp para la dosis
+     tras empezar a comer, propuesto por Claude y aceptado por el propietario. Solo decide cuándo se ve la línea
+     (`MealAdditionHint.WINDOW_MS`); ninguna dosis, límite ni bloqueo lo lee.
+   - Nunca marca la declaración por sí sola: ignorarla deja la petición y la huella como estaban.
+   - No se sugiere con el registro de dosis sin leer o ilegible, con una dosis de hora posterior a ahora, con el
+     añadido ya marcado ni en «Solo corrección». El registro no distingue una dosis de comida de una de
+     corrección: se sugiere con cualquiera, y por eso solo pregunta.
 
 ## Lo que no cambia
 
@@ -76,7 +87,7 @@ la glucosa otra vez. No hay regla de Legacy que portar.
 
 ## Límites declarados
 
-- Next no comprueba cuánto hace de la comida ni de su dosis. La ficha técnica de Fiasp cubre hasta 20 minutos
+- El cálculo no comprueba cuánto hace de la comida ni de su dosis. La ficha técnica de Fiasp cubre hasta 20 minutos
   desde el inicio de la comida; más tarde, la insulina llega después que los hidratos.
 - Declarar un añadido sin que lo sea deja una glucosa alta sin corregir. El resultado lo dice con la cifra.
 
@@ -90,6 +101,7 @@ código de plataforma.
 - `CandidateMealAdditionTest` (motor, 11): sin declarar es idéntico; glucosa alta sin corrección y con la cifra
   retenida; el IOB no reduce los hidratos; glucosa bajo el objetivo reduce; parada por glucosa baja; sin glucosa;
   glucosa ilegible e hidratos desconocidos bloquean; modo alcohol; la flecha no mueve el redondeo; la huella.
-- `MealAdditionAppTest` (app, 7): el formulario no nace como añadido; la declaración llega al motor desde cada
-  origen; «Solo corrección» nunca es añadido; cabecera y pliegue; registro de auditoría v8; textos del resultado.
+- `MealAdditionAppTest` (app, 9): el formulario no nace como añadido; la declaración llega al motor desde cada
+  origen; «Solo corrección» nunca es añadido; cabecera y pliegue; registro de auditoría v8; textos del resultado;
+  la sugerencia en sus bordes (20 min justos, un milisegundo más, hora futura, registro ilegible) y que no declara.
 - Sin prueba en el Pixel.

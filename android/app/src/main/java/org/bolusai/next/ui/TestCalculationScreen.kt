@@ -484,6 +484,11 @@ internal class TestCalculationScreen(
      * tick); null draws none. They never change nor block the dose.
      */
     private val safety: ((Long) -> org.bolusai.engine.safety.BolusSafetyWarnings)? = null,
+    /**
+     * ADR 0107: the local minute of the day of a dose noted in the last 20 minutes ([MealAdditionHint]), or null. Only
+     * a suggestion to declare the addition; it never declares it.
+     */
+    private val additionHintMinute: Int? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -642,6 +647,13 @@ internal class TestCalculationScreen(
             option(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) { model.form.copy(dual = true) }))
         kit.views.help(deliveryCard, DualText.CHOICE_HELP)
 
+        // ADR 0107: outside the folded cards, so it is seen with a chosen meal too. A touch only declares the addition.
+        additionHintMinute?.let { minute ->
+            kit.views.secondary(content, BolusLayout.additionHint(minute), "test_calc:addition:hint", true) {
+                model.update(model.form.copy(mealAddition = true))
+                changed()
+            }
+        }
         kit.views.primary(content, s(R.string.test_calc_run), "test_calc:run", true) { calculate() }
         // ADR 0056: a correction bolus in one touch, without unfolding the meal; the header then says so.
         if (form.carbsChoice != CarbsChoice.CORRECTION) {

@@ -64,6 +64,10 @@ internal object BolusLayout {
     /** ADR 0107: what is dosed now is a whole meal, or is added to one that already has its dose. */
     const val ADDITION_WHOLE = "Comida completa"
     const val ADDITION_ADDED = "Añadido a una comida"
+    /** ADR 0107: the suggestion shown with a dose noted in the last 20 minutes; a touch declares the addition. */
+    fun additionHint(doseMinuteOfDay: Int): String =
+        "Hay una dosis anotada a las ${clock(doseMinuteOfDay)}. Si esto es lo que comes de más en esa comida, toca aquí " +
+            "para marcarlo como añadido"
     const val ADDITION_HELP = "Para lo que comes de más en una comida que ya tiene su dosis: se calcula solo lo que " +
         "indicas aquí y no se suma corrección por glucosa alta. Una glucosa baja sigue reduciendo o parando la dosis."
 
