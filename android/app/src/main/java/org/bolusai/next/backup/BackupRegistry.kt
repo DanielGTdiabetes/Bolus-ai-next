@@ -166,6 +166,9 @@ internal object BackupRegistry {
      * never read by the backup; it is not listed because the app's code does not name its files.
      */
     val excluded: Map<String, String> = mapOf(
+        org.bolusai.next.basal.StoredBasalWakeChoice.FILE to "Last choice of the box «Anotar también la glucosa al " +
+            "levantarme» of the basal form (ADR 0104): a form preference, not history; it starts unticked on the " +
+            "restored phone.",
         "mfp-link" to "MyFitnessPal link switch and the text of the last exit read: the session is never exported, so " +
             "the link starts off on the restored phone and the user links again.",
         OutcomeSeedFile.NAME to "Input file of the forecast seed, deleted once imported into forecast-seed.db (which is " +
