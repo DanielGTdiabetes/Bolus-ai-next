@@ -369,6 +369,16 @@ internal object BasalText {
     const val WAKE_TITLE = "Glucosa al levantarme"
     const val WAKE_VALUE = "Glucosa (mg/dL)"
     const val WAKE_SAVED = "Glucosa al levantarme guardada."
+    const val REPLACE_WAKE = "Sustituir"
+    const val KEEP_WAKE = "Dejar la que hay"
+
+    /** ADR 0109: asked before the waking glucose of a day takes the place of the one already noted for it. */
+    fun replaceWakeQuestion(noted: BasalEvent.CheckIn, change: CheckInChange.CheckIn, zone: ZoneId): String {
+        fun said(mgDlText: String, atEpochMs: Long) =
+            "${mgDl(mgDlText)} mg/dL de las ${CLOCK.format(Instant.ofEpochMilli(atEpochMs).atZone(zone))}"
+        return "Ese día ya tiene glucosa al levantarte: ${said(noted.mgDlText, noted.measuredAtEpochMs)}. " +
+            "¿La sustituyes por ${said(change.mgDlText, change.measuredAtEpochMs)}? La dosis de basal se guarda aparte, en «$FORM_TITLE»."
+    }
     const val WAKE_HELP = "Cuenta la última anotada de cada día para comparar los cambios de dosis. " +
         "Si cambias la hora, se rellena con la lectura Dexcom de esa hora."
     const val WITH_WAKE = "Anotar también la glucosa al levantarme"

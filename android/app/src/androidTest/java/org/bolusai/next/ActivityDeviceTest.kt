@@ -15,6 +15,7 @@ import org.bolusai.next.meallog.SqliteMealLog
 import org.bolusai.next.meals.SqliteMealRepository
 import org.bolusai.next.profile.SqliteClinicalProfileRepository
 import org.bolusai.next.ui.HistoryText
+import org.bolusai.next.ui.title
 import org.bolusai.next.ui.HomeSummaryText
 import org.bolusai.profile.*
 import org.junit.After
@@ -358,22 +359,39 @@ class ActivityDeviceTest {
             scenario.onActivity { activity ->
                 assertEquals("8", (view(activity, "doses:given_units") as android.widget.EditText).text.toString())
                 assertEquals("Calculadas: 8 U", text(activity, "doses:calculated_units"))
-                // ADR 0077: the injection site with its body map and the button that notes the dose come right under
-                // the total, before the breakdown.
+                // ADR 0108: the button that notes the dose comes right under the total, then the injection site with its
+                // body map open (ADR 0077), all before the breakdown.
                 val card = requireNotNull(view(activity, "test_calc:card:result"))
                 val result = card.parent as android.widget.LinearLayout
                 fun at(tag: String) = result.indexOfChild(requireNotNull(view(activity, tag)))
                 assertNotNull(view(activity, "doses:site:picture"))
-                assertEquals(at("test_calc:card:result") + 1, at("doses:site"))
-                assertTrue(at("doses:site") < at("doses:register_total"))
-                assertTrue(at("doses:register_total") < at("test_calc:details_toggle"))
+                assertEquals(at("test_calc:card:result") + 1, at("doses:calculated_units"))
+                assertTrue(at("doses:register_total") < at("doses:site"))
+                assertTrue(at("doses:site") < at("test_calc:details_toggle"))
             }
-            // «Calcular bolo» brings the total to the top of the screen, so the site under it is in view.
-            await(scenario, "result in view") { activity ->
-                val scroll = activity.findViewById<View>(R.id.screen_scroll)
-                val card = requireNotNull(view(activity, "test_calc:card:result"))
-                val top = IntArray(2).also(card::getLocationInWindow)[1] - IntArray(2).also(scroll::getLocationInWindow)[1]
-                card.height > 0 && top in 0..(16 * activity.resources.displayMetrics.density).toInt()
+            // ADR 0108: the result is a screen of its own; going back, with either way, keeps what was typed.
+            for (back in listOf<(MainActivity) -> Unit>({ it.onBackPressedDispatcher.onBackPressed() },
+                { assertTrue(requireNotNull(view(it, "test_calc:change")).performClick()) })) {
+                scenario.onActivity { activity ->
+                    assertEquals(activity.getString(R.string.test_calc_result_title),
+                        activity.findViewById<TextView>(R.id.screen_title).text.toString())
+                    assertFalse(requireNotNull(view(activity, "test_calc:inputs")).isVisible)
+                    assertFalse(requireNotNull(view(activity, "test_calc:run")).isVisible)
+                    assertEquals("Hidratos: A mano · 60 g", text(activity, "test_calc:used:carbs"))
+                    assertTrue(requireNotNull(text(activity, "test_calc:used:glucose")).startsWith("Glucosa: A mano · 190 mg/dL"))
+                    back(activity)
+                }
+                scenario.onActivity { activity ->
+                    assertEquals(activity.getString(org.bolusai.next.navigation.Destination.BOLUS.title),
+                        activity.findViewById<TextView>(R.id.screen_title).text.toString())
+                    assertNull(view(activity, "test_calc:card:result"))
+                    assertNull(view(activity, "doses:register_total"))
+                    assertTrue(requireNotNull(view(activity, "test_calc:inputs")).isVisible)
+                    assertEquals("60", (view(activity, "test_calc:carbs") as android.widget.EditText).text.toString())
+                    assertEquals("190", (view(activity, "test_calc:glucose") as android.widget.EditText).text.toString())
+                }
+                click(scenario, "test_calc:run")
+                await(scenario, "result again") { view(it, "doses:given_units") != null }
             }
             type(scenario, "doses:given_units", "6,5")
             scenario.onActivity { activity ->
@@ -386,11 +404,63 @@ class ActivityDeviceTest {
             scenario.onActivity { activity ->
                 assertEquals(org.bolusai.next.ui.DoseHistoryText.givenCause(org.bolusai.next.ui.GivenDose.ZERO),
                     text(activity, "doses:rejected"))
-                // The cause sits by the amount and the button, under the body map.
+                // The cause sits by the amount and the button, over the body map.
                 val result = requireNotNull(view(activity, "doses:rejected")).parent as android.widget.LinearLayout
-                assertTrue(result.indexOfChild(requireNotNull(view(activity, "doses:site"))) <
-                    result.indexOfChild(requireNotNull(view(activity, "doses:rejected"))))
+                assertTrue(result.indexOfChild(requireNotNull(view(activity, "doses:rejected"))) <
+                    result.indexOfChild(requireNotNull(view(activity, "doses:site"))))
             }
+        }
+    }
+
+    /**
+     * ADR 0108, owner report of 2026-12-17: with the notice of the meal gone, Bolo itself offers the meal read from
+     * MyFitnessPal today; and calculating right after choosing it brings the total and the button that notes the dose
+     * into view. Synthetic meal, profile and ledger.
+     */
+    @Test fun aMealReadTodayIsOfferedInBoloAndItsResultComesIntoViewAtOnce() {
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer))
+        val day = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        fun save(repository: SqliteMealRepository, id: String, name: String) = repository.save(
+            org.bolusai.meals.MealRecord(id, 0, org.bolusai.meals.MealKind.DRAFT, org.bolusai.meals.MealContent(
+                org.bolusai.meals.draftField(name), org.bolusai.meals.draftField("60"), org.bolusai.meals.draftField("0"),
+                org.bolusai.meals.draftField("0"), org.bolusai.meals.draftField("0"), org.bolusai.meals.DraftField.Missing,
+                org.bolusai.meals.NutritionBasis.TOTAL_GRAMS)))
+        MainActivity.mealRepositoryFactory = { context -> SqliteMealRepository(context, null).also {
+            save(it, "mfp:$day:dinner", "MyFitnessPal · Cena · $day")
+            save(it, "mfp:${day.minusDays(1)}:dinner", "MyFitnessPal · Cena · ${day.minusDays(1)}")
+        } }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            awaitForeground(scenario)
+            click(scenario, "tab:/bolus")
+            val use = "pending_meals:use:mfp:$day:dinner"
+            await(scenario, "waiting meal") { view(it, use) != null }
+            scenario.onActivity { activity ->
+                assertEquals("Usar Cena · 60 g de hidratos", text(activity, use))
+                assertNull(view(activity, "pending_meals:use:mfp:${day.minusDays(1)}:dinner"))
+            }
+            click(scenario, use)
+            await(scenario, "chosen meal") { view(it, "selection:name") != null && view(it, "pending_meals:card") == null }
+            // At once, inside the two seconds in which Bolo shows the meal that has just been chosen.
+            click(scenario, "test_calc:run")
+            var seen = ""
+            val until = SystemClock.uptimeMillis() + 5_000
+            var shown = false
+            while (!shown && SystemClock.uptimeMillis() < until) {
+                scenario.onActivity { activity ->
+                    val scroll = activity.findViewById<View>(R.id.screen_scroll)
+                    val parent = view(activity, "test_calc:card:result")?.parent as? android.view.ViewGroup ?: return@onActivity
+                    fun top(view: View) = IntArray(2).also(view::getLocationInWindow)[1] -
+                        IntArray(2).also(scroll::getLocationInWindow)[1]
+                    seen = "scroll=${scroll.height} " + (0 until parent.childCount).map(parent::getChildAt)
+                        .joinToString { "${it.tag ?: it.javaClass.simpleName}@${top(it)}+${it.height}" }
+                    val card = view(activity, "test_calc:card:result")
+                    val button = view(activity, "doses:register_total")
+                    shown = card != null && button != null && card.height > 0 && top(card) >= 0 &&
+                        top(button) + button.height <= scroll.height
+                }
+                SystemClock.sleep(25)
+            }
+            assertTrue("The total and its button are not in view together: $seen", shown)
         }
     }
 }

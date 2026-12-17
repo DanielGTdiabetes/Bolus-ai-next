@@ -61,6 +61,17 @@ internal object BolusLayout {
         CarbsChoice.CORRECTION -> "Solo corrección · sin hidratos"
     } + if (TestCalculation.mealAddition(form)) " · añadido" else ""
 
+    /** ADR 0108: the way back from the result to the form. */
+    const val CHANGE = "Cambiar datos"
+
+    /** ADR 0108: the carbohydrates of the result in one line; the chosen meal by its name and amount, as saved. */
+    fun usedCarbs(form: TestCalculationForm, meal: org.bolusai.meals.MealRecord?): String {
+        if (form.carbsChoice != CarbsChoice.MEAL_SELECTION || meal == null) return "Hidratos: ${carbsSummary(form)}"
+        val carbs = (meal.content.carbs as? org.bolusai.meals.DraftField.Entered)?.let { "${it.text.replace('.', ',')} g" } ?: "sin dato"
+        val name = (meal.content.name as? org.bolusai.meals.DraftField.Entered)?.text?.let { "$it · " }.orEmpty()
+        return "Hidratos: $name$carbs" + if (TestCalculation.mealAddition(form)) " · añadido" else ""
+    }
+
     /** ADR 0107: what is dosed now is a whole meal, or is added to one that already has its dose. */
     const val ADDITION_WHOLE = "Comida completa"
     const val ADDITION_ADDED = "Añadido a una comida"

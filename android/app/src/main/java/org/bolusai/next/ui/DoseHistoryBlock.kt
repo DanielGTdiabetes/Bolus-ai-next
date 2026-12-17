@@ -155,8 +155,11 @@ internal class DoseRegisterScreen(
     /** Receives the amount typed as given (ADR 0064), raw; the activity validates it and confirms. */
     private val registerTotal: (String) -> Unit,
     private val openHistory: () -> Unit,
-    /** ADR 0050: the injection site of the dose, drawn before the button that notes it. */
-    private val beforeRegister: ((LinearLayout) -> Unit)? = null,
+    /**
+     * ADR 0050: the injection site of the dose. ADR 0108: drawn right under the button that notes it, so the body map
+     * never pushes the button out of the screen that shows the total.
+     */
+    private val afterRegister: ((LinearLayout) -> Unit)? = null,
     /** Identity of the calculated dose: the typed amount belongs to it and starts again with a new one. */
     private val amountKey: String? = null,
 ) {
@@ -168,7 +171,7 @@ internal class DoseRegisterScreen(
     fun render() {
         fun rejection() = model.rejection?.let { label(DoseRegisterText.cause(it), "doses:rejected", ink = R.color.error_text) }
         val read = model.state
-        // ADR 0077: with the button on screen the cause of a note that was not stored sits by it, under the body map.
+        // ADR 0077: with the button on screen the cause of a note that was not stored sits by it.
         val byButton = totalUnits != null && (read as? LedgerRead.Available)?.state?.trackingSinceEpochMs != null
         if (!byButton) rejection()
         // Nothing to register: Bolo says nothing more about the ledger.
@@ -181,7 +184,6 @@ internal class DoseRegisterScreen(
                 label(DoseHistoryText.REGISTER_NOT_STARTED, "doses:state")
                 kit.views.secondary(content, DoseHistoryText.OPEN_HISTORY, "doses:open_history", true, openHistory)
             } else {
-                beforeRegister?.invoke(content)
                 rejection()
                 // ADR 0064: what was really given, prefilled with what the calculation proposes.
                 val key = amountKey ?: units
@@ -197,6 +199,7 @@ internal class DoseRegisterScreen(
                     registerTotal(model.given?.takeIf { it.first == key }?.second ?: units)
                 }
                 totalNote?.let { label(it, "doses:register_total_note", 13f, R.color.secondary_text) }
+                afterRegister?.invoke(content)
             }
         }
     }

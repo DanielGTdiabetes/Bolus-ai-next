@@ -471,6 +471,23 @@ myfitnesspal o manualmente como lo hace ahora el bolo».
   byte. La regla es candidata (`usableForTreatment = false`).
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Comidas en espera, resultado en su pantalla y glucosa al levantarme — 2026-12-17
+
+Decisiones del propietario (ADR 0108 y 0109): «no debería pasar que se
+perdiera» (la comida de MyFitnessPal); «quedaría mejor que fuera un cambio de
+pantalla, al calcular […] siempre que pueda volver atrás»; y la glucosa al
+levantarme no se sustituye sin preguntar.
+
+- Bolo ofrece las comidas de MyFitnessPal de hoy que aún no tienen bolo, con o
+  sin su notificación; nunca elige ni calcula ninguna sola.
+- Con un resultado, Bolo enseña solo el resultado: datos usados, total, avisos,
+  botón de anotar y mapa. «Atrás», «Cambiar datos» y la pestaña Bolo vuelven al
+  formulario con lo escrito y descartan el resultado.
+- «Guardar» en «Glucosa al levantarme» pregunta antes de sustituir la de un día
+  que ya tiene una.
+- No cambian el motor, los bloqueos ni los registros; no concede autoridad de
+  tratamiento.
+
 ### Segunda dosis y botones de los avisos — 2026-12-06
 
 Decisión tomada con el informe del propietario (ADR 0091): «no es correcto

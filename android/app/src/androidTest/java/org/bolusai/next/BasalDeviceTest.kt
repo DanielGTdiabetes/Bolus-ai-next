@@ -351,6 +351,17 @@ class BasalDeviceTest {
                 assertTrue(text(activity, "basal:wake:latest").orEmpty().startsWith("Último despertar: 112 mg/dL"))
             }
 
+            // ADR 0109: a second «Guardar» the same day asks; keeping leaves the first, replacing is explicit.
+            fun todays() = stored().checkIns.filter { it.checkInDate == day(0).toString() }.map { it.mgDlText }
+            val later = "108"
+            scenario.onActivity { (requireNotNull(view(it, "basal:wake:value")) as EditText).setText(later) }
+            click(scenario, "basal:wake:save")
+            answerDialog("Ese día ya tiene glucosa", org.bolusai.next.ui.BasalText.KEEP_WAKE)
+            assertEquals(listOf("112"), todays())
+            click(scenario, "basal:wake:save")
+            answerDialog("Ese día ya tiene glucosa", org.bolusai.next.ui.BasalText.REPLACE_WAKE)
+            await(scenario, "replaced check-in") { todays() == listOf("112", "108") }
+
             click(scenario, "basal:impact:evaluate:7")
             await(scenario, "evaluated change") { text(it, "basal:impact:line:0") == "Mejoría" }
             scenario.onActivity { activity ->
