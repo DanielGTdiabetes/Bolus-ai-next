@@ -58,6 +58,15 @@ class BasalScreenTest {
         assertEquals(BasalChange.Invalid(BasalEditing.UNITS_INVALID), BasalEditing.read(form.copy(units = "-3"), null, madrid))
     }
 
+    /** ADR 0110: the confirmation says what the log holds, with its own time. */
+    @Test fun theConfirmationSaysWhatWasStored() {
+        log.noteDose("b1", "18.5", now, "2026-12-04", null)
+        log.noteCheckIn("w1", "112", now - 60_000L, "2026-12-04", BasalEvent.CheckIn.SOURCE_DEXCOM)
+        val state = (log.read() as BasalLogRead.Available).state
+        assertEquals("18,5 U · 04/12/2026 21:30", BasalText.savedLine(state.doses.single(), madrid))
+        assertEquals("112 mg/dL · 04/12/2026 21:29", BasalText.savedLine(state.checkIns.single(), madrid))
+    }
+
     /** ADR 0077: the units of the latest dose in force, never a value of the app; blank without one. */
     @Test fun aNewFormStartsWithTheUnitsOfTheLatestDoseAndNotesThemAsStored() {
         val taken = now - 24 * 3_600_000L

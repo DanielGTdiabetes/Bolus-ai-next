@@ -38,6 +38,24 @@ internal class FormKit(private val context: Context) {
         views.card(parent, tag).also { box -> title?.let { views.title(box, it) } }
 
     /**
+     * ADR 0110: the card that takes the place of a form once it is stored: [title] large and in colour, what was
+     * stored, and [again] to bring the form back. Tags: [tag] on the card, `$tag:saved`, `$tag:saved:line:n` and
+     * `$tag:again`.
+     */
+    fun saved(parent: LinearLayout, title: String, lines: List<String>, tag: String, again: String,
+              run: () -> Unit): LinearLayout = views.card(parent, tag).also { box ->
+        views.title(box, "✓ $title", "$tag:saved", 22f).apply {
+            setTextColor(color(R.color.tone_teal))
+            contentDescription = title
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        lines.forEachIndexed { index, line ->
+            views.text(box, line, "$tag:saved:line:$index", if (index == 0) 18f else 15f, bold = index == 0)
+        }
+        views.secondary(box, again, "$tag:again", true, run)
+    }
+
+    /**
      * A card that folds: its header shows [title], what is chosen now ([summary]) and an arrow; tapping it shows or
      * hides the body, which is returned. The body is always built (only hidden), so every field keeps its tag and
      * value. [tag] is on the card, `$tag:toggle` on the header and `$tag:body` on the body; [toggled] receives the new

@@ -339,7 +339,8 @@ internal object BasalText {
     const val CANCEL = "Cancelar"
     const val EDIT = "Editar"
     const val VOID = "Anular registro"
-    const val SAVED = "Dosis guardada."
+    const val SAVED = "Basal anotada"
+    const val AGAIN = "Anotar otra"
     const val HISTORY = "Historial de basal"
     const val EMPTY = "Sin basal anotada"
     const val MORE = "Ver más antiguas"
@@ -368,7 +369,7 @@ internal object BasalText {
 
     const val WAKE_TITLE = "Glucosa al levantarme"
     const val WAKE_VALUE = "Glucosa (mg/dL)"
-    const val WAKE_SAVED = "Glucosa al levantarme guardada."
+    const val WAKE_SAVED = "Glucosa al levantarme guardada"
     const val REPLACE_WAKE = "Sustituir"
     const val KEEP_WAKE = "Dejar la que hay"
 
@@ -389,6 +390,16 @@ internal object BasalText {
     fun evaluateButton(days: Int) = "Evaluar ($days días)"
 
     private fun mgDl(text: String) = text.replace('.', ',')
+
+    private fun moment(atEpochMs: Long, zone: ZoneId) =
+        Instant.ofEpochMilli(atEpochMs).atZone(zone).let { "${DATE.format(it.toLocalDate())} ${CLOCK.format(it)}" }
+
+    /** ADR 0110: what the confirmation says was stored, read back from the log. */
+    fun savedLine(dose: BasalEvent.Dose, zone: ZoneId) =
+        "${DoseHistoryText.units(dose.unitsText)} U · ${moment(dose.takenAtEpochMs, zone)}"
+
+    fun savedLine(checkIn: BasalEvent.CheckIn, zone: ZoneId) =
+        "${mgDl(checkIn.mgDlText)} mg/dL · ${moment(checkIn.measuredAtEpochMs, zone)}"
 
     /** The latest check-in that counts, or that there is none. */
     fun latestWake(state: org.bolusai.basal.BasalLogState, zone: ZoneId): String =
@@ -591,14 +602,15 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
     var searchRejection: String? = null
     /** The stable code of the last rejected action, shown with its sentence until the next action. */
     var rejection: String? = null
-    /** «Dosis guardada.» after a stored new dose, until the next action. */
-    var saved = false
-    /** ADR 0104: what the same «Guardar» did with the waking glucose; shown with «Dosis guardada.». */
+    /** ADR 0110: the dose the last «Guardar» stored; while set, its confirmation takes the place of the form. */
+    var savedDoseId: String? = null
+    /** ADR 0104: what the same «Guardar» did with the waking glucose; shown in that confirmation. */
     var wakeNote: String? = null
     /** «Glucosa al levantarme»; null until the screen opens it from the latest reading (ADR 0049). */
     var checkIn: CheckInForm? = null
     var checkInRejection: String? = null
-    var checkInSaved = false
+    /** ADR 0110: as [savedDoseId], for the waking glucose. */
+    var savedCheckInId: String? = null
     /** The last «Evaluar» of «Impacto cambios»; it is not stored. */
     var impact: BasalImpact? = null
     /** ADR 0054: the nights read for «Estado basal» and the history, and the late-dose form. */
@@ -626,11 +638,11 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
         toText = ""
         searchRejection = null
         rejection = null
-        saved = false
+        savedDoseId = null
         wakeNote = null
         checkIn = null
         checkInRejection = null
-        checkInSaved = false
+        savedCheckInId = null
         impact = null
         status.reset()
     }
@@ -675,6 +687,9 @@ internal class BasalScreen(
     private val readings: ((Long, Long) -> GlucoseChartPresentation)? = null,
     /** ADR 0104: the box of the form changed; the activity remembers it. */
     private val rememberWake: (Boolean) -> Unit = {},
+    /** ADR 0110: «Anotar otra» of each confirmation brings its form back. */
+    private val another: () -> Unit = {},
+    private val anotherCheckIn: () -> Unit = {},
 ) {
     private val kit = FormKit(context)
 
@@ -707,12 +722,17 @@ internal class BasalScreen(
     /** «Glucosa al levantarme»: the latest reading, or a typed value, with its time; one «Guardar». */
     private fun wake() {
         val form = model.checkIn ?: return
+        model.savedCheckInId?.let { id ->
+            val stored = (model.state as? BasalLogRead.Available)?.state?.checkIns?.firstOrNull { it.eventId == id }
+            kit.saved(content, BasalText.WAKE_SAVED, listOfNotNull(stored?.let { BasalText.savedLine(it, zone) }),
+                "basal:wake", BasalText.AGAIN, anotherCheckIn)
+            return
+        }
         val box = kit.card(content, BasalText.WAKE_TITLE, "basal:wake")
         (model.state as? BasalLogRead.Available)?.let {
             label(BasalText.latestWake(it.state, zone), "basal:wake:latest", parent = box)
         }
         model.checkInRejection?.let { label(BasalText.checkInRejected(it), "basal:wake:rejected", ink = R.color.error_text, parent = box) }
-        if (model.checkInSaved) label(BasalText.WAKE_SAVED, "basal:wake:saved", parent = box)
         val source = label(BasalText.prefillLine(form.prefill, nowEpochMs, zone, form.lookup), "basal:wake:source", 13f,
             ink = R.color.secondary_text, parent = box)
         fun update(change: (CheckInForm) -> CheckInForm) { model.checkIn = model.checkIn?.let(change) }
@@ -747,6 +767,13 @@ internal class BasalScreen(
     /** «Anotar basal» as bolus_ai's form: dose, date and time, one «Guardar». */
     private fun form() {
         val form = model.form ?: return
+        // ADR 0110: after «Guardar» the form gives its place to what was stored, so the touch cannot go unnoticed.
+        model.savedDoseId?.let { id ->
+            val stored = (model.state as? BasalLogRead.Available)?.state?.doses?.firstOrNull { it.eventId == id }
+            kit.saved(content, BasalText.SAVED, listOfNotNull(stored?.let { BasalText.savedLine(it, zone) }, model.wakeNote),
+                "basal:form", BasalText.AGAIN, another)
+            return
+        }
         val box = kit.card(content, BasalText.FORM_TITLE, "basal:form")
         fun update(change: (BasalForm) -> BasalForm) { model.form = model.form?.let(change) }
         kit.field(box, BasalText.UNITS, "basal:form:units", form.units) { v -> update { it.copy(units = v) } }
@@ -783,11 +810,9 @@ internal class BasalScreen(
         if (form.withWake) wakeLine = label(wakeText(form.whenText), "basal:form:wake:line", 13f,
             ink = R.color.secondary_text, parent = box)
         beforeSave?.invoke(box)
-        // ADR 0077: what «Guardar» did is said by the button, under the body map, where it is in view.
+        // ADR 0077: why «Guardar» stored nothing is said by the button, under the body map, where it is in view.
         if (model.edit == null) {
             model.rejection?.let { label(BasalText.rejected(it), "basal:form:rejected", ink = R.color.error_text, parent = box) }
-            if (model.saved) model.wakeNote?.let { label(it, "basal:form:wake:saved", parent = box) }
-            if (model.saved) label(BasalText.SAVED, "basal:form:saved", parent = box)
         }
         kit.views.primary(box, BasalText.SAVE, "basal:form:save", true, save)
         kit.views.help(box, BasalText.LOCAL, "basal:form:local")

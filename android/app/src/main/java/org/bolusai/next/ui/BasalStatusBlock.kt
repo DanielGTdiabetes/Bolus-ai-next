@@ -382,7 +382,7 @@ internal class BasalStatusScreen(
         (result as? BasalLateResult.Done)?.unitsText?.let { units ->
             kit.views.secondary(box, BasalStatusText.LATE_USE, "basal:late:use", true) {
                 model.form = model.form?.copy(units = DoseHistoryText.units(units))
-                model.saved = false
+                model.savedDoseId = null
                 model.rejection = null
                 status.lateOpen = false
                 status.late = BasalLateForm()
