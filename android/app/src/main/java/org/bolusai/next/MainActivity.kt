@@ -1337,10 +1337,13 @@ class MainActivity : ComponentActivity() {
         val state = (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state
         fun dose(id: String) = state?.doses?.firstOrNull { it.eventId == id }
         fun repaint() { rememberScroll(); render() }
-        fun stored(outcome: BasalAppendOutcome?) {
-            basal.saved = false
+        fun stored(outcome: BasalAppendOutcome?, targetId: String? = null, replacementId: String? = null) {
             if (outcome == null) { basal.edit = null; basal.rejection = null; basal.load() }
-            else if (basal.applied(outcome)) basal.edit = null
+            else if (basal.applied(outcome)) {
+                basal.edit = null
+                // ADR 0110: the confirmation follows a correction of its dose and goes away when that dose is voided.
+                if (targetId != null && basal.savedDoseId == targetId) basal.savedDoseId = replacementId
+            }
             // A corrected or voided dose can change whether today's basal is noted (ADR 0051).
             syncReminder()
             repaint()
@@ -1351,7 +1354,7 @@ class MainActivity : ComponentActivity() {
                 val form = basal.form ?: return@save
                 basal.edit = null
                 when (val change = BasalEditing.read(form, null, zone)) {
-                    is BasalChange.Invalid -> { basal.saved = false; basal.rejection = change.code; repaint() }
+                    is BasalChange.Invalid -> { basal.rejection = change.code; repaint() }
                     BasalChange.Unchanged -> repaint()
                     is BasalChange.Dose -> {
                         // The site is the one shown when «Guardar» is pressed (ADR 0050).
@@ -1370,7 +1373,7 @@ class MainActivity : ComponentActivity() {
                             // The next dose is a new intent: a new id and the instant of now. Its units start blank
                             // (ADR 0077), so a second touch of «Guardar» cannot note the dose twice.
                             basal.form = BasalEditing.new(basalEventIds(), clock(), zone, withWake = form.withWake)
-                            basal.saved = true
+                            basal.savedDoseId = form.eventId
                             // The dose is stored first; a waking glucose that is not noted never undoes it.
                             basal.wakeNote = wake?.let {
                                 val refused = (it as? org.bolusai.next.ui.WakeWithDose.Reading)?.prefill?.let { reading ->
@@ -1387,14 +1390,13 @@ class MainActivity : ComponentActivity() {
                                 }
                                 BasalText.withDoseSaved(it, refused, zone)
                             }
-                        } else basal.saved = false
-                        repaint()
+                            showSaved("basal:form")
+                        } else repaint()
                     }
                 }
             },
             edit = { entry ->
                 basal.rejection = null
-                basal.saved = false
                 basal.edit = dose(entry.eventId)?.let { BasalEditing.edit(it, basalEventIds(), zone) }
                 repaint()
             },
@@ -1405,7 +1407,7 @@ class MainActivity : ComponentActivity() {
                     is BasalChange.Invalid -> { basal.rejection = change.code; repaint() }
                     BasalChange.Unchanged -> { basal.edit = null; basal.rejection = null; repaint() }
                     is BasalChange.Dose -> stored(basal.log.correctDose(edit.eventId, original, change.unitsText,
-                        change.takenAtEpochMs, change.effectiveDate, change.note))
+                        change.takenAtEpochMs, change.effectiveDate, change.note), original.eventId, edit.eventId)
                 }
             },
             cancel = { basal.edit = null; basal.rejection = null; repaint() },
@@ -1414,7 +1416,9 @@ class MainActivity : ComponentActivity() {
                 val target = edit.targetId?.let(::dose) ?: return@void stored(null)
                 android.app.AlertDialog.Builder(this).setMessage(BasalText.voidQuestion(target, zone))
                     .setNegativeButton(BasalText.CANCEL, null)
-                    .setPositiveButton(BasalText.CONFIRM) { _, _ -> stored(basal.log.voidDose(basalEventIds(), target.eventId)) }
+                    .setPositiveButton(BasalText.CONFIRM) { _, _ ->
+                        stored(basal.log.voidDose(basalEventIds(), target.eventId), target.eventId)
+                    }
                     .show()
             },
             more = { basal.shown += BasalText.PAGE; repaint() },
@@ -1423,7 +1427,7 @@ class MainActivity : ComponentActivity() {
                 val form = basal.checkIn ?: return@saveCheckIn
                 when (val change = org.bolusai.next.ui.BasalCheckIns.read(form, zone)) {
                     is org.bolusai.next.ui.CheckInChange.Invalid -> {
-                        basal.checkInSaved = false; basal.checkInRejection = change.code
+                        basal.checkInRejection = change.code
                     }
                     is org.bolusai.next.ui.CheckInChange.CheckIn -> {
                         fun note() {
@@ -1431,12 +1435,13 @@ class MainActivity : ComponentActivity() {
                                 change.checkInDate, change.source)
                             basal.checkInRejection = (outcome as? BasalAppendOutcome.Rejected)?.code
                             basal.load()
-                            basal.checkInSaved = outcome !is BasalAppendOutcome.Rejected
+                            if (outcome is BasalAppendOutcome.Rejected) return repaint()
+                            basal.savedCheckInId = form.eventId
                             // The next check-in is a new intent: a new id, from the reading of then.
-                            if (basal.checkInSaved) basal.checkIn = null
+                            basal.checkIn = null
                             // ADR 0096: a noted waking glucose may change «Estado basal».
-                            if (basal.checkInSaved) org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
-                            repaint()
+                            org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
+                            showSaved("basal:wake")
                         }
                         // ADR 0109: a day that already has its waking glucose is never replaced without asking.
                         basal.load()
@@ -1462,6 +1467,14 @@ class MainActivity : ComponentActivity() {
             beforeSave = { box -> SitePicker.formRow(this, box, InsulinKind.BASAL, sites, "basal:site", siteFolds, ::repaint) },
             readings = basalReadings,
             rememberWake = { wakeChoice.save(it) },
+            another = {
+                basal.savedDoseId = null
+                basal.wakeNote = null
+                // The time of the form is the one of this touch, not the one of the dose before.
+                basal.form = basal.form?.copy(whenText = HistoryEditing.whenText(clock(), zone))
+                repaint()
+            },
+            anotherCheckIn = { basal.savedCheckInId = null; basal.checkIn = null; repaint() },
             // ADR 0081: the history lists the newest entries; older ones are searched by dates, as in Historial.
             recent = {
                 basal.dates = null
@@ -2639,6 +2652,28 @@ class MainActivity : ComponentActivity() {
             current = current.parent as? View
         }
         return y
+    }
+
+    /**
+     * ADR 0110: repaints after a «Guardar» that stored something, closes the keyboard and brings the confirmation
+     * tagged [tag] to the top of the screen. Scrolling only.
+     */
+    private fun showSaved(tag: String) {
+        val route = navigation.current.route
+        val scroll = findViewById<ScrollView>(R.id.screen_scroll)
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .hideSoftInputFromWindow(scroll.windowToken, 0)
+        rememberScroll()
+        render()
+        scroll.doOnPreDraw {
+            val card = scroll.findViewWithTag<View>(tag)
+            if (navigation.current.route == route && card != null) {
+                val margin = (16 * resources.displayMetrics.density).toInt()
+                val top = (topIn(scroll, card) - margin).coerceAtLeast(0)
+                scrollPositions[route] = top
+                scroll.scrollTo(0, top)
+            }
+        }
     }
 
     /**

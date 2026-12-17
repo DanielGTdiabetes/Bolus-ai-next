@@ -97,6 +97,13 @@ class BasalDeviceTest {
         scenario.onActivity { (requireNotNull(view(it, tag)) as EditText).setText(value) }
     }
 
+    /** The whole view is inside the visible part of the screen, not just built somewhere below it. */
+    private fun awaitOnScreen(scenario: ActivityScenario<MainActivity>, tag: String) = await(scenario, "$tag on screen") {
+        val shown = android.graphics.Rect()
+        val found = view(it, tag)
+        found != null && found.height > 0 && found.getGlobalVisibleRect(shown) && shown.height() == found.height
+    }
+
     private fun openBasal(scenario: ActivityScenario<MainActivity>) {
         click(scenario, "tab:/menu")
         click(scenario, "link:/basal")
@@ -150,13 +157,15 @@ class BasalDeviceTest {
             click(scenario, "basal:form:save")
             await(scenario, "saved dose") { view(it, "basal:entry:n1") != null }
             scenario.onActivity { activity ->
-                assertEquals(BasalText.SAVED, text(activity, "basal:form:saved"))
+                // ADR 0110: the confirmation takes the place of the form and is on screen.
+                assertEquals("✓ ${BasalText.SAVED}", text(activity, "basal:form:saved"))
+                assertEquals("18,5 U · $typed", text(activity, "basal:form:saved:line:0"))
+                assertNull(view(activity, "basal:form:save"))
                 assertEquals("Última basal: 18,5 U · $typed", text(activity, "basal:latest"))
                 assertEquals("Ayer · 18,5 U", text(activity, "basal:day:0"))
                 assertEquals("22:15 · 18,5 U", text(activity, "basal:entry:n1"))
-                // A new form for the next dose: empty units, the instant of now.
-                assertEquals("", (view(activity, "basal:form:units") as EditText).text.toString())
             }
+            awaitOnScreen(scenario, "basal:form:saved")
             assertEquals(yesterday.toString(), stored().doses.single().effectiveDate)
             assertEquals("18.5", stored().doses.single().unitsText)
 
@@ -167,6 +176,8 @@ class BasalDeviceTest {
             scenario.onActivity { activity ->
                 assertEquals("22:15 · 17 U · ${BasalText.CORRECTED}", text(activity, "basal:entry:c1"))
                 assertNull(view(activity, "basal:entry:n1"))
+                // The confirmation follows the correction of its dose.
+                assertEquals("17 U · $typed", text(activity, "basal:form:saved:line:0"))
             }
             assertEquals(listOf("n1"), stored().replaced.map { it.eventId })
 
@@ -178,6 +189,9 @@ class BasalDeviceTest {
                 assertEquals(BasalText.EMPTY, text(activity, "basal:latest"))
                 assertEquals("Ayer · 0 U", text(activity, "basal:day:0"))
                 assertNull(view(activity, "basal:edit:c1"))
+                // Nothing is confirmed once voided: the form is back.
+                assertNull(view(activity, "basal:form:saved"))
+                assertTrue(view(activity, "basal:form:save") != null)
             }
             assertEquals(listOf("c1"), stored().voided.map { it.eventId })
         }
@@ -185,7 +199,7 @@ class BasalDeviceTest {
 
     /**
      * ADR 0077: entering Basal the form proposes the units of the latest dose and says where they come from; «Guardar»
-     * notes a new dose with them and says so by the button, and the form that follows is blank.
+     * notes a new dose with them and its confirmation replaces the form (ADR 0110); the one «Anotar otra» opens is blank.
      */
     @Test fun aNewFormStartsWithTheLatestDoseAndIsBlankAfterSaving() {
         val seed = BasalEvent.Dose("s1", at - 24 * 3_600_000L, writer, "16.5", at - 24 * 3_600_000L,
@@ -204,12 +218,16 @@ class BasalDeviceTest {
             click(scenario, "basal:form:save")
             await(scenario, "saved dose") { view(it, "basal:entry:n1") != null }
             scenario.onActivity { activity ->
-                // The message sits right above the button, under the body map.
-                val box = requireNotNull(view(activity, "basal:form")) as android.widget.LinearLayout
-                val saved = box.indexOfChild(requireNotNull(view(activity, "basal:form:saved")))
-                assertEquals(box.indexOfChild(requireNotNull(view(activity, "basal:form:save"))), saved + 1)
-                assertTrue(box.indexOfChild(requireNotNull(view(activity, "basal:site"))) < saved)
-                // The form that follows is blank: a second «Guardar» notes nothing.
+                assertEquals("16,5 U · ${HistoryEditing.whenText(at, zone)}", text(activity, "basal:form:saved:line:0"))
+                // No «Guardar» is left to touch twice.
+                assertNull(view(activity, "basal:form:save"))
+            }
+            awaitOnScreen(scenario, "basal:form:saved")
+            click(scenario, "basal:form:again")
+            await(scenario, "form again") { view(it, "basal:form:save") != null }
+            scenario.onActivity { activity ->
+                assertNull(view(activity, "basal:form:saved"))
+                // The form that follows is blank: a «Guardar» by mistake notes nothing.
                 assertEquals("", (view(activity, "basal:form:units") as EditText).text.toString())
                 assertNull(view(activity, "basal:form:prefill"))
             }
@@ -344,11 +362,17 @@ class BasalDeviceTest {
             }
             click(scenario, "basal:wake:save")
             await(scenario, "saved check-in") { view(it, "basal:wake:saved") != null }
+            awaitOnScreen(scenario, "basal:wake:saved")
             val wake = stored().wakeByDate.getValue(day(0).toString())
             assertEquals(listOf("112", BasalEvent.CheckIn.SOURCE_DEXCOM, (at - 7 * 60_000L).toString()),
                 listOf(wake.mgDlText, wake.source, wake.measuredAtEpochMs.toString()))
             scenario.onActivity { activity ->
-                assertTrue(text(activity, "basal:wake:latest").orEmpty().startsWith("Último despertar: 112 mg/dL"))
+                assertTrue(text(activity, "basal:wake:saved:line:0").orEmpty().startsWith("112 mg/dL · "))
+                assertNull(view(activity, "basal:wake:save"))
+            }
+            click(scenario, "basal:wake:again")
+            await(scenario, "check-in form again") {
+                text(it, "basal:wake:latest").orEmpty().startsWith("Último despertar: 112 mg/dL")
             }
 
             // ADR 0109: a second «Guardar» the same day asks; keeping leaves the first, replacing is explicit.
@@ -408,12 +432,14 @@ class BasalDeviceTest {
             click(scenario, "basal:form:save")
             await(scenario, "saved dose and waking glucose") {
                 view(it, "basal:form:saved") != null &&
-                    text(it, "basal:form:wake:saved").orEmpty().startsWith("Glucosa al levantarme guardada: 112 mg/dL")
+                    text(it, "basal:form:saved:line:1").orEmpty().startsWith("Glucosa al levantarme guardada: 112 mg/dL")
             }
             assertEquals(listOf("18"), stored().doses.map { it.unitsText })
             val wake = stored().wakeByDate.getValue(day(0).toString())
             assertEquals(listOf("112", BasalEvent.CheckIn.SOURCE_DEXCOM, (at - 4 * 60_000L).toString()),
                 listOf(wake.mgDlText, wake.source, wake.measuredAtEpochMs.toString()))
+            click(scenario, "basal:form:again")
+            await(scenario, "form again") { view(it, "basal:form:wake") != null }
             scenario.onActivity { activity ->
                 assertTrue((view(activity, "basal:form:wake") as android.widget.CheckBox).isChecked)
                 // The day has its waking glucose now: a second dose would not note another.

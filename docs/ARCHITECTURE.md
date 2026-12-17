@@ -275,7 +275,9 @@ la gráfica y no compara si no puede leerlas. Desde el
 la dosis puede anotar también esa glucosa (casilla sin marcar por defecto), y
 la tarjeta trae la lectura Dexcom local de la hora que se indique. Sustituir
 la de un día que ya tiene una pide confirmación
-([ADR 0109](adr/0109-ask-before-replacing-wake-glucose.md)).
+([ADR 0109](adr/0109-ask-before-replacing-wake-glucose.md)). Lo guardado
+ocupa el sitio de su formulario, leído del registro
+([ADR 0110](adr/0110-saved-basal-replaces-its-form.md)).
 
 Desde el [ADR 0108](adr/0108-waiting-meals-in-bolo-and-result-in-view.md) Bolo
 ofrece las comidas importadas hoy que aún tienen algo que dosificar
