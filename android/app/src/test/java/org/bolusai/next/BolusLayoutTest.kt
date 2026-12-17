@@ -27,6 +27,18 @@ class BolusLayoutTest {
             BolusLayout.carbsSummary(TestCalculationForm(carbs = "60", carbsChoice = CarbsChoice.CORRECTION)))
     }
 
+    /** ADR 0108: the result screen says what it was calculated from. */
+    @Test fun theResultNamesItsCarbohydrates() {
+        fun meal(carbs: String) = org.bolusai.meals.MealRecord("m1", 1, org.bolusai.meals.MealKind.DRAFT,
+            org.bolusai.meals.MealContent(name = org.bolusai.meals.draftField("Cena"), carbs = org.bolusai.meals.draftField(carbs)), null)
+        val chosen = TestCalculationForm(carbsChoice = CarbsChoice.MEAL_SELECTION)
+        assertEquals("Hidratos: Cena · 42,5 g", BolusLayout.usedCarbs(chosen, meal("42.5")))
+        assertEquals("Hidratos: Cena · sin dato", BolusLayout.usedCarbs(chosen, meal("")))
+        assertEquals("Hidratos: Cena · 42,5 g · añadido", BolusLayout.usedCarbs(chosen.copy(mealAddition = true), meal("42.5")))
+        // A meal chosen but not used by the calculation is not named.
+        assertEquals("Hidratos: A mano · 60 g", BolusLayout.usedCarbs(TestCalculationForm(carbs = "60"), meal("42.5")))
+    }
+
     @Test fun sectionsThatNeedTypingStartOpenAndTheOthersFolded() {
         val dexcom = TestCalculationForm(glucoseChoice = GlucoseChoice.DEXCOM)
         assertFalse(BolusLayout.glucoseOpen(dexcom))

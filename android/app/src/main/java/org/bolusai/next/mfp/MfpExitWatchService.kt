@@ -140,6 +140,8 @@ class MfpExitWatchService : AccessibilityService() {
         val coverage = (outcome as? MfpExitRead.Read)?.saved?.map { MfpDraftImport.draftId(it.meal) }
             ?.let { MealCoverageNotice.read(applicationContext, it) }.orEmpty()
         MfpReviewNotifier(applicationContext).show(outcome, coverage)
+        // ADR 0108: with Next already open, Bolo lists the meal at once; the notice is not the only way to it.
+        if ((outcome as? MfpExitRead.Read)?.saved?.isNotEmpty() == true) main.post { draftsSaved?.invoke() }
     }
 
     companion object {
@@ -155,6 +157,9 @@ class MfpExitWatchService : AccessibilityService() {
          */
         @Volatile internal var connected: Boolean = false
             private set
+
+        /** Called on the main thread after a reading saved drafts; set by the activity only while it is resumed. */
+        @Volatile internal var draftsSaved: (() -> Unit)? = null
 
         /** Whether the user has enabled this service in the system settings. Read only; Next never enables it. */
         internal fun enabledBySystem(context: Context): Boolean {

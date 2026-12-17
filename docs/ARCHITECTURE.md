@@ -273,7 +273,16 @@ calcula las noches de 00:00 a 06:00 con las lecturas Dexcom locales que muestra
 la gráfica y no compara si no puede leerlas. Desde el
 [ADR 0104](adr/0104-basal-dose-and-wake-glucose-one-save.md) el «Guardar» de
 la dosis puede anotar también esa glucosa (casilla sin marcar por defecto), y
-la tarjeta trae la lectura Dexcom local de la hora que se indique.
+la tarjeta trae la lectura Dexcom local de la hora que se indique. Sustituir
+la de un día que ya tiene una pide confirmación
+([ADR 0109](adr/0109-ask-before-replacing-wake-glucose.md)).
+
+Desde el [ADR 0108](adr/0108-waiting-meals-in-bolo-and-result-in-view.md) Bolo
+ofrece las comidas importadas hoy que aún tienen algo que dosificar
+(`PendingImportedMeals`), derivadas de los borradores y del registro de dosis;
+no guarda estado ni elige nada por sí solo. El resultado se
+muestra en la misma ruta, con el formulario oculto detrás; volver lo descarta y
+conserva lo escrito.
 
 Desde el [ADR 0107](adr/0107-meal-addition-without-correction.md) la petición
 del motor lleva `mealAddition`: declarado en Bolo como «Añadido a una comida»,

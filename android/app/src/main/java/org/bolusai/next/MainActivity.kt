@@ -339,8 +339,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var sites: InjectionSiteModel
     /** Folded rows of the site pickers; not saved. */
     private val siteFolds = mutableMapOf<String, Boolean>()
-    /** ADR 0077: set by «Calcular bolo» so the next repaint brings the result into view. */
-    private var showResult = false
+    /** ADR 0108: where the form of Bolo was when its result opened over it. */
+    private var bolusFormScroll = 0
     /** ADR 0052: the stock of supplies and its form. */
     private lateinit var supplies: SupplyModel
     /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
@@ -735,12 +735,25 @@ class MainActivity : ComponentActivity() {
             if (plateCameraLazy.isInitialized()) plateCamera.stop()
         }
         if (navigation.current == Destination.SETTINGS && destination != Destination.SETTINGS) photo.closeForm()
+        // ADR 0108: a link to Bolo (a meal to use, the ketones to type) leads to its form, never to an earlier result.
+        if (destination == Destination.BOLUS) testCalculation.discard()
         navigation.open(destination)
         refreshReview(destination)
         render()
     }
 
+    /** ADR 0108: whether what is on screen is the result of Bolo, with the form behind it. */
+    private fun showsBolusResult() = navigation.current == Destination.BOLUS && testCalculation.result != null
+
+    /** From the result to the form, with everything typed as it was. The result is dropped: it can only be noted from its screen. */
+    private fun backToBolusForm() {
+        testCalculation.discard()
+        scrollPositions[Destination.BOLUS.route] = bolusFormScroll
+        render()
+    }
+
     private fun goBack() {
+        if (showsBolusResult()) return backToBolusForm()
         rememberScroll()
         if (navigation.back()) { refreshReview(navigation.current); render() } else finish()
     }
@@ -751,6 +764,10 @@ class MainActivity : ComponentActivity() {
         // ADR 0084: the reading is loaded again below and repaints Bolo when it lands; from then on Bolo ticks.
         if (navigation.current == Destination.BOLUS) bolusTicker.start()
         refreshReview(navigation.current)
+        MfpExitWatchService.draftsSaved = {
+            // A field being typed in keeps its keyboard; Bolo's next tick or touch paints the new meal.
+            meals.refreshImported { if (navigation.current == Destination.BOLUS && !typingInForm()) { rememberScroll(); render() } }
+        }
         // ADR 0036: Inicio and Historial show the ledger as it is stored now.
         if (showsDoseSummary(navigation.current)) {
             doseHistory.load()
@@ -815,6 +832,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         resumed = false
+        MfpExitWatchService.draftsSaved = null
         bolusTicker.stop()
         dexcomRefreshHandler.removeCallbacks(dexcomRefresh)
         rememberScroll()
@@ -866,12 +884,17 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** A meal has just been chosen: it is what Bolo calculates from, and Bolo shows it with its button. */
+    private fun mealUsedInBolus() {
+        testCalculation.mealPicked()
+        focusCalculationUntil = android.os.SystemClock.uptimeMillis() + FOCUS_CALCULATION_MS
+    }
+
     private fun renderMeals(kind: MealKind) {
         if (doseHistory.state == null) doseHistory.load()
         MealDraftScreen(this, findViewById(R.id.screen_content), meals, {
             // «Usar en el bolo»: the meal is what Bolo calculates from, and Bolo opens at its button.
-            testCalculation.mealPicked()
-            focusCalculationUntil = android.os.SystemClock.uptimeMillis() + FOCUS_CALCULATION_MS
+            mealUsedInBolus()
             open(Destination.BOLUS)
         }, coverage = { MealCoverageText.lines(MealCoverage.of(it, doseHistory.state)) }) {
             if (navigation.current != Destination.MEALS) open(Destination.MEALS) else render()
@@ -1403,15 +1426,29 @@ class MainActivity : ComponentActivity() {
                         basal.checkInSaved = false; basal.checkInRejection = change.code
                     }
                     is org.bolusai.next.ui.CheckInChange.CheckIn -> {
-                        val outcome = basal.log.noteCheckIn(form.eventId, change.mgDlText, change.measuredAtEpochMs,
-                            change.checkInDate, change.source)
-                        basal.checkInRejection = (outcome as? BasalAppendOutcome.Rejected)?.code
+                        fun note() {
+                            val outcome = basal.log.noteCheckIn(form.eventId, change.mgDlText, change.measuredAtEpochMs,
+                                change.checkInDate, change.source)
+                            basal.checkInRejection = (outcome as? BasalAppendOutcome.Rejected)?.code
+                            basal.load()
+                            basal.checkInSaved = outcome !is BasalAppendOutcome.Rejected
+                            // The next check-in is a new intent: a new id, from the reading of then.
+                            if (basal.checkInSaved) basal.checkIn = null
+                            // ADR 0096: a noted waking glucose may change «Estado basal».
+                            if (basal.checkInSaved) org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
+                            repaint()
+                        }
+                        // ADR 0109: a day that already has its waking glucose is never replaced without asking.
                         basal.load()
-                        basal.checkInSaved = outcome !is BasalAppendOutcome.Rejected
-                        // The next check-in is a new intent: a new id, from the reading of then.
-                        if (basal.checkInSaved) basal.checkIn = null
-                        // ADR 0096: a noted waking glucose may change «Estado basal».
-                        if (basal.checkInSaved) org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
+                        val noted = (basal.state as? org.bolusai.basal.BasalLogRead.Available)?.state
+                            ?.wakeByDate?.get(change.checkInDate)
+                        if (noted == null) return@saveCheckIn note()
+                        android.app.AlertDialog.Builder(this)
+                            .setMessage(BasalText.replaceWakeQuestion(noted, change, zone))
+                            .setNegativeButton(BasalText.KEEP_WAKE, null)
+                            .setPositiveButton(BasalText.REPLACE_WAKE) { _, _ -> note() }
+                            .show()
+                        return@saveCheckIn
                     }
                 }
                 repaint()
@@ -1787,9 +1824,13 @@ class MainActivity : ComponentActivity() {
             now = clock,
             calculate = {
                 calculateBolus(recalculated = false)
+                focusCalculationUntil = 0L
                 rememberScroll()
-                // ADR 0077: the total and, under it, where to inject come into view; the button was above them.
-                showResult = true
+                // ADR 0108: the result is a screen of its own; the form keeps its place for the way back.
+                if (testCalculation.result != null) {
+                    bolusFormScroll = scrollPositions[Destination.BOLUS.route] ?: 0
+                    scrollPositions[Destination.BOLUS.route] = 0
+                }
                 render()
             },
             changed = { rememberScroll(); render() },
@@ -1808,6 +1849,8 @@ class MainActivity : ComponentActivity() {
                     testCalculation.result)
             },
             // ADR 0107: a dose noted in the last 90 minutes suggests declaring the addition; nothing is declared here.
+            backToForm = ::backToBolusForm,
+            chosenMeal = (meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot,
             additionHintMinute = org.bolusai.next.application.MealAdditionHint
                 .doseAt(clock(), doseHistory.state, testCalculation.form)?.let {
                     val local = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
@@ -2210,10 +2253,11 @@ class MainActivity : ComponentActivity() {
                     // (site, needle, meal or plan) keeps Bolo open with its cause, which leaving would erase.
                     if (AfterDose.leavesBolus(doseHistory.rejection, sites.rejection, supplies.rejection,
                             mealLog.rejection, dualPlans.rejection)) open(Destination.HOME)
+                    scrollPositions[Destination.BOLUS.route] = 0
                 }
             },
             openHistory = { open(Destination.HISTORY) },
-            beforeRegister = { parent ->
+            afterRegister = { parent ->
                 SitePicker.formRow(this, parent, InsulinKind.RAPID, sites, "doses:site", siteFolds) {
                     rememberScroll(); render()
                 }
@@ -2457,6 +2501,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun renderSelection() {
+        // ADR 0108: a meal read from MyFitnessPal today and still without a dose is always here, notice or not.
+        if (navigation.current == Destination.BOLUS) {
+            val today = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+            org.bolusai.next.ui.PendingMealsBlock(this, findViewById(R.id.screen_content)).render(
+                org.bolusai.next.application.PendingImportedMeals.of(meals.imported, today, meals.selection, doseHistory.state),
+                enabled = !meals.busy) { record -> if (meals.select(record)) mealUsedInBolus() }
+        }
         MealSelectionScreen(this, findViewById(R.id.screen_content), meals, testCalculation.folds) { record ->
             val edit = {
                 meals.edit(record)
@@ -2475,10 +2526,10 @@ class MainActivity : ComponentActivity() {
         if (destination == Destination.BOLUS && resumed) bolusTicker.start() else bolusTicker.stop()
         scaleScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
-        val canGoBack = navigation.canGoBack
+        val canGoBack = navigation.canGoBack || showsBolusResult()
         backCallback.isEnabled = canGoBack
         findViewById<TextView>(R.id.screen_title).apply {
-            setText(destination.title)
+            setText(if (showsBolusResult()) R.string.test_calc_result_title else destination.title)
             tag = destination.route
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
@@ -2560,6 +2611,8 @@ class MainActivity : ComponentActivity() {
         bar.removeAllViews()
         Destination.primary.forEach { tab ->
             renderer.addTab(bar, tab, destination.tab == tab) {
+                // ADR 0108: the Bolo tab touched on the result goes back to the form.
+                if (tab == Destination.BOLUS && showsBolusResult()) return@addTab backToBolusForm()
                 rememberScroll()
                 navigation.selectTab(tab)
                 refreshReview(tab)
@@ -2569,11 +2622,8 @@ class MainActivity : ComponentActivity() {
         if (destination != Destination.BOLUS) focusCalculationUntil = 0L
         val focus = android.os.SystemClock.uptimeMillis() < focusCalculationUntil &&
             meals.selection is org.bolusai.meals.MealSelection.Reviewed
-        val result = showResult && destination == Destination.BOLUS
-        showResult = false
         findViewById<ScrollView>(R.id.screen_scroll).apply {
             if (focus) doOnPreDraw { if (navigation.current == Destination.BOLUS) scrollToCalculation(this) }
-            else if (result) doOnPreDraw { if (navigation.current == Destination.BOLUS) scrollToResult(this) }
             else post { scrollTo(0, scrollPositions[destination.route] ?: 0) }
         }
         // ADR 0077: every button answers a touch, also the ones this repaint has just built again.
@@ -2589,17 +2639,6 @@ class MainActivity : ComponentActivity() {
             current = current.parent as? View
         }
         return y
-    }
-
-    /**
-     * ADR 0077, after «Calcular bolo»: the result goes to the top of the screen, so the total and the injection site
-     * under it are in view. Scrolling only.
-     */
-    private fun scrollToResult(scroll: ScrollView) {
-        val card = findViewById<LinearLayout>(R.id.screen_content).findViewWithTag<View>("test_calc:card:result") ?: return
-        val margin = (12 * resources.displayMetrics.density).toInt()
-        scroll.scrollTo(0, (topIn(scroll, card) - margin).coerceAtLeast(0))
-        scrollPositions[Destination.BOLUS.route] = scroll.scrollY
     }
 
     /**

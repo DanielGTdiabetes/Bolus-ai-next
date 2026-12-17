@@ -8,6 +8,8 @@ import android.text.TextWatcher
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import androidx.core.view.children
+import androidx.core.view.isVisible
 import android.widget.TextView
 import androidx.lifecycle.ViewModel
 import org.bolusai.engine.candidate.CandidateRequest
@@ -489,6 +491,10 @@ internal class TestCalculationScreen(
      * a suggestion to declare the addition; it never declares it.
      */
     private val additionHintMinute: Int? = null,
+    /** ADR 0108: from the result to the form, which keeps everything typed. */
+    private val backToForm: () -> Unit = {},
+    /** ADR 0108: the meal Bolo has chosen, named on the result screen when the calculation used it. */
+    private val chosenMeal: org.bolusai.meals.MealRecord? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -663,12 +669,28 @@ internal class TestCalculationScreen(
             }
         }
         content.addView(result, LinearLayout.LayoutParams(-1, -2))
+        if (model.result != null) renderUsed(result)
         if (model.invalidated) label(result, s(R.string.test_calc_invalidated), "test_calc:invalidated")
         if (model.recalculated && model.result != null) label(result, s(R.string.test_calc_recalculated), "test_calc:recalculated")
         // ADR 0088: a typed glucose that is hard to believe is asked about before the result is shown.
         val pending = model.pendingQuestion()
         if (pending is EntryChecks.Question.Glucose) renderQuestion(result, pending)
         else model.result?.let { renderResult(result, it) }
+        // ADR 0108: with a result, Bolo is the screen to accept it. The form stays behind, not shown, with what was typed.
+        if (model.result != null) content.children.filter { it !== result }.forEach { it.isVisible = false }
+    }
+
+    /** ADR 0108: what the result was calculated from, at a glance, and the way back to change it. */
+    private fun renderUsed(result: LinearLayout) {
+        val form = model.form
+        val at = now()
+        val age = dexcomAge(at)
+        val card = kit.group(result, "test_calc:used")
+        label(card, BolusLayout.usedCarbs(form, chosenMeal), "test_calc:used:carbs", 14f)
+        label(card, "Glucosa: " + BolusLayout.glucoseSummary(form, at, age), "test_calc:used:glucose", 14f).apply {
+            BolusLayout.glucoseSummaryDescription(form, age)?.let { contentDescription = "Glucosa: $it" }
+        }
+        kit.views.inline(card, BolusLayout.CHANGE, "test_calc:change", true) { backToForm() }
     }
 
     /**
@@ -814,14 +836,6 @@ internal class TestCalculationScreen(
         model.preBolus?.let {
             label(card, TestCalculationText.preBolus(it.outcome), "test_calc:pre_bolus", 14f, ink = R.color.secondary_text)
         }
-        // ADR 0074: with Autosens on, the ratio it applied and why, or the real cause that left it at 1.
-        model.autosens?.let { run ->
-            AutosensText.bolusLines(run, result).forEachIndexed { index, line ->
-                label(card, line, "test_calc:autosens:$index", 14f, ink = R.color.secondary_text)
-            }
-        }
-        // ADR 0090: when the sensor arrow moved the dose, one short line; why it did or not is in the details.
-        TrendRoundingText.resultLine(result)?.let { label(card, it, "test_calc:trend_rounding", 14f, ink = R.color.secondary_text) }
         // ADR 0079: the supplement or why none, and the correction alcohol mode withheld.
         TemporaryModeText.resultLines(result, modes?.zone ?: ZoneId.systemDefault()).forEachIndexed { index, line ->
             label(card, line, "test_calc:modes:$index", 15f, true)
@@ -834,17 +848,30 @@ internal class TestCalculationScreen(
             label(card, "• " + TestCalculationText.warning(it), "test_calc:warning:$it", 14f,
                 bold = TemporaryModeText.urgent(it), ink = if (TemporaryModeText.urgent(it)) R.color.error_text else R.color.primary_text)
         }
-        model.calculatedAtEpochMs?.let {
-            label(card, context.getString(R.string.test_calc_calculated_at,
-                DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))),
-                size = 12f, ink = R.color.secondary_text)
-        }
         // ADR 0088: what the person declared for this result, and a high dose asked about before it can be noted.
         EntryCheckText.declaredLines(model.declared()).forEachIndexed { index, line ->
             label(card, line, "test_calc:declared:$index", 14f, ink = R.color.secondary_text)
         }
         val pending = model.pendingQuestion()
         if (pending is EntryChecks.Question.Dose) renderQuestion(parent, pending) else afterTotal?.invoke(parent)
+
+        // ADR 0108: how the total came out, under the button that notes the dose, so total, warnings and button are seen
+        // together; nothing that warns about the dose is here.
+        val origin = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        parent.addView(origin, LinearLayout.LayoutParams(-1, -2))
+        // ADR 0074: with Autosens on, the ratio it applied and why, or the real cause that left it at 1.
+        model.autosens?.let { run ->
+            AutosensText.bolusLines(run, result).forEachIndexed { index, line ->
+                label(origin, line, "test_calc:autosens:$index", 14f, ink = R.color.secondary_text)
+            }
+        }
+        // ADR 0090: when the sensor arrow moved the dose, one short line; why it did or not is in the details.
+        TrendRoundingText.resultLine(result)?.let { label(origin, it, "test_calc:trend_rounding", 14f, ink = R.color.secondary_text) }
+        model.calculatedAtEpochMs?.let {
+            label(origin, context.getString(R.string.test_calc_calculated_at,
+                DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))),
+                size = 12f, ink = R.color.secondary_text)
+        }
 
         val details = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

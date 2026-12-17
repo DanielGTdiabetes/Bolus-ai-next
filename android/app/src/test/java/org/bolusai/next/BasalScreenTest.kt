@@ -363,6 +363,15 @@ class BasalScreenTest {
             BasalLogRead.Failed(BasalLogCodes.READ_FAILED), 7, now, madrid) { _, _ -> error("not read") })
     }
 
+    /** ADR 0109: replacing the waking glucose of a day names both values with their times. */
+    @Test fun replacingTheWakingGlucoseOfADayNamesBothReadings() {
+        val noted = BasalEvent.CheckIn("c1", at(4, 8), "test/synthetic", "112", at(4, 7), "2026-01-04",
+            BasalEvent.CheckIn.SOURCE_DEXCOM)
+        assertEquals("Ese día ya tiene glucosa al levantarte: 112 mg/dL de las 07:00. ¿La sustituyes por 140,5 mg/dL de las " +
+            "08:00? La dosis de basal se guarda aparte, en «Anotar basal».", BasalText.replaceWakeQuestion(noted,
+            CheckInChange.CheckIn("140.5", at(4, 8), "2026-01-04", BasalEvent.CheckIn.SOURCE_MANUAL), madrid))
+    }
+
     @Test fun aStableDoseNeedsNoReadings() {
         log.noteDose("d1", "18", at(1, 22), "2026-01-01", null)
         log.noteDose("d2", "18", at(2, 22), "2026-01-02", null)

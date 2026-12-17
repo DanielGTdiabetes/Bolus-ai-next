@@ -79,6 +79,12 @@ internal class MealDraftModel(
     val canSave: Boolean get() = !busy && editor?.let { it.revision == 0L || dirty } == true
     var selection: MealSelection? = null
         private set
+    /**
+     * ADR 0108: the saved drafts imported from MyFitnessPal, read together with the selection, so Bolo offers the ones
+     * still without a dose. Empty until read; a store that cannot be read shows its cause in the selection.
+     */
+    var imported: List<MealRecord> = emptyList()
+        private set
     private var readingSelection = false
     private var selectionRequest = 0L
 
@@ -90,11 +96,34 @@ internal class MealDraftModel(
         selectionChanged?.invoke()
         worker.execute {
             val result = review?.read() ?: MealSelection.Failed(MealFailure.READ_FAILED)
+            val drafts = readImported()
             main.post {
-                if (disposed.get() || request != selectionRequest) return@post
+                if (disposed.get()) return@post
+                imported = drafts
+                if (request != selectionRequest) return@post
                 selection = result
                 readingSelection = false
                 selectionChanged?.invoke()
+            }
+        }
+    }
+
+    /** Runs on the storage worker. */
+    private fun readImported(): List<MealRecord> =
+        (useCases.read(MealKind.DRAFT) as? MealRead.Loaded)?.records.orEmpty().filter { it.id.startsWith(IMPORTED_PREFIX) }
+
+    /**
+     * ADR 0108: a reading on leaving MyFitnessPal has just saved drafts outside this model while Next is open. Only the
+     * imported drafts are read again; the selection and the form are not touched. [done] runs when they changed.
+     */
+    fun refreshImported(done: () -> Unit) {
+        if (disposed.get()) return
+        worker.execute {
+            val drafts = readImported()
+            main.post {
+                if (disposed.get() || drafts == imported) return@post
+                imported = drafts
+                done()
             }
         }
     }
@@ -324,6 +353,10 @@ internal class MealDraftModel(
         changed = null
         selectionChanged = null
         dispose()
+    }
+
+    private companion object {
+        const val IMPORTED_PREFIX = "mfp:"
     }
 
     internal fun dispose() {
