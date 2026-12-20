@@ -35,7 +35,7 @@ sin uso para calcular. Esta es la selección vigente; no volver a solicitarla.
 | Decisión | Aprobación y límite |
 |---|---|
 | L2, I-1 | Identidades observadas en L1 y conjunto Dexcom, Legacy, reloj y Next. La pertenencia al conjunto no atribuye cada mensaje a Dexcom |
-| I-2 | Opción **b**: paquete, versión 4537 y firmantes exactos para Dexcom; paquete y firmantes exactos para Legacy y reloj, permitiendo sus versiones nuevas. Next sin ancla de versión. No bloquear por el mero cambio de versión de Legacy o reloj; los cambios del conjunto, firmantes o definición del permiso mantienen el bloqueo durable |
+| I-2 | Opción **b**: paquete, versión 17825 (antes 4537) y firmantes exactos para Dexcom; paquete y firmantes exactos para Legacy y reloj, permitiendo sus versiones nuevas. Next sin ancla de versión. No bloquear por el mero cambio de versión de Legacy o reloj; los cambios del conjunto, firmantes o definición del permiso mantienen el bloqueo durable |
 | I-3 | `QUERY_ALL_PACKAGES` autorizado solo si la prueba en el Pixel demuestra que es necesario para enumerar todos los titulares del ámbito. Registrar esa evidencia; si no puede demostrarse cobertura, bloquear |
 | I-4 | Riesgos residuales descritos en este ADR aceptados únicamente para recepción y presentación técnica: no hay identidad individual por mensaje, una app admitida puede falsificar datos, existen ventanas transitorias y límites ante accesos privilegiados, además de las limitaciones de las anclas y visibilidad. No se acepta su uso para calcular |
 | I-5 a I-8 | Recomendaciones aprobadas: anclas en código y PR, permiso de Next por `adb` durante validación y botón al cerrar el hito, receiver activable solo por `adb` hasta validar, Legacy conserva autoridad y Next solo registra localmente |
@@ -208,8 +208,8 @@ hito actual con la Dexcom instalada ni autoriza modificar la app del reloj.
 
 | Miembro aprobado | Paquete | UID observado | `versionCode` observado | SHA-256 del firmante | Ancla aprobada |
 |---|---|---|---|---|---|
-| Dexcom (productor) | `com.dexcom.g7` | 10451 | 4537 | `d30e0d3f08b70cedbc0804c96f2ec4599f243b5e149ef73a601757ad94c74145` | paquete, versión y firmante exactos. Además declara el permiso |
-| Legacy | `org.bolusai.companion` | 10450 | 13 | `1d1f25bf2aadfd82956610084f3acbf06bb69225b0c4fb031df8eae24f4f6a8d` | paquete y firmante exactos; versiones nuevas permitidas |
+| Dexcom (productor) | `com.dexcom.g7` | 10481 | 17825 | `d30e0d3f08b70cedbc0804c96f2ec4599f243b5e149ef73a601757ad94c74145` | paquete, versión y firmante exactos. Además declara el permiso |
+| Legacy | `org.bolusai.companion` | 10450 | 14 | `1d1f25bf2aadfd82956610084f3acbf06bb69225b0c4fb031df8eae24f4f6a8d` | paquete y firmante exactos; versiones nuevas permitidas |
 | App del reloj | `com.wtachtsugar` | 10350 | 3 | `1d1f25bf2aadfd82956610084f3acbf06bb69225b0c4fb031df8eae24f4f6a8d` | paquete y firmante exactos; versiones nuevas permitidas |
 | Next (receptor) | `org.bolusai.next` | el propio (`Process.myUid()`) | sin ancla | se registra, no se ancla | Next se identifica a sí mismo. Anclar su versión bloquearía cada actualización de Next sin aportar defensa: si otra app ocupara ese paquete, sería ella quien ejecuta la comprobación |
 
@@ -448,6 +448,37 @@ L1 (mismo paquete, versión y firmante, otro SHA-256); queda aceptada con el
 límite ya descrito de que las anclas no prueban igualdad binaria. Evidencia,
 opciones y riesgos en la
 [validación](../validation/dexcom-durable-block-2026-11-28.md).
+
+## Ancla de Dexcom actualizada a 17825 y bloqueo durable levantado — 2026-12-20
+
+El 2026-12-20 el Pixel pasó la app Dexcom a 2.16.0/17825 con actualización en
+sitio (re-firmada con la clave del proyecto `d30e0d3f…`, mismo firmante; detalle
+en el HANDOFF de Deexom, entrada del 20/12 noche-Pixel). El primer broadcast de
+glucosa de 17825 grabó el bloqueo durable
+`dexcom_reception.producer_version_changed` a las 09:37 (seq=2) bajo la política
+`adr0023-i2b-2026-11-28`, cuyo ancla mantenía la versión exacta 4537.
+
+El propietario lo levantó el mismo día («levanto la versión de política y la
+actualizo para la nueva versión»): versión de política
+`adr0023-i2b-2026-12-20` y ancla de Dexcom en **17825**, con el UID **10481**
+observado en el Pixel (el 10451 de la tabla anterior es el inventario L1 de
+octubre; la fila aprobada queda actualizada a los valores vigentes). La regla de
+versión exacta se conserva: una versión Dexcom posterior vuelve a bloquear hasta
+una aprobación nueva. Los bloqueos de las versiones de política anteriores
+siguen en el registro append-only y ya no cierran la puerta.
+
+## Permisos restaurados en el Pixel — 2026-12-20
+
+El propietario pidió la revisión `adr0023-i2b-2026-12-21` tras recuperar las
+concesiones del permiso. El sufijo identifica la revisión solicitada. El 20 de
+diciembre se comprobaron por ADB las cuatro concesiones de la tabla, con Dexcom
+17825 y el acompañante 14. Se mantienen los paquetes y firmantes de la tabla.
+
+El bloqueo `dexcom_reception.holder_set_changed` de `adr0023-i2b-2026-12-20`
+permanece en el registro junto con los anteriores. La política nueva vuelve a
+evaluar el conjunto completo antes de leer cada mensaje. Otra pérdida de un
+miembro externo vuelve a bloquear de forma persistente. No se reconstruyen
+medidas ausentes ni se modifica la vigencia.
 
 ## Hora de medida y vigencia aprobadas por el propietario — 2026-11-28
 
