@@ -13,6 +13,15 @@ La inspección se hizo en una copia temporal detached con el push de `origin`
 configurado como `DISABLED`. No se ejecutaron aplicaciones, migraciones, tests,
 webhooks, clientes, escrituras ni tratamientos de Legacy.
 
+## Ampliación propia de Next · ADR 0111
+
+Petición del propietario del 22-12-2026 sobre Next f2f41f4. Evolución de una
+comida, comparación de fechas y acceso desde Bolo implementados en Android.
+Las curvas se reconstruyen con los registros locales y el perfil actual.
+Pruebas en MealEvolutionTest y comprobación de Historial en el Pixel.
+[Alcance y límites](../adr/0111-evolucion-comidas.md). No altera las
+conclusiones de paridad de la auditoría.
+
 ## Método y cobertura
 
 Se enumeraron archivos con `rg --files`, routers con `include_router` y
