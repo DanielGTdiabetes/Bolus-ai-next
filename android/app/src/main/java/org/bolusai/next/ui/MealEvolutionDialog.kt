@@ -17,6 +17,8 @@ import org.bolusai.meallog.MealLogRead
 import org.bolusai.meals.MealRecord
 import org.bolusai.next.R
 import org.bolusai.next.application.MINUTE_MS
+import org.bolusai.next.application.DishHistory
+import org.bolusai.next.application.DishReport
 import org.bolusai.next.application.MealActivity
 import org.bolusai.next.application.MealIndex
 import org.bolusai.next.application.MealWindow
@@ -55,9 +57,13 @@ internal class MealEvolutionDialog(
         setPadding(kit.dp(14), kit.dp(8), kit.dp(14), kit.dp(12))
         setBackgroundColor(host.getColor(R.color.status_background))
     }
-    private lateinit var chart: GlucoseChartPresentation
     private var span = 240
     private var explore = false
+    private val history by lazy { DishHistory(entries, ledger, plans) }
+    private lateinit var dialog: AlertDialog
+    private var worker: Thread? = null
+    private var libraryOpen = false
+    private val pageSize = 20
 
     fun suggestion(parent: LinearLayout, record: MealRecord) {
         val matches = index().previous(record)
@@ -67,48 +73,132 @@ internal class MealEvolutionDialog(
         }
     }
 
-    fun open(m: Meal, group: List<Meal>? = null) {
+    private fun start() {
         val scroll = ScrollView(host).apply { addView(box) }
-        val dialog = AlertDialog.Builder(host).setView(scroll).setPositiveButton("Cerrar", null).show()
+        dialog = AlertDialog.Builder(host).setView(scroll).setPositiveButton("Cerrar", null).show()
         dialog.window?.setLayout(-1, -2)
-        kit.text(box, "Leyendo las curvas del móvil…")
-        Thread {
-            val earliest = entries.minOfOrNull { it.takenAtEpochMs } ?: m.takenAtEpochMs
-            val series = try { read(now, now - earliest + 30 * MINUTE_MS) } catch (_: RuntimeException) {
-                GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, null)
-            }
+        dialog.setOnDismissListener { worker?.interrupt() }
+    }
+
+    private fun clear() {
+        box.removeAllViews()
+        (box.parent as? ScrollView)?.scrollTo(0, 0)
+    }
+
+    private fun <T> load(work: () -> T, render: (T) -> Unit) {
+        worker?.interrupt()
+        clear()
+        kit.text(box, "Revisando el historial de este móvil…")
+        worker = Thread {
+            val current = Thread.currentThread()
+            val result = try { Result.success(work()) } catch (e: RuntimeException) { Result.failure(e) }
             host.runOnUiThread {
-                if (host.isDestroyed || host.isFinishing || !dialog.isShowing) return@runOnUiThread
-                chart = series
-                show(m, group)
+                if (host.isDestroyed || host.isFinishing || !dialog.isShowing || worker !== current) return@runOnUiThread
+                clear()
+                result.fold(render) { kit.notice(box, "No se pudo leer el historial · ${it.javaClass.simpleName}") }
             }
-        }.start()
+        }.also { it.start() }
+    }
+
+    /** At most one week plus the last meal's tail. No extra database, no stored training copies. */
+    private inner class Windows {
+        private var series: GlucoseChartPresentation.Series? = null
+        fun get(m: Meal, length: Int = 360): MealWindow {
+            if (Thread.currentThread().isInterrupted) throw java.util.concurrent.CancellationException()
+            val from = m.takenAtEpochMs - 30 * MINUTE_MS
+            val end = minOf(now, m.takenAtEpochMs + 360 * MINUTE_MS)
+            val cached = series?.takeIf { it.fromEpochMs <= from && it.toEpochMs >= end }
+            val until = minOf(now, end + 7 * 24 * 60 * MINUTE_MS)
+            val chart = cached ?: read(until, until - from).also { series = it as? GlucoseChartPresentation.Series }
+            return MealWindow(m, length, now, chart)
+        }
+    }
+
+    private data class Summary(val first: Meal, val count: Int, val useful: Int, val tested: Int)
+    private fun dish(m: Meal) = prefs.getString(m.eventId, null) ?: m.name ?: "Grupo personal"
+
+    fun library() {
+        start()
+        libraryOpen = true
+        catalogue()
+    }
+
+    private fun catalogue() {
+        val index = index()
+        load({
+            val windows = Windows()
+            val groups = index.groups()
+            val repeated = groups.filter { it.size > 1 }.sortedByDescending { it.size }
+            val summaries = repeated.map { group ->
+                val report = history.replay(group, null) { windows.get(it) }
+                Summary(group.first(), report.total, report.used, report.curve.firstOrNull { it.minute == 60 }?.tested ?: 0)
+            }
+            Triple(summaries, entries.size - groups.sumOf { it.size }, groups.count { it.size == 1 })
+        }) { (rows, unknown, once) ->
+            kit.title(box, "Aprendizaje de comidas", size = 20f)
+            kit.row(box, "Comidas revisadas", entries.size.toString())
+            kit.row(box, "Platos repetidos", rows.size.toString())
+            kit.row(box, "Con algún tramo útil", "${rows.sumOf { it.useful }} de ${rows.sumOf { it.count }}")
+            kit.help(box, "$once platos con una sola ocasión · $unknown comidas sin identificar. Puedes agruparlas desde Ver evolución.")
+            kit.help(box, "Se recalcula al abrir con todo el historial disponible. Sin copias adicionales de las lecturas.")
+            fun page(offset: Int) {
+                rows.drop(offset).take(pageSize).forEach { row ->
+                    button("${dish(row.first)} · ${row.useful}/${row.count} útiles · ${row.tested} pruebas a 1 h") {
+                        show(row.first)
+                    }
+                }
+                if (offset + pageSize < rows.size) {
+                    val more = button("Más platos") { box.removeViewAt(box.childCount - 1); page(offset + pageSize) }
+                    more.tag = "learning:more"
+                }
+            }
+            page(0)
+        }
+    }
+
+    fun open(m: Meal, group: List<Meal>? = null) {
+        start()
+        show(m, group)
     }
 
     private fun button(label: String, action: () -> Unit) =
         kit.secondary(box, label, "evolution:${box.childCount}", true, action)
 
     private fun show(m: Meal, group: List<Meal>? = null) {
-        box.removeAllViews()
-        (box.parent as? ScrollView)?.scrollTo(0, 0)
         val index = index()
         val matches = index.matches(m)
-        val windows = (group ?: listOf(m)).map { MealWindow(it, span, now, chart) }
+        load({
+            val reader = Windows()
+            val report = history.replay(matches, m) { reader.get(it) }
+            val windows = (group ?: listOf(m)).take(pageSize).map { reader.get(it, span) }
+            report to windows
+        }) { (report, windows) -> renderMeal(m, group, index, matches, windows, report) }
+    }
+
+    private fun renderMeal(m: Meal, group: List<Meal>?, index: MealIndex, matches: List<Meal>,
+                           windows: List<MealWindow>, report: DishReport) {
         val w = windows.first()
+        if (libraryOpen) button("Volver a mis platos repetidos") { catalogue() }
+        val chart = w.chart
         kit.title(box, if (group == null) "Evolución de la comida" else "Comparar · ${windows.size} ocasiones", size = 20f)
         kit.text(box, title(m), bold = true).setTextColor(BLUE)
         if (windows.size == 2) kit.text(box, title(windows.last().meal)).setTextColor(PURPLE)
         kit.help(box, "Desde −30 min hasta +${span / 60} h · 0 = hora anotada de la comida")
         (chart as? GlucoseChartPresentation.Unavailable)?.let { kit.notice(box, "Sin curva Dexcom · ${it.cause.code}") }
         if (w.points.isEmpty()) kit.help(box, "Sin lecturas en esta ventana.")
-        if (group == null) single(w) else compare(windows)
+        if (group == null) single(w, report) else {
+            if (group.size > windows.size) kit.help(box, "Gráfica limitada a ${windows.size} de ${group.size} ocasiones. El aprendizaje usa todas.")
+            compare(windows)
+        }
+        if (group == null || (group.size == matches.size && group.toSet() == matches.toSet())) learning(report)
         button(if (span == 240) "Ampliar a 6 horas" else "Volver a 4 horas") {
             span = if (span == 240) 360 else 240
             show(m, group)
         }
         if (group != null) {
             kit.title(box, "Abrir una ocasión")
-            group.forEach { other -> button(title(other)) { show(other) } }
+            windows.forEach { other -> button(title(other.meal)) { show(other.meal) } }
+            if (group.size > windows.size) button("Buscar otra fecha") { chooseDate(group) }
             return
         }
         kit.divider(box)
@@ -166,7 +256,41 @@ internal class MealEvolutionDialog(
         else kit.help(box, "Sin dosis vinculada disponible.")
     }
 
-    private fun single(w: MealWindow) {
+    private fun chooseDate(group: List<Meal>) {
+        AlertDialog.Builder(host).setTitle("Abrir una ocasión")
+            .setItems(group.map(::title).toTypedArray()) { _, i -> show(group[i]) }.show()
+    }
+
+    private fun learning(report: DishReport) {
+        kit.divider(box)
+        kit.title(box, "Respuesta aprendida")
+        kit.text(box, "${report.used} de ${report.total} ocasiones con datos útiles")
+        if (report.mixedPortions) kit.notice(box, "Las cantidades o nutrientes difieren entre ocasiones.")
+        if (report.stops.isNotEmpty()) kit.help(box, "Tramos cortados o excluidos · " +
+            report.stops.entries.joinToString(" · ") { "${it.key} (${it.value})" })
+        kit.help(box, "Cambio mediano desde el inicio en mg/dL. Se incluyen distintas dosis, tendencias y actividad. " +
+            "Se corta al aparecer otra comida, una dosis ajena o un hueco. Los tramos posteriores pueden tener menos casos.")
+        if (report.curve.none { it.median != null }) {
+            kit.help(box, "Se necesitan al menos dos ocasiones con datos en el mismo tramo para mostrar una mediana.")
+            return
+        }
+        fun fmt(value: Double) = String.format(java.util.Locale.getDefault(), "%.1f", value)
+        val rows = report.curve.filter { it.minute in listOf(30, 60, 120, 180, 240, 300, 360) && it.median != null }
+        for (row in rows) {
+            val delta = checkNotNull(row.median)
+            kit.row(box, "+${row.minute} min · ${row.cases} casos", "${if (delta > 0) "+" else ""}${fmt(delta)} mg/dL")
+        }
+        kit.title(box, "¿Qué error tuvo?")
+        kit.help(box, "En cada fecha se usaron solo ocasiones anteriores. Error absoluto medio en mg/dL frente a dejar " +
+            "la glucosa inicial sin cambios. Menos es mejor. Es una reconstrucción con los registros actuales.")
+        if (rows.none { it.tested > 0 }) kit.help(box, "Falta otra repetición para comprobar el error.")
+        rows.filter { it.tested > 0 }.forEach { row ->
+            kit.row(box, "+${row.minute} min · ${row.tested} pruebas",
+                "${fmt(checkNotNull(row.meanAbsoluteError))} frente a ${fmt(checkNotNull(row.unchangedError))}")
+        }
+    }
+
+    private fun single(w: MealWindow, report: DishReport) {
         val request = MealActivity.cobRequest(now, meals, profile)
         val model = if (explore) request.copy(model = org.bolusai.engine.cob.CobModel.CARB_CURVES) else request
         val absorption = MealRates.absorption(model, w.meal.eventId, span)
@@ -203,10 +327,28 @@ internal class MealEvolutionDialog(
             kit.notice(box, "Desfase estimado · $gap\nDexcom mide la glucosa. No confirma el tiempo entre estos picos.")
         }
         kit.text(box, "● Glucosa Dexcom", size = 14f).setTextColor(BLUE)
+        val baseline = w.at(0)?.valueMgDl
+        val learned = mutableMapOf<Int, Double>()
+        if (baseline != null) {
+            for (p in report.prior) {
+                val change = p.median ?: continue
+                if (p.minute <= span) learned[p.minute] = baseline + change
+            }
+        }
+        if (learned.isNotEmpty()) {
+            learned[0] = checkNotNull(baseline).toDouble()
+            kit.text(box, "● Referencia de ocasiones anteriores desde la glucosa inicial · no medida", size = 14f)
+                .setTextColor(PURPLE)
+        } else kit.help(box, if (baseline == null) "Falta la lectura inicial para alinear las curvas."
+            else "Sin dos ocasiones anteriores comparables para la línea morada.")
         val touch = kit.help(box, "Toca la gráfica para consultar una hora")
         box.addView(MealPlot(host, listOf(w), listOf(absorption, insulin), events.map {
             (it.first - w.start) / 60000f to it.second
-        }) { touch.text = inspect(w, it) }, -1, kit.dp(296))
+        }, learned) { minute ->
+            val slot = minute - Math.floorMod(minute, 5)
+            val reference = learned[slot]?.let { "Referencia a +$slot min · ${it.roundToInt()} mg/dL" }
+            touch.text = listOfNotNull(inspect(w, minute), reference).joinToString("\n")
+        }, -1, kit.dp(296))
         kit.help(box, "Estimaciones con los ajustes actuales. Cada curva se escala a su propio máximo visible. Se incluye toda la rápida anotada y solo los hidratos de esta comida.")
         fun trace(name: String, rate: RateTrace, color: Int) {
             val info = rate.peak?.let { "máx. ${stamp(w.start + it * MINUTE_MS)} · $it min" } ?: when (rate.cause) {

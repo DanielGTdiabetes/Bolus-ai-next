@@ -1134,6 +1134,10 @@ class MainActivity : ComponentActivity() {
             repaint()
         }
         renderLogNotes()
+        if (mealState?.meals?.isNotEmpty() == true) {
+            org.bolusai.next.ui.ProfileViews(this).secondary(findViewById(R.id.screen_content),
+                "Aprendizaje de comidas", "history:learning", true) { evolution().library() }
+        }
         HistoryScreen(this, findViewById(R.id.screen_content),
             HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period),
             history, zone,
@@ -1299,6 +1303,11 @@ class MainActivity : ComponentActivity() {
                     openSystemSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
                         android.net.Uri.fromParts("package", packageName, null)))
                 }
+            },
+            openGeneralChannel = {
+                openSystemSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, org.bolusai.next.alerts.GlucoseAlerts.CHANNEL))
             },
             openFullScreenChannel = {
                 openSystemSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)

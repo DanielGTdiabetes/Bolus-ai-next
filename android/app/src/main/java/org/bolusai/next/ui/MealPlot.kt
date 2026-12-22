@@ -20,14 +20,15 @@ internal const val PURPLE = 0xff9446ca.toInt()
 /** One shared time axis, separate glucose and relative rate scales. */
 internal class MealPlot(context: Context, private val windows: List<MealWindow>,
                         private val rates: List<RateTrace>, private val markers: List<Pair<Float, Int>>,
+                        private val learned: Map<Int, Double> = emptyMap(),
                         private val inspect: (Int) -> Unit) : View(context) {
-    constructor(context: Context) : this(context, emptyList(), emptyList(), emptyList(), {})
+    constructor(context: Context) : this(context, emptyList(), emptyList(), emptyList(), emptyMap(), {})
 
     private val d = resources.displayMetrics.density
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11 * d }
     private val span = windows.firstOrNull()?.minutes ?: 240
     private val bands = if (rates.isEmpty() && windows.size > 1) mealBands(windows) else emptyList()
-    private val values = windows.flatMap { it.points }.map { it.valueMgDl }
+    private val values = windows.flatMap { it.points }.map { it.valueMgDl } + learned.values.map { it.roundToInt() }
     private val bottom = ((values.minOrNull() ?: 0) / 20) * 20
     private val top = ((values.maxOrNull() ?: 0) / 20 + 1) * 20
     private val left = 32 * d
@@ -84,6 +85,10 @@ internal class MealPlot(context: Context, private val windows: List<MealWindow>,
         bands.zipWithNext().forEach { (a, b) ->
             if (b.minute - a.minute == 5 && minOf(a.count, b.count) > 1)
                 line(x(a.minute), y(a.median), x(b.minute), y(b.median), GREEN, 2.4f)
+        }
+        for ((minute, value) in learned) {
+            val previous = learned[minute - 5] ?: continue
+            line(x(minute - 5), y(previous), x(minute), y(value), PURPLE, 2f)
         }
         if (rates.isNotEmpty()) {
             label("100%", 0f, 193 * d)

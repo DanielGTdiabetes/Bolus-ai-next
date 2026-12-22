@@ -43,6 +43,8 @@ internal class MealIndex(
         return key(draft, entry.name)
     }
 
+    fun groups(): List<List<MealEvent.Meal>> = entries.groupBy(::key).filterKeys { it != null }.values.toList()
+
     fun matches(entry: MealEvent.Meal): List<MealEvent.Meal> {
         val id = key(entry) ?: return listOf(entry)
         return entries.filter { key(it) == id }
@@ -66,6 +68,7 @@ internal class MealIndex(
 
 internal data class MealWindow(val meal: MealEvent.Meal, val minutes: Int, val now: Long,
                               val chart: GlucoseChartPresentation) {
+    companion object { const val GAP = PresentGlucoseChart.GAP_THRESHOLD_MS }
     val start = meal.takenAtEpochMs
     val end = start + minutes * MINUTE_MS
     val range = (start - 30 * MINUTE_MS)..minOf(now, end)

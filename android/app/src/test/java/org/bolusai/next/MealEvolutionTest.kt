@@ -16,6 +16,42 @@ class MealEvolutionTest {
         (0..240 step 5).filterNot { it == skip }.map { GlucoseChartPoint(t + it * MINUTE_MS, 80 + it / 5 + offset) },
         emptyList(), 0)
 
+    private val ledger = org.bolusai.insulin.LedgerRead.Available(
+        org.bolusai.insulin.LedgerState(t - 1, emptyList(), emptyList()))
+
+    @Test fun replayCutsAtTheFirstGapMealOrExtraDose() {
+        val other = meal.copy(eventId = "later", atEpochMs = t + 60 * MINUTE_MS)
+        fun window(m: MealEvent.Meal) = MealWindow(m, 360, end, series(120))
+        val history = DishHistory(listOf(meal, other), ledger, null)
+        val report = history.replay(listOf(meal), meal, ::window)
+        assertEquals(55, report.curve.last().minute)
+        assertEquals(1, report.stops["Otra comida"])
+        assertTrue(report.prior.isEmpty())
+        val gap = DishHistory(listOf(meal), ledger, null).replay(listOf(meal), meal, ::window)
+        assertEquals(115, gap.curve.last().minute)
+        val extra = org.bolusai.insulin.DoseEvent.Dose("extra", t + 11 * MINUTE_MS, "synthetic", "1",
+            org.bolusai.insulin.DoseOrigin.USER_NOTE, null)
+        val withDose = ledger.copy(state = ledger.state.copy(doses = listOf(extra)))
+        val short = DishHistory(listOf(meal), withDose, null).replay(listOf(meal), meal, ::window)
+        assertEquals(10, short.curve.last().minute)
+        assertEquals(1, short.stops["Otra dosis"])
+        assertEquals(0, DishHistory(listOf(meal), null, null).replay(listOf(meal), meal, ::window).used)
+    }
+
+    @Test fun replayDoesNotUseTheSelectedMealOrFutureToPredictIt() {
+        val rows = List(4) { meal.copy(eventId = "d$it", atEpochMs = t + it * 86400000L) }
+        val replay = DishHistory(rows, ledger, null).replay(rows.reversed(), rows[2]) { m ->
+            val start = m.takenAtEpochMs
+            val offset = if (m == rows[2]) 100 else 0
+            val points = listOf(GlucoseChartPoint(start, 90), GlucoseChartPoint(start + 300000, 100 + offset))
+            MealWindow(m, 360, start + 300000, series().copy(points = points))
+        }
+        assertEquals(10.0, replay.prior.single().median)
+        assertEquals(2, replay.prior.single().cases)
+        assertEquals(4, replay.curve.single().cases)
+        assertEquals(2, replay.curve.single().tested)
+    }
+
     @Test fun noFutureAndNoInventedValues() {
         val early = MealWindow(meal, 240, t, series())
         assertFalse(early.complete)
