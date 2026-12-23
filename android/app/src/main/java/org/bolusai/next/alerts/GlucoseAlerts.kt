@@ -108,8 +108,11 @@ internal class AndroidAlertNotices(
         // ADR 0098: only the risk of hypoglycaemia with the switch on changes how the notice looks; with it off or for
         // any other episode the notice is the one of ADR 0053, on the same channel, unchanged.
         val full = HypoFullScreen.wanted(episode, try { fullScreen() } catch (_: RuntimeException) { false })
+        val loud = full && runCatching { GlucoseAlerts.fullScreenSwitch(context).insistent }.getOrDefault(false)
+        // A real notice takes precedence even if Android cannot withdraw the simulation.
+        runCatching { HypoTrial.cancel(context) }
         if (full) {
-            HypoFullScreen.channel(manager)
+            HypoFullScreen.channel(manager, loud)
         } else {
             manager.createNotificationChannel(NotificationChannel(GlucoseAlerts.CHANNEL, GlucoseAlertText.CHANNEL_NAME,
                 NotificationManager.IMPORTANCE_HIGH).apply { description = GlucoseAlertText.CHANNEL_ABOUT })
@@ -118,7 +121,7 @@ internal class AndroidAlertNotices(
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val title = GlucoseAlertText.noticeTitle(episode)
         val text = GlucoseAlertText.message(episode, iob)
-        val builder = Notification.Builder(context, if (full) HypoFullScreen.CHANNEL else GlucoseAlerts.CHANNEL)
+        val builder = Notification.Builder(context, if (full) HypoFullScreen.channelId(loud) else GlucoseAlerts.CHANNEL)
             .setSmallIcon(R.drawable.ic_notice)
             .setContentTitle(title)
             .setContentText(text)
@@ -128,6 +131,8 @@ internal class AndroidAlertNotices(
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
         if (full) {
+            if (loud) builder.setAutoCancel(false).setOngoing(true)
+                .setContentIntent(HypoAlertActivity.pendingIntent(context, episode.id, title, text))
             builder.setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setFullScreenIntent(HypoAlertActivity.pendingIntent(context, episode.id, title, text), true)
         }
@@ -135,12 +140,12 @@ internal class AndroidAlertNotices(
             builder.addAction(Notification.Action.Builder(null, GlucoseAlertText.action(action),
                 GlucoseAlerts.actionIntent(context, episode.id, action)).build())
         }
-        manager.notify(episode.id, NOTICE_ID, builder.build())
+        manager.notify(episode.id, NOTICE_ID, builder.build().apply { if (loud) flags = flags or Notification.FLAG_INSISTENT })
     }
 
     override fun keepOnly(keep: Set<String>) {
         if (GlucoseAlertStorageGuard.active) return
-        manager.activeNotifications.filter { it.notification.channelId in CHANNELS && it.tag !in keep }
+        manager.activeNotifications.filter { it.id == NOTICE_ID && it.notification.channelId in CHANNELS && it.tag !in keep }
             .forEach { manager.cancel(it.tag, it.id) }
         HypoAlertActivity.closeUnless(keep)
     }
@@ -153,7 +158,7 @@ internal class AndroidAlertNotices(
 
     companion object {
         const val NOTICE_ID = 49
-        private val CHANNELS = setOf(GlucoseAlerts.CHANNEL, HypoFullScreen.CHANNEL)
+        private val CHANNELS = setOf(GlucoseAlerts.CHANNEL, HypoFullScreen.CHANNEL, HypoFullScreen.ALARM)
     }
 }
 
@@ -282,6 +287,7 @@ class GlucoseAlertReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (GlucoseAlertStorageGuard.active) return
         when (intent.action) {
+            HypoTrial.STOP -> HypoTrial.cancel(context)
             GlucoseAlerts.ACTION_CHECK -> {
                 val pending = goAsync()
                 GlucoseAlerts.check(context) { pending.finish() }

@@ -214,6 +214,7 @@ internal data class GlucoseAlertForm(
     val repeatHigh: String = "",
     /** ADR 0098: born off; shown as stored on this phone, off when nothing is stored. */
     val fullScreen: Boolean = false,
+    val insistent: Boolean = false,
 )
 
 internal sealed interface GlucoseAlertChange {
@@ -275,7 +276,7 @@ internal class GlucoseAlertModel(
     fun load() {
         read = service.read()
         if (form == null) form = GlucoseAlertEditing.of((read as? GlucoseAlertRead.Available)?.data?.preferences,
-            fullScreen.enabled)
+            fullScreen.enabled).copy(insistent = fullScreen.insistent)
     }
 
     fun applied(read: GlucoseAlertRead) {
@@ -396,6 +397,22 @@ internal class GlucoseAlertScreen(
             model.form = model.form?.let(change)
             if (repaint) { model.saved = false; refresh() }
         }
+        if (form.fullScreen) {
+            kit.views.title(box, "Hipoglucemia")
+            kit.choices(box, listOf(
+                FormKit.Option("Alarma insistente", "alerts:alarm", form.insistent) {
+                    update({ it.copy(insistent = true) }, true)
+                },
+                FormKit.Option("Aviso normal", "alerts:normal", !form.insistent) {
+                    update({ it.copy(insistent = false) }, true)
+                },
+            ))
+            kit.views.help(box, "La alarma pide a Android repetir el tono y la vibración hasta responder. " +
+                "Comprueba el volumen de alarmas y No molestar en el nuevo canal. Guarda antes de probar.")
+            kit.views.secondary(box, "Probar en 10 segundos", "alerts:trial", true) {
+                org.bolusai.next.alerts.HypoTrial.arm(context.applicationContext, form.insistent)
+            }
+        }
         label(GlucoseAlertText.ENABLED, "alerts:form:enabled:label", box, 13f, ink = R.color.secondary_text)
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:enabled:on", form.enabled == true) {
@@ -461,7 +478,7 @@ internal class GlucoseAlertScreen(
         if (!form.fullScreen) return
         val access = fullScreenAccess()
         val channel = context.getSystemService(android.app.NotificationManager::class.java)
-            .getNotificationChannel(HypoFullScreen.CHANNEL)
+            .getNotificationChannel(HypoFullScreen.channelId(form.insistent))
         if (channel != null) {
             kit.views.text(box, GlucoseAlertText.channelState(channel.importance, channel.sound != null,
                 channel.shouldVibrate(), channel.canBypassDnd()))

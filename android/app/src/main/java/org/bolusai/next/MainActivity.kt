@@ -1263,7 +1263,7 @@ class MainActivity : ComponentActivity() {
                             alerts.rejection = read.code
                         } else {
                             // ADR 0098: the full-screen switch goes with the same «Guardar», once the alerts are saved.
-                            val switched = alerts.fullScreen.set(form.fullScreen)
+                            val switched = alerts.fullScreen.save(form.fullScreen, form.insistent)
                             alerts.rejection = if (switched) null else org.bolusai.next.ui.GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED
                             alerts.saved = switched
                             org.bolusai.next.alerts.GlucoseAlerts.schedule(applicationContext, change.preferences.enabled)
@@ -1281,7 +1281,7 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             refresh = ::repaint,
-            fullScreenAccess = { org.bolusai.next.alerts.HypoFullScreen.access(this) },
+            fullScreenAccess = { org.bolusai.next.alerts.HypoFullScreen.access(this, alerts.form?.insistent == true) },
             allowFullScreen = {
                 if (Build.VERSION.SDK_INT >= 34) {
                     openSystemSettings(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
@@ -1296,7 +1296,7 @@ class MainActivity : ComponentActivity() {
             openFullScreenChannel = {
                 openSystemSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                     .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, org.bolusai.next.alerts.HypoFullScreen.CHANNEL))
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, org.bolusai.next.alerts.HypoFullScreen.channelId(alerts.form?.insistent == true)))
             },
         )
         if (form) screen.renderForm() else screen.render()
