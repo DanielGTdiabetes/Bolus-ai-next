@@ -1,0 +1,2 @@
+<!-- Referenced by stable name in the Android notification channel URI. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/hypo_chime" />

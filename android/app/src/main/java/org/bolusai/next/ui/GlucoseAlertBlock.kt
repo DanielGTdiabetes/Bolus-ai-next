@@ -55,14 +55,29 @@ internal object GlucoseAlertText {
     const val SAVED = "Ajustes guardados."
     // ADR 0098: the full-screen notice of the risk of hypoglycaemia.
     const val FULL_SCREEN = "Aviso a pantalla completa"
-    const val FULL_SCREEN_HELP = "Solo para el riesgo de hipoglucemia y con los avisos activados: con el móvil " +
-        "bloqueado o la pantalla apagada, la pantalla se enciende y parpadea en rojo, y el móvil vibra sin sonar."
+    const val FULL_SCREEN_HELP = "Solo para riesgo de hipoglucemia con avisos activos. Android decide si abre " +
+        "la pantalla roja sobre el bloqueo. Este aviso tiene su propio sonido y vibración en Android."
     const val FULL_SCREEN_DENIED = "Android no deja a Next abrir la pantalla completa: el aviso sale solo como " +
         "notificación."
     const val FULL_SCREEN_ALLOW = "Permitir la pantalla completa"
     const val FULL_SCREEN_DND = "Con No molestar o el modo descanso, Android puede no enseñar la pantalla completa: " +
         "este aviso no tiene permiso para saltárselo."
-    const val FULL_SCREEN_DND_OPEN = "Ajustes de este aviso"
+    const val FULL_SCREEN_DND_OPEN = "Sonido y vibración · hipoglucemia"
+    fun channelState(importance: Int, sound: Boolean, vibration: Boolean, bypass: Boolean): String {
+        if (importance == android.app.NotificationManager.IMPORTANCE_NONE) return "Canal bloqueado en Android"
+        val level = when {
+            importance >= android.app.NotificationManager.IMPORTANCE_HIGH -> "Alta"
+            importance == android.app.NotificationManager.IMPORTANCE_DEFAULT -> "Normal"
+            else -> "Baja o desconocida"
+        }
+        val tone = when {
+            importance < android.app.NotificationManager.IMPORTANCE_DEFAULT -> "prioridad insuficiente para sonar"
+            sound -> "tono configurado"
+            else -> "sin tono"
+        }
+        return "Importancia $level · $tone · vibración ${if (vibration) "activada" else "desactivada"}" +
+            " · ${if (bypass) "puede saltarse" else "respeta"} No molestar"
+    }
     const val FULL_SCREEN_CHANNEL_NAME = "Riesgo de hipoglucemia a pantalla completa"
     const val FULL_SCREEN_CHANNEL_ABOUT = "Aviso de riesgo de hipoglucemia con la pantalla completa, con vibración y " +
         "sin sonido"
@@ -199,6 +214,7 @@ internal data class GlucoseAlertForm(
     val repeatHigh: String = "",
     /** ADR 0098: born off; shown as stored on this phone, off when nothing is stored. */
     val fullScreen: Boolean = false,
+    val insistent: Boolean = false,
 )
 
 internal sealed interface GlucoseAlertChange {
@@ -260,7 +276,7 @@ internal class GlucoseAlertModel(
     fun load() {
         read = service.read()
         if (form == null) form = GlucoseAlertEditing.of((read as? GlucoseAlertRead.Available)?.data?.preferences,
-            fullScreen.enabled)
+            fullScreen.enabled).copy(insistent = fullScreen.insistent)
     }
 
     fun applied(read: GlucoseAlertRead) {
@@ -302,6 +318,7 @@ internal class GlucoseAlertScreen(
     private val allowFullScreen: () -> Unit = {},
     /** Opens the system settings of the channel of the full-screen notice. */
     private val openFullScreenChannel: () -> Unit = {},
+    private val openGeneralChannel: () -> Unit = {},
 ) {
     private val kit = FormKit(context)
 
@@ -380,6 +397,22 @@ internal class GlucoseAlertScreen(
             model.form = model.form?.let(change)
             if (repaint) { model.saved = false; refresh() }
         }
+        if (form.fullScreen) {
+            kit.views.title(box, "Hipoglucemia")
+            kit.choices(box, listOf(
+                FormKit.Option("Alarma insistente", "alerts:alarm", form.insistent) {
+                    update({ it.copy(insistent = true) }, true)
+                },
+                FormKit.Option("Aviso normal", "alerts:normal", !form.insistent) {
+                    update({ it.copy(insistent = false) }, true)
+                },
+            ))
+            kit.views.help(box, "La alarma pide a Android repetir el tono y la vibración hasta responder. " +
+                "Comprueba el volumen de alarmas y No molestar en el nuevo canal. Guarda antes de probar.")
+            kit.views.secondary(box, "Probar en 10 segundos", "alerts:trial", true) {
+                org.bolusai.next.alerts.HypoTrial.arm(context.applicationContext, form.insistent)
+            }
+        }
         label(GlucoseAlertText.ENABLED, "alerts:form:enabled:label", box, 13f, ink = R.color.secondary_text)
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:enabled:on", form.enabled == true) {
@@ -408,6 +441,19 @@ internal class GlucoseAlertScreen(
         kit.field(box, GlucoseAlertText.REPEAT_HIGH, "alerts:form:repeat_high", form.repeatHigh) { v ->
             update({ it.copy(repeatHigh = v) }, false)
         }.inputType = InputType.TYPE_CLASS_NUMBER
+        kit.views.title(box, "Sonido y vibración")
+        if (!noticesAllowed) {
+            kit.views.notice(box, GlucoseAlertText.NOTICES_BLOCKED)
+            kit.views.secondary(box, GlucoseAlertText.ALLOW_NOTICES, "alerts:form:allow", true, allowNotices)
+        }
+        kit.views.help(box, "Android guarda cada cambio de tono o vibración al instante. El volumen, el modo del móvil y el descanso también influyen.")
+        val general = context.getSystemService(android.app.NotificationManager::class.java)
+            .getNotificationChannel(org.bolusai.next.alerts.GlucoseAlerts.CHANNEL)
+        if (general != null) {
+            kit.views.text(box, GlucoseAlertText.channelState(general.importance, general.sound != null,
+                general.shouldVibrate(), general.canBypassDnd()))
+            kit.views.secondary(box, "Sonido y vibración · generales", "alerts:form:channel", true, openGeneralChannel)
+        } else kit.views.help(box, "Android aún no ha creado el canal general de glucosa.")
         fullScreen(box, form, ::update)
         kit.views.primary(box, GlucoseAlertText.SAVE, "alerts:form:save", true, save)
         kit.views.help(box, GlucoseAlertText.LOCAL, "alerts:form:local")
@@ -431,6 +477,15 @@ internal class GlucoseAlertScreen(
         kit.views.help(box, GlucoseAlertText.FULL_SCREEN_HELP, "alerts:form:full_screen:help")
         if (!form.fullScreen) return
         val access = fullScreenAccess()
+        val channel = context.getSystemService(android.app.NotificationManager::class.java)
+            .getNotificationChannel(HypoFullScreen.channelId(form.insistent))
+        if (channel != null) {
+            kit.views.text(box, GlucoseAlertText.channelState(channel.importance, channel.sound != null,
+                channel.shouldVibrate(), channel.canBypassDnd()))
+            if (channel.importance < android.app.NotificationManager.IMPORTANCE_HIGH) {
+                kit.views.notice(box, "Este canal no tiene importancia alta. La pantalla completa podría no aparecer. Revisa las notificaciones emergentes en Android.")
+            }
+        }
         if (!access.fullScreenAllowed) {
             label(GlucoseAlertText.FULL_SCREEN_DENIED, "alerts:form:full_screen:denied", box, ink = R.color.error_text)
             kit.views.secondary(box, GlucoseAlertText.FULL_SCREEN_ALLOW, "alerts:form:full_screen:allow", true,
@@ -438,8 +493,8 @@ internal class GlucoseAlertScreen(
         }
         if (access.bypassesDnd == false) {
             label(GlucoseAlertText.FULL_SCREEN_DND, "alerts:form:full_screen:dnd", box, ink = R.color.error_text)
-            kit.views.secondary(box, GlucoseAlertText.FULL_SCREEN_DND_OPEN, "alerts:form:full_screen:channel", true,
-                openFullScreenChannel)
         }
+        kit.views.secondary(box, GlucoseAlertText.FULL_SCREEN_DND_OPEN, "alerts:form:full_screen:channel", true,
+            openFullScreenChannel)
     }
 }

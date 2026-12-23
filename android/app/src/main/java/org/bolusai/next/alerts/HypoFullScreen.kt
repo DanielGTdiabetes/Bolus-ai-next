@@ -17,6 +17,8 @@ import org.bolusai.next.ui.GlucoseAlertText
  */
 internal interface FullScreenAlertSwitch {
     val enabled: Boolean
+    val insistent: Boolean get() = false
+    fun save(enabled: Boolean, insistent: Boolean): Boolean = set(enabled)
 
     /** Returns false when the choice could not be stored; the switch then keeps its earlier value. */
     fun set(enabled: Boolean): Boolean
@@ -30,6 +32,12 @@ internal class StoredFullScreenAlertSwitch(context: Context) : FullScreenAlertSw
 
     @SuppressLint("UseKtx") // The KTX form drops the result of commit(); a switch that was not stored must say so.
     override fun set(enabled: Boolean): Boolean = preferences.edit().putBoolean(KEY, enabled).commit()
+
+    override val insistent: Boolean get() = preferences.getBoolean("insistent", false)
+
+    @SuppressLint("UseKtx")
+    override fun save(enabled: Boolean, insistent: Boolean): Boolean =
+        preferences.edit().putBoolean(KEY, enabled).putBoolean("insistent", insistent).commit()
 
     companion object {
         const val FILE = "glucose-alert-full-screen"
@@ -57,6 +65,9 @@ internal object HypoFullScreen {
      * Its own channel: the vibration and the sound of a channel cannot be changed by the app once it exists, so the
      * notice of every other episode keeps [GlucoseAlerts.CHANNEL] as it was.
      */
+    const val ALARM = "hypo-insistent"
+    fun channelId(insistent: Boolean) = if (insistent) ALARM else CHANNEL
+
     const val CHANNEL = "glucose-alerts-full-screen"
 
     /**
@@ -80,7 +91,24 @@ internal object HypoFullScreen {
     }
 
     /** Creates the channel if needed: high importance, vibration, no sound, shown in full on the lock screen. */
-    fun channel(manager: NotificationManager): NotificationChannel {
+    fun channel(manager: NotificationManager, insistent: Boolean = false): NotificationChannel {
+        if (insistent) {
+            manager.getNotificationChannel(ALARM)?.let { return it }
+            val alarm = NotificationChannel(ALARM, "Hipoglucemia · alarma insistente",
+                NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Tono repetido y vibración larga durante el aviso de hipoglucemia"
+                val audio = android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                setSound(android.net.Uri.Builder().scheme("android.resource").authority("org.bolusai.next")
+                    .appendPath("raw").appendPath("hypo_chime").build(), audio)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 850, 200, 850, 200, 1200, 800)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(alarm)
+            return manager.getNotificationChannel(ALARM) ?: alarm
+        }
         manager.getNotificationChannel(CHANNEL)?.let { return it }
         val channel = NotificationChannel(CHANNEL, GlucoseAlertText.FULL_SCREEN_CHANNEL_NAME,
             NotificationManager.IMPORTANCE_HIGH).apply {
@@ -102,10 +130,10 @@ internal object HypoFullScreen {
     data class Access(val fullScreenAllowed: Boolean, val bypassesDnd: Boolean?)
 
     /** Reads [Access]; creates the channel so its settings can be opened, except during instrumentation. */
-    fun access(context: Context): Access {
+    fun access(context: Context, insistent: Boolean = false): Access {
         val manager = context.getSystemService(NotificationManager::class.java)
         val allowed = Build.VERSION.SDK_INT < 34 || manager.canUseFullScreenIntent()
-        val channel = if (GlucoseAlertStorageGuard.active) manager.getNotificationChannel(CHANNEL) else channel(manager)
+        val channel = if (GlucoseAlertStorageGuard.active) manager.getNotificationChannel(channelId(insistent)) else channel(manager, insistent)
         return Access(allowed, channel?.canBypassDnd())
     }
 }

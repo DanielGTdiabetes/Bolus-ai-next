@@ -43,6 +43,8 @@ import java.util.concurrent.Executors
  */
 class HypoAlertActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
+    private val endTrial = Runnable { if (isTrial) HypoTrial.cancel(applicationContext) }
+    private var isTrial = false
     private var blink: ValueAnimator? = null
     private var episodeId: String? = null
     private lateinit var glucoseValue: TextView
@@ -66,6 +68,7 @@ class HypoAlertActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == HypoTrial.ACTION && !isTrial) return
         setIntent(intent)
         if (!take(intent)) return
         build(intent)
@@ -74,6 +77,7 @@ class HypoAlertActivity : Activity() {
     override fun onResume() {
         super.onResume()
         current = WeakReference(this)
+        if (isTrial) return
         main.post(tick)
         checkStillPending()
     }
@@ -84,12 +88,24 @@ class HypoAlertActivity : Activity() {
     }
 
     override fun onDestroy() {
+        main.removeCallbacks(endTrial)
         blink?.cancel()
         if (current?.get() === this) current = null
         super.onDestroy()
     }
 
     private fun take(intent: Intent?): Boolean {
+        main.removeCallbacks(endTrial)
+        isTrial = intent?.action == HypoTrial.ACTION
+        if (isTrial) {
+            val left = (intent?.getLongExtra(HypoTrial.END, 0) ?: 0) - android.os.SystemClock.elapsedRealtime()
+            if (left !in 1..HypoTrial.TIMEOUT) {
+                finish()
+                return false
+            }
+            main.postDelayed(endTrial, left)
+            return true
+        }
         val id = intent?.getStringExtra(EXTRA_EPISODE)
         if (id == null) {
             finish()
@@ -152,6 +168,24 @@ class HypoAlertActivity : Activity() {
      * the foot: «Entendido» the main one, the other two side by side. Texts, tags and actions are those of ADR 0098.
      */
     private fun build(intent: Intent) {
+        if (isTrial) {
+            val panel = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(24), dp(36), dp(24), dp(36))
+            }
+            line(panel, "SIMULACIÓN", TAG_TITLE, 32f, true)
+            line(panel, HypoTrial.BODY, TAG_TEXT, 20f)
+            panel.addView(Button(this).apply {
+                text = GlucoseAlertText.action(AlertAction.ACKNOWLEDGE)
+                isAllCaps = false
+                textSize = 22f
+                setOnClickListener { HypoTrial.cancel(applicationContext) }
+            }, -1, -2)
+            setContentView(panel)
+            startBlinking(panel)
+            return
+        }
         val id = requireNotNull(episodeId)
         val column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -273,7 +307,7 @@ class HypoAlertActivity : Activity() {
             } catch (_: RuntimeException) {
                 null
             }
-            if (pending == false) runOnUiThread { finish() }
+            if (pending == false) runOnUiThread { if (episodeId == id) finish() }
         }
     }
 
@@ -308,6 +342,11 @@ class HypoAlertActivity : Activity() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
         /** The notice of [episodeId] was withdrawn: its screen, if open, closes. */
+        fun closeTrial() {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread { if (activity.isTrial) activity.finish() }
+        }
+
         fun close(episodeId: String) {
             val activity = current?.get() ?: return
             activity.runOnUiThread { if (activity.episodeId == episodeId) activity.finish() }
@@ -316,7 +355,7 @@ class HypoAlertActivity : Activity() {
         /** Only the notices of [keep] remain: a screen of any other episode closes. */
         fun closeUnless(keep: Set<String>) {
             val activity = current?.get() ?: return
-            activity.runOnUiThread { if (activity.episodeId !in keep) activity.finish() }
+            activity.runOnUiThread { if (!activity.isTrial && activity.episodeId !in keep) activity.finish() }
         }
     }
 }

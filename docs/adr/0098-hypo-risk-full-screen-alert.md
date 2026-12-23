@@ -118,3 +118,43 @@ que solo cambia el usuario; una app no puede activarlo por sí misma.
   (dispositivo: interruptor apagado por defecto y guardado con «Guardar»;
   pantalla, botones y cierre), añadida a la lista de `verify.ps1`.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+## Ajustes de los canales de Android · 2026-12-22
+
+En Ajustes → Avisos se puede consultar el sonido configurado, la vibración,
+la importancia y la excepción de No molestar por canal. Cada botón abre
+la página del sistema para el canal correspondiente. El canal de pantalla
+completa se muestra al activar esa opción. Se advierte si su importancia
+es inferior a alta. La configuración no demuestra que el aviso se haya
+oído ni que haya aparecido sobre el bloqueo. Se conservan las preferencias
+de Android, el comportamiento inicial y los disparadores. AlertChannelsTest
+comprueba la presentación de las opciones leídas.
+## Alarma insistente y prueba local · 2026-12-23
+
+El propietario pidió un tono agudo configurable, vibración prolongada,
+repetición hasta responder y prueba con bloqueo. Se conserva «Aviso normal»
+y se añade «Alarma insistente» bajo el mismo interruptor de pantalla completa.
+La selección es local y se guarda con el formulario. Solo cambia la presentación
+de HYPO_RISK. Se mantienen los disparadores, los descansos, los estados y las
+acciones del motor. El cambio no afecta a las gráficas.
+
+El canal independiente hypo-insistent solicita importancia alta y uso de alarma.
+El WAV original alterna 1280 y 1680 Hz. El canal permite cambiar el sonido en
+Android. La vibración alterna tres pulsos de 850, 850 y 1200 ms con pausas.
+FLAG_INSISTENT solicita repetición mientras la notificación está activa. El
+sistema puede interrumpirla, por ejemplo al abrir el panel de notificaciones.
+Responder, aplazar o retirar el aviso termina la señal. La app no modifica
+el volumen ni la política de No molestar. La excepción se configura por canal.
+
+«Probar en 10 segundos» usa únicamente una notificación local de simulación
+con su propio identificador, acción de cierre y caducidad de 20 segundos.
+Una segunda pulsación durante la espera cancela. Requiere los avisos y la
+pantalla completa guardados y comprueba la ausencia de otras notificaciones
+de glucosa al programar y al publicar. Un aviso real retira la prueba.
+No se crean lecturas, tratamientos, episodios ni respuestas clínicas.
+
+Comprobaciones con AlertChannelsTest y scripts/verify.ps1. En un Pixel
+bloqueado se observó el paso de reposo a pantalla completa, tono agudo
+repetido, vibración y cierre por «Entendido». Se verificó aparte la excepción
+por canal. Quedan fuera de esta prueba No molestar activo, la detección de
+una bajada real y la ejecución prolongada en reposo.
