@@ -320,7 +320,7 @@ internal object CobCurves {
         return max(0.0, 1.0 - min(1.0, absorbed / total))
     }
 
-    fun rate(t: Double, curve: CarbCurve): Double =
+    private fun rate(t: Double, curve: CarbCurve): Double =
         (curve.fastFraction * shape(t, curve.fastPeakMinutes)) + ((1 - curve.fastFraction) * shape(t, curve.slowPeakMinutes))
 
     private fun shape(t: Double, peak: Double): Double =

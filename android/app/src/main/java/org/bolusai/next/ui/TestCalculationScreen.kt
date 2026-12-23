@@ -495,7 +495,6 @@ internal class TestCalculationScreen(
     private val backToForm: () -> Unit = {},
     /** ADR 0108: the meal Bolo has chosen, named on the result screen when the calculation used it. */
     private val chosenMeal: org.bolusai.meals.MealRecord? = null,
-    private val previousMeals: ((LinearLayout) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -536,7 +535,6 @@ internal class TestCalculationScreen(
         val form = model.form
         val result = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         // Every input of the calculation as one row of a single card; only what needs typing starts open.
-        if (form.carbsChoice == CarbsChoice.MEAL_SELECTION && model.result == null) previousMeals?.invoke(content)
         inputs = kit.group(content, "test_calc:inputs")
 
         val meal = fold(s(R.string.test_calc_carbs_source), BolusLayout.carbsSummary(form), BolusLayout.CARBS,

@@ -118,3 +118,14 @@ que solo cambia el usuario; una app no puede activarlo por sí misma.
   (dispositivo: interruptor apagado por defecto y guardado con «Guardar»;
   pantalla, botones y cierre), añadida a la lista de `verify.ps1`.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+## Ajustes de los canales de Android · 2026-12-22
+
+En Ajustes → Avisos se puede consultar el sonido configurado, la vibración,
+la importancia y la excepción de No molestar por canal. Cada botón abre
+la página del sistema para el canal correspondiente. El canal de pantalla
+completa se muestra al activar esa opción. Se advierte si su importancia
+es inferior a alta. La configuración no demuestra que el aviso se haya
+oído ni que haya aparecido sobre el bloqueo. Se conservan las preferencias
+de Android, el comportamiento inicial y los disparadores. AlertChannelsTest
+comprueba la presentación de las opciones leídas.

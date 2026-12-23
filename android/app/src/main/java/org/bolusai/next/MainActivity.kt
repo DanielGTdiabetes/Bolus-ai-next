@@ -852,10 +852,6 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshReview(destination: Destination) {
         if (isReviewDestination(destination)) meals.refreshSelection()
-        if (destination == Destination.HISTORY) {
-            insulinProfile()
-            meals.refreshImported {}
-        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -1114,10 +1110,6 @@ class MainActivity : ComponentActivity() {
      * corrected from its form with one «Guardar» (a new event that replaces it; the replaced one stays stored), voided
      * after an explicit confirmation, and a meal can become a new dish of Mis platos. Nothing is sent anywhere.
      */
-    private fun evolution() = org.bolusai.next.ui.MealEvolutionDialog(this, clock(), mealLog.state,
-        doseHistory.state, dualPlans.state, profile.gate, meals.imported,
-        glucoseStatsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart })
-
     private fun renderHistory() {
         val zone = java.time.ZoneId.systemDefault()
         val doses = (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state
@@ -1134,10 +1126,6 @@ class MainActivity : ComponentActivity() {
             repaint()
         }
         renderLogNotes()
-        if (mealState?.meals?.isNotEmpty() == true) {
-            org.bolusai.next.ui.ProfileViews(this).secondary(findViewById(R.id.screen_content),
-                "Aprendizaje de comidas", "history:learning", true) { evolution().library() }
-        }
         HistoryScreen(this, findViewById(R.id.screen_content),
             HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period),
             history, zone,
@@ -1229,10 +1217,6 @@ class MainActivity : ComponentActivity() {
             },
             refresh = ::repaint,
             sync = { entry, parent ->
-                if (entry.kind == HistoryKind.MEAL && !entry.voided) meal(entry.eventId)?.let { item ->
-                    org.bolusai.next.ui.ProfileViews(this).secondary(parent, "Ver evolución",
-                        "history:evolution:${item.eventId}", true) { evolution().open(item) }
-                }
                 renderEntrySync(entry.eventId, if (entry.kind == HistoryKind.DOSE) org.bolusai.next.ui.ExternalSyncTargets.dose(entry.eventId)
                     else org.bolusai.next.ui.ExternalSyncTargets.meal(entry.eventId, mealLog.state), !entry.voided, parent)
             },
@@ -1884,10 +1868,6 @@ class MainActivity : ComponentActivity() {
             },
             // ADR 0107: a dose noted in the last 90 minutes suggests declaring the addition; nothing is declared here.
             backToForm = ::backToBolusForm,
-            previousMeals = { parent ->
-                (meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.takeUnless { it.obsolete }
-                    ?.let { evolution().suggestion(parent, it.snapshot) }
-            },
             chosenMeal = (meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot,
             additionHintMinute = org.bolusai.next.application.MealAdditionHint
                 .doseAt(clock(), doseHistory.state, testCalculation.form)?.let {

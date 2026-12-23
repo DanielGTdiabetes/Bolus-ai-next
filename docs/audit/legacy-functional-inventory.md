@@ -13,25 +13,6 @@ La inspección se hizo en una copia temporal detached con el push de `origin`
 configurado como `DISABLED`. No se ejecutaron aplicaciones, migraciones, tests,
 webhooks, clientes, escrituras ni tratamientos de Legacy.
 
-## Ampliación propia de Next · ADR 0111
-
-Petición del propietario del 22-12-2026 sobre Next f2f41f4. Evolución de una
-comida, comparación de fechas y acceso desde Bolo implementados en Android.
-Las curvas se reconstruyen con los registros locales y el perfil actual.
-Pruebas en MealEvolutionTest y comprobación de Historial en el Pixel.
-[Alcance y límites](../adr/0111-evolucion-comidas.md). No altera las
-conclusiones de paridad de la auditoría.
-
-## Aprendizaje por plato y canales de avisos · ADR 0112
-
-Next 92078af, revisión de LF-018 con main de bolus_ai en
-e48c4ab896751091f323379b17c6211aff793487. Se incorpora análisis local
-descriptivo por plato y evaluación cronológica de su error. Se conservan
-los agregados de LF-015 para su uso original. No se reactivan sugerencias
-ni ajustes de dosis de LF-018. Android muestra los canales de avisos y abre
-sus ajustes del sistema. Pruebas MealLearningTest, MealEvolutionTest y
-AlertChannelsTest. [Criterios y límites](../adr/0112-aprendizaje-por-plato.md).
-
 ## Método y cobertura
 
 Se enumeraron archivos con `rg --files`, routers con `include_router` y

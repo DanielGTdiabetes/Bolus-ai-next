@@ -166,7 +166,6 @@ internal object BackupRegistry {
      * never read by the backup; it is not listed because the app's code does not name its files.
      */
     val excluded: Map<String, String> = mapOf(
-        "meal_groups_v1" to "Local display labels keyed by meal event (ADR 0111). Curves come from the restored logs.",
         org.bolusai.next.basal.StoredBasalWakeChoice.FILE to "Last choice of the box «Anotar también la glucosa al " +
             "levantarme» of the basal form (ADR 0104): a form preference, not history; it starts unticked on the " +
             "restored phone.",

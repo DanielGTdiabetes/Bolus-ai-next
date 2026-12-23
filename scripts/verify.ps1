@@ -381,11 +381,6 @@ try {
         "android\app\src\androidTest\java\org\bolusai\next\ForecastBandDeviceTest.kt",
         # ADR 0060: «Estadísticas» reads the readings of the presented chart; its tests use synthetic charts only.
         "android\app\src\main\java\org\bolusai\next\ui\GlucoseStatsBlock.kt",
-        # ADR 0111: the meal viewer only reads presented series, with synthetic points in tests.
-        "android\app\src\main\java\org\bolusai\next\application\MealEvolution.kt",
-        "android\app\src\main\java\org\bolusai\next\ui\MealPlot.kt",
-        "android\app\src\main\java\org\bolusai\next\ui\MealEvolutionDialog.kt",
-        "android\app\src\test\java\org\bolusai\next\MealEvolutionTest.kt",
         "android\app\src\test\java\org\bolusai\next\GlucoseStatsScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\GlucoseStatsDeviceTest.kt",
         # ADR 0065: «Estado» reads the same guarded summary as Diagnóstico (counts and instants) and names the log file.
@@ -414,11 +409,6 @@ try {
         "android\app\src\main\java\org\bolusai\next\basal\BasalAdjustmentInputs.kt",
         "android\app\src\test\java\org\bolusai\next\basal\BasalAdjustmentAppTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
-    foreach ($consumer in $allowedDexcomParserConsumers | Where-Object { $_ -match '\\(MealEvolution(Dialog|Test)?|MealPlot)\.kt$' }) {
-        if (Select-String -Quiet -LiteralPath $consumer -Pattern 'org\.bolusai\.dexcomg7\.(?!(GlucoseChartPoint|GlucoseChartPresentation|PresentGlucoseChart|NoReadingCause)$)|DexcomG7Reception|DexcomPayloadExtras|readDexcomPayload|BundleExtrasView|DexcomObservation|DexcomG7Recorder|dexcom-observations') {
-            throw "Meal evolution may only use the presented glucose chart (ADR 0111): $consumer"
-        }
-    }
     $dexcomParserConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android"), (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($dexcomParserRoot + [IO.Path]::DirectorySeparatorChar) } |
         Select-String -Pattern 'dexcom-g7-payload|org\.bolusai\.dexcomg7|DexcomG7Reception|DexcomPayloadExtras|readDexcomPayload|BundleExtrasView|DexcomObservation|DexcomG7Recorder|dexcom-observations' -List |
