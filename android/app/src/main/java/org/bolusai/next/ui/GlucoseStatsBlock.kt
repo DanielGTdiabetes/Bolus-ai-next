@@ -63,9 +63,9 @@ internal object GlucoseStatsText {
         else -> "los últimos ${period(window)}"
     }
 
-    private fun decimal(tenths: Long): String = "${tenths / 10},${tenths % 10}"
+    internal fun decimal(tenths: Long): String = "${tenths / 10},${tenths % 10}"
 
-    private fun readings(count: Int) = if (count == 1) "1 lectura" else "$count lecturas"
+    internal fun readings(count: Int) = if (count == 1) "1 lectura" else "$count lecturas"
 
     private fun duration(ms: Long): String {
         val minutes = ms / 60_000L
@@ -87,11 +87,13 @@ internal object GlucoseStatsText {
         }
     }
 
+    internal fun unusable(code: String) = "los límites guardados no se pueden usar ($code); vuelve a escribirlos abajo"
+
     /** The lines of the statistics of [window], from the readings [chart] presents and the stored limits [range]. */
     fun lines(chart: GlucoseChartPresentation?, range: StatsRangeRead?, window: GlucoseStatsWindow, zone: ZoneId): List<StatsLine> {
         if (chart == null) return listOf(StatsLine("pending", "Leyendo las lecturas de Dexcom…"))
         val (thresholds, rangeProblem) = thresholds(range)
-        val unusable = rangeProblem?.let { "los límites guardados no se pueden usar ($it); vuelve a escribirlos abajo" }
+        val unusable = rangeProblem?.let(::unusable)
         return when (val stats = ComputeGlucoseStatistics.compute(chart, thresholds)) {
             is GlucoseStatistics.Unavailable -> listOf(StatsLine("unavailable",
                 "No se pueden leer las lecturas de Dexcom (" + listOfNotNull(stats.cause.code, stats.detail).joinToString(" · ") +
@@ -192,6 +194,16 @@ internal class GlucoseStatsModel(val store: StatsRangeStore) {
     var rejection: String? = null
     var saved = false
 
+    /** The figures of one read, with what they were computed from. */
+    private class Shown(val chart: GlucoseChartPresentation?, val range: StatsRangeRead?, val window: GlucoseStatsWindow,
+                        val zone: ZoneId, val figures: StatsFigures)
+    private var shown: Shown? = null
+
+    /** What the screen shows. Computed once per read of the readings or the limits, not on each repaint (ADR 0119). */
+    fun figures(zone: ZoneId): StatsFigures = shown
+        ?.takeIf { it.chart === chart && it.range == range && it.window == window && it.zone == zone }?.figures
+        ?: GlucoseStatsDetailText.figures(chart, range, window, zone).also { shown = Shown(chart, range, window, zone, it) }
+
     /** Reads the readings of [window] ending at [nowEpochMs] and the stored limits. */
     fun load(nowEpochMs: Long, readings: (Long, Long) -> GlucoseChartPresentation) {
         chart = readings(nowEpochMs, window.windowMs)
@@ -218,6 +230,7 @@ internal class GlucoseStatsModel(val store: StatsRangeStore) {
         window = GlucoseStatsWindow.DAY
         chart = null
         range = null
+        shown = null
         fields = null
         rejection = null
         saved = false
@@ -242,11 +255,16 @@ internal class GlucoseStatsScreen(
                 choose(window)
             }
         })
-        GlucoseStatsText.lines(model.chart, model.range, model.window, zone).forEach { line ->
+        val figures = model.figures(zone)
+        val detail = GlucoseStatsDetailViews(context, kit)
+        figures.lines.forEach { line ->
+            // ADR 0119: the bar goes between the figures of the whole period and those of its ranges.
+            if (line.key == "in_range") figures.bar?.let { detail.bar(box, it) }
             kit.views.text(box, line.text, "stats:${line.key}", if (line.key == "mean") 17f else 15f, line.key == "mean",
                 if (line.cause) R.color.error_text else R.color.primary_text)
         }
         kit.views.help(box, GlucoseStatsText.HELP, "stats:help")
+        detail.blocks(content, figures)
         form()
     }
 

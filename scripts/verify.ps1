@@ -383,6 +383,10 @@ try {
         "android\app\src\main\java\org\bolusai\next\ui\GlucoseStatsBlock.kt",
         "android\app\src\test\java\org\bolusai\next\GlucoseStatsScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\GlucoseStatsDeviceTest.kt",
+        # ADR 0119: its further figures and the blocks of the day come from the same presented chart; synthetic in tests.
+        "android\app\src\main\java\org\bolusai\next\ui\GlucoseStatsDetailText.kt",
+        "android\app\src\main\java\org\bolusai\next\stats\DayBlockSpans.kt",
+        "android\app\src\test\java\org\bolusai\next\GlucoseStatsDetailScreenTest.kt",
         # ADR 0065: «Estado» reads the same guarded summary as Diagnóstico (counts and instants) and names the log file.
         "android\app\src\main\java\org\bolusai\next\status\DexcomStatusSource.kt",
         "android\app\src\test\java\org\bolusai\next\status\DexcomStatusSourceTest.kt",
