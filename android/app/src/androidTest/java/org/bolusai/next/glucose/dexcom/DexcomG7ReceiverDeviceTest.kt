@@ -96,10 +96,12 @@ class DexcomG7ReceiverDeviceTest {
             org.bolusai.next.modes.SickReminderReceiver::class.java.name,
             // ADR 0086: and the alarm of the missed-bolus reminder.
             org.bolusai.next.missedbolus.MissedBolusReceiver::class.java.name,
+            // ADR 0116: and the alarm of the automatic copy.
+            org.bolusai.next.backup.AutoBackupReceiver::class.java.name,
             // ADR 0083: and the home-screen widget, reached only by the system's widget updates and Next's own alarm.
             org.bolusai.next.widget.GlucoseWidgetProvider::class.java.name)
         val reminders = info.receivers.orEmpty().filter { it.name in reminderNames }
-        assertEquals(8, reminders.size)
+        assertEquals(9, reminders.size)
         reminders.forEach { reminder ->
             assertFalse(reminder.exported)
             assertEquals(null, reminder.permission)

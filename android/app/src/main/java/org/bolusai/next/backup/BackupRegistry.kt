@@ -185,6 +185,9 @@ internal object BackupRegistry {
             "external writes (ADR 0092): the API secret is encrypted under a key of this phone's Android Keystore that never " +
             "leaves it, and a restored phone starts with every write off until the user turns it on again.",
         LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",
+        AutoBackupFolder.NAME to "Private folder of the automatic copy (ADR 0116): the document chosen, how the last " +
+            "copies ended and a copy waiting to be written. The permission on that document belongs to this phone, so a " +
+            "restored phone starts with it off until the user chooses a file again.",
         org.bolusai.next.doses.PreferencesDualReminderRecord.FILE to "Id of the last dual plan whose second-dose notice " +
             "was shown (ADR 0091). A plan is pending for six hours at most: on a restored phone a pending plan is " +
             "reminded once more at worst, and the plans themselves are in dual-plans.db.",

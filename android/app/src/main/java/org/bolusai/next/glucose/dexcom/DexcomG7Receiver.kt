@@ -262,7 +262,12 @@ open class DexcomG7Receiver : BroadcastReceiver() {
                 org.bolusai.next.widget.GlucoseWidget.refresh(application)
                 // ADR 0092: a new reading may complete a Dexcom note that waits for one, carries the glucose upload
                 // and brings back a delayed retry; the pass runs on its own worker and never blocks the intake.
-                org.bolusai.next.externalsync.ExternalSync.runNow(application) { pending.finish() }
+                org.bolusai.next.externalsync.ExternalSync.runNow(application) {
+                    // ADR 0116: the daily copy takes its chance last, on its own worker, when this reading and what it
+                    // set off are stored and the next one is minutes away. It is only queued: it holds nothing here.
+                    org.bolusai.next.backup.AutoBackups.check(application)
+                    pending.finish()
+                }
                 finishedByPass = true
             } finally {
                 if (!finishedByPass) pending.finish()

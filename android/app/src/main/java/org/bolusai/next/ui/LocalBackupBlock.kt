@@ -171,6 +171,7 @@ internal object LocalBackupText {
         "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",
+        AutoBackupText.STORE_ID to AutoBackupText.TITLE,
     )
 
     fun store(id: String): String = stores[id] ?: id
@@ -201,6 +202,7 @@ internal object LocalBackupText {
             BackupCodes.CHANGED_DURING_RESTORE -> "El archivo ha cambiado mientras se restauraba; no se ha tocado nada."
             BackupCodes.WRITTEN_DURING_RESTORE -> "Next ha guardado datos$at mientras se restauraba; no se ha tocado nada."
             BackupCodes.COMMIT_FAILED -> "No se han podido colocar los datos de la copia$at; todo sigue como antes."
+            org.bolusai.backup.AutoBackupCodes.RESTORE_BUSY, org.bolusai.backup.AutoBackupCodes.STATE_NOT_SAVED -> AutoBackupText.cause(code)
             else -> "No se ha podido completar: $code"
         }
     }
