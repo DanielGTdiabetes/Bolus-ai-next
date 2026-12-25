@@ -26,6 +26,7 @@ el plato, o a un borrador propio. Nada se calcula ni se anota solo.
 5. **Fibra.** Las etiquetas europeas dan los hidratos **sin** la fibra (Reglamento UE 1169/2011); las de EE. UU., con ella.
    La pantalla lo dice. La regla de fibra del ADR 0029 no cambia y se aplica a la comida como a cualquier otra; si debe
    restar fibra de unos hidratos que ya van sin ella es una pregunta para el propietario, anterior a este ADR.
+   **Resuelta el 2026-12-25:** se sigue restando (ADR 0029, enmienda).
 6. **Productos usados.** `saved-products.db` v1, solo de añadir, guarda los valores corregidos y la fecha. Un código
    conocido responde sin conexión y ofrece «Volver a buscar». La cantidad no se recuerda.
 7. **Códigos de tienda** (EAN-13 que empieza por 02, 04 o 2): no se buscan ni se guardan, porque el mismo número es

@@ -744,6 +744,21 @@ nada». Solo cambia la presentación.
 - Desde 600 dp de ancho, las mismas tarjetas van en dos columnas; desplegar el
   móvil no crea, quita, borra ni recalcula nada.
 
+### La fibra se sigue restando — 2026-12-25
+
+Decisión del propietario (ADR 0029, enmienda): «Ahora funciona bien, déjalo
+documentado. La fibra se resta y se obtiene independientemente de los
+hidratos».
+
+- Bolo resta `fibra × factor` de los hidratos cuando la fibra supera el umbral
+  y es menor que los hidratos, con el factor y el umbral de Ajustes → Cálculo,
+  como hasta ahora. La fibra es un dato aparte: viene de MyFitnessPal, de la
+  foto, del código de barras o escrita a mano.
+- Vale igual aunque los hidratos ya vengan sin fibra. Un cambio que la quitaba
+  (PR 179) se cerró sin integrar: no volver a proponerlo ni preguntarlo salvo
+  que lo pida el propietario.
+- No cambia el motor ni ningún ajuste; no concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

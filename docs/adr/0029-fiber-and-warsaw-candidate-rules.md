@@ -138,3 +138,29 @@ cambia: los valores usan `profile_limits`, que es genérica.
 Declarar los tres factores a `0` en el perfil devuelve el cálculo anterior.
 Revertir el cambio deja las versiones de esquema 4 ilegibles para el código
 antiguo, que rechaza esquemas desconocidos sin modificarlos.
+
+## Enmienda 2026-12-25: la fibra se sigue restando
+
+Se planteó dejar de restar la fibra porque los hidratos que usa el propietario
+(etiquetas europeas, foto, código de barras, MyFitnessPal y a mano) ya vienen
+sin ella. El propietario respondió primero «Sí, no la restes» y el cambio se
+preparó en la PR 179. Al revisarlo con ejemplos en números aclaró que no quería
+quitar la resta: «no sé por qué se ha acordado quitar, ahora funciona bien,
+déjalo documentado. La fibra se resta y se obtiene independientemente de los
+hidratos».
+
+- **Decisión vigente:** la regla del motor no cambia. Con la fibra por encima
+  del umbral y por debajo de los hidratos, `hidratos − fibra × factor`. El
+  factor y el umbral son los del perfil.
+- La fibra es un dato propio de la comida, distinto de los hidratos, venga de
+  donde venga. Una fibra desconocida en una comida elegida sigue bloqueando
+  (ADR 0039), nunca es `0`.
+- **Efecto conocido y aceptado:** si los hidratos ya vienen sin fibra, la dosis
+  de comida es `fibra × factor / ratio` unidades menor que sin la resta (60 g
+  de hidratos, 12 g de fibra, factor 0,5 y ratio 10 g/U: 5,4 U en lugar de
+  6,0 U). El propietario lo vio con ese ejemplo y mantiene la regla porque le
+  funciona.
+- La PR 179 se cerró sin integrar y nunca se instaló; el ADR 0127 de su rama no
+  tiene efecto y ese número no se reutiliza.
+- Responde a la pregunta que dejaba abierta el ADR 0117, punto 5.
+- La regla sigue siendo candidata (`usableForTreatment = false`).
