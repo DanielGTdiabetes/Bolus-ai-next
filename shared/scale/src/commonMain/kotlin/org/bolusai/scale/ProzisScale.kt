@@ -37,10 +37,15 @@ object ProzisScale {
      * fewer than four bytes carries no weight.
      */
     fun read(payload: ByteArray): ScaleFrame {
-        if (payload.size < 4) return ScaleFrame.TooShort
-        val raw = ((payload[payload.size - 2].toInt() and 0xFF) shl 8) or (payload[payload.size - 1].toInt() and 0xFF)
-        val grams = if (raw and 0x8000 != 0) raw - 0x10000 else raw
+        val grams = signed(payload) ?: return ScaleFrame.TooShort
         return if (grams in MIN_GRAMS..MAX_GRAMS) ScaleFrame.Weight(grams) else ScaleFrame.OutOfRange
+    }
+
+    /** The grams of a notification with their sign, below zero once a tared bowl is lifted; null when it has no weight. */
+    fun signed(payload: ByteArray): Int? {
+        if (payload.size < 4) return null
+        val raw = ((payload[payload.size - 2].toInt() and 0xFF) shl 8) or (payload[payload.size - 1].toInt() and 0xFF)
+        return if (raw and 0x8000 != 0) raw - 0x10000 else raw
     }
 
     /**
@@ -97,6 +102,8 @@ data class ScaleState(
     val notice: String? = null,
     /** The battery of the scale as its last weight frame gave it, or null when it gave none. */
     val batteryPercent: Int? = null,
+    /** ADR 0121: why what the scale shows is not the weight of the next food only, or null when it is. */
+    val hold: String? = null,
 )
 
 /** Whether there is a weight to use right now and, if not, why. */
@@ -122,6 +129,8 @@ object ScaleCodes {
     const val NO_READING = "scale.reading.none"
     const val OUT_OF_RANGE = "scale.reading.out_of_range"
     const val ZERO = "scale.weight.zero"
+    const val TARE_PENDING = "scale.tare.pending"
+    const val BOWL_LIFTED = "scale.bowl.lifted"
 }
 
 /**
@@ -137,11 +146,29 @@ class ScaleSession {
         private set
     private val stability = WeightStability()
 
+    /**
+     * ADR 0121: whose zero the scale counts from once a weighed food went to the plate. [Zero.HELD] is the bowl with
+     * everything already weighed; [Zero.LIFTED] is that bowl off the scale, when any weight may be another plate's.
+     */
+    private enum class Zero { FREE, HELD, LIFTED }
+    private var zero = Zero.FREE
+    /** Tares Next ordered after a weighed food that the scale has not acknowledged yet. */
+    private var ownTares = 0
+    /** Since when a lifted bowl reads about zero again. */
+    private var backSinceMs: Long? = null
+
+    private fun free() {
+        stability.clear()
+        zero = Zero.FREE
+        ownTares = 0
+        backSinceMs = null
+    }
+
     /** The search could not start; [code] says why. */
     fun refused(code: String) = stopped(code)
 
     fun scanning() {
-        stability.clear()
+        free()
         state = ScaleState(phase = ScalePhase.SCANNING)
     }
 
@@ -156,6 +183,7 @@ class ScaleSession {
 
     fun payload(atMs: Long, payload: ByteArray) {
         if (state.phase != ScalePhase.CONNECTED) return
+        ProzisScale.signed(payload)?.let { follow(atMs, it) }
         when (val frame = ProzisScale.read(payload)) {
             is ScaleFrame.Weight -> state = state.copy(
                 reading = ScaleReading.Weight(frame.grams, stability.add(atMs, frame.grams), atMs),
@@ -167,6 +195,41 @@ class ScaleSession {
             // Not a weight frame: it says nothing.
             ScaleFrame.TooShort -> Unit
         }
+        state = state.copy(hold = hold())
+    }
+
+    /**
+     * ADR 0121: a weighed food was added to the plate and a tare was ordered. Until the scale takes it, its weight still
+     * holds that food.
+     */
+    fun foodAdded() {
+        if (state.phase != ScalePhase.CONNECTED) return
+        ownTares++
+        state = state.copy(hold = hold())
+    }
+
+    /**
+     * Follows the bowl after a food was added. Clearly below zero, it was lifted. The weight counts again by itself only
+     * once the scale has rested about zero, because then the same bowl is back; the scale is silent while it rests, so
+     * the rest is measured up to the next frame.
+     */
+    private fun follow(atMs: Long, grams: Int) {
+        if (zero == Zero.FREE || ownTares > 0) return
+        val tolerance = WeightStability.MAX_SPREAD_GRAMS
+        val about = grams in -tolerance..tolerance
+        if (zero == Zero.LIFTED) {
+            val since = backSinceMs
+            if (since != null && atMs - since >= WeightStability.WINDOW_MS) zero = Zero.HELD
+            else backSinceMs = if (about) since ?: atMs else null
+        }
+        if (grams < -tolerance) zero = Zero.LIFTED
+        if (zero == Zero.HELD || !about) backSinceMs = null
+    }
+
+    private fun hold(): String? = when {
+        ownTares > 0 -> ScaleCodes.TARE_PENDING
+        zero == Zero.LIFTED -> ScaleCodes.BOWL_LIFTED
+        else -> null
     }
 
     /**
@@ -177,22 +240,30 @@ class ScaleSession {
     fun tared(atMs: Long) {
         if (state.phase != ScalePhase.CONNECTED) return
         stability.clear()
-        state = state.copy(reading = ScaleReading.Weight(0, false, atMs))
+        backSinceMs = null
+        // The last order after a food holds the bowl as the zero; a tare of the person starts a new one.
+        zero = if (ownTares > 0) Zero.HELD else Zero.FREE
+        if (ownTares > 0) ownTares--
+        state = state.copy(reading = ScaleReading.Weight(0, false, atMs), hold = hold())
     }
 
     /** The connection ended; [code] is the cause, or null when the user asked for it. */
     fun stopped(code: String?) {
-        stability.clear()
+        free()
         state = ScaleState(notice = code)
     }
 
     fun commandRejected() {
-        if (state.phase == ScalePhase.CONNECTED) state = state.copy(notice = ScaleCodes.COMMAND_REJECTED)
+        if (state.phase != ScalePhase.CONNECTED) return
+        // A refused tare after a food leaves that food in the weight: one tare of the person is what is still missing.
+        if (ownTares > 1) ownTares = 1
+        state = state.copy(notice = ScaleCodes.COMMAND_REJECTED)
     }
 
     /** The weight to use now. As Legacy: connected, with a weight other than zero. */
     fun use(): ScaleUse {
         if (state.phase != ScalePhase.CONNECTED) return ScaleUse.Unavailable(ScaleCodes.NOT_CONNECTED)
+        state.hold?.let { return ScaleUse.Unavailable(it) }
         return when (val reading = state.reading) {
             ScaleReading.None -> ScaleUse.Unavailable(ScaleCodes.NO_READING)
             is ScaleReading.OutOfRange -> ScaleUse.Unavailable(ScaleCodes.OUT_OF_RANGE)

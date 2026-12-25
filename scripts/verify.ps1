@@ -90,6 +90,12 @@ try {
             -not $photoEndpointsText.Contains('val httpsHosts: Set<String> = setOf(ANTHROPIC_HOST, OPENAI_HOST)')) {
         throw "ProviderEndpoints must name exactly the Anthropic and OpenAI API hosts (ADR 0062)"
     }
+    # ADR 0117: the barcode adds exactly one host, without subdomains, read from ProductEndpoint.
+    $productEndpointText = Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "shared\product-lookup\src\commonMain\kotlin\org\bolusai\products\ProductLookup.kt")
+    $productHost = [regex]::Match($productEndpointText, '(?m)^\s+const val HOST = "([a-z0-9.-]+)"\r?$').Groups[1].Value
+    if ($productHost -cne "world.openfoodfacts.org") {
+        throw "ProductEndpoint must name exactly the Open Food Facts host (ADR 0117)"
+    }
     $securityConfigFiles = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android") -Recurse -File -Filter "network_security_config.xml" |
         Where-Object { $_.FullName -notmatch '[\\/]build[\\/]' })
     $securityConfigSource = Join-Path $repositoryRoot "android\app\src\main\res\xml\network_security_config.xml"
@@ -115,6 +121,10 @@ try {
         "network-security-config/domain-config [cleartextTrafficPermitted=false]",
         "network-security-config/domain-config/domain [includeSubdomains=false] $photoAnthropicHost",
         "network-security-config/domain-config/domain [includeSubdomains=false] $photoOpenAiHost",
+        "network-security-config/domain-config/trust-anchors []",
+        "network-security-config/domain-config/trust-anchors/certificates [src=system]",
+        "network-security-config/domain-config [cleartextTrafficPermitted=false]",
+        "network-security-config/domain-config/domain [includeSubdomains=false] $productHost",
         "network-security-config/domain-config/trust-anchors []",
         "network-security-config/domain-config/trust-anchors/certificates [src=system]"
     ) -join "`n"
@@ -684,6 +694,35 @@ try {
     if ($supplyExpiryReaders.Count -gt 0) {
         throw "Only Suministros, its notices and Estado may read what expires; it never reaches Bolo (ADR 0118): $($supplyExpiryReaders.Path -join ', ')"
     }
+    # ADR 0121: «Mi plato» is a local, append-only note. The engine never sees it: it reaches Bolo as a meal. Its closing
+    # is written before the dose, and the store is in the instrumentation barrier.
+    $plateImports = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\plate\src") -Recurse -File |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|meallog|dexcomg7|insulin|basal|next)|^import (android|java)\.' -List)
+    $plateConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' -and $_.FullName -notmatch '\\shared\\plate\\' } |
+        Select-String -Pattern 'shared:plate|org\.bolusai\.plate' -List)
+    if ($plateImports.Count -gt 0 -or $plateConsumers.Count -gt 0) {
+        throw "The plate module depends only on the meals and no shared module reads it (ADR 0121): $(@($plateImports.Path) + @($plateConsumers.Path) -join ', ')"
+    }
+    $plateSource = Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\plate\SqlitePlateStore.kt")
+    if ($plateSource -notmatch "status = 'local_note_not_treatment_authority'" -or
+        $plateSource -notmatch 'plate_events_immutable_update' -or $plateSource -notmatch 'plate_events_immutable_delete') {
+        throw "The plate must stay append-only and without treatment authority (ADR 0121)"
+    }
+    $plateNetwork = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\plate"),
+            (Join-Path $repositoryRoot "shared\plate\src\commonMain") -Recurse -File |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast' -List)
+    if ($plateNetwork.Count -gt 0) {
+        throw "The plate must not send or synchronise anything (ADR 0121): $($plateNetwork.Path -join ', ')"
+    }
+    $plateActivity = Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\MainActivity.kt")
+    if ($plateActivity -notmatch '(?s)plate\.dosing\(it, open\.id, ofPlate\).{0,120}doseHistory\.log\.noteDose\(') {
+        throw "A dose of the plate must close it before being noted, so its food is never offered again (ADR 0121)"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'PlateStorageGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the plate barrier (ADR 0121)"
+    }
     $reminderNetwork = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\basal\BasalReminder.kt"),
             (Join-Path $repositoryRoot "shared\basal-log\src\commonMain\kotlin\org\bolusai\basal\BasalReminder.kt") |
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast|setExact|USE_EXACT_ALARM|SCHEDULE_EXACT_ALARM' -List)
@@ -918,13 +957,14 @@ try {
     $mfpSessionSource = Join-Path $appMain "org\bolusai\next\mfp\MfpWebSession.kt"
     $mfpHostsSource = Join-Path $appMain "org\bolusai\next\mfp\MfpHosts.kt"
     # ADR 0062: the photo transport is the second class that opens connections; ADR 0092: the Nightscout transport the
-    # third and last.
+    # third. ADR 0117: the barcode transport is the fourth and last, with one fixed host.
     $photoTransportSource = Join-Path $appMain "org\bolusai\next\mealphoto\PhotoHttpTransport.kt"
+    $productTransportSource = Join-Path $appMain "org\bolusai\next\products\ProductHttpTransport.kt"
     $networkUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
-        Where-Object { $_.FullName -ne $mfpSessionSource -and $_.FullName -ne $photoTransportSource -and $_.FullName -ne $nightscoutTransportSource } |
+        Where-Object { $_.FullName -ne $mfpSessionSource -and $_.FullName -ne $photoTransportSource -and $_.FullName -ne $nightscoutTransportSource -and $_.FullName -ne $productTransportSource } |
         Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|ktor|Socket\b|WebView|CookieManager|WebStorage|loadUrl|evaluateJavascript|DownloadManager' -List)
     if ($networkUsers.Count -gt 0) {
-        throw "Only the MyFitnessPal session, the photo transport and the Nightscout transport may open connections (ADR 0032, ADR 0062, ADR 0092): $($networkUsers.Path -join ', ')"
+        throw "Only the MyFitnessPal session, the photo, Nightscout and barcode transports may open connections (ADR 0032, ADR 0062, ADR 0092, ADR 0117): $($networkUsers.Path -join ', ')"
     }
     $addressUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File |
         Where-Object { $_.FullName -ne $mfpHostsSource } |
@@ -1019,6 +1059,37 @@ try {
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'MealPhotoGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the photo estimate barrier (ADR 0062)"
+    }
+    # ADR 0117: the barcode. The module reads answers and opens nothing; the transport sends one GET to the fixed host,
+    # refuses under instrumentation, follows no redirect and logs nothing; the products used stay in an append-only store.
+    $productReferences = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\product-lookup") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(engine|profile|meals|meallog|plate|dexcomg7|insulin|mfp|next)|^import (android|androidx|java|javax|platform)\.|project\(|java\.net\.|okhttp|ktor|Socket\b' -List)
+    if ($productReferences.Count -gt 0) {
+        throw "The product lookup module must stay self-contained and open no connection (ADR 0117): $($productReferences.Path -join ', ')"
+    }
+    $productTransportText = Get-Content -Raw -LiteralPath $productTransportSource
+    if (-not $productTransportText.Contains('if (ProductGuard.active) return ProductExchange.Failed(ProductCauses.CONNECTION_FAILED)') -or
+            -not $productTransportText.Contains('open(URL("https", ProductEndpoint.HOST, ProductEndpoint.path(code)))') -or
+            -not $productTransportText.Contains('connection.instanceFollowRedirects = false') -or
+            -not $productTransportText.Contains('connection.requestMethod = "GET"') -or
+            [regex]::Matches($productTransportText, 'setRequestProperty\(').Count -ne 2 -or
+            [regex]::Matches($productTransportText, '\bURL\(').Count -ne 1 -or
+            $productTransportText -cmatch 'doOutput|\.outputStream|Log\.|println|printStackTrace') {
+        throw "The barcode transport must refuse under instrumentation and send one GET to the fixed host, without redirects, personal data or logs (ADR 0117)"
+    }
+    $productStoreText = Get-Content -Raw -LiteralPath (Join-Path $appMain "org\bolusai\next\products\SqliteProductStore.kt")
+    if ($productStoreText -notmatch 'product_uses_immutable_update' -or $productStoreText -notmatch 'product_uses_immutable_delete') {
+        throw "The products used must stay append-only (ADR 0117)"
+    }
+    $zxingUsers = @(Get-ChildItem -LiteralPath $appMain -Recurse -File -Filter *.kt |
+        Where-Object { $_.Name -ne 'BarcodeDecoder.kt' } | Select-String -Pattern 'com\.google\.(zxing|mlkit)' -List)
+    if ($zxingUsers.Count -gt 0 -or -not (Test-Path -LiteralPath (Join-Path $repositoryRoot "docs\licenses\Apache-2.0-ZXing.txt"))) {
+        throw "Only the barcode decoder uses ZXing, with its licence in docs/licenses (ADR 0117): $($zxingUsers.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'ProductGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the barcode barrier (ADR 0117)"
     }
     # ADR 0092: the external writes. The planner module is pure and self-contained; only the Nightscout transport opens
     # a connection and only the Dexcom emitter sends a broadcast, to the Dexcom app alone; every switch is born off;
@@ -1420,7 +1491,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Could not wake the display for UI instrumentation" }
             # Direct instrumentation avoids collecting unrelated device logcat or clinical data.
             $instrumentation = @(adb shell am instrument -w -r `
-                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.forecast.SqliteMealPathSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.modes.SqliteTemporaryModeStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.suggestions.SqliteIsfSuggestionStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileAutosensDeviceTest,org.bolusai.next.profile.ClinicalProfileDualAutoDeviceTest,org.bolusai.next.profile.ClinicalProfileTrendRoundingDeviceTest,org.bolusai.next.profile.ClinicalProfileCarbCurveDeviceTest,org.bolusai.next.basal.SqliteBasalStatusNoticeStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileBasalAdjustmentDeviceTest,org.bolusai.next.AutosensDeviceTest,org.bolusai.next.ScaleDeviceTest,org.bolusai.next.HypoFullScreenDeviceTest,org.bolusai.next.ZoneDifferenceDeviceTest,org.bolusai.next.exercise.SqliteExerciseLogDeviceTest,org.bolusai.next.ExerciseDeviceTest,org.bolusai.next.SupplyExpiryDeviceTest,org.bolusai.next.AutoBackupDeviceTest,org.bolusai.next.rescue.SqliteHypoRescueStoreDeviceTest,org.bolusai.next.RescueDeviceTest,org.bolusai.next.zone.SqlitePhoneZoneStoreDeviceTest `
+                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.forecast.SqliteMealPathSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.modes.SqliteTemporaryModeStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.suggestions.SqliteIsfSuggestionStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileAutosensDeviceTest,org.bolusai.next.profile.ClinicalProfileDualAutoDeviceTest,org.bolusai.next.profile.ClinicalProfileTrendRoundingDeviceTest,org.bolusai.next.profile.ClinicalProfileCarbCurveDeviceTest,org.bolusai.next.basal.SqliteBasalStatusNoticeStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileBasalAdjustmentDeviceTest,org.bolusai.next.AutosensDeviceTest,org.bolusai.next.ScaleDeviceTest,org.bolusai.next.HypoFullScreenDeviceTest,org.bolusai.next.ZoneDifferenceDeviceTest,org.bolusai.next.exercise.SqliteExerciseLogDeviceTest,org.bolusai.next.ExerciseDeviceTest,org.bolusai.next.SupplyExpiryDeviceTest,org.bolusai.next.AutoBackupDeviceTest,org.bolusai.next.rescue.SqliteHypoRescueStoreDeviceTest,org.bolusai.next.RescueDeviceTest,org.bolusai.next.zone.SqlitePhoneZoneStoreDeviceTest,org.bolusai.next.PlateDeviceTest,org.bolusai.next.plate.SqlitePlateStoreDeviceTest,org.bolusai.next.ProductScanDeviceTest `
                 "$testPackage/$isolationRunner")
             $instrumentationExit = $LASTEXITCODE
             $instrumentation | Write-Output

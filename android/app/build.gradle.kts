@@ -85,6 +85,11 @@ dependencies {
     implementation(project(":shared:missed-bolus"))
     // ADR 0113: the rescue of a low glucose and its reminder to look again; it reads the meal log and writes nothing.
     implementation(project(":shared:hypo-rescue"))
+    implementation(project(":shared:plate"))
+    // ADR 0117: the barcode of a packaged food; the module reads the answer, one transport file asks for it.
+    implementation(project(":shared:product-lookup"))
+    // ADR 0117: decodes the camera frames on the phone (Apache-2.0, docs/licenses). ML Kit would add a content provider.
+    implementation("com.google.zxing:core:3.6.0")
     // ADR 0092: the outbox planner and the contracts of the Dexcom notes and Nightscout; the app sends.
     implementation(project(":shared:external-sync"))
     // ADR 0115: local exercise log; no engine reads it, the app only gives the low limit it raises to the alerts.

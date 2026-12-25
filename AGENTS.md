@@ -638,6 +638,35 @@ los cambios de zona y esas noches dejan de contar para la basal».
 - Sin cambio de zona, los resultados son los de antes. Bolo, Autosens y el motor
   no leen el registro; no concede autoridad de tratamiento.
 
+### Mi plato — 2026-12-25
+
+Decisión del propietario (ADR 0121): «puedo ir acumulando o crear mi plato, por
+ejemplo, una ensalada, peso tomate, luego la lechuga, luego el pepino, etc.».
+Un solo plato en curso recibe alimentos de la foto, el catálogo, el código de
+barras y a mano, y va a Bolo como una comida.
+
+- Lo que ya tiene su dosis anotada no vuelve nunca al plato; un postre
+  posterior es un plato solo con el postre. «Añadido a una comida» sigue sin
+  preseleccionarse.
+- Si el plato cambia, Bolo descarta el resultado y deja de usar lo anterior.
+- Un nutriente que falta en un alimento deja su total desconocido, nunca `0`.
+- Cada peso es solo del alimento nuevo: la báscula se tara al añadirlo, y un
+  peso que podría ser de otro recipiente no se usa y dice su causa.
+- No cambia el motor ni concede autoridad de tratamiento.
+
+### Código de barras — 2026-12-25
+
+Decisión del propietario (ADR 0117), «prepara para hacerlas todas»: Escanear
+lee el código de un envase, trae sus valores de Open Food Facts y su porción va
+a «Mi plato» o a un borrador.
+
+- Solo sale del móvil el código, al leerlo o al pulsar «Buscar», con un agente
+  genérico y a un único anfitrión.
+- Son datos de voluntarios: se comparan con la etiqueta y se corrigen. Lo que
+  falta es «Sin dato», nunca `0`; lo imposible se rechaza con su causa.
+- Gramos y mililitros no se convierten. La regla de fibra (ADR 0029) no cambia.
+- Nada se calcula ni se anota solo; no concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

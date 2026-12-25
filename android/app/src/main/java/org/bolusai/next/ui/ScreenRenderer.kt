@@ -81,6 +81,8 @@ internal class ScreenRenderer(
     private val renderDexcomWrites: (() -> Unit)? = null,
     /** ADR 0092: the outbox of the external writes in Diagnóstico, composed elsewhere. */
     private val renderExternalDiagnostics: (() -> Unit)? = null,
+    /** ADR 0121: «Mi plato» of Escanear, composed elsewhere: called for its place on top and for the one below. */
+    private val renderPlate: ((top: Boolean) -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -309,11 +311,13 @@ internal class ScreenRenderer(
             // Ajustes → Avisos and the screens it used to link are in «Más».
             Destination.COMPANION -> renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
             Destination.SCAN -> {
+                // ADR 0121: a plate in progress is on top with its total; an empty one waits below, where it is started.
+                renderPlate?.invoke(true)
                 // ADR 0103: no card repeating the screen's title; the photo starts the screen.
                 renderPhoto?.invoke()
                 // bolus_ai's ScanPage carries the scale itself, between the photo and the plate.
                 renderScale?.invoke() ?: link(Destination.SCALE)
-                info(R.string.plate_title, R.string.plate_detail)
+                renderPlate?.invoke(false) ?: info(R.string.plate_title, R.string.plate_detail)
                 link(Destination.BOLUS)
             }
             // ADR 0075: bolus_ai's Prozis scale over Bluetooth, composed elsewhere.

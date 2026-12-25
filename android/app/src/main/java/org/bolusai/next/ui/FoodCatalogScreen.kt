@@ -15,15 +15,14 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.ViewModel
 import org.bolusai.foods.Food
 import org.bolusai.foods.FoodCatalog
-import org.bolusai.foods.FoodPlate
 import org.bolusai.foods.FoodPortions
 import org.bolusai.foods.GramsInput
 import org.bolusai.next.R
 import org.bolusai.scale.ScaleUse
 
 /**
- * State of «Base de alimentos» (ADR 0044): search, category, the food open for grams and the plate. Memory only, as
- * bolus_ai's page: nothing is saved, and the plate only fills Bolo's manual carbohydrates.
+ * State of «Base de alimentos» (ADR 0044): search, category and the food open for grams. Memory only; what is added
+ * goes to «Mi plato» (ADR 0121).
  */
 internal class FoodCatalogModel : ViewModel() {
     var search: String = ""
@@ -31,15 +30,18 @@ internal class FoodCatalogModel : ViewModel() {
     var category: String? = null
     var openFood: String? = null
     var grams: String = ""
-    var plate = FoodPlate()
     /** A weight brought from the scale with «Usar peso» (ADR 0075): the grams of the next food chosen. */
     var scaleGrams: String? = null
+    /** ADR 0121: the grams are those the connected scale shows, until the person types others. */
+    var followScale = false
+    /** The grams come from the scale, so the scale is tared once the food is added. */
+    var weighed = false
 }
 
 /**
  * bolus_ai's food database as a local, offline screen (ADR 0044): search and categories, grams of a food to its
- * carbohydrates and raciones, and a plate whose total goes to Bolo as the manual carbohydrates. Fat, protein and fiber
- * of the catalog are not known, so Bolo's manual fields for them are left blank, as bolus_ai leaves them.
+ * carbohydrates and raciones, and «Mi plato» (ADR 0121) above the search. A plate is built ingredient by ingredient
+ * without leaving it: choose the food, see its weight, «Añadir al plato», and the search is empty for the next one.
  */
 internal class FoodCatalogScreen(
     private val context: Context,
@@ -47,7 +49,10 @@ internal class FoodCatalogScreen(
     private val model: FoodCatalogModel,
     /** The weight of the connected scale right now, or why there is none; null when no scale is connected. */
     private val weigh: (() -> ScaleUse)? = null,
-    private val sendToBolus: (carbs: String) -> Unit,
+    private val renderPlate: (LinearLayout) -> Unit,
+    /** Adds the food with those grams to the plate; the last value says that they come from the scale. False if it was not stored. */
+    private val add: (Food, String, Boolean) -> Boolean,
+    private val repaint: () -> Unit,
 ) {
     private val kit = FormKit(context)
     private val ui = kit.views
@@ -57,6 +62,10 @@ internal class FoodCatalogScreen(
     private lateinit var scaleBox: LinearLayout
     private lateinit var results: LinearLayout
     private lateinit var count: TextView
+    private lateinit var search: EditText
+    private var gramsField: EditText? = null
+    private var scaleCause: TextView? = null
+    private var settingGrams = false
 
     fun render() {
         ui.title(content, s(R.string.foods), "foods:title", 20f)
@@ -65,7 +74,7 @@ internal class FoodCatalogScreen(
             orientation = LinearLayout.VERTICAL
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
-        plate()
+        renderPlate(plateBox)
         scaleBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
@@ -84,6 +93,7 @@ internal class FoodCatalogScreen(
 
     private fun searchField() {
         EditText(context).apply {
+            search = this
             tag = "foods:search"
             setText(model.search)
             setHint(R.string.foods_search_hint)
@@ -140,6 +150,7 @@ internal class FoodCatalogScreen(
 
     private fun results() {
         results.removeAllViews()
+        gramsField = null
         val foods = FoodCatalog.search(model.search, model.category)
         count.text = context.resources.getQuantityString(R.plurals.foods_count, foods.size, foods.size)
         if (foods.isEmpty()) ui.help(results, s(R.string.foods_none), "foods:none")
@@ -159,6 +170,8 @@ internal class FoodCatalogScreen(
         card.setOnClickListener {
             model.openFood = if (open) null else food.name
             model.grams = if (open) "" else model.scaleGrams.orEmpty()
+            model.followScale = !open && model.scaleGrams == null && weigh != null
+            model.weighed = !open && (model.scaleGrams != null || model.followScale)
             results()
         }
         if (!open) return
@@ -167,15 +180,19 @@ internal class FoodCatalogScreen(
         val outCell = kit.cell(row)
         val shown = ui.text(outCell, "", "foods:portion", 15f, bold = true)
         val add = ui.primary(card, s(R.string.foods_add), "foods:add", false) {
-            model.plate.add(food, model.grams)?.let {
-                model.plate = it
+            // With a weight on the scale this food is weighed even if its grams were touched up: without a tare that weight
+            // would be counted again in the next one.
+            val stored = add(food, model.grams, model.weighed || weigh?.invoke() is ScaleUse.Grams)
+            if (stored) {
                 model.openFood = null
                 model.grams = ""
                 model.scaleGrams = null
-                plate()
-                scaleWeight()
-                results()
+                model.followScale = false
+                model.weighed = false
+                model.search = ""
+                model.category = null
             }
+            repaint()
         }
         fun update() {
             when (val input = FoodPortions.grams(model.grams)) {
@@ -188,20 +205,43 @@ internal class FoodCatalogScreen(
                 }
             }
         }
-        kit.field(gramsCell, s(R.string.foods_grams), "foods:grams", model.grams) { model.grams = it; update() }
-            .requestFocus()
+        gramsField = kit.field(gramsCell, s(R.string.foods_grams), "foods:grams", model.grams) {
+            model.grams = it
+            if (!settingGrams) { model.followScale = false; model.weighed = false }
+            update()
+        }.also { if (!model.followScale) it.requestFocus() }
         update()
         // ADR 0075: with the scale connected, the food on it is weighed from here, one ingredient after another.
         if (weigh != null) {
-            val cause = ui.help(card, "", "foods:scale_cause").apply { visibility = View.GONE }
+            scaleCause = ui.help(card, "", "foods:scale_cause").apply { visibility = View.GONE }
             ui.secondary(card, s(R.string.foods_use_scale), "foods:use_scale", true) {
-                when (val use = weigh.invoke()) {
-                    is ScaleUse.Grams -> { model.grams = use.grams.toString(); results() }
-                    is ScaleUse.Unavailable -> { cause.text = ScaleText.cause(use.code); cause.visibility = View.VISIBLE }
-                }
+                model.followScale = true
+                model.weighed = true
+                followScale()
             }
+            followScale()
         }
     }
+
+    /** ADR 0121: the grams of the open food follow the scale as its weight arrives, without rebuilding the list. */
+    fun followScale() {
+        val field = gramsField ?: return
+        if (!model.followScale || weigh == null) return
+        val use = weigh.invoke()
+        val grams = (use as? ScaleUse.Grams)?.grams?.toString().orEmpty()
+        if (field.text.toString() != grams) {
+            settingGrams = true
+            field.setText(grams)
+            settingGrams = false
+        }
+        scaleCause?.apply {
+            text = (use as? ScaleUse.Unavailable)?.let { ScaleText.cause(it.code) }.orEmpty()
+            visibility = if (use is ScaleUse.Unavailable) View.VISIBLE else View.GONE
+        }
+    }
+
+    /** Puts the cursor in the empty search, for the next ingredient. */
+    fun focusSearch() { search.requestFocus() }
 
     /** The weight brought from Báscula, until a food takes it or the user drops it. */
     private fun scaleWeight() {
@@ -227,36 +267,5 @@ internal class FoodCatalogScreen(
         index >= 70 -> s(R.string.foods_gi, index, s(R.string.foods_gi_high))
         index >= 55 -> s(R.string.foods_gi, index, s(R.string.foods_gi_medium))
         else -> s(R.string.foods_gi, index, s(R.string.foods_gi_low))
-    }
-
-    private fun plate() {
-        plateBox.removeAllViews()
-        val plate = model.plate
-        if (plate.items.isEmpty()) return
-        val card = kit.card(plateBox, s(R.string.foods_plate), "foods:plate")
-        plate.items.forEachIndexed { index, item ->
-            val line = ui.horizontal(card)
-            TextView(context).apply {
-                text = s(R.string.foods_plate_item, item.foodName, item.gramsText, FoodPortions.tenthsText(item.carbsTenths))
-                tag = "foods:plate:item:$index"
-                textSize = 15f
-                setTextColor(context.getColor(R.color.primary_text))
-                line.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
-            }
-            ui.inline(line, s(R.string.foods_remove), "foods:plate:remove:$index", true) {
-                model.plate = model.plate.remove(index)
-                plate()
-            }
-        }
-        ui.text(card, s(R.string.foods_plate_total, plate.totalText), "foods:plate:total", 17f, bold = true)
-        ui.primary(card, s(R.string.foods_to_bolus), "foods:to_bolus", true) {
-            val total = model.plate.totalText
-            model.plate = FoodPlate()
-            sendToBolus(total)
-        }
-        ui.secondary(card, s(R.string.foods_clear), "foods:plate:clear", true) {
-            model.plate = FoodPlate()
-            plate()
-        }
     }
 }
