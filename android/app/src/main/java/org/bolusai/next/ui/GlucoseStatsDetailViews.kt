@@ -1,0 +1,66 @@
+package org.bolusai.next.ui
+
+import android.content.Context
+import android.os.Build
+import android.view.View
+import android.widget.LinearLayout
+import org.bolusai.next.R
+
+/** The bar of the period and the blocks of the day of «Estadísticas» (ADR 0119). Views only. */
+internal class GlucoseStatsDetailViews(private val context: Context, private val kit: FormKit) {
+    /** The bar with its legend. The screen reader hears the figures once, from the bar. */
+    fun bar(parent: LinearLayout, data: RangeBarData) {
+        addBar(parent, data, "stats:bar", 20, spoken = true)
+        kit.views.text(parent, "", "stats:bar:legend", 14f).apply {
+            text = RangeBarLegend.of(context, data)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+    }
+
+    /** One cell per block, in one column or in two on a wide screen. */
+    fun blocks(parent: LinearLayout, figures: StatsFigures) {
+        if (figures.blocks.isEmpty()) return
+        val box = kit.card(parent, GlucoseStatsDetailText.BLOCKS_TITLE, "stats:blocks")
+        figures.blocksNote?.let { kit.views.text(box, it, "stats:blocks:note", 14f, ink = R.color.error_text) }
+        val configuration = context.resources.configuration
+        val columns = GlucoseStatsDetailText.columns(configuration.screenWidthDp, configuration.fontScale)
+        figures.blocks.chunked(columns).forEachIndexed { index, group ->
+            if (index > 0) kit.views.divider(box)
+            val row = if (columns > 1) kit.columns(box) else null
+            group.forEach { block -> cell(row?.let(kit::cell) ?: column(box), block) }
+        }
+    }
+
+    private fun column(parent: LinearLayout) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun cell(cell: LinearLayout, block: StatsBlockFigures) {
+        val tag = "stats:block:${block.key}"
+        cell.tag = tag
+        kit.views.text(cell, block.title, "$tag:title", 16f, bold = true).apply {
+            contentDescription = block.spokenTitle
+            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
+        }
+        block.lines.forEach { line ->
+            kit.views.text(cell, line.text, "$tag:${line.key}", 14f, line.key == "mean", when {
+                line.cause -> R.color.error_text
+                line.key == "readings" -> R.color.secondary_text
+                else -> R.color.primary_text
+            })
+            // The same figures follow as text, so the small bar is silent.
+            if (line.key == "mean") block.bar?.let { addBar(cell, it, "$tag:bar", 12, spoken = false) }
+        }
+    }
+
+    private fun addBar(parent: LinearLayout, data: RangeBarData, tag: String, heightDp: Int, spoken: Boolean) {
+        parent.addView(RangeShareBar(context).apply {
+            this.tag = tag
+            show(data, spoken)
+        }, LinearLayout.LayoutParams(-1, kit.dp(heightDp)).apply {
+            topMargin = kit.dp(6)
+            bottomMargin = kit.dp(4)
+        })
+    }
+}
