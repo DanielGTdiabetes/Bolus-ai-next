@@ -578,6 +578,23 @@ con vibración y sin sonido.
   molestar y abre la página del sistema.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Noches de la basal tras un cambio de zona — 2026-12-25
+
+Decisión del propietario (ADR 0123, modifica el ADR 0096): «Sí, añádelo. Guardo
+los cambios de zona y esas noches dejan de contar para la basal».
+
+- Next anota cuándo ve el móvil en otra zona horaria. Las noches pasadas en una
+  zona con otra hora, y la del viaje, no cuentan para «Estado basal» y su aviso,
+  «Impacto cambios» ni «Sugerir ajuste de la basal»; al volver, cuentan otra vez
+  las pasadas enteras allí.
+- Si falta una noche que la función necesita, dice «Sin calcular por cambio de
+  zona». No hay mínimos ni márgenes nuevos.
+- Se guarda lo observado (última comprobación en una zona y primera en la otra),
+  nunca un instante supuesto. Un registro ilegible deja las funciones sin
+  calcular con su causa; nunca es «sin cambio».
+- Sin cambio de zona, los resultados son los de antes. Bolo, Autosens y el motor
+  no leen el registro; no concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

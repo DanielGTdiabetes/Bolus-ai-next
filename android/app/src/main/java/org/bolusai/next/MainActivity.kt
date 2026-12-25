@@ -1384,6 +1384,8 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.ui.BasalStatusScreen(this, findViewById(R.id.screen_content), basal, zone, clock(),
                 basalNightsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart },
                 { rememberScroll(); render() },
+                // ADR 0123: the zone of now is noted before the nights are evaluated.
+                { org.bolusai.next.zone.PhoneZones.observe(applicationContext, clock(), zone.id) },
                 // ADR 0096: the suggestion of a basal change follows the switch of Ajustes → Cálculo.
                 org.bolusai.next.basal.BasalAdjustmentInputs.settings(insulinProfile())).render(part)
             return
@@ -1514,6 +1516,7 @@ class MainActivity : ComponentActivity() {
             },
             evaluate = { days ->
                 basal.impact = org.bolusai.next.ui.BasalImpactReader.evaluate(basal.state, days, clock(), zone,
+                    org.bolusai.next.zone.PhoneZones.observe(applicationContext, clock(), zone.id),
                     basalNightsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart })
                 repaint()
             },

@@ -63,6 +63,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.backup.LocalBackupGuard.activateForInstrumentation()
         // ADR 0092: no test opens external-sync.db or the Nightscout secret, sends a Dexcom note or opens a connection.
         org.bolusai.next.externalsync.ExternalSyncGuard.activateForInstrumentation()
+        // ADR 0123: no test opens the app's own phone-zones.db.
+        org.bolusai.next.zone.PhoneZoneGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }

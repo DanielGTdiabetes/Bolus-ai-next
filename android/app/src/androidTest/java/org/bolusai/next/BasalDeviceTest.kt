@@ -53,6 +53,8 @@ class BasalDeviceTest {
         MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
         MainActivity.profileRepositoryFactory = { SqliteClinicalProfileRepository(it, null) }
         MainActivity.dexcomPresentationReader = { LatestReadingPresentation.NoReading(NoReadingCause.NO_READING_RECORDED, null) }
+        // ADR 0123: a record of zones that starts now, so no night is left out.
+        org.bolusai.next.zone.PhoneZones.storeFactory = { org.bolusai.next.zone.SqlitePhoneZoneStore(it, null) }
         MainActivity.basalLogFactory = {
             store ?: SqliteBasalLog(context, null).also { log -> seeded.forEach { log.append(it) }; store = log }
         }
@@ -66,6 +68,7 @@ class BasalDeviceTest {
         MainActivity.dexcomChartReader = null
         MainActivity.basalLogFactory = null
         MainActivity.basalNightsReader = null
+        org.bolusai.next.zone.PhoneZones.storeFactory = null
         MainActivity.basalWakeChoiceFactory = null
         MainActivity.basalEventIds = { UUID.randomUUID().toString() }
         MainActivity.clock = { System.currentTimeMillis() }

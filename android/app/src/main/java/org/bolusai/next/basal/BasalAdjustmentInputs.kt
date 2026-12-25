@@ -14,6 +14,8 @@ import org.bolusai.dexcomg7.PresentGlucoseChart
 import org.bolusai.next.morning.MorningNightWindow
 import org.bolusai.next.ui.BasalImpactReader
 import org.bolusai.next.ui.BasalText
+import org.bolusai.next.zone.PhoneZoneCodes
+import org.bolusai.next.zone.PhoneZoneRead
 import org.bolusai.profile.BasalAdjustmentProfile
 import org.bolusai.profile.BasalAdjustmentSettings
 import org.bolusai.profile.ProfileGateState
@@ -38,7 +40,9 @@ internal object BasalAdjustmentInputs {
         is ProfileGateState.Evaluated -> BasalAdjustmentSettings.read(profile.latest.content)
     }
 
-    fun suggest(nowEpochMs: Long, zone: ZoneId, basal: BasalLogRead, chart: GlucoseChartPresentation): BasalAdjustment {
+    /** [zones] is the record of the zones of the phone, already with the one of now (ADR 0123). */
+    fun suggest(nowEpochMs: Long, zone: ZoneId, basal: BasalLogRead, chart: GlucoseChartPresentation,
+                zones: PhoneZoneRead): BasalAdjustment {
         val state = when (basal) {
             is BasalLogRead.Failed -> return BasalAdjustment.Unknown(basal.code)
             is BasalLogRead.Available -> basal.state
@@ -46,6 +50,10 @@ internal object BasalAdjustmentInputs {
         val points = when (chart) {
             is GlucoseChartPresentation.Unavailable -> return BasalAdjustment.Unknown(NIGHTS_UNREADABLE)
             is GlucoseChartPresentation.Series -> chart.points
+        }
+        val known = when (zones) {
+            is PhoneZoneRead.Failed -> return BasalAdjustment.Unknown(zones.code)
+            is PhoneZoneRead.Available -> zones
         }
         val day = LocalDate.parse(MorningNightWindow.lastEnded(nowEpochMs, zone).date)
         val first = day.minusDays(BasalAdjustmentRules.PATTERN_DAYS - 1L)
@@ -58,7 +66,7 @@ internal object BasalAdjustmentInputs {
                 readings, PresentGlucoseChart.GAP_THRESHOLD_MS)
         }
         return SuggestBasalAdjustment.suggest(day.toString(), EvaluateBasalChange.dailyTotals(state.doses),
-            state.wakeByDate.mapValues { it.value.mgDlText.toDouble() }, nights, rises)
+            state.wakeByDate.mapValues { it.value.mgDlText.toDouble() }, nights, rises, NightZones.uncounted(nights, zone, known))
     }
 
     /** The first instant whose readings the [BasalAdjustmentRules.PATTERN_DAYS] nights need. */
@@ -116,12 +124,15 @@ internal object BasalAdjustmentText {
             BasalHoldReason.NIGHT_DID_NOT_RISE -> "La glucosa no subió más de " +
                 "${mgDl(BasalAdjustmentRules.NIGHT_RISE_ABOVE_MG_DL)} mg/dL de noche: ya estaba alta al empezar la noche."
         })
-        is BasalAdjustment.Unknown -> listOf("Sin sugerencia", when (adjustment.cause) {
+        is BasalAdjustment.Unknown -> if (adjustment.cause == SuggestBasalAdjustment.NIGHT_OTHER_ZONE)
+            listOf(NightZoneText.TITLE, NightZoneText.WHY)
+        else listOf("Sin sugerencia", when (adjustment.cause) {
             SuggestBasalAdjustment.NO_DOSE -> "No hay ninguna dosis de basal anotada."
             SuggestBasalAdjustment.LOWER_NOT_POSSIBLE ->
                 "Bajar ${units(BasalAdjustmentRules.LOWER_U)} dejaría la dosis en 0 o menos."
             BasalAdjustmentInputs.NIGHTS_UNREADABLE -> "No se pueden leer las noches de Dexcom."
-            else -> BasalText.unavailable(adjustment.cause)
+            else -> if (adjustment.cause.startsWith(PhoneZoneCodes.PREFIX)) NightZoneText.unreadable(adjustment.cause)
+                else BasalText.unavailable(adjustment.cause)
         })
     }
 

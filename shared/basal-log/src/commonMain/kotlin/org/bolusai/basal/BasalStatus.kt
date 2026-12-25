@@ -108,6 +108,9 @@ sealed interface BasalStatus {
     /** No waking glucose and no night in the days read: nothing is said about the basal. */
     data object NoData : BasalStatus
 
+    /** There are nights, but all of them were spent in another time zone or touch the change (ADR 0123). */
+    data object ZoneChanged : BasalStatus
+
     data class Assessed(
         val finding: BasalStatusFinding,
         val confidence: BasalStatusConfidence,
@@ -123,10 +126,15 @@ object AssessBasalStatus {
     /**
      * «Estado basal» from a history of [BasalStatusRules.STATUS_DAYS] days. Night hypos come first, then the mean on
      * waking, as Legacy. The caller fails closed when the nights could not be read at all.
+     *
+     * [uncounted] are the dates of the nights read that do not count after a change of time zone (ADR 0123). With none
+     * left the status is not known, even with waking values: a hypo of those nights would go unsaid as «Basal OK».
      */
-    fun assess(timeline: BasalTimeline): BasalStatus {
+    fun assess(timeline: BasalTimeline, uncounted: Set<String> = emptySet()): BasalStatus {
         val wakes = timeline.days.mapNotNull { it.wakeMgDl }
-        val nights = timeline.days.mapNotNull { it.night }
+        val read = timeline.days.mapNotNull { it.night }
+        val nights = read.filter { it.date !in uncounted }
+        if (nights.isEmpty() && read.isNotEmpty()) return BasalStatus.ZoneChanged
         if (wakes.isEmpty() && nights.isEmpty()) return BasalStatus.NoData
         return judge(wakes, nights)
     }

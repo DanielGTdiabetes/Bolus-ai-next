@@ -21,6 +21,9 @@ import org.bolusai.basal.BasalTimelines
 import org.bolusai.basal.BasalWakeSignal
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.next.R
+import org.bolusai.next.basal.NightZoneText
+import org.bolusai.next.basal.NightZones
+import org.bolusai.next.zone.PhoneZoneRead
 import org.bolusai.profile.DecimalInput
 import org.bolusai.profile.DecimalInputs
 import java.math.BigDecimal
@@ -34,8 +37,12 @@ import java.util.Locale
 
 /** The nights of the history as read from the local Dexcom log (ADR 0054). */
 internal sealed interface BasalNightsRead {
-    /** [nights] are the ended nights that had readings. */
-    data class Read(val nights: List<BasalNight>) : BasalNightsRead
+    /**
+     * [nights] are the ended nights that had readings. For «Estado basal» only (ADR 0123): [uncounted] are the dates of
+     * those that do not count after a change of time zone, and [zonesUnread] why that cannot be known.
+     */
+    data class Read(val nights: List<BasalNight>, val uncounted: Set<String> = emptySet(), val zonesUnread: String? = null) :
+        BasalNightsRead
 
     /** The log could not be read: an unread night is never a night without hypo. */
     data class Unavailable(val detail: String) : BasalNightsRead
@@ -58,10 +65,19 @@ internal object BasalStatusReader {
         }
     }
 
-    /** Changes when the nights must be read again: a new day, or the night of today has ended. */
+    /** [read] with the nights that do not count; [zones] already holds the zone of now (ADR 0123). */
+    fun counted(read: BasalNightsRead, zone: ZoneId, zones: PhoneZoneRead): BasalNightsRead = when (read) {
+        is BasalNightsRead.Unavailable -> read
+        is BasalNightsRead.Read -> when (zones) {
+            is PhoneZoneRead.Failed -> read.copy(zonesUnread = zones.code)
+            is PhoneZoneRead.Available -> read.copy(uncounted = NightZones.uncounted(read.nights, zone, zones))
+        }
+    }
+
+    /** Changes when the nights must be read again: a new day, the night of today has ended, or another time zone. */
     fun key(nowEpochMs: Long, zone: ZoneId): String {
         val now = Instant.ofEpochMilli(nowEpochMs).atZone(zone)
-        return "${now.toLocalDate()}|${now.hour >= BasalChangeRules.NIGHT_TO_HOUR}"
+        return "${now.toLocalDate()}|${now.hour >= BasalChangeRules.NIGHT_TO_HOUR}|${zone.id}"
     }
 }
 
@@ -140,10 +156,12 @@ internal object BasalStatusText {
         val known = when (nights) {
             null -> return listOf(nightsUnread("basal.nights.read_pending") + ": no se valora el estado sin ellas.")
             is BasalNightsRead.Unavailable -> return listOf(nightsUnread(nights.detail) + ": no se valora el estado sin ellas.")
-            is BasalNightsRead.Read -> nights.nights
+            is BasalNightsRead.Read -> nights
         }
-        val timeline = BasalTimelines.build(today(nowEpochMs, zone), BasalStatusRules.STATUS_DAYS, state, known)
-        return when (val status = AssessBasalStatus.assess(timeline)) {
+        known.zonesUnread?.let { return listOf(NightZoneText.unreadable(it)) }
+        val timeline = BasalTimelines.build(today(nowEpochMs, zone), BasalStatusRules.STATUS_DAYS, state, known.nights)
+        return when (val status = AssessBasalStatus.assess(timeline, known.uncounted)) {
+            BasalStatus.ZoneChanged -> listOf(NightZoneText.TITLE, NightZoneText.WHY)
             BasalStatus.NoData -> listOf("Sin datos",
                 "No hay glucosa al levantarte ni noches de Dexcom en los últimos ${BasalStatusRules.STATUS_DAYS} días.")
             is BasalStatus.Assessed -> listOfNotNull(
@@ -265,6 +283,8 @@ internal class BasalStatusScreen(
     private val nowEpochMs: Long,
     private val readings: (Long, Long) -> GlucoseChartPresentation,
     private val repaint: () -> Unit,
+    /** ADR 0123: notes the zone of now and gives the zones of the phone. */
+    private val phoneZones: () -> PhoneZoneRead,
     /** ADR 0096: the switch «Sugerir ajuste de la basal»; off, Basal is as before. */
     private val adjustment: org.bolusai.profile.BasalAdjustmentProfile = org.bolusai.profile.BasalAdjustmentProfile.Off,
 ) {
@@ -294,9 +314,11 @@ internal class BasalStatusScreen(
 
     private fun nights() = status.nights(nowEpochMs, zone, readings)
 
+    private val zones by lazy { phoneZones() }
+
     private fun status() {
         val box = kit.card(content, BasalStatusText.STATUS_TITLE, "basal:status")
-        BasalStatusText.status(model.state, nights(), nowEpochMs, zone).forEachIndexed { index, line ->
+        BasalStatusText.status(model.state, BasalStatusReader.counted(nights(), zone, zones), nowEpochMs, zone).forEachIndexed { index, line ->
             label(line, "basal:status:line:$index", box, if (index == 0) 16f else 14f, bold = index == 0)
         }
         BasalStatusText.signal(model.state, nowEpochMs, zone)?.let { label(it, "basal:status:signal", box) }
@@ -319,7 +341,7 @@ internal class BasalStatusScreen(
                     GlucoseChartPresentation.Unavailable(org.bolusai.dexcomg7.NoReadingCause.LOG_UNREADABLE, null)
                 }
                 org.bolusai.next.basal.BasalAdjustmentText.lines(
-                    org.bolusai.next.basal.BasalAdjustmentInputs.suggest(nowEpochMs, zone, read, chart))
+                    org.bolusai.next.basal.BasalAdjustmentInputs.suggest(nowEpochMs, zone, read, chart, zones))
             }
         }
         val box = kit.card(content, org.bolusai.next.basal.BasalAdjustmentText.TITLE, "basal:adjustment")

@@ -73,6 +73,7 @@ class LocalBackupStoresTest {
             JvmStore(mapOf(1 to org.bolusai.next.suggestions.IsfSuggestionSchema.V1))),
         "missed-bolus" to ("missed-bolus.db" to JvmStore(mapOf(1 to org.bolusai.next.missedbolus.MissedBolusSchema.V1))),
         "external-sync" to ("external-sync.db" to JvmStore(mapOf(1 to org.bolusai.next.externalsync.ExternalSyncSchema.V1))),
+        "phone-zones" to ("phone-zones.db" to JvmStore(mapOf(1 to org.bolusai.next.zone.PhoneZoneSchema.V1))),
     )
 
     /** Synthetic rows that satisfy every check and trigger of their store; ids out of order where order matters. */
@@ -114,6 +115,11 @@ class LocalBackupStoresTest {
                 "('dexcom:d-a:rapid', 'rapid', 'd-a', 2000, 'sent', NULL, NULL, 'n', 'n', NULL, 1, NULL, 1, 2000, 2100)",
             "INSERT INTO glucose_uploads (measured_at_ms, mg_dl, uploaded_at_ms) VALUES (1000, 120, 1100)",
             "INSERT INTO glucose_pass (id, at_ms, code, pending, oldest_pending_ms) VALUES (1, 1100, NULL, 0, NULL)",
+        ),
+        "phone-zones" to listOf(
+            "INSERT INTO zone_stays (seq, zone_id, first_seen_ms, previous_last_seen_ms) VALUES (1, 'Europe/Madrid', 1000, NULL)",
+            "INSERT INTO zone_stays (seq, zone_id, first_seen_ms, previous_last_seen_ms) VALUES (2, 'America/New_York', 5000, 4000)",
+            "INSERT INTO zone_last_check (id, at_ms) VALUES (1, 6000)",
         ),
         "missed-bolus" to listOf(
             "INSERT INTO reminder_start (id, started_at_ms) VALUES (1, 1000)",
@@ -174,7 +180,8 @@ class LocalBackupStoresTest {
     ): Pair<File, BackupStores> {
         val dir = File(root, name).apply { mkdirs() }
         val specs = stores.map { (id, store) ->
-            BackupRegistry.DatabaseSpec(id, store.first, versions[id] ?: store.second.current) { _, _ -> error("android") }
+            BackupRegistry.DatabaseSpec(id, store.first, versions[id] ?: store.second.current,
+                BackupRegistry.databases.firstOrNull { it.id == id }?.selfWritten == true) { _, _ -> error("android") }
         }
         val backup = BackupStores(dir, specs,
             listOf(BackupRegistry.PreferencesSpec("appearance", "appearance", mapOf("theme" to "string"))),
@@ -252,6 +259,23 @@ class LocalBackupStoresTest {
         assertEquals(emptyList<String>(), targetBackup.occupied())
         assertTrue(targetBackup.restore(source(bytes)) is RestoreOutcome.Restored)
         assertEquals(dumpAll(source), dumpAll(target))
+    }
+
+    /** ADR 0123: opening Next notes the zone of the phone; that alone never keeps a copy from being restored. */
+    @Test fun theZoneANewPhoneNotesOnItsOwnGivesWayToTheOneOfTheCopy() {
+        val (source, sourceBackup) = phone("source")
+        fill(source)
+        val bytes = export(sourceBackup)
+        val (target, targetBackup) = phone("target")
+        stores.getValue("phone-zones").second.open(target, "phone-zones.db")
+        JdbcDriver.open(File(target, "phone-zones.db"), OpenMode.READ).use { c ->
+            c.execute("INSERT INTO zone_stays (zone_id, first_seen_ms) VALUES ('Asia/Tokyo', 9000)")
+            c.execute("INSERT INTO zone_last_check (id, at_ms) VALUES (1, 9000)")
+        }
+        assertEquals(emptyList<String>(), targetBackup.occupied())
+        assertTrue(targetBackup.restore(source(bytes)) is RestoreOutcome.Restored)
+        assertEquals(dumpAll(source), dumpAll(target))
+        assertEquals(listOf("phone-zones"), BackupRegistry.databases.filter { it.selfWritten }.map { it.id })
     }
 
     @Test fun aTruncatedFileTouchesNothing() {

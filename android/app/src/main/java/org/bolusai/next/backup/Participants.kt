@@ -30,6 +30,8 @@ internal class DatabaseParticipant(
     /** Opens [fileName]-like names in [dir] with the store's own code; throws when the store refuses the file. */
     private val openWithStore: (String) -> Unit,
     val ops: FileOps = FileOps.Default,
+    /** Next writes it on its own just by being opened: its rows never keep a copy from being restored (ADR 0123). */
+    private val selfWritten: Boolean = false,
 ) : BackupParticipant {
     override val kind = StoreKind.SQLITE
 
@@ -44,7 +46,7 @@ internal class DatabaseParticipant(
 
     /** Empty when the file is absent or holds only what the store writes on creating it. */
     fun occupancyOf(target: File): Occupancy {
-        if (!target.exists()) return Occupancy.EMPTY
+        if (selfWritten || !target.exists()) return Occupancy.EMPTY
         return try {
             withBaseline { baseline ->
                 driver.open(target, OpenMode.READ).use {
