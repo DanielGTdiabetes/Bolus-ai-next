@@ -214,15 +214,24 @@ internal class PhotoEstimateScreen(
     private val alreadyOnPlate: List<String> = emptyList(),
 ) {
     private val views = PhotoViews(context, content)
+    private val kit = FormKit(context)
+
+    /** The photo in memory, reduced to what the frame needs. Null when it cannot be decoded: the empty plate is shown. */
+    private fun shown(bytes: ByteArray): android.graphics.Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= context.resources.displayMetrics.widthPixels) sample *= 2
+        return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+    }
 
     fun render() {
-        views.label(PhotoEstimateText.TITLE, size = 18f, bold = true)
         // Only the real cause when nothing can be sent; the provider, model and prompt are in the draft notes.
         (model.setup() as? PhotoSetup.NotReady)?.let { setup ->
             views.label(PhotoEstimateText.notReady(setup), "photo:setup", ink = R.color.error_text)
             views.button(PhotoEstimateText.OPEN_SETTINGS, "photo:open_settings", run = openSettings)
         }
-        views.label(PhotoEstimateText.PEN_HINT, "photo:pen_hint", 13f, ink = R.color.secondary_text)
         val busy = model.preparing || model.sending || model.capturing
         val hasPhoto = model.photo != null
         if (model.cameraOpen && cameraPreview != null) {
@@ -234,11 +243,18 @@ internal class PhotoEstimateScreen(
             views.button(PhotoEstimateText.CAMERA_CLOSE, "photo:camera_close", !model.capturing) {
                 model.closeCamera(); repaint()
             }
+            views.button(if (hasPhoto) PhotoEstimateText.PICK_OTHER else PhotoEstimateText.PICK, "photo:pick", !busy, run = pick)
         } else {
-            views.button(if (hasPhoto) PhotoEstimateText.TAKE_OTHER else PhotoEstimateText.TAKE, "photo:take", !busy, openCamera)
+            // ADR 0126: the viewfinder shows the photo that would be sent, or the empty plate until there is one.
+            content.addView(Viewfinder(context, model.photo?.let { shown(it.photo.bytes) }), LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = kit.dp(14)
+            })
+            val row = kit.columns(content)
+            views.button(if (hasPhoto) PhotoEstimateText.TAKE_OTHER else PhotoEstimateText.TAKE, "photo:take", !busy, kit.cell(row)) { openCamera() }
                 .also { if (!hasPhoto) Surfaces.primary(it) } // ADR 0103: the photo is what this screen starts with
+            views.button(if (hasPhoto) PhotoEstimateText.PICK_OTHER else PhotoEstimateText.PICK, "photo:pick", !busy, kit.cell(row)) { pick() }
         }
-        views.button(if (hasPhoto) PhotoEstimateText.PICK_OTHER else PhotoEstimateText.PICK, "photo:pick", !busy, pick)
+        views.label(PhotoEstimateText.PEN_HINT, "photo:pen_hint", 13f, ink = R.color.secondary_text)
         model.notice?.let { views.label(PhotoEstimateText.notice(it), "photo:notice", ink = R.color.error_text) }
         views.label(PhotoEstimateText.NOTE, size = 13f, ink = R.color.secondary_text)
         views.field("photo:note", model.note, PhotoEstimateText.NOTE_HINT,
@@ -265,6 +281,7 @@ internal class PhotoEstimateScreen(
         model.answer?.let(::answer)
         if (model.photo != null || model.answer != null) {
             views.button(PhotoEstimateText.DISCARD, "photo:discard", !model.sending) { model.discard(); repaint() }
+                .also { Surfaces.danger(it) }
         }
     }
 
@@ -274,9 +291,14 @@ internal class PhotoEstimateScreen(
                 ink = R.color.error_text)
             is EstimateResult.Accepted -> {
                 val estimate = result.estimate
-                views.label(PhotoEstimateText.total(estimate), "photo:total", bold = true)
-                views.label(PhotoEstimateText.reference(estimate), "photo:reference")
-                estimate.foods.forEachIndexed { index, food -> views.label(PhotoEstimateText.food(food), "photo:food:$index") }
+                views.label(PhotoEstimateText.total(estimate), "photo:total", 20f, bold = true, ink = R.color.carbs_text)
+                views.label(PhotoEstimateText.reference(estimate), "photo:reference", 13f, ink = R.color.secondary_text)
+                val foods = kit.views.card(content)
+                estimate.foods.forEachIndexed { index, food ->
+                    if (index > 0) kit.views.divider(foods)
+                    val (name, detail) = PhotoEstimateText.food(food).split("\n", limit = 2).let { it[0] to it.getOrNull(1) }
+                    Pieces(context).row(foods, R.drawable.ic_meal, DuoTone.AMBER, name, detail, 40, titleTag = "photo:food:$index")
+                }
                 model.imported?.let { views.label(PhotoEstimateText.outcome(it), "photo:outcome", bold = true) }
                 if (model.notUsedBusy) views.label(PhotoEstimateText.NOT_USED_BUSY, "photo:not_used", ink = R.color.error_text)
                 // Owner report 2026-12-11: the estimate goes to the calculation from here, without a detour by Comidas.
@@ -311,17 +333,15 @@ internal class PhotoSettingsScreen(
 
     fun render() {
         model.openForm()
-        views.label(PhotoEstimateText.SETTINGS_TITLE, size = 18f, bold = true)
         views.label(PhotoEstimateText.SETTINGS_ABOUT, "photo:settings:about", 13f, ink = R.color.secondary_text)
         model.formNotice?.let { views.label(PhotoEstimateText.notice(it), "photo:settings:notice", ink = R.color.error_text) }
         val form = model.form ?: return
         val provider = form.selected
         val fields = form.fields(provider)
         views.label(PhotoEstimateText.PROVIDER, size = 13f, ink = R.color.secondary_text)
-        EstimateProvider.entries.forEach { option ->
-            views.button((if (option == provider) "● " else "○ ") + PhotoNames.provider(option),
-                "photo:settings:provider:${option.code}") { form.select(option); repaint() }
-        }
+        FormKit(context).choices(content, EstimateProvider.entries.map { option ->
+            FormKit.Option(PhotoNames.provider(option), "photo:settings:provider:${option.code}", option == provider) { form.select(option); repaint() }
+        })
         views.label(PhotoEstimateText.MODEL, size = 13f, ink = R.color.secondary_text)
         views.field("photo:settings:model", fields.model, PhotoEstimateText.MODEL, InputType.TYPE_CLASS_TEXT or
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS) { form.setModel(provider, it) }
@@ -339,14 +359,14 @@ internal class PhotoSettingsScreen(
         views.field("photo:settings:key", fields.newKey, keyHint,
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD, secret = true) { form.setNewKey(provider, it) }
         if (state is PhotoSettingsForm.KeyState.Saved) {
-            views.button(PhotoEstimateText.REMOVE_KEY, "photo:settings:remove_key") { form.setRemoveKey(provider, true); repaint() }
+            views.button(PhotoEstimateText.REMOVE_KEY, "photo:settings:remove_key") { form.setRemoveKey(provider, true); repaint() }.also { Surfaces.danger(it) }
         } else if (state == PhotoSettingsForm.KeyState.WillRemove) {
             views.button(PhotoEstimateText.KEEP_KEY, "photo:settings:remove_key") { form.setRemoveKey(provider, false); repaint() }
         }
         views.label(PhotoEstimateText.readiness(org.bolusai.mealphoto.PhotoSetups.check(form.preview())),
             "photo:settings:readiness", 13f)
         if (model.saved && !form.dirty) views.label(PhotoEstimateText.SAVED, "photo:settings:saved")
-        views.button(PhotoEstimateText.SAVE, "photo:settings:save") { model.saveForm(); repaint() }
+        views.button(PhotoEstimateText.SAVE, "photo:settings:save") { model.saveForm(); repaint() }.also { Surfaces.primary(it) }
     }
 }
 
@@ -366,13 +386,13 @@ private class PhotoViews(private val context: Context, private val content: Line
             content.addView(this)
         }
 
-    fun button(text: String, tag: String, enabled: Boolean = true, run: () -> Unit) = Button(context).apply {
+    fun button(text: String, tag: String, enabled: Boolean = true, parent: LinearLayout = content, run: () -> Unit) = Button(context).apply {
         this.text = text
         this.tag = tag
         isAllCaps = false
         isEnabled = enabled
         setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        parent.addView(this, LinearLayout.LayoutParams(-1, -2))
         Surfaces.button(this) // ADR 0103
     }
 

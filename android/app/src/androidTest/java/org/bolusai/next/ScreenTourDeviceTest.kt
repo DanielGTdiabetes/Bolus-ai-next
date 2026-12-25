@@ -337,6 +337,32 @@ class ScreenTourDeviceTest {
                 click("profile_modes:alcohol:on")
                 shot("profile_on")
             }
+            if (wants("foods")) {
+                via("/", "/favorites", "favorites")
+                click("meal:edit:dish1")
+                shot("dish_form")
+                via("/", "/food-db", "foods")
+                listOf("arroz", "manzana").forEach { word ->
+                    type("foods:search", word)
+                    awaitTag("foods:list")
+                    scenario.onActivity { activity ->
+                        val list = view(activity, "foods:list") as ViewGroup
+                        check(list.getChildAt(0).performClick())
+                    }
+                    type("foods:grams", "180")
+                    if (word == "arroz") shot("foods_open")
+                    click("foods:add")
+                }
+                shot("foods_plate")
+                via("/scan", null, "scan_plate")
+                click("product:by_hand")
+                shot("product")
+            }
+            if (wants("mfp")) {
+                via("/menu", "native/settings", "mfp")
+                click("mfp:toggle")
+                shot("mfp_on")
+            }
             if (wants("settings")) {
                 via("/menu", "/settings", "settings")
                 listOf("CALCULATION", "ALERTS", "DEXCOM", "NIGHTSCOUT", "VISION", "ANALYSIS", "DATA", "APPEARANCE").forEach {

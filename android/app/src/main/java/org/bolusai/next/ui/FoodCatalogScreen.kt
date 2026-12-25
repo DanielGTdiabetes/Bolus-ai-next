@@ -68,8 +68,6 @@ internal class FoodCatalogScreen(
     private var settingGrams = false
 
     fun render() {
-        ui.title(content, s(R.string.foods), "foods:title", 20f)
-        ui.help(content, s(R.string.foods_ration_help), "foods:ration")
         plateBox = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
@@ -83,6 +81,7 @@ internal class FoodCatalogScreen(
         searchField()
         categories()
         count = ui.help(content, "", "foods:count")
+        ui.help(content, s(R.string.foods_ration_help), "foods:ration")
         results = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
@@ -121,13 +120,13 @@ internal class FoodCatalogScreen(
         fun paint() = chips.forEach { (category, chip) ->
             val selected = category == model.category
             chip.isSelected = selected
-            chip.setTextColor(context.getColor(if (selected) R.color.accent else R.color.secondary_text))
+            chip.setTextColor(context.getColor(if (selected) R.color.primary_text else R.color.secondary_text))
             chip.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
             chip.background = RippleDrawable(PressFeedback.ripple(context),
                 GradientDrawable().apply {
-                    setColor(context.getColor(if (selected) R.color.accent_surface else R.color.page_background))
-                    cornerRadius = dp(20).toFloat()
-                    setStroke(dp(1), context.getColor(R.color.status_border))
+                    setColor(context.getColor(if (selected) R.color.segment_selected else R.color.button_surface))
+                    cornerRadius = dp(24).toFloat()
+                    setStroke(dp(1), context.getColor(if (selected) R.color.accent else R.color.button_border))
                 }, null)
         }
         (listOf<String?>(null) + FoodCatalog.categories).forEach { category ->
@@ -136,8 +135,8 @@ internal class FoodCatalogScreen(
                 tag = "foods:category:${category ?: "all"}"
                 isAllCaps = false
                 textSize = 14f
-                minHeight = dp(44)
-                minimumHeight = dp(44)
+                minHeight = dp(48)
+                minimumHeight = dp(48)
                 stateListAnimator = null
                 setPadding(dp(14), dp(6), dp(14), dp(6))
                 setOnClickListener { model.category = category; model.openFood = null; paint(); results() }
@@ -154,19 +153,38 @@ internal class FoodCatalogScreen(
         val foods = FoodCatalog.search(model.search, model.category)
         count.text = context.resources.getQuantityString(R.plurals.foods_count, foods.size, foods.size)
         if (foods.isEmpty()) ui.help(results, s(R.string.foods_none), "foods:none")
-        foods.forEach { food(it) }
+        else {
+            // ADR 0126: one card with a row and a bar per food; the bar is the share of its 100 g that are carbohydrates.
+            val card = ui.card(results, "foods:list")
+            foods.forEachIndexed { index, food -> if (index > 0) ui.divider(card); food(card, food) }
+        }
     }
 
-    private fun food(food: Food) {
+    private fun food(parent: LinearLayout, food: Food) {
         val open = model.openFood == food.name
-        val card = ui.card(results, "foods:item:${food.name}")
-        ui.text(card, food.name, "foods:name:${food.name}", 16f, bold = true)
-        ui.help(card, s(R.string.foods_line, food.category, FoodPortions.tenthsText(Math.round(food.carbsPer100g * 10)),
-            glycemic(food.glycemicIndex)))
-        ui.help(card, s(R.string.foods_measure, food.measure ?: s(R.string.foods_measure_missing)))
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "foods:item:${food.name}"
+            setPadding(if (open) dp(14) else 0, dp(8), if (open) dp(14) else 0, dp(8))
+            if (open) background = Surfaces.box(context, R.color.field_background, R.color.accent, 16f)
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        val head = ui.horizontal(card)
+        ui.text(head, food.name, "foods:name:${food.name}", 16f, bold = true).apply {
+            setTextIsSelectable(false)
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        ui.text(head, s(R.string.foods_carbs, FoodPortions.tenthsText(Math.round(food.carbsPer100g * 10))), size = 16f, bold = true).apply {
+            setTextIsSelectable(false)
+            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) }
+        }
+        card.addView(LevelBar(context).show(food.carbsPer100g / 100.0, R.color.carbs_fill),
+            LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(2); bottomMargin = dp(4) })
+        ui.help(card, s(R.string.foods_line, food.category, glycemic(food.glycemicIndex))).setTextIsSelectable(false)
+        ui.help(card, s(R.string.foods_measure, food.measure ?: s(R.string.foods_measure_missing))).setTextIsSelectable(false)
         card.isClickable = true
         card.isFocusable = true
-        card.contentDescription = food.name
+        card.foreground = Surfaces.ripple(context, null, radius = 16f)
         card.setOnClickListener {
             model.openFood = if (open) null else food.name
             model.grams = if (open) "" else model.scaleGrams.orEmpty()
@@ -178,7 +196,7 @@ internal class FoodCatalogScreen(
         val row = kit.columns(card)
         val gramsCell = kit.cell(row)
         val outCell = kit.cell(row)
-        val shown = ui.text(outCell, "", "foods:portion", 15f, bold = true)
+        val shown = ui.text(outCell, "", "foods:portion", 17f, bold = true, ink = R.color.carbs_text)
         val add = ui.primary(card, s(R.string.foods_add), "foods:add", false) {
             // With a weight on the scale this food is weighed even if its grams were touched up: without a tare that weight
             // would be counted again in the next one.

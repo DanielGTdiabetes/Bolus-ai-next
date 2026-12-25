@@ -6,6 +6,11 @@
     <string name="meal_foods_empty">Sin alimentos: la comida no tiene totales. Añade un alimento o descarta los cambios.</string>
     <string name="meal_food_row">%1$s · Hidratos %2$s</string>
     <string name="meal_food_row_quantity">%1$s (%2$s) · Hidratos %3$s</string>
+    <string name="meal_food_spoken">hidratos %1$s</string>
+    <string name="legend_carbs">hidratos</string>
+    <string name="legend_protein">proteína</string>
+    <string name="legend_fat">grasa</string>
+    <string name="ring_grams">g</string>
     <string name="meal_food_open">Corregir o quitar %1$s</string>
     <string name="meal_food_add">Añadir alimento</string>
     <string name="meal_food_new">Nuevo alimento</string>

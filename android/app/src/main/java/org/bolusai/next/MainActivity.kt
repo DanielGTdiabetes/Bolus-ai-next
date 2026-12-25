@@ -1045,7 +1045,8 @@ class MainActivity : ComponentActivity() {
 
     private fun plateScreen(tag: String, useTag: String) = org.bolusai.next.ui.PlateScreen(this, plate, tag, useTag,
         java.time.ZoneId.systemDefault(), doseSincePlate(), use = { usePlate() },
-        changed = { keepPlateInStep(); rememberScroll(); render() }, repaint = { rememberScroll(); render() })
+        changed = { keepPlateInStep(); rememberScroll(); render() }, repaint = { rememberScroll(); render() },
+        picture = tag == "plate")
 
     private fun renderScanPlate(top: Boolean) {
         if (top) loadPlate()

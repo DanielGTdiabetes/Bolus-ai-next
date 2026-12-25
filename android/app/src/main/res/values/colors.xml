@@ -87,4 +87,6 @@
     <color name="duo_hole">#FFFFFF</color>
     <color name="sensor">#C9D3E2</color>
     <color name="notice_fill">#E39A0A</color>
+    <!-- Corners of the viewfinder, over a photograph in both themes. -->
+    <color name="viewfinder">#FFFFFFFF</color>
 </resources>

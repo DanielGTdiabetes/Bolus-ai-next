@@ -214,6 +214,25 @@ internal class FormKit(private val context: Context) {
         return card
     }
 
+    /**
+     * ADR 0126: something that is on or off, in its card: tile, name, state and switch. [spoken] says what touching the
+     * switch does. The switch only asks; the screen is painted again with what was stored.
+     */
+    fun switchCard(parent: LinearLayout, icon: Int, tone: DuoTone, title: String, detail: String?, tag: String, on: Boolean,
+                   enabled: Boolean, spoken: String, detailTag: String? = null, set: (Boolean) -> Unit): LinearLayout {
+        val card = views.card(parent)
+        val row = Pieces(context).row(card, icon, tone, title, detail, 48, detailTag = detailTag)
+        row.addView(android.widget.CheckBox(context).apply {
+            this.tag = tag
+            Surfaces.switch(this)
+            isChecked = on
+            contentDescription = spoken
+            views.enable(this, enabled)
+            setOnClickListener { isChecked = on; set(!on) }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        return card
+    }
+
     /** One alternative of a [choices] group. [tag] and the selected state are on the button. */
     class Option(val label: String, val tag: String, val selected: Boolean, val enabled: Boolean = true, val run: () -> Unit)
 

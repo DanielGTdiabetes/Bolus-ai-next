@@ -2,8 +2,6 @@ package org.bolusai.next.ui
 
 import android.app.AlertDialog
 import android.content.Context
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.InputType
 import android.view.View
 import android.widget.EditText
@@ -47,19 +45,20 @@ internal class MealFoodsSection(
 
     private fun row(parent: LinearLayout, foods: List<MealFood>, index: Int, food: MealFood) {
         val name = food.name.editText()
-        val carbs = shown(food.carbs)
-        val text = when (val quantity = food.quantity) {
-            DraftField.Missing -> s(R.string.meal_food_row, name, carbs)
-            is DraftField.Entered -> s(R.string.meal_food_row_quantity, name, quantity.text, carbs)
-        }
-        val row = ui.text(parent, text, "meal:food:$index", 16f)
-        row.minHeight = ui.dp(48)
-        row.setPadding(ui.dp(8), ui.dp(10), ui.dp(8), ui.dp(10))
+        if (index > 0) ui.divider(parent)
+        val pieces = Pieces(context)
+        val row = pieces.row(parent, R.drawable.ic_meal, DuoTone.AMBER, name, (food.quantity as? DraftField.Entered)?.text, 40)
+        row.tag = "meal:food:$index"
+        ui.text(row, shown(food.carbs), size = 16f, bold = true,
+            ink = if (food.carbs is DraftField.Entered) R.color.carbs_text else R.color.non_authoritative_text)
+            .layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginStart = ui.dp(8) }
+        pieces.chevron(row)
+        for (i in 0 until Pieces.words(row).childCount) (Pieces.words(row).getChildAt(i) as? TextView)?.setTextIsSelectable(false)
         row.isClickable = enabled
         row.isFocusable = enabled
-        row.contentDescription = s(R.string.meal_food_open, name)
-        row.foreground = RippleDrawable(PressFeedback.ripple(context), null,
-            GradientDrawable().apply { setColor(context.getColor(R.color.status_background)); cornerRadius = ui.dp(12).toFloat() })
+        row.contentDescription = listOfNotNull(s(R.string.meal_food_open, name), (food.quantity as? DraftField.Entered)?.text,
+            s(R.string.meal_food_spoken, shown(food.carbs))).joinToString(", ")
+        row.foreground = Surfaces.ripple(context, null, radius = 12f)
         row.setOnClickListener { if (enabled) dialog(foods, index) }
     }
 

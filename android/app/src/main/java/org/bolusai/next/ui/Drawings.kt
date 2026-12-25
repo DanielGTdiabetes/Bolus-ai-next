@@ -561,3 +561,74 @@ internal class StockPicture(context: Context, private val item: org.bolusai.supp
         const val SENSORS = 18
     }
 }
+
+/** The dial of the scale: as many marks lit as the share of its range the weight takes; none without a weight. */
+internal class ScaleDial(context: Context) : Drawing(context) {
+    private var share = 0f
+    private val mark = paint(R.color.accent, Paint.Style.STROKE, 5f).apply { strokeCap = Paint.Cap.ROUND }
+
+    fun show(share: Double?) {
+        this.share = share?.coerceIn(0.0, 1.0)?.toFloat() ?: 0f
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val outer = min(width, height) / 2f - 4f * density
+        val lit = kotlin.math.ceil(share * MARKS).toInt()
+        for (index in 0 until MARKS) {
+            val angle = Math.toRadians(135.0 + 270.0 * index / (MARKS - 1))
+            val inner = outer - (if (index % 5 == 0) 16f else 11f) * density
+            mark.color = ink(if (index < lit) R.color.accent else R.color.ring_track)
+            canvas.drawLine(width / 2f + inner * cos(angle).toFloat(), height / 2f + inner * sin(angle).toFloat(),
+                width / 2f + outer * cos(angle).toFloat(), height / 2f + outer * sin(angle).toFloat(), mark)
+        }
+    }
+
+    private companion object { const val MARKS = 31 }
+}
+
+/** The viewfinder of Escanear: the photo to send, or the empty plate until there is one, with the corners of the frame. */
+internal class Viewfinder(context: Context, private val photo: android.graphics.Bitmap?) : Drawing(context) {
+    private val picture = photo ?: BitmapFactory.decodeResource(resources, R.drawable.plate, BitmapFactory.Options().apply { inScaled = false })
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val corner = paint(R.color.viewfinder, Paint.Style.STROKE, 5f).apply { strokeCap = Paint.Cap.ROUND }
+    private val source = android.graphics.Rect()
+    private val target = RectF()
+    private val outline = Path()
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wide = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(wide, min(wide * 0.86f, 360f * density).toInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        target.set(0f, 0f, width.toFloat(), height.toFloat())
+        outline.reset()
+        outline.addRoundRect(target, 26f * density, 26f * density, Path.Direction.CW)
+        canvas.save()
+        canvas.clipPath(outline)
+        // The picture fills the frame without being stretched: what does not fit is left out evenly on both sides.
+        val scale = maxOf(width.toFloat() / picture.width, height.toFloat() / picture.height)
+        val wide = (width / scale).toInt()
+        val high = (height / scale).toInt()
+        source.set((picture.width - wide) / 2, (picture.height - high) / 2, (picture.width + wide) / 2, (picture.height + high) / 2)
+        canvas.drawBitmap(picture, source, target, brush)
+        canvas.restore()
+        if (photo != null) return
+        val inset = 24f * density
+        val arm = 40f * density
+        val round = 18f * density
+        for (right in listOf(false, true)) for (bottom in listOf(false, true)) {
+            val x = if (right) width - inset else inset
+            val y = if (bottom) height - inset else inset
+            val sx = if (right) -1 else 1
+            val sy = if (bottom) -1 else 1
+            outline.reset()
+            outline.moveTo(x, y + sy * arm)
+            outline.lineTo(x, y + sy * round)
+            outline.quadTo(x, y, x + sx * round, y)
+            outline.lineTo(x + sx * arm, y)
+            canvas.drawPath(outline, corner)
+        }
+    }
+}
