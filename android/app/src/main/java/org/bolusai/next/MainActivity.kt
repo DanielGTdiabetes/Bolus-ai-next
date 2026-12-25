@@ -1366,6 +1366,20 @@ class MainActivity : ComponentActivity() {
      * corrected from its form with one «Guardar» (a new event that replaces it; the replaced one stays stored), voided
      * after an explicit confirmation, and a meal can become a new dish of Mis platos. Nothing is sent anywhere.
      */
+    /** ADR 0126: the readings since midnight for the curve of Historial, read once per entry into the screen. */
+    private var todayReadings: org.bolusai.dexcomg7.GlucoseChartPresentation? = null
+
+    private fun todayChart(zone: java.time.ZoneId): org.bolusai.next.ui.GlucoseChartData? {
+        val now = clock()
+        val midnight = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        // Just after midnight there is no day to draw yet.
+        if (now - midnight < 60 * 60_000L) return null
+        val read = todayReadings ?: (glucoseStatsReader?.invoke(now, now - midnight)
+            ?: readDexcomScreen(applicationContext, now, windowMs = now - midnight).chart).also { todayReadings = it }
+        return GlucoseChartBlock.view(read, zone, doseHistory.state, mealLog.state, windowMs = now - midnight,
+            exercise = exercise.state)
+    }
+
     private fun renderHistory() {
         val zone = java.time.ZoneId.systemDefault()
         val doses = (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state
@@ -1385,7 +1399,7 @@ class MainActivity : ComponentActivity() {
         renderLogNotes()
         HistoryScreen(this, findViewById(R.id.screen_content),
             HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period, exercise.state),
-            history, zone,
+            history, zone, today = todayChart(zone),
             more = { history.shown += HistoryText.PAGE; repaint() },
             lastWeek = {
                 history.period = HistoryPeriod.LastWeek
@@ -1520,6 +1534,22 @@ class MainActivity : ComponentActivity() {
             open = ::open,
             // ADR 0113
             rescue = { episode -> startActivity(org.bolusai.next.rescue.RescueActivity.intent(this, episode.id)) },
+            // ADR 0126, owner decision 2026-12-25: few needles or sensors are said here too, as Suministros says them.
+            lowSupplies = if (form) emptyList() else {
+                if (supplies.state == null) supplies.load()
+                (supplies.state as? org.bolusai.supplies.SupplyRead.Available)?.state?.let { stock ->
+                    SupplyItem.entries.filter { stock.stock(it).low }.mapNotNull { item ->
+                        stock.stock(item).quantity?.let { item.key to org.bolusai.next.ui.SupplyText.notice(item, it) }
+                    }
+                }.orEmpty()
+            },
+            curve = if (form) null else GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault())?.plot,
+            latest = if (form) null else DexcomReadingBlock.view(dexcomReading.state, java.time.ZoneId.systemDefault(), clock())
+                .current.let { now ->
+                    fun words(text: org.bolusai.next.ui.UiText) = getString(text.id, *text.args.toTypedArray())
+                    listOfNotNull(now.value?.let { org.bolusai.next.ui.TrendArrows.withValue(words(it), now.trend) },
+                        now.detail?.let(::words) ?: words(now.status)).joinToString("\n")
+                },
             openSettings = { settingsSection = SettingsSection.ALERTS; open(Destination.SETTINGS) },
             save = save@{
                 val form = alerts.form ?: return@save
@@ -1849,6 +1879,22 @@ class MainActivity : ComponentActivity() {
      * notice, with one «Guardar». The summary is read on entering the screen and again when another night has ended.
      * Nothing is sent and no action of treatment is offered.
      */
+    /** ADR 0126: the curve of the night the summary is about, read once per night shown. */
+    private var nightReadings: Pair<String, org.bolusai.next.ui.GlucoseChartPlot?>? = null
+
+    private fun nightChart(night: org.bolusai.basal.MorningNight, now: Long, zone: java.time.ZoneId): org.bolusai.next.ui.GlucoseChartPlot? {
+        if (night !is org.bolusai.basal.MorningNight.Summarized) return null
+        nightReadings?.takeIf { it.first == night.date }?.let { return it.second }
+        val window = now - night.fromEpochMs
+        val series = (morningReadingsReader?.invoke(now, window) ?: readDexcomScreen(applicationContext, now, windowMs = window).chart)
+            as? org.bolusai.dexcomg7.GlucoseChartPresentation.Series
+        val plot = series?.copy(toEpochMs = night.toEpochMs, points = series.points.filter { it.measuredAtEpochMs < night.toEpochMs },
+            gaps = series.gaps.filter { it.toEpochMs <= night.toEpochMs })
+            ?.let { GlucoseChartBlock.view(it, zone, windowMs = night.toEpochMs - night.fromEpochMs)?.plot }
+        nightReadings = night.date to plot
+        return plot
+    }
+
     private fun renderMorning() {
         if (morning.state == null) morning.load()
         fun repaint() { rememberScroll(); render() }
@@ -1861,6 +1907,7 @@ class MainActivity : ComponentActivity() {
                 (morning.state as? MorningSummaryRead.Available)?.thresholds ?: MorningThresholds.NONE)
                 .also { morning.view = it }
         MorningSummaryScreen(this, findViewById(R.id.screen_content), morning, view, zone, noticesAllowed(),
+            curve = nightChart(view.night, now, zone),
             save = {
                 when (val change = MorningSummaryText.read(morning.typed ?: MorningSummaryForm())) {
                     is MorningSummaryChange.Invalid -> { morning.saved = false; morning.rejection = change.code }
@@ -2999,6 +3046,7 @@ class MainActivity : ComponentActivity() {
                 loadDualPlans()
             }
             history.reset()
+            todayReadings = null
             meals.resetSearch()
             basal.reset()
             sites.reset()
@@ -3013,7 +3061,7 @@ class MainActivity : ComponentActivity() {
                 destination == Destination.HOME) {
                 sites.load()
             }
-            if (destination == Destination.SUPPLIES) supplies.load()
+            if (destination == Destination.SUPPLIES || destination == Destination.COMPANION) supplies.load()
             // ADR 0065: each entry into Estado looks again, read-only.
             if (destination == Destination.STATUS) status.load()
             // ADR 0060: each entry into «Estadísticas» reads the readings and the limits afresh, for 24 h.

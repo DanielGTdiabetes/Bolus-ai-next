@@ -52,6 +52,20 @@ internal class ProfileViews(private val context: Context) {
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
 
+    /**
+     * ADR 0126: a line «Nombre: valor» with its name quiet and its value bold. The text is the same; one without a value,
+     * or with a cause in place of it, is left as it is.
+     */
+    fun named(view: TextView): TextView = view.apply {
+        val line = text.toString()
+        val cut = line.indexOf(": ")
+        if (cut <= 0 || cut + 2 >= line.length || !(line[cut + 2].isDigit())) return@apply
+        text = android.text.SpannableString(line).apply {
+            setSpan(android.text.style.ForegroundColorSpan(color(R.color.secondary_text)), 0, cut + 1, 0)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), cut + 2, line.length, 0)
+        }
+    }
+
     /** Secondary explanation: small and quiet, never a coloured box. */
     fun help(parent: LinearLayout, value: String, tag: String? = null): TextView =
         text(parent, value, tag, 13f, ink = R.color.secondary_text)

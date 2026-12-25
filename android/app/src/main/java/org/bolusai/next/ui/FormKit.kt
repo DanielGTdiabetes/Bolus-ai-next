@@ -194,6 +194,13 @@ internal class FormKit(private val context: Context) {
         return body
     }
 
+    /** ADR 0126: puts the tile of [icon] before the title of the [fold] tagged [tag]. */
+    fun foldIcon(parent: LinearLayout, tag: String, icon: Int, tone: DuoTone) {
+        val header = parent.findViewWithTag<LinearLayout>("$tag:toggle") ?: return
+        header.addView(DuoIcon.tile(context, icon, tone, 44), 0,
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
+    }
+
     /** One alternative of a [choices] group. [tag] and the selected state are on the button. */
     class Option(val label: String, val tag: String, val selected: Boolean, val enabled: Boolean = true, val run: () -> Unit)
 
@@ -203,7 +210,7 @@ internal class FormKit(private val context: Context) {
      */
     fun choices(parent: LinearLayout, options: List<Option>) {
         // ADR 0126: a segmented selector: one container and the chosen alternative filled inside it.
-        val stacked = options.size > 3 || options.any { it.label.length > 16 } || context.resources.configuration.fontScale > 1.3f
+        val stacked = options.size > 4 || options.any { it.label.length > if (options.size > 3) 8 else 16 } || context.resources.configuration.fontScale > 1.3f
         val row = LinearLayout(context).apply {
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(4), dp(4), dp(4))

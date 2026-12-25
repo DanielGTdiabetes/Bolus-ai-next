@@ -193,6 +193,8 @@ internal class GlucoseStatsModel(val store: StatsRangeStore) {
     var fields: StatsRangeFields? = null
     var rejection: String? = null
     var saved = false
+    /** Whether the form of the limits is open; null until the person folds or opens it. */
+    var formOpen: Boolean? = null
 
     /** The figures of one read, with what they were computed from. */
     private class Shown(val chart: GlucoseChartPresentation?, val range: StatsRangeRead?, val window: GlucoseStatsWindow,
@@ -232,6 +234,7 @@ internal class GlucoseStatsModel(val store: StatsRangeStore) {
         range = null
         shown = null
         fields = null
+        formOpen = null
         rejection = null
         saved = false
     }
@@ -248,20 +251,25 @@ internal class GlucoseStatsScreen(
 ) {
     private val kit = FormKit(context)
 
+    private companion object { val PERCENT = Regex("[0-9]+(?:,[0-9]+)? %") }
+
     fun render() {
-        val box = kit.card(content, null, "stats:figures")
-        kit.choices(box, GlucoseStatsWindow.entries.map { window ->
+        kit.choices(content, GlucoseStatsWindow.entries.map { window ->
             FormKit.Option(GlucoseStatsText.period(window), "stats:window:${window.name}", window == model.window) {
                 choose(window)
             }
         })
         val figures = model.figures(zone)
         val detail = GlucoseStatsDetailViews(context, kit)
+        // ADR 0126: the share of each range first; the figures and the reasons of a missing one under it.
+        figures.bar?.let { bar ->
+            val share = figures.lines.firstOrNull { it.key == "in_range" && !it.cause }?.let { PERCENT.find(it.text)?.value }
+            detail.bar(kit.card(content, null, "stats:ranges"), bar, share)
+        }
+        val box = kit.card(content, null, "stats:figures")
         figures.lines.forEach { line ->
-            // ADR 0119: the bar goes between the figures of the whole period and those of its ranges.
-            if (line.key == "in_range") figures.bar?.let { detail.bar(box, it) }
             kit.views.text(box, line.text, "stats:${line.key}", if (line.key == "mean") 17f else 15f, line.key == "mean",
-                if (line.cause) R.color.error_text else R.color.primary_text)
+                if (line.cause) R.color.error_text else R.color.primary_text).also { if (!line.cause) kit.views.named(it) }
         }
         kit.views.help(box, GlucoseStatsText.HELP, "stats:help")
         detail.blocks(content, figures)
@@ -270,7 +278,12 @@ internal class GlucoseStatsScreen(
 
     private fun form() {
         val fields = model.fields ?: GlucoseStatsText.fields(model.range).also { model.fields = it }
-        val box = kit.card(content, GlucoseStatsText.RANGE_TITLE, "stats:form")
+        val missing = GlucoseStatsText.fields(model.range).let { it.low.isBlank() || it.high.isBlank() }
+        val box = kit.fold(content, GlucoseStatsText.RANGE_TITLE, listOfNotNull(
+            "${fields.low} a ${fields.high} mg/dL".takeIf { !missing },
+            fields.veryHigh.takeIf { it.isNotBlank() }?.let { "muy altas, más de $it" }).joinToString(", ").ifEmpty { null },
+            "stats:form", model.formOpen ?: (missing || model.rejection != null || model.saved)) { model.formOpen = it }
+        kit.foldIcon(content, "stats:form", R.drawable.ic_sliders, DuoTone.VIOLET)
         kit.views.help(box, GlucoseStatsText.RANGE_HELP, "stats:form:help")
         model.rejection?.let {
             kit.views.text(box, GlucoseStatsText.rejected(it), "stats:form:rejected", 14f, false, R.color.error_text)

@@ -116,6 +116,12 @@ internal class BodyMapView(
     init {
         contentDescription = SiteText.mapDescription(kind, last, next, chosen)
         isClickable = choose != null
+        // ADR 0126: a white card with the picture inside, in both themes.
+        background = android.graphics.drawable.GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = Surfaces.CARD * density
+        }
+        clipToOutline = true
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -175,6 +181,29 @@ internal class BodyMapView(
                 text.color = LABEL
             }
         }
+        pills(canvas)
+    }
+
+    private val pill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PILL }
+
+    /** What the colours mean, at the foot of the picture, only for the points it shows. */
+    private fun pills(canvas: Canvas) {
+        fun draw(name: String, dot: Int, end: Boolean) {
+            text.textSize = 13f * density * resources.configuration.fontScale.coerceAtMost(1.3f)
+            val wide = text.measureText(name) + 34f * density
+            val high = text.textSize + 16f * density
+            val left = if (end) width - wide - 12f * density else 12f * density
+            val top = height - high - 12f * density
+            canvas.drawRoundRect(left, top, left + wide, top + high, high / 2f, high / 2f, pill)
+            fill.color = dot
+            canvas.drawCircle(left + 15f * density, top + high / 2f, 5f * density, fill)
+            text.color = Color.WHITE
+            canvas.drawText(name, left + 24f * density + text.measureText(name) / 2f,
+                top + high / 2f - (text.ascent() + text.descent()) / 2f, text)
+        }
+        if (last != null) draw("Último", LAST_STROKE, end = false)
+        if (chosen != null) draw("Pincha aquí", CHOSEN_DOT, end = true)
+        else if (next != null) draw("Sugerido", NEXT_FILL, end = true)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -206,6 +235,8 @@ internal class BodyMapView(
         val NEXT_FILL = 0xFFBBF7D0.toInt()
         val NEXT_STROKE = 0xFF16A34A.toInt()
         val CHOSEN_FILL = Color.argb(230, 37, 99, 235)
+        val PILL = 0xF20B1220.toInt()
+        val CHOSEN_DOT = 0xFF7AA7FF.toInt()
         val CHOSEN_STROKE = 0xFF1E40AF.toInt()
     }
 }

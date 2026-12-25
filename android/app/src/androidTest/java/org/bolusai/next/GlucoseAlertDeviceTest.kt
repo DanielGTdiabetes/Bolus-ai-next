@@ -25,6 +25,7 @@ import org.bolusai.next.ui.GlucoseAlertEditing
 import org.bolusai.next.ui.GlucoseAlertText
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -128,7 +129,8 @@ class GlucoseAlertDeviceTest {
             assertEquals(AlertPreferences(true, AlertMode.BALANCED, 23 * 60, 7 * 60, 20, 120), stored().preferences)
             click(scenario, "tab:/notifications")
             await(scenario, "on") { text(it, "alerts:state:line") == "${GlucoseAlertText.ON} · Equilibrado" }
-            scenario.onActivity { assertNull(view(it, "alerts:open_settings")) }
+            // ADR 0126: the way to the settings of the alerts is always there.
+            scenario.onActivity { assertNotNull(view(it, "alerts:open_settings")) }
         }
     }
 
@@ -139,7 +141,7 @@ class GlucoseAlertDeviceTest {
         seeded = GlucoseAlertData(AlertPreferences(true, AlertMode.QUIET, 23 * 60, 7 * 60, 20, 120), listOf(episode))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             click(scenario, "tab:/notifications")
-            await(scenario, "episode") { text(it, "alerts:episode:e1:title") == "🚨 Riesgo de hipoglucemia" }
+            await(scenario, "episode") { text(it, "alerts:episode:e1:title") == "Riesgo de hipoglucemia" }
             scenario.onActivity { assertNull(view(it, "alerts:form")) }
             // ADR 0113
             scenario.onActivity { assertEquals("He tomado hidratos", text(it, "alerts:episode:e1:rescue")) }

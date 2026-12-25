@@ -63,8 +63,9 @@ private class RangeInk(context: Context) {
         strokeWidth = 1.5f * density
     }
 
-    fun draw(canvas: Canvas, box: RectF, look: RangeLook) {
-        val radius = minOf(4f * density, box.width() / 2f, box.height() / 2f)
+    /** [square] for a caller that has already clipped the shape. */
+    fun draw(canvas: Canvas, box: RectF, look: RangeLook, square: Boolean = false) {
+        val radius = if (square) 0f else minOf(4f * density, box.width() / 2f, box.height() / 2f)
         canvas.drawRoundRect(box, radius, radius, inks.getValue(look))
         if (!look.striped) return
         // Worked out before the clip: inside it `density` would be the one of the canvas, which is 0 on the screen.
@@ -85,7 +86,7 @@ private class RangeInk(context: Context) {
  * The stacked bar of the ranges of «Estadísticas» (ADR 0119), from low to high. Drawing only: every figure is also
  * text on the screen, and [show] says whether the screen reader hears it from the bar or from that text.
  */
-internal class RangeShareBar(context: Context) : View(context) {
+internal class RangeShareBar(context: Context, private val ring: Boolean = false) : View(context) {
     private val density = resources.displayMetrics.density
     private val ink = RangeInk(context)
     private val box = RectF()
@@ -101,6 +102,7 @@ internal class RangeShareBar(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val parts = data?.parts ?: return
+        if (ring) return drawRing(canvas, parts)
         val gap = 2f * density
         var left = 0f
         RangeBarLayout.widths(parts.map { it.count }, width.toFloat(), gap, 4f * density).forEachIndexed { index, part ->
@@ -109,6 +111,60 @@ internal class RangeShareBar(context: Context) : View(context) {
             ink.draw(canvas, box, parts[index].look)
             left += part + gap
         }
+    }
+
+    /** ADR 0126: the same parts around a ring, from the top and clockwise, with [centre] and its [caption] inside. */
+    private fun drawRing(canvas: Canvas, parts: List<RangeBarPart>) {
+        val side = minOf(width, height).toFloat()
+        val thick = 26f * density
+        val outer = RectF((width - side) / 2f, (height - side) / 2f, (width + side) / 2f, (height + side) / 2f)
+        val inner = RectF(outer).apply { inset(thick, thick) }
+        val gap = 2.5f
+        var from = -90f
+        RangeBarLayout.widths(parts.map { it.count }, 360f, gap, 3f).forEachIndexed { index, sweep ->
+            if (sweep <= 0f) return@forEachIndexed
+            path.reset()
+            if (sweep >= 359f) {
+                path.addOval(outer, android.graphics.Path.Direction.CW)
+                path.addOval(inner, android.graphics.Path.Direction.CCW)
+            } else {
+                path.arcTo(outer, from, sweep, true)
+                path.arcTo(inner, from + sweep, -sweep)
+                path.close()
+            }
+            canvas.withClip(path) { ink.draw(this, outer, parts[index].look, square = true) }
+            from += sweep + gap
+        }
+        val middle = centre ?: return
+        val scale = density * minOf(resources.configuration.fontScale, 1.25f)
+        figure.textSize = 44f * scale
+        val room = inner.width() - 24f * density
+        if (figure.measureText(middle) > room) figure.textSize *= room / figure.measureText(middle)
+        words.textSize = 14f * scale
+        canvas.drawText(middle, width / 2f, height / 2f + figure.textSize * 0.25f, figure)
+        canvas.drawText(caption, width / 2f, height / 2f + figure.textSize * 0.25f + words.textSize * 1.6f, words)
+    }
+
+    private val path = android.graphics.Path()
+    private val figure = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.primary_text)
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.create(runCatching { resources.getFont(R.font.inter) }.getOrNull(),
+            android.graphics.Typeface.BOLD)
+    }
+    private val words = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = context.getColor(R.color.secondary_text)
+        textAlign = Paint.Align.CENTER
+        typeface = runCatching { resources.getFont(R.font.inter) }.getOrNull()
+    }
+    private var centre: String? = null
+    private var caption = ""
+
+    /** The figure the ring is read by, already written on the screen; null leaves the centre empty. */
+    fun centre(value: String?, caption: String) {
+        centre = value
+        this.caption = caption
+        invalidate()
     }
 }
 
@@ -119,7 +175,7 @@ internal object RangeBarLegend {
         val density = context.resources.displayMetrics.density
         return SpannableStringBuilder().apply {
             data.parts.forEachIndexed { index, part ->
-                if (index > 0) append("   ")
+                if (index > 0) append("\n")
                 append("■", Sample(ink, part.look, density), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 // The words of one part stay on one line.
                 append("\u00A0" + part.label.replace(' ', '\u00A0'))

@@ -9,10 +9,19 @@ import org.bolusai.next.R
 /** The bar of the period and the blocks of the day of «Estadísticas» (ADR 0119). Views only. */
 internal class GlucoseStatsDetailViews(private val context: Context, private val kit: FormKit) {
     /** The bar with its legend. The screen reader hears the figures once, from the bar. */
-    fun bar(parent: LinearLayout, data: RangeBarData) {
-        addBar(parent, data, "stats:bar", 20, spoken = true)
-        kit.views.text(parent, "", "stats:bar:legend", 14f).apply {
+    fun bar(parent: LinearLayout, data: RangeBarData, share: String?) {
+        // ADR 0126: the parts around a ring with the time in range inside, and each part on its line under it.
+        parent.addView(RangeShareBar(context, ring = true).apply {
+            tag = "stats:bar"
+            show(data, spoken = true)
+            centre(share, "en rango")
+        }, LinearLayout.LayoutParams(-1, kit.dp(216)).apply {
+            topMargin = kit.dp(8)
+            bottomMargin = kit.dp(14)
+        })
+        kit.views.text(parent, "", "stats:bar:legend", 15f).apply {
             text = RangeBarLegend.of(context, data)
+            setLineSpacing(kit.dp(8).toFloat(), 1f)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
     }
@@ -48,7 +57,7 @@ internal class GlucoseStatsDetailViews(private val context: Context, private val
                 line.cause -> R.color.error_text
                 line.key == "readings" -> R.color.secondary_text
                 else -> R.color.primary_text
-            })
+            }).also { if (line.key == "mean" && !line.cause) kit.views.named(it) }
             // The same figures follow as text, so the small bar is silent.
             if (line.key == "mean") block.bar?.let { addBar(cell, it, "$tag:bar", 12, spoken = false) }
         }

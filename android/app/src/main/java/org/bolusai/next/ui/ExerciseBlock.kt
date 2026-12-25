@@ -236,6 +236,7 @@ internal class ExerciseScreen(
         val box = kit.fold(content, ExerciseText.TITLE,
             running?.let { "En marcha · ${ExerciseText.running(it, zone, nowEpochMs)}" }, ExerciseText.FOLD,
             folds[ExerciseText.FOLD] ?: false) { folds[ExerciseText.FOLD] = it }
+        kit.foldIcon(content, ExerciseText.FOLD, R.drawable.ic_exercise, DuoTone.GREEN)
         val read = model.state
         if (read !is ExerciseLogRead.Available) {
             kit.views.text(box, ExerciseText.unavailable((read as? ExerciseLogRead.Failed)?.code ?: "exercise_log.read_pending"),
@@ -247,18 +248,19 @@ internal class ExerciseScreen(
                 "exercise:running")
             kit.views.secondary(box, ExerciseText.FINISH, "exercise:finish", true) { model.finish(); refresh() }
         }
+        kit.views.help(box, ExerciseText.INTENSITY)
+        intensities(kit, box, "exercise:intensity", model.intensity) { model.intensity = it; refresh() }
+        // ADR 0126: starting one now first; under it, the fields of one already done.
+        if (running == null) {
+            kit.views.secondary(box, ExerciseText.START_NOW, "exercise:start_now", true) { model.start(); refresh() }
+        }
         val start = model.typedStart ?: HistoryEditing.whenText(nowEpochMs, zone).also { model.typedStart = it }
         kit.field(box, ExerciseText.START, "exercise:start", start) { model.typedStart = it }
             .inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL
         kit.field(box, ExerciseText.MINUTES, "exercise:minutes", model.typedMinutes) { model.typedMinutes = it }
             .inputType = InputType.TYPE_CLASS_NUMBER
-        kit.views.help(box, ExerciseText.INTENSITY)
-        intensities(kit, box, "exercise:intensity", model.intensity) { model.intensity = it; refresh() }
         outcome(box, "exercise")
         kit.views.primary(box, ExerciseText.SAVE, "exercise:save", true) { model.save(zone); refresh() }
-        if (running == null) {
-            kit.views.secondary(box, ExerciseText.START_NOW, "exercise:start_now", true) { model.start(); refresh() }
-        }
     }
 
     /** Compañero asks for the end of a session that has none; nothing is drawn otherwise. */
@@ -267,12 +269,20 @@ internal class ExerciseScreen(
         if (running == null && model.saved == null) return
         val box = kit.card(content, running?.let { ExerciseText.RUNNING_TITLE } ?: "Ejercicio terminado", "exercise:companion")
         if (running != null) {
+            // ADR 0126: the minutes gone in the ring, which goes round once an hour like the hand of a clock.
+            val minutes = ((nowEpochMs - running.startedAtEpochMs) / 60_000L).coerceAtLeast(0)
+            box.addView(ShareArc(context, 12f).show((minutes % 60) / 60.0, R.color.glucose_in, "$minutes", "min", 40f),
+                LinearLayout.LayoutParams(kit.dp(140), kit.dp(140)).apply {
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    topMargin = kit.dp(6)
+                    bottomMargin = kit.dp(10)
+                })
             kit.views.text(box, ExerciseText.running(running, zone, nowEpochMs), "exercise:companion:since")
             kit.views.help(box, ExerciseText.RUNNING_ASK, "exercise:companion:ask")
         }
         outcome(box, "exercise:companion")
         if (running != null) {
-            kit.views.secondary(box, ExerciseText.FINISH, "exercise:companion:finish", true) { model.finish(); refresh() }
+            kit.views.primary(box, ExerciseText.FINISH, "exercise:companion:finish", true) { model.finish(); refresh() }
         }
     }
 

@@ -119,7 +119,6 @@
     <string name="settings_detail_data">Copias de seguridad</string>
     <string name="settings_detail_appearance">Sistema, claro u oscuro</string>
     <string name="menu_detail_manual">Un bolo con datos escritos a mano</string>
-    <string name="emergency_now">Datos de ahora</string>
     <string name="emergency_iob_help">Escribe 0 solo si sabes que no te queda insulina rápida activa.</string>
     <string name="emergency_settings">Ratios y límites</string>
     <string name="emergency_total">Bolo total</string>

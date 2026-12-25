@@ -240,6 +240,7 @@ internal class DoseNotesScreen(
                 kit.views.secondary(box, DoseHistoryText.START, "doses:start", true, start)
             } else {
                 kit.field(box, DoseHistoryText.UNITS_HINT, "doses:units", model.typedUnits) { model.typedUnits = it }
+        kit.foldIcon(content, DoseHistoryText.FOLD, R.drawable.ic_pen, DuoTone.BLUE)
                 kit.views.secondary(box, DoseHistoryText.NOTE, "doses:note", true) { note(model.typedUnits) }
             }
         }

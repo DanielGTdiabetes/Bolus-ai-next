@@ -16,6 +16,14 @@ import org.bolusai.dexcomg7.ApprovedPermissionSet
 import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertKind
+import org.bolusai.engine.alerts.AlertMode
+import org.bolusai.engine.alerts.AlertPreferences
+import org.bolusai.engine.alerts.AlertRoute
+import org.bolusai.engine.alerts.AlertSeverity
+import org.bolusai.engine.alerts.AlertStatus
+import org.bolusai.engine.alerts.AlertVariant
 import org.bolusai.engine.forecast.OutcomeContext
 import org.bolusai.engine.forecast.OutcomeSeed
 import org.bolusai.engine.forecast.SeedBucket
@@ -29,7 +37,12 @@ import org.bolusai.meals.draftField
 import org.bolusai.meals.MealContent
 import org.bolusai.meals.MealKind
 import org.bolusai.meals.MealRecord
+import org.bolusai.next.alerts.GlucoseAlertData
+import org.bolusai.next.alerts.GlucoseAlerts
+import org.bolusai.next.alerts.HypoAlertActivity
+import org.bolusai.next.alerts.SqliteGlucoseAlertStore
 import org.bolusai.next.basal.SqliteBasalLog
+import org.bolusai.next.rescue.RescueActivity
 import org.bolusai.next.doses.SqliteDoseLedger
 import org.bolusai.next.doses.SqliteDualPlans
 import org.bolusai.next.forecast.MealPathSeedIntake
@@ -102,7 +115,7 @@ class ScreenTourDeviceTest {
                     .withLimit(ProfileLimit.FIBER_FACTOR, value("0")).withLimit(ProfileLimit.FIBER_THRESHOLD, value("0"))
                     .withLimit(ProfileLimit.WARSAW_FACTOR_SIMPLE, value("0.1")).withLimit(ProfileLimit.WARSAW_FACTOR_DUAL, value("0.2"))
                     .withLimit(ProfileLimit.WARSAW_TRIGGER, value("300")).withWarsawStrategy(Setting.Declared(WarsawStrategyCode.NORMAL))
-                    .withLimit(ProfileLimit.DUAL_PERCENT_NOW, value("70"))
+                    .withLimit(ProfileLimit.DUAL_DEFAULT, value("0")).withLimit(ProfileLimit.DUAL_PERCENT_NOW, value("70"))
                     .withLimit(ProfileLimit.DUAL_SECOND_DOSE_AFTER, value("120"))
                     .withInsulinCurve(Setting.Declared(InsulinCurveCode.WALSH))
                 check(repository.save(ProfileWrite(0, content, ProfileOrigin.MANUAL, null), at - 1_000, writer) is ProfileSave.Saved)
@@ -168,6 +181,22 @@ class ScreenTourDeviceTest {
         val limits = org.bolusai.next.stats.VolatileStatsRange().also { it.save(org.bolusai.next.stats.StatsRangeValues(70, 180, 250)) }
         MainActivity.statsRangeFactory = { limits }
         MainActivity.dexcomLogReader = { emptyDexcomLog }
+        val stock = org.bolusai.next.supplies.SqliteSupplyStore(instrumentation.targetContext, null).also { log ->
+            fun count(id: String, item: org.bolusai.supplies.SupplyItem, left: Int, warn: Int) = log.append(listOf(
+                org.bolusai.supplies.SupplyEvent.Count("q$id", at - day, writer, item, left),
+                org.bolusai.supplies.SupplyEvent.Threshold("h$id", at - day, writer, item, warn)))
+            count("n", org.bolusai.supplies.SupplyItem.NEEDLES, 234, 50); count("s", org.bolusai.supplies.SupplyItem.SENSORS, 1, 2)
+        }
+        MainActivity.supplyStoreFactory = { stock }
+        val high = AlertEpisode("e1", "sustained_high:active", AlertKind.SUSTAINED_HIGH, AlertSeverity.HIGH, AlertStatus.NOTIFIED,
+            AlertVariant.HIGH_WAIT_ACTIVE_INSULIN, AlertRoute.FORECAST, null, at - 600_000, at - 600_000, at - 600_000,
+            null, null, null, null)
+        val notices = SqliteGlucoseAlertStore(instrumentation.targetContext, null).also {
+            it.update { GlucoseAlertData(AlertPreferences(true, AlertMode.QUIET, 23 * 60, 7 * 60, 20, 120), listOf(high)) }
+        }
+        GlucoseAlerts.storeFactory = {
+            object : org.bolusai.next.alerts.GlucoseAlertStore by notices { override fun close() = Unit }
+        }
         MainActivity.clock = { at }
     }
 
@@ -190,6 +219,8 @@ class ScreenTourDeviceTest {
         MainActivity.outcomeHistoryReader = null
         MainActivity.statsRangeFactory = null
         MainActivity.dexcomLogReader = null
+        MainActivity.supplyStoreFactory = null
+        GlucoseAlerts.storeFactory = null
         MainActivity.clock = { System.currentTimeMillis() }
     }
 
@@ -271,6 +302,12 @@ class ScreenTourDeviceTest {
                 "basal" to Destination("/basal"), "supplies" to Destination("/supplies"), "profile" to Destination("/profile"),
                 "status" to Destination("/status"), "manual" to Destination("/manual"), "mfp" to Destination("native/settings"),
                 "diagnostics" to Destination("native/diagnostics")).forEach { (n, d) -> if (wants(n)) via("/menu", d.route, n) }
+            if (wants("manual")) {
+                mapOf("glucose" to "150", "carbs" to "60", "iob" to "0.5").forEach { (field, value) -> type("emergency:$field", value) }
+                shot("manual_total")
+                type("emergency:glucose", "62")
+                shot("manual_low")
+            }
             if (wants("settings")) {
                 via("/menu", "/settings", "settings")
                 listOf("CALCULATION", "ALERTS", "DEXCOM", "NIGHTSCOUT", "VISION", "ANALYSIS", "DATA", "APPEARANCE").forEach {
@@ -293,6 +330,34 @@ class ScreenTourDeviceTest {
                 click("test_calc:run")
                 shot("result_dual")
             }
+        }
+    }
+
+    /** The full screen of a low glucose and the form of the rescue, which are screens of their own. */
+    @Test fun theScreensOverTheLockScreen() {
+        val only = InstrumentationRegistry.getArguments().getString("only")?.split(',')?.toSet()
+        if (only != null && "hypo" !in only) return
+        val context = instrumentation.targetContext
+        fun picture(name: String, page: View) {
+            val bitmap = createBitmap(page.width, page.height)
+            page.draw(Canvas(bitmap))
+            val folder = File(context.filesDir, "tour").apply { mkdirs() }
+            val small = Bitmap.createScaledBitmap(bitmap, bitmap.width / 2, bitmap.height / 2, true)
+            File(folder, "$name.png").outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        ActivityScenario.launch<HypoAlertActivity>(HypoAlertActivity.intent(context, "e1", "🚨 Riesgo de hipoglucemia",
+            "Comprueba la lectura y sigue tu pauta de rescate con hidratos de acción rápida.")).use { hypo ->
+            SystemClock.sleep(800)
+            hypo.onActivity { picture("hypo", it.window.decorView) }
+        }
+        ActivityScenario.launch<RescueActivity>(RescueActivity.intent(context, null)).use { rescue ->
+            SystemClock.sleep(500)
+            rescue.onActivity {
+                picture("rescue", it.window.decorView)
+                it.window.decorView.findViewWithTag<View>("rescue:save").performClick()
+            }
+            SystemClock.sleep(500)
+            rescue.onActivity { picture("rescue_saved", it.window.decorView) }
         }
     }
 

@@ -373,7 +373,7 @@ internal class ScreenRenderer(
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
             !(destination == Destination.STATISTICS && renderStatistics != null) &&
-            !(destination == Destination.COMPANION && renderAlerts != null) &&
+            !(destination == Destination.COMPANION && renderAlerts != null) && destination != Destination.MANUAL &&
             !(destination == Destination.MORNING && renderMorning != null) &&
             !(destination == Destination.SCAN && renderPhoto != null) &&
             !(destination == Destination.SCALE && renderScale != null) &&
