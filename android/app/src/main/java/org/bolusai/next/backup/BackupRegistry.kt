@@ -148,6 +148,13 @@ internal object BackupRegistry {
                 if (it.read() is org.bolusai.next.externalsync.ExternalSyncRead.Failed) refuse("external-sync")
             }
         },
+        // ADR 0115: the exercise noted by the user.
+        DatabaseSpec("exercise-log", org.bolusai.next.exercise.SqliteExerciseLog.DATABASE_NAME,
+            org.bolusai.next.exercise.ExerciseLogSchema.VERSION) { context, name ->
+            org.bolusai.next.exercise.SqliteExerciseLog(context, name).use {
+                if (it.read() is org.bolusai.exercise.ExerciseLogRead.Failed) refuse("exercise-log")
+            }
+        },
     )
 
     val preferences: List<PreferencesSpec> = listOf(
@@ -157,6 +164,9 @@ internal object BackupRegistry {
             StoredStatsRange.HIGH to "int", StoredStatsRange.VERY_HIGH to "int")),
         // ADR 0059: «Últimos análisis» of «Comprobar ISF», the last runs kept on this phone as text.
         PreferencesSpec("isf-check", org.bolusai.next.ui.StoredIsfRuns.FILE, mapOf(org.bolusai.next.ui.StoredIsfRuns.KEY to "string")),
+        // ADR 0115: the earlier low warning with exercise, so a restored phone warns as the old one did.
+        PreferencesSpec("exercise-low-alert", org.bolusai.next.exercise.StoredExerciseLowAlertSwitch.FILE,
+            mapOf(org.bolusai.next.exercise.StoredExerciseLowAlertSwitch.KEY to "boolean")),
     )
 
     /**

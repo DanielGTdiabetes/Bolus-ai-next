@@ -22,6 +22,7 @@ import org.bolusai.meallog.MealLogRead
 import org.bolusai.next.MainActivity
 import org.bolusai.next.R
 import org.bolusai.next.application.TestCalculation
+import org.bolusai.next.exercise.ExerciseLowAlert
 import org.bolusai.next.glucose.dexcom.readDexcomScreen
 import org.bolusai.next.profile.AndroidTimeZoneRules
 import org.bolusai.next.ui.GlucoseAlertText
@@ -88,7 +89,9 @@ internal object GlucoseAlertInputs {
         } catch (_: RuntimeException) {
             AlertMeals.Unknown(READ_FAILED)
         }
-        return AlertInput(nowEpochMs, glucose, iob, meals)
+        // ADR 0115: null, today's rules, with the switch off, without recent exercise or with an unreadable log.
+        val raisedLow = ExerciseLowAlert.raisedLowMgDl(ExerciseLowAlert.read(context, nowEpochMs))
+        return AlertInput(nowEpochMs, glucose, iob, meals, raisedLow)
     }
 }
 

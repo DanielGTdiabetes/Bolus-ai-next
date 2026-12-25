@@ -94,13 +94,24 @@ public sealed interface AlertMeals {
     }
 }
 
-/** Everything one evaluation reads. [nowEpochMs] is injected: the engine has no clock. */
+/**
+ * Everything one evaluation reads. [nowEpochMs] is injected: the engine has no clock.
+ *
+ * [raisedLowAtOrBelowMgDl] is the higher low limit in force at [nowEpochMs] when the user noted exercise and asked to be
+ * warned earlier (ADR 0115). The caller decides it; null, the default, is exactly the rules of ADR 0053.
+ */
 public data class AlertInput(
     public val nowEpochMs: Long,
     public val glucose: AlertGlucose,
     public val iob: AlertIob,
     public val meals: AlertMeals,
-)
+    public val raisedLowAtOrBelowMgDl: Int? = null,
+) {
+    init {
+        require(raisedLowAtOrBelowMgDl == null ||
+            raisedLowAtOrBelowMgDl > CandidateGlucoseAlertRules.LOW_AT_OR_BELOW_MGDL) { "engine.alerts.raised_low_not_above_rule" }
+    }
+}
 
 public enum class AlertKind(public val code: String) {
     HYPO_RISK("hypo_risk"),
@@ -146,6 +157,8 @@ public enum class AlertRoute(public val code: String) {
  */
 public enum class AlertVariant(public val code: String) {
     HYPO_RISK("hypo_risk"),
+    /** Next only (ADR 0115): not yet low by the fixed rules, but at or below [AlertInput.raisedLowAtOrBelowMgDl]. */
+    HYPO_RISK_EXERCISE("hypo_risk.exercise"),
     HYPO_RECOVERY("hypo_recovery"),
     /** Legacy, `iob_u >= 0.5`: do not add another correction now. */
     HIGH_WAIT_ACTIVE_INSULIN("sustained_high.wait_active_insulin"),
@@ -162,7 +175,8 @@ public enum class AlertVariant(public val code: String) {
 
 /**
  * One real-world situation across evaluations: Legacy's `CompanionEpisode`, unique by [fingerprint]. [detail] is the
- * age in whole minutes of a stale reading or the cause of an unavailable source; nothing else.
+ * age in whole minutes of a stale reading, the cause of an unavailable source or the raised low limit in mg/dL of
+ * [AlertVariant.HYPO_RISK_EXERCISE]; nothing else.
  */
 public data class AlertEpisode(
     public val id: String,
@@ -272,7 +286,8 @@ public enum class AlertAction(public val code: String) {
  * - Legacy reads the clock again for every change, so of two episodes of the same severity the one changed last in
  *   the evaluation comes first; Next keeps one instant and an explicit order of change instead, and only then the
  *   fingerprint;
- * - an action on an episode that is no longer active changes nothing (Legacy reopens it as `monitoring`).
+ * - an action on an episode that is no longer active changes nothing (Legacy reopens it as `monitoring`);
+ * - with a raised low limit, and only then, an early warning is added (ADR 0115).
  */
 public object CandidateGlucoseAlerts {
     public fun cycle(
@@ -308,7 +323,10 @@ public object CandidateGlucoseAlerts {
                 return
             }
             val row = rows[index]
-            val reopen = row.status == AlertStatus.RESOLVED || row.status == AlertStatus.EXPIRED
+            // ADR 0115: reaching the fixed rules after an early warning is the alert of ADR 0053 and starts as it would
+            // without the early one, whatever was answered to it.
+            val reopen = row.status == AlertStatus.RESOLVED || row.status == AlertStatus.EXPIRED ||
+                (row.variant == AlertVariant.HYPO_RISK_EXERCISE && variant == AlertVariant.HYPO_RISK)
             rows[index] = row.copy(severity = severity, variant = variant, route = route, detail = detail,
                 updatedAtEpochMs = now, expiresAtEpochMs = expiresAt,
                 status = if (reopen) AlertStatus.OPEN else row.status,
@@ -411,13 +429,22 @@ public object CandidateGlucoseAlerts {
             val sustainedHigh = current >= r.HIGH_AT_OR_ABOVE_MGDL && usable.size >= r.SUSTAINED_MIN_READINGS &&
                 usable.takeLast(r.SUSTAINED_LAST_READINGS).count { it.mgDl >= r.HIGH_AT_OR_ABOVE_MGDL } >=
                 r.SUSTAINED_HIGH_READINGS
+            // ADR 0115: the early warning is only added; every other rule below is evaluated as without it.
+            val raised = input.raisedLowAtOrBelowMgDl
+            val early = !lowRisk && raised != null &&
+                (current <= raised || (priorHypo != null && current < recoveryAtOrAbove(raised)))
+            if (early) {
+                upsert(HYPO_RISK, AlertKind.HYPO_RISK, AlertSeverity.CRITICAL, AlertVariant.HYPO_RISK_EXERCISE,
+                    AlertRoute.FORECAST, raised.toString(), null)
+            }
             when {
                 lowRisk -> {
                     state = AlertState.NEEDS_ATTENTION
                     upsert(HYPO_RISK, AlertKind.HYPO_RISK, AlertSeverity.CRITICAL, AlertVariant.HYPO_RISK,
                         AlertRoute.FORECAST, null, null)
                 }
-                priorHypo != null && current >= r.RECOVERY_AT_OR_ABOVE_MGDL && slope > r.RECOVERY_SLOPE_ABOVE -> {
+                !early && priorHypo != null && current >= recoveryAtOrAbove(raised, priorHypo) &&
+                    slope > r.RECOVERY_SLOPE_ABOVE -> {
                     state = AlertState.WATCHING
                     upsert("${AlertKind.HYPO_RECOVERY.code}:${priorHypo.id}", AlertKind.HYPO_RECOVERY, AlertSeverity.HIGH,
                         AlertVariant.HYPO_RECOVERY, AlertRoute.FORECAST, null, now + r.RECOVERY_EXPIRY_MS)
@@ -445,6 +472,7 @@ public object CandidateGlucoseAlerts {
                         AlertRoute.FORECAST, null, null)
                 }
             }
+            if (early) state = AlertState.NEEDS_ATTENTION
             val meals = input.meals
             if (meals is AlertMeals.Known && current >= r.HIGH_AT_OR_ABOVE_MGDL) {
                 latestMeal(meals.meals)?.let { meal ->
@@ -457,6 +485,18 @@ public object CandidateGlucoseAlerts {
             }
         }
         return AlertSnapshot(state, current, slope, predicted, ageMinutes, latest.measuredAtEpochMs)
+    }
+
+    /**
+     * ADR 0115: where a hypoglycaemia episode counts as recovered. Without a raised limit it is the fixed rule. With one
+     * it keeps the distance the fixed rules have between risk and recovery, so an episode never swings between both; an
+     * early warning keeps the limit it was given with, so a limit that ends is not announced as a recovery.
+     */
+    private fun recoveryAtOrAbove(raised: Int?, prior: AlertEpisode? = null): Int {
+        val r = CandidateGlucoseAlertRules
+        val given = prior?.takeIf { it.variant == AlertVariant.HYPO_RISK_EXERCISE }?.detail?.toIntOrNull()
+        val limit = listOfNotNull(raised, given).maxOrNull() ?: return r.RECOVERY_AT_OR_ABOVE_MGDL
+        return limit + (r.RECOVERY_AT_OR_ABOVE_MGDL - r.LOW_AT_OR_BELOW_MGDL)
     }
 
     /**

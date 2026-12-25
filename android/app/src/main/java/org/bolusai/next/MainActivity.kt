@@ -330,6 +330,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var foods: FoodCatalogModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
+    /** ADR 0115: the local exercise log and its form; typing is reset on leaving the screen. */
+    private lateinit var exercise: org.bolusai.next.ui.ExerciseModel
     /** ADR 0046: the local basal log, its forms and page; forms reset on leaving Basal. */
     private lateinit var basal: BasalModel
     private lateinit var alerts: org.bolusai.next.ui.GlucoseAlertModel
@@ -509,6 +511,22 @@ class MainActivity : ComponentActivity() {
                 } as T
             }
         })[MealLogModel::class.java]
+        exercise = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val store = org.bolusai.next.exercise.ExerciseLogs.open(applicationContext)
+                return org.bolusai.next.ui.ExerciseModel(store, org.bolusai.exercise.ExerciseHistory(store, { clock() }, writer())) {
+                    org.bolusai.next.exercise.ExerciseLogs.eventIds()
+                } as T
+            }
+        })[org.bolusai.next.ui.ExerciseModel::class.java]
+        exercise.stored = {
+            org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
+                runOnUiThread {
+                    if (!isFinishing && navigation.current == Destination.COMPANION) { alerts.load(); rememberScroll(); render() }
+                }
+            }
+        }
         basal = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -549,7 +567,8 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext),
-                    org.bolusai.next.alerts.GlucoseAlerts.fullScreenSwitch(applicationContext)) as T
+                    org.bolusai.next.alerts.GlucoseAlerts.fullScreenSwitch(applicationContext),
+                    org.bolusai.next.exercise.ExerciseLowAlert.switch(applicationContext)) as T
         })[org.bolusai.next.ui.GlucoseAlertModel::class.java]
         dualPlans = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -777,6 +796,7 @@ class MainActivity : ComponentActivity() {
             doseHistory.load()
             mealLog.load()
             loadDualPlans()
+            exercise.load()
             if (navigation.current == Destination.HISTORY) render()
         }
         if (navigation.current == Destination.HOME) sites.load()
@@ -1166,6 +1186,7 @@ class MainActivity : ComponentActivity() {
         fun repaint() { rememberScroll(); render() }
         fun dose(id: String) = doses?.doses?.firstOrNull { it.eventId == id }
         fun meal(id: String) = mealState?.meals?.firstOrNull { it.eventId == id }
+        fun session(id: String) = exercise.session(id)
         /** Re-reads both logs after an append, so every screen shows what is stored now. */
         fun stored(rejection: String?) {
             history.rejection = rejection
@@ -1176,7 +1197,7 @@ class MainActivity : ComponentActivity() {
         }
         renderLogNotes()
         HistoryScreen(this, findViewById(R.id.screen_content),
-            HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period),
+            HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period, exercise.state),
             history, zone,
             more = { history.shown += HistoryText.PAGE; repaint() },
             lastWeek = {
@@ -1210,6 +1231,9 @@ class MainActivity : ComponentActivity() {
                 history.edit = when (entry.kind) {
                     HistoryKind.DOSE -> dose(entry.eventId)?.let { HistoryEditing.dose(it, doseEventIds(), zone) }
                     HistoryKind.MEAL -> meal(entry.eventId)?.let { HistoryEditing.meal(it, mealEventIds(), zone) }
+                    HistoryKind.EXERCISE -> session(entry.eventId)?.let {
+                        org.bolusai.next.ui.ExerciseEditing.edit(it, org.bolusai.next.exercise.ExerciseLogs.eventIds(), zone)
+                    }
                 }
                 repaint()
             },
@@ -1218,6 +1242,7 @@ class MainActivity : ComponentActivity() {
                 val change = when (edit.kind) {
                     HistoryKind.DOSE -> dose(edit.targetId)?.let { HistoryEditing.dose(edit, it, zone) }
                     HistoryKind.MEAL -> meal(edit.targetId)?.let { HistoryEditing.meal(edit, it, zone) }
+                    HistoryKind.EXERCISE -> session(edit.targetId)?.let { org.bolusai.next.ui.ExerciseEditing.read(edit, it, zone) }
                 }
                 when (change) {
                     // The entry is no longer in force (voided or corrected elsewhere): the form closes on the new state.
@@ -1228,6 +1253,7 @@ class MainActivity : ComponentActivity() {
                         change.unitsText, change.takenAtEpochMs, change.note) as? AppendOutcome.Rejected)?.code)
                     is HistoryChange.Meal -> stored((mealLog.log.correctMeal(edit.eventId, checkNotNull(meal(edit.targetId)),
                         change.meal, change.takenAtEpochMs, change.note) as? MealAppendOutcome.Rejected)?.code)
+                    is HistoryChange.Exercise -> stored(exercise.corrected(edit.eventId, checkNotNull(session(edit.targetId)), change))
                 }
             },
             cancel = { history.edit = null; history.rejection = null; repaint() },
@@ -1245,6 +1271,10 @@ class MainActivity : ComponentActivity() {
                         MealLogText.voidQuestion(target, zone) to {
                             (mealLog.log.voidMeal(mealEventIds(), target.eventId) as? MealAppendOutcome.Rejected)?.code
                         }
+                    }
+                    HistoryKind.EXERCISE -> {
+                        val target = session(edit.targetId) ?: return@void stored(null)
+                        org.bolusai.next.ui.ExerciseText.voidQuestion(target, zone) to { exercise.voided(target) }
                     }
                 }
                 android.app.AlertDialog.Builder(this).setMessage(question)
@@ -1265,7 +1295,9 @@ class MainActivity : ComponentActivity() {
                 }
             },
             refresh = ::repaint,
-            sync = { entry, parent ->
+            sync = sync@{ entry, parent ->
+                // ADR 0115: the exercise is never sent anywhere.
+                if (entry.kind == HistoryKind.EXERCISE) return@sync
                 renderEntrySync(entry.eventId, if (entry.kind == HistoryKind.DOSE) org.bolusai.next.ui.ExternalSyncTargets.dose(entry.eventId)
                     else org.bolusai.next.ui.ExternalSyncTargets.meal(entry.eventId, mealLog.state), !entry.voided, parent)
             },
@@ -1313,8 +1345,14 @@ class MainActivity : ComponentActivity() {
                         } else {
                             // ADR 0098: the full-screen switch goes with the same «Guardar», once the alerts are saved.
                             val switched = alerts.fullScreen.save(form.fullScreen, form.insistent)
-                            alerts.rejection = if (switched) null else org.bolusai.next.ui.GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED
-                            alerts.saved = switched
+                            // ADR 0115: and so does the earlier low warning with exercise.
+                            val early = alerts.exerciseLow.set(form.exerciseLow)
+                            alerts.rejection = when {
+                                !switched -> org.bolusai.next.ui.GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED
+                                !early -> org.bolusai.next.ui.GlucoseAlertEditing.EXERCISE_NOT_SAVED
+                                else -> null
+                            }
+                            alerts.saved = switched && early
                             org.bolusai.next.alerts.GlucoseAlerts.schedule(applicationContext, change.preferences.enabled)
                             org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
                                 runOnUiThread {
@@ -1348,8 +1386,17 @@ class MainActivity : ComponentActivity() {
                     .putExtra(Settings.EXTRA_CHANNEL_ID, org.bolusai.next.alerts.HypoFullScreen.channelId(alerts.form?.insistent == true)))
             },
         )
-        if (form) screen.renderForm() else screen.render()
+        if (form) screen.renderForm() else {
+            screen.render()
+            // ADR 0115: an exercise without an end is asked for here; it counts for the low warning until it is ended.
+            if (exercise.state == null) exercise.load()
+            exerciseScreen(::repaint).renderRunning()
+        }
     }
+
+    /** ADR 0115: the exercise log in Historial and in Compañero. Nothing is calculated with it or sent. */
+    private fun exerciseScreen(repaint: () -> Unit) = org.bolusai.next.ui.ExerciseScreen(this,
+        findViewById(R.id.screen_content), exercise, java.time.ZoneId.systemDefault(), clock(), repaint)
 
     /**
      * ADR 0046: Basal notes long-acting doses in the local basal log with one «Guardar», lists them by day and corrects
@@ -2122,6 +2169,7 @@ class MainActivity : ComponentActivity() {
             },
             folds = history.folds,
         ).render()
+        exerciseScreen(::repaint).renderNotes(history.folds)
     }
 
     /**
@@ -2654,6 +2702,8 @@ class MainActivity : ComponentActivity() {
             glucoseStats.reset()
             if (destination == Destination.STATISTICS) loadGlucoseStats()
             alerts.reset()
+            exercise.reset()
+            if (showsDoseSummary(destination) || destination == Destination.COMPANION) exercise.load()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
         val state = overview.execute()
@@ -2664,7 +2714,8 @@ class MainActivity : ComponentActivity() {
         val charted = destination == Destination.HOME
         val laned = charted
         val chart = if (charted) {
-            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state)
+            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state,
+                exercise = exercise.state)
         } else if (destination == Destination.BASAL) {
             // bolus_ai's basal chart has the readings only: no doses, meals or target lines (ADR 0046).
             GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(),

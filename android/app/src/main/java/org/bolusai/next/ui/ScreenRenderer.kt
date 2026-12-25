@@ -489,7 +489,7 @@ internal class ScreenRenderer(
                     // between them.
                     show(plot, color(R.color.glucose_in), color(R.color.status_border), color(R.color.secondary_text),
                         color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.glucose_near),
-                        color(R.color.glucose_out))
+                        color(R.color.glucose_out), color(R.color.tone_violet))
                     tag = "glucose_chart_plot"
                     contentDescription = lines.joinToString(". ")
                     layoutParams = LinearLayout.LayoutParams(-1, dp(180)).apply { bottomMargin = dp(8) }

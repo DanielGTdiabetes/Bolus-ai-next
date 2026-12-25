@@ -73,6 +73,7 @@ class LocalBackupStoresTest {
             JvmStore(mapOf(1 to org.bolusai.next.suggestions.IsfSuggestionSchema.V1))),
         "missed-bolus" to ("missed-bolus.db" to JvmStore(mapOf(1 to org.bolusai.next.missedbolus.MissedBolusSchema.V1))),
         "external-sync" to ("external-sync.db" to JvmStore(mapOf(1 to org.bolusai.next.externalsync.ExternalSyncSchema.V1))),
+        "exercise-log" to ("exercise-log.db" to JvmStore(mapOf(1 to org.bolusai.next.exercise.ExerciseLogSchema.V1))),
     )
 
     /** Synthetic rows that satisfy every check and trigger of their store; ids out of order where order matters. */
@@ -114,6 +115,14 @@ class LocalBackupStoresTest {
                 "('dexcom:d-a:rapid', 'rapid', 'd-a', 2000, 'sent', NULL, NULL, 'n', 'n', NULL, 1, NULL, 1, 2000, 2100)",
             "INSERT INTO glucose_uploads (measured_at_ms, mg_dl, uploaded_at_ms) VALUES (1000, 120, 1100)",
             "INSERT INTO glucose_pass (id, at_ms, code, pending, oldest_pending_ms) VALUES (1, 1100, NULL, 0, NULL)",
+        ),
+        "exercise-log" to listOf(
+            "INSERT INTO exercise_events (seq, event_id, kind, at_ms, writer, started_ms, intensity, status) " +
+                "VALUES (1, 'x-run', 'session', 2000, 'w', 1500, 'high', $status)",
+            "INSERT INTO exercise_events (seq, event_id, kind, at_ms, writer, started_ms, minutes, intensity, note, replaces, " +
+                "status) VALUES (2, 'x-end', 'session', 9000, 'w', 1500, 45, 'high', 'bici', 'x-run', $status)",
+            "INSERT INTO exercise_events (seq, event_id, kind, at_ms, writer, void_of, status) " +
+                "VALUES (3, 'x-void', 'void', 9500, 'w', 'x-end', $status)",
         ),
         "missed-bolus" to listOf(
             "INSERT INTO reminder_start (id, started_at_ms) VALUES (1, 1000)",

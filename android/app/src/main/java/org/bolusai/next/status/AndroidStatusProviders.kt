@@ -125,6 +125,11 @@ internal object AndroidStatusProviders {
                 } to (last?.let { NextRun.Alarm(it.atEpochMs + GlucoseAlerts.CHECK_INTERVAL_MS) }
                     ?: NextRun.OnEvent("con cada lectura de Dexcom y al abrir Next"))
             },
+            // ADR 0115: the low limit in use with noted exercise, or why it is the fixed one.
+            FunctionProvider(org.bolusai.next.exercise.ExerciseLowStatus.ID, StatusGroup.NOTICES,
+                org.bolusai.next.exercise.ExerciseLowStatus.TITLE) { now ->
+                listOf(org.bolusai.next.exercise.ExerciseLowStatus.item(app, probe, now, ZoneId.systemDefault()))
+            },
             notice(app, "notice.basal_reminder", "Recordatorio de basal", BasalReminder.CHANNEL,
                 DiagnosticSources.BASAL_REMINDER, true, clock, log, limits) { now, _ ->
                 var next: NextRun = NextRun.Unknown

@@ -36,6 +36,9 @@ class BackupRegistryCoverageTest {
         "org/bolusai/next/basal/BasalWakeChoice.kt" to mapOf("FILE" to org.bolusai.next.basal.StoredBasalWakeChoice.FILE),
         // ADR 0120: the pairs of time zones already notified.
         "org/bolusai/next/zone/ZoneNotices.kt" to mapOf("FILE" to org.bolusai.next.zone.PreferencesZoneNoticeRecord.FILE),
+        // ADR 0115: the switch of the earlier low warning with exercise.
+        "org/bolusai/next/exercise/ExerciseLowAlert.kt" to
+            mapOf("FILE" to org.bolusai.next.exercise.StoredExerciseLowAlertSwitch.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )

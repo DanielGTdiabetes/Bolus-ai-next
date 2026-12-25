@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.view.View
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.PresentGlucoseChart
+import org.bolusai.exercise.ExerciseLogRead
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.next.R
@@ -25,7 +26,7 @@ internal data class ChartTick(val position: Float, val label: String)
 
 /** A logged dose or meal at [x] across the window, with its short [label] (ADR 0040). */
 internal data class ChartMarker(val x: Float, val kind: Kind, val label: String) {
-    enum class Kind { DOSE, MEAL }
+    enum class Kind { DOSE, MEAL, EXERCISE }
 }
 
 /** What the drawn view needs. It carries no domain type and no instruction to join or fill anything. */
@@ -72,10 +73,12 @@ internal object GlucoseChartBlock {
 
     /**
      * [doses] and [meals] add a mark at the time of each logged dose and meal inside the window (ADR 0040); voided
-     * doses are not marked. Without them the chart has only its readings.
+     * doses are not marked. Without them the chart has only its readings. [exercise] does the same at the start of each
+     * session (ADR 0115).
      */
     fun view(presentation: GlucoseChartPresentation?, zone: ZoneId, doses: LedgerRead? = null,
-             meals: MealLogRead? = null, windowMs: Long = PresentGlucoseChart.WINDOW_MS): GlucoseChartData {
+             meals: MealLogRead? = null, windowMs: Long = PresentGlucoseChart.WINDOW_MS,
+             exercise: ExerciseLogRead? = null): GlucoseChartData {
         val hours = (windowMs / 3_600_000L).toInt()
         val title = UiText(R.string.glucose_chart_title, listOf(hours))
         return when (presentation) {
@@ -92,7 +95,7 @@ internal object GlucoseChartBlock {
                 if (presentation.points.isEmpty()) {
                     GlucoseChartData(title, null, listOf(UiText(R.string.glucose_chart_empty, listOf(hours))) + excluded)
                 } else {
-                    GlucoseChartData(title, plot(presentation, zone, doses, meals), buildList {
+                    GlucoseChartData(title, plot(presentation, zone, doses, meals, exercise), buildList {
                         add(UiText(R.string.glucose_chart_range, listOf(time(presentation.fromEpochMs, zone),
                             time(presentation.toEpochMs, zone), presentation.points.size)))
                         gaps(presentation, zone)?.let(::add)
@@ -103,8 +106,8 @@ internal object GlucoseChartBlock {
         }
     }
 
-    private fun plot(series: GlucoseChartPresentation.Series, zone: ZoneId, doses: LedgerRead?, meals: MealLogRead?):
-        GlucoseChartPlot {
+    private fun plot(series: GlucoseChartPresentation.Series, zone: ZoneId, doses: LedgerRead?, meals: MealLogRead?,
+                     exercise: ExerciseLogRead?): GlucoseChartPlot {
         val low = series.points.minOf { it.valueMgDl } / VALUE_STEP * VALUE_STEP
         val high = maxOf((series.points.maxOf { it.valueMgDl } + VALUE_STEP - 1) / VALUE_STEP * VALUE_STEP,
             low + MIN_VALUE_SPAN)
@@ -126,7 +129,7 @@ internal object GlucoseChartBlock {
                 .takeWhile { it <= series.toEpochMs }
                 .map { ChartTick(across(it), time(it, zone)) }
                 .toList(),
-            markers = markers(series, doses, meals, ::across),
+            markers = markers(series, doses, meals, exercise, ::across),
             band = band(low, high),
             readouts = series.points.map { "${it.valueMgDl} mg/dL · ${time(it.measuredAtEpochMs, zone)}" },
         )
@@ -142,13 +145,16 @@ internal object GlucoseChartBlock {
     }
 
     private fun markers(series: GlucoseChartPresentation.Series, doses: LedgerRead?, meals: MealLogRead?,
-                        across: (Long) -> Float): List<ChartMarker> {
+                        exercise: ExerciseLogRead?, across: (Long) -> Float): List<ChartMarker> {
         fun inside(epochMs: Long) = epochMs in series.fromEpochMs..series.toEpochMs
         val dose = (doses as? LedgerRead.Available)?.state?.doses.orEmpty().filter { inside(it.takenAtEpochMs) }
             .map { it.takenAtEpochMs to ChartMarker(across(it.takenAtEpochMs), ChartMarker.Kind.DOSE, "${DoseHistoryText.units(it.unitsText)} U") }
         val meal = (meals as? MealLogRead.Available)?.state?.meals.orEmpty().filter { inside(it.takenAtEpochMs) }
             .map { it.takenAtEpochMs to ChartMarker(across(it.takenAtEpochMs), ChartMarker.Kind.MEAL, "${it.carbsText.replace('.', ',')} g") }
-        return (dose + meal).sortedBy { it.first }.map { it.second }
+        val session = (exercise as? ExerciseLogRead.Available)?.state?.sessions.orEmpty().filter { inside(it.startedAtEpochMs) }
+            .map { it.startedAtEpochMs to ChartMarker(across(it.startedAtEpochMs), ChartMarker.Kind.EXERCISE,
+                it.durationMinutes?.let { minutes -> "$minutes min" } ?: "en marcha") }
+        return (dose + meal + session).sortedBy { it.first }.map { it.second }
     }
 
     private fun gaps(series: GlucoseChartPresentation.Series, zone: ZoneId): UiText? {
@@ -178,6 +184,7 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
         textSize = 11f * resources.displayMetrics.scaledDensity
     }
     private val mealMark = Paint(doseMark)
+    private val exerciseMark = Paint(doseMark)
     private val grid = Paint().apply { strokeWidth = density }
     private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 11f * resources.displayMetrics.scaledDensity }
     private val bandFill = Paint()
@@ -187,7 +194,7 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
     init {
         // ADR 0102: the chart speaks the app's typeface, with figures of one width.
         val inter = runCatching { resources.getFont(org.bolusai.next.R.font.inter) }.getOrNull()
-        listOf(label, doseMark, mealMark).forEach {
+        listOf(label, doseMark, mealMark, exerciseMark).forEach {
             if (inter != null) it.typeface = inter
             it.fontFeatureSettings = "tnum"
         }
@@ -204,12 +211,13 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
     private val bubbleBox = android.graphics.RectF()
 
     fun show(plot: GlucoseChartPlot, dotColor: Int, gridColor: Int, labelColor: Int, doseColor: Int = dotColor,
-             mealColor: Int = dotColor, nearColor: Int = dotColor, outColor: Int = dotColor) {
+             mealColor: Int = dotColor, nearColor: Int = dotColor, outColor: Int = dotColor, exerciseColor: Int = dotColor) {
         this.plot = plot
         nearDot.color = nearColor
         outDot.color = outColor
         doseMark.color = doseColor
         mealMark.color = mealColor
+        exerciseMark.color = exerciseColor
         dot.color = dotColor
         grid.color = gridColor
         label.color = labelColor
@@ -258,8 +266,10 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
         val gap = 6f * density
         val left = (plot.valueTicks.maxOfOrNull { label.measureText(it.label) } ?: 0f) + gap
         val right = width - 8f * density
-        // Two label rows above the plot when there are marks: doses on the first, meals on the second.
-        val top = label.textSize * (if (plot.markers.isEmpty()) 1f else 3f)
+        // Two label rows above the plot when there are marks: doses on the first, meals on the second. ADR 0115: a third
+        // one only while an exercise is marked.
+        val exercised = plot.markers.any { it.kind == ChartMarker.Kind.EXERCISE }
+        val top = label.textSize * (if (plot.markers.isEmpty()) 1f else if (exercised) 4f else 3f)
         val bottom = height - label.textSize - gap
         if (right <= left || bottom <= top) return
         fun x(position: Float) = left + position * (right - left)
@@ -275,8 +285,11 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
             canvas.drawText(it.label, (x(it.position) - width / 2f).coerceIn(left, right - width), height - gap / 2f, label)
         }
         plot.markers.forEach {
-            val paint = if (it.kind == ChartMarker.Kind.DOSE) doseMark else mealMark
-            val row = if (it.kind == ChartMarker.Kind.DOSE) 1f else 2f
+            val (paint, row) = when (it.kind) {
+                ChartMarker.Kind.DOSE -> doseMark to 1f
+                ChartMarker.Kind.MEAL -> mealMark to 2f
+                ChartMarker.Kind.EXERCISE -> exerciseMark to 3f
+            }
             canvas.drawLine(x(it.x), top - label.textSize * 0.6f, x(it.x), bottom, paint)
             // ADR 0102: a small knob where the mark meets the plot, so a dose or a meal reads at a glance.
             canvas.drawCircle(x(it.x), bottom, 3f * density, paint)

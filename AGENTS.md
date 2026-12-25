@@ -578,6 +578,27 @@ con vibración y sin sonido.
   molestar y abre la página del sistema.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Registro de ejercicio — 2026-12-25
+
+Decisión del propietario (ADR 0115): «prepara para hacerlas todas» y, a la
+pregunta del interruptor para que el aviso de baja salte antes, «100 durante,
+80 después». El ejercicio se anota en Historial (hora, minutos o en marcha,
+intensidad) y se guarda solo en el móvil.
+
+- No entra en el bolo, el IOB, el COB, Autosens ni la comprobación de ISF, y no
+  se envía a Dexcom ni a Nightscout.
+- «Avisar antes de una baja con ejercicio» (Ajustes → Avisos) nace apagado. Con
+  él, el riesgo de hipoglucemia avisa con 100 mg/dL o menos durante el ejercicio
+  anotado y con 80 mg/dL o menos hasta 15 horas después (EASD/ISPAD 2020). Son
+  sus únicas cifras; la previsión a 20 minutos y lo demás no cambian.
+- El aviso adelantado nunca calla el de siempre: responderlo no silencia la
+  regla fija, y un registro ilegible deja el límite de 75 mg/dL con su causa en
+  Estado.
+- Un ejercicio en marcha cuenta hasta que la persona lo termina; Compañero lo
+  enseña. No se inventa una duración máxima.
+- La regla es candidata (`usableForTreatment = false`); no concede autoridad
+  de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

@@ -162,4 +162,24 @@ class GlucoseChartBlockTest {
         assertEquals(listOf(ChartMarker(0.5f, ChartMarker.Kind.MEAL, "45,5 g"), ChartMarker(2f / 3f, ChartMarker.Kind.DOSE, "3 U")),
             requireNotNull(GlucoseChartBlock.view(presentation, utc, doses.read(), mealStore.read()).plot).markers)
     }
+
+    /** ADR 0115: a session is marked at its start, voided and corrected ones are not, and an unreadable log marks nothing. */
+    @Test fun eachExerciseInTheWindowIsMarkedAtItsStart() {
+        val store = org.bolusai.exercise.InMemoryExerciseLog()
+        var now = to
+        val log = org.bolusai.exercise.ExerciseHistory(store, { now }, "test/synthetic")
+        val presentation = series(listOf(GlucoseChartPoint(10_800_000L, 123)))
+        val low = org.bolusai.exercise.ExerciseIntensity.LOW
+        log.note("s0", from - 60_000L, 30, low)
+        log.note("s1", 10_800_000L, 45, low)
+        log.note("s2", from, 20, low)
+        log.void("v1", "s2")
+        assertEquals(listOf(ChartMarker(0.5f, ChartMarker.Kind.EXERCISE, "45 min")),
+            requireNotNull(GlucoseChartBlock.view(presentation, utc, exercise = store.read()).plot).markers)
+        now = to
+        log.start("s3", low)
+        assertEquals("en marcha", requireNotNull(GlucoseChartBlock.view(presentation, utc, exercise = store.read()).plot).markers.last().label)
+        assertTrue(requireNotNull(GlucoseChartBlock.view(presentation, utc,
+            exercise = org.bolusai.exercise.ExerciseLogRead.Failed("exercise_log.read_failed")).plot).markers.isEmpty())
+    }
 }

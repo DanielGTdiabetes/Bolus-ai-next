@@ -168,6 +168,8 @@ internal object LocalBackupText {
         "isf-suggestions" to "Sugerencias de ISF",
         "missed-bolus" to "Avisos de comida sin dosis",
         "external-sync" to "Envíos a Dexcom y Nightscout",
+        "exercise-log" to "Ejercicio",
+        "exercise-low-alert" to "Aviso de baja con ejercicio",
         "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",
