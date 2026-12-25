@@ -83,6 +83,8 @@ internal class ScreenRenderer(
     private val renderExternalDiagnostics: (() -> Unit)? = null,
     /** ADR 0121: «Mi plato» of Escanear, composed elsewhere: called for its place on top and for the one below. */
     private val renderPlate: ((top: Boolean) -> Unit)? = null,
+    /** ADR 0125: «Calculadora de emergencia», composed elsewhere. */
+    private val renderManual: (() -> Unit)? = null,
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
@@ -306,7 +308,9 @@ internal class ScreenRenderer(
         when (destination) {
             Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand, rangeRing)
             Destination.MORE -> menu()
-            Destination.BOLUS, Destination.MANUAL -> bolus(state, destination, dexcomReading)
+            Destination.BOLUS -> bolus(state, dexcomReading)
+            // ADR 0125: «Calculadora de emergencia», composed elsewhere.
+            Destination.MANUAL -> renderManual?.invoke() ?: info(R.string.manual, R.string.manual_detail)
             // Owner decision 2026-12-05: Compañero is the pending alerts and nothing else. Their preferences are in
             // Ajustes → Avisos and the screens it used to link are in «Más».
             Destination.COMPANION -> renderAlerts?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
@@ -738,10 +742,8 @@ internal class ScreenRenderer(
         }
     }
 
-    private fun bolus(state: UnavailableOverview, destination: Destination, reading: DexcomReadingView?) {
-        // Owner decision 2026-12-03: Bolo shows its calculation without blocked buttons or a blocked banner. The
-        // contingency calculators are still not built and say so.
-        if (destination != Destination.BOLUS) info(destination.title, R.string.manual_detail)
+    private fun bolus(state: UnavailableOverview, reading: DexcomReadingView?) {
+        // Owner decision 2026-12-03: Bolo shows its calculation without blocked buttons or a blocked banner.
         // Owner request 2026-12-04: glucose, where a meal comes from, the chosen meal and the calculation right under it;
         // no explanatory text.
         glucose(state, current = reading?.current)
@@ -766,7 +768,7 @@ internal class ScreenRenderer(
             card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
         }
         // ADR 0024: the calculation of the single engine, only in Bolo.
-        if (destination == Destination.BOLUS) renderTestCalculation?.invoke()
+        renderTestCalculation?.invoke()
         // ADR 0047: the registers, the limits and the engine identity live in Historial and Diagnóstico. Owner decision
         // of 2026-12-05 (ADR 0056): the blocking codes too; Bolo still starts the profile read, but shows no
         // «Detalles del bloqueo».

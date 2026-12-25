@@ -195,7 +195,7 @@ class NavigationDeviceTest {
         }
     }
 
-    @Test fun calculationEmergencyAndNativeOfflineRoutesCannotCalculateOrConfirm() {
+    @Test fun bolusAndEmergencyShowNoBlockedButtonsNorBlockingCodes() {
         launch().use { scenario ->
             // ADR 0077: «Sin conexión», a copy of the emergency calculator behind «Centro móvil», is gone.
             val paths = listOf(listOf("tab:/bolus"), listOf("tab:/menu", "link:/manual"))
