@@ -11,13 +11,22 @@ import java.security.MessageDigest
  * `adr0023-i2b-2026-11-28`: same anchors. The owner lifted on 2026-11-28 the durable block `producer_version_changed`
  * that the Pixel recorded on 2026-11-15 under [PREVIOUS_POLICY_VERSIONS], after he reinstalled Dexcom
  * (docs/validation/dexcom-durable-block-2026-11-28.md).
+ *
+ * `adr0023-i2b-2026-12-20`: the owner lifted on 2026-12-20 the durable block `producer_version_changed` that the
+ * Pixel recorded on 2026-12-20 09:37 when the Dexcom app moved to 2.16.0/17825 (re-signed in place with the
+ * project key, same signer). The Dexcom anchor keeps the exact-version rule: 17825 now, observed on the Pixel
+ * (UID 10481); a later Dexcom version blocks again until a new approval.
+ *
+ * `adr0023-i2b-2026-12-21`: same anchors after restoring the four grants on the Pixel. The previous
+ * holder_set_changed block remains in the log. Every broadcast still requires a fresh check.
  */
 internal object DexcomApprovedPermissionSet {
     const val PERMISSION = "com.dexcom.cgm.EXTERNAL_PERMISSION"
-    const val POLICY_VERSION = "adr0023-i2b-2026-11-28"
+    const val POLICY_VERSION = "adr0023-i2b-2026-12-21"
 
     /** Superseded versions. Their durable blocks stay in the log and no longer close the gate. */
-    val PREVIOUS_POLICY_VERSIONS: List<String> = listOf("adr0023-i2b-2026-10-12")
+    val PREVIOUS_POLICY_VERSIONS: List<String> =
+        listOf("adr0023-i2b-2026-10-12", "adr0023-i2b-2026-11-28", "adr0023-i2b-2026-12-20")
     const val DEFINER_PACKAGE = "com.dexcom.g7"
     const val NEXT_PACKAGE = "org.bolusai.next"
 
@@ -25,7 +34,7 @@ internal object DexcomApprovedPermissionSet {
     const val PROTECTION_DANGEROUS = 1
 
     val members: List<ApprovedMember> = listOf(
-        ApprovedMember("com.dexcom.g7", exactVersionCode = 4537L,
+        ApprovedMember("com.dexcom.g7", exactVersionCode = 17825L,
             signers = setOf("d30e0d3f08b70cedbc0804c96f2ec4599f243b5e149ef73a601757ad94c74145")),
         ApprovedMember("org.bolusai.companion", exactVersionCode = null,
             signers = setOf("1d1f25bf2aadfd82956610084f3acbf06bb69225b0c4fb031df8eae24f4f6a8d")),

@@ -462,8 +462,10 @@ try {
             throw "Approved anchor missing from production code or ADR 0023: $anchor"
         }
     }
-    if ($anchorSource -notmatch 'ApprovedMember\("com\.dexcom\.g7", exactVersionCode = 4537L' -or
-            $anchorAdr -notmatch '\| 10451 \| 4537 \|' -or
+    if (-not $anchorSource.Contains('const val POLICY_VERSION = "adr0023-i2b-2026-12-21"') -or
+            -not $anchorAdr.Contains('adr0023-i2b-2026-12-21') -or
+            $anchorSource -notmatch 'ApprovedMember\("com\.dexcom\.g7", exactVersionCode = 17825L' -or
+            $anchorAdr -notmatch '\| 10481 \| 17825 \|' -or
             ([regex]::Matches($anchorSource, 'exactVersionCode = null')).Count -ne 2 -or
             ([regex]::Matches($anchorSource, 'ApprovedMember\("')).Count -ne 3) {
         throw "Anchors must keep the exact Dexcom version and only package and signers for Legacy and the watch (ADR 0023, I-2 b)"
