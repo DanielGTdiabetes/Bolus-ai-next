@@ -219,6 +219,23 @@ internal object AndroidStatusProviders {
                     }
                 } to NextRun.OnEvent("al anotar una dosis que gasta una aguja")
             },
+            // ADR 0118: what expires in Suministros, on while some item has its day.
+            notice(app, "notice.supplies_expiry", org.bolusai.next.ui.SupplyExpiryText.STATUS_TITLE,
+                org.bolusai.next.supplies.SupplyExpiryNotices.CHANNEL, DiagnosticSources.SUPPLIES_EXPIRY, true, clock, log,
+                limits) { now, _ ->
+                var next: NextRun = NextRun.Unknown
+                val switch = gated(probe, LocalStores.SUPPLIES, org.bolusai.next.ui.SupplyExpiryText.STATUS_OFF) {
+                    when (val read = MainActivity.supplyStore(app).use { it.read() }) {
+                        is SupplyRead.Failed -> NoticeSwitch.Unknown(read.code)
+                        is SupplyRead.Available -> org.bolusai.next.ui.SupplyExpiryText.watched(read.state.expiry)?.let { items ->
+                            org.bolusai.next.supplies.SupplyExpirySchedule.of(now, ZoneId.systemDefault(), read.state.expiry)
+                                .nextAlarmMs?.let { next = NextRun.Alarm(it) }
+                            NoticeSwitch.On("para $items")
+                        } ?: NoticeSwitch.Off(org.bolusai.next.ui.SupplyExpiryText.STATUS_OFF)
+                    }
+                }
+                switch to next
+            },
             notice(app, "notice.mfp_meal", "Aviso de comida importada", MfpReviewNotifier.CHANNEL,
                 DiagnosticSources.MFP_EXIT, false, clock, log, limits) { _, _ ->
                 (if (MainActivity.mfpSwitch(app).readOnExit) NoticeSwitch.On("al leer el diario tras salir de MyFitnessPal")

@@ -31,6 +31,10 @@ object SupplyCodes {
     const val INVALID_QUANTITY = "supplies.invalid_quantity"
     const val INVALID_THRESHOLD = "supplies.invalid_threshold"
     const val INVALID_DAY = "supplies.invalid_day"
+    const val INVALID_DECLARATION = "supplies.invalid_declaration"
+    const val INVALID_LABEL = "supplies.invalid_label"
+    const val INVALID_DURATION = "supplies.invalid_duration"
+    const val INVALID_NOTICE_DAYS = "supplies.invalid_notice_days"
     const val DOSE_ALREADY_USED = "supplies.dose_already_used"
     const val ALREADY_NOTIFIED = "supplies.already_notified"
     const val EVENT_ID_CONFLICT = "supplies.event_id_conflict"
@@ -75,11 +79,14 @@ object SupplyEvents {
     /** Representation bound of a count or threshold, not a clinical limit. */
     const val MAX_QUANTITY = 99_999
 
+    internal fun identityDefect(eventId: String, writer: String): String? = when {
+        !EVENT_ID.matches(eventId) -> SupplyCodes.INVALID_EVENT_ID
+        writer.isEmpty() || writer.length > 128 || writer.any { it.code !in 0x20..0x7e } -> SupplyCodes.INVALID_WRITER
+        else -> null
+    }
+
     fun defect(event: SupplyEvent): String? {
-        if (!EVENT_ID.matches(event.eventId)) return SupplyCodes.INVALID_EVENT_ID
-        if (event.writer.isEmpty() || event.writer.length > 128 || event.writer.any { it.code !in 0x20..0x7e }) {
-            return SupplyCodes.INVALID_WRITER
-        }
+        identityDefect(event.eventId, event.writer)?.let { return it }
         return when (event) {
             is SupplyEvent.Count -> if (event.quantity in 0..MAX_QUANTITY) null else SupplyCodes.INVALID_QUANTITY
             is SupplyEvent.Threshold ->
@@ -101,7 +108,9 @@ data class SupplyStock(val item: SupplyItem, val quantity: Int?, val threshold: 
     val low: Boolean get() = quantity != null && threshold != null && quantity < threshold
 }
 
-data class SupplyState(val events: List<SupplyEvent>, private val stocks: Map<SupplyItem, SupplyStock>) {
+/** The counts of needles and sensors and, apart, what expires ([expiry], ADR 0118). */
+data class SupplyState(val events: List<SupplyEvent>, private val stocks: Map<SupplyItem, SupplyStock>,
+                       val expiry: ExpiryState = ExpiryState.EMPTY) {
     fun stock(item: SupplyItem): SupplyStock = stocks.getValue(item)
 
     /** The low-stock notice of [item] is due on [day]: the stock is low and it was not shown that day. */
@@ -111,7 +120,8 @@ data class SupplyState(val events: List<SupplyEvent>, private val stocks: Map<Su
         val EMPTY: SupplyState = checkNotNull(fold(emptyList()))
 
         /** Folds events in append order; null when they are inconsistent, which the store reports as corrupt. */
-        fun fold(events: List<SupplyEvent>): SupplyState? {
+        fun fold(events: List<SupplyEvent>, expiryEvents: List<ExpiryEvent> = emptyList()): SupplyState? {
+            val expiry = ExpiryState.fold(expiryEvents) ?: return null
             val ids = HashSet<String>()
             val stocks = SupplyItem.entries.associateWith { SupplyStock(it, null, null, emptySet(), emptySet()) }
                 .toMutableMap()
@@ -132,7 +142,8 @@ data class SupplyState(val events: List<SupplyEvent>, private val stocks: Map<Su
                     }
                 }
             }
-            return SupplyState(events.toList(), stocks)
+            if (expiryEvents.any { it.eventId in ids }) return null
+            return SupplyState(events.toList(), stocks, expiry)
         }
     }
 }
@@ -156,8 +167,8 @@ sealed interface SupplyAppendOutcome {
 interface SupplyStore {
     fun read(): SupplyRead
 
-    /** Appends [events] together or none of them. */
-    fun append(events: List<SupplyEvent>): SupplyAppendOutcome
+    /** Appends [events] and [expiry] together or none of them. */
+    fun append(events: List<SupplyEvent>, expiry: List<ExpiryEvent> = emptyList()): SupplyAppendOutcome
 }
 
 fun interface SupplyClock {
@@ -173,12 +184,17 @@ object SupplyRules {
         is SupplyEvent.Notice -> event is SupplyEvent.Notice && stored.copy(atEpochMs = event.atEpochMs) == event
     }
 
+    private fun sameIntent(stored: ExpiryEvent, event: ExpiryEvent): Boolean = when (stored) {
+        is ExpiryEvent.Declared -> event is ExpiryEvent.Declared && stored.copy(atEpochMs = event.atEpochMs) == event
+        is ExpiryEvent.Notice -> event is ExpiryEvent.Notice && stored.copy(atEpochMs = event.atEpochMs) == event
+    }
+
     /**
      * Checks a batch against [state]: all new and valid ([SupplyAppendOutcome.Appended]), all already stored with the
      * same intent ([SupplyAppendOutcome.Replayed]), or rejected with the first defect.
      */
-    fun check(state: SupplyState, events: List<SupplyEvent>): SupplyAppendOutcome {
-        if (events.isEmpty()) return SupplyAppendOutcome.Replayed
+    fun check(state: SupplyState, events: List<SupplyEvent>, expiry: List<ExpiryEvent> = emptyList()): SupplyAppendOutcome {
+        if (events.isEmpty() && expiry.isEmpty()) return SupplyAppendOutcome.Replayed
         var replayed = 0
         var current = state
         for (event in events) {
@@ -196,11 +212,26 @@ object SupplyRules {
             if (event is SupplyEvent.Notice && event.day in stock.noticeDays) {
                 return SupplyAppendOutcome.Rejected(SupplyCodes.ALREADY_NOTIFIED)
             }
-            current = SupplyState.fold(current.events + event) ?: return SupplyAppendOutcome.Rejected(SupplyCodes.CORRUPT_ROW)
+            current = SupplyState.fold(current.events + event, current.expiry.events)
+                ?: return SupplyAppendOutcome.Rejected(SupplyCodes.EVENT_ID_CONFLICT)
+        }
+        for (event in expiry) {
+            ExpiryEvents.defect(event)?.let { return SupplyAppendOutcome.Rejected(it) }
+            val stored = current.expiry.events.firstOrNull { it.eventId == event.eventId }
+            if (stored != null) {
+                if (!sameIntent(stored, event)) return SupplyAppendOutcome.Rejected(SupplyCodes.EVENT_ID_CONFLICT)
+                replayed++
+                continue
+            }
+            if (event is ExpiryEvent.Notice && current.expiry.noticedOn(event.item, event.day)) {
+                return SupplyAppendOutcome.Rejected(SupplyCodes.ALREADY_NOTIFIED)
+            }
+            current = SupplyState.fold(current.events, current.expiry.events + event)
+                ?: return SupplyAppendOutcome.Rejected(SupplyCodes.EVENT_ID_CONFLICT)
         }
         return when (replayed) {
             0 -> SupplyAppendOutcome.Appended
-            events.size -> SupplyAppendOutcome.Replayed
+            events.size + expiry.size -> SupplyAppendOutcome.Replayed
             else -> SupplyAppendOutcome.Rejected(SupplyCodes.EVENT_ID_CONFLICT)
         }
     }
@@ -218,7 +249,12 @@ class SupplyLog(private val store: SupplyStore, private val clock: SupplyClock, 
      * changed, all together. A blank quantity of an item already counted is not a valid answer: the count stays.
      * [ids] gives one event id per event of this save.
      */
-    fun save(state: SupplyState, entries: List<SupplyEntry>, ids: () -> String): SupplyAppendOutcome {
+    fun save(state: SupplyState, entries: List<SupplyEntry>, ids: () -> String): SupplyAppendOutcome =
+        save(state, entries, emptyMap(), ids)
+
+    /** The same, with what was typed about the items that expire: one declaration for each one that changed. */
+    fun save(state: SupplyState, entries: List<SupplyEntry>, declared: Map<ExpiryItem, ExpiryDeclaration>,
+             ids: () -> String): SupplyAppendOutcome {
         val now = clock.nowEpochMs()
         val events = entries.flatMap { entry ->
             val stock = state.stock(entry.item)
@@ -228,8 +264,10 @@ class SupplyLog(private val store: SupplyStore, private val clock: SupplyClock, 
                 else null,
             )
         }
-        if (events.isEmpty()) return SupplyAppendOutcome.Replayed
-        return store.append(events)
+        val expiry = declared.filter { (item, declaration) -> declaration != state.expiry.of(item) }
+            .map { (item, declaration) -> ExpiryEvent.Declared(ids(), now, writer, item, declaration) }
+        if (events.isEmpty() && expiry.isEmpty()) return SupplyAppendOutcome.Replayed
+        return store.append(events, expiry)
     }
 
     /** One [item] used by the dose [doseEventId]; the event id derives from the dose, so a retry replays. */
@@ -239,6 +277,10 @@ class SupplyLog(private val store: SupplyStore, private val clock: SupplyClock, 
     /** Records that the low-stock notice of [item] was shown on [day] with [quantity] left. */
     fun noticed(item: SupplyItem, day: String, quantity: Int): SupplyAppendOutcome =
         store.append(listOf(SupplyEvent.Notice(noticeId(item, day), clock.nowEpochMs(), writer, item, day, quantity)))
+
+    /** Records that the expiry notice of [item] is given on [day]; its id derives from both, so a retry replays. */
+    fun expiryNoticed(item: ExpiryItem, day: String): SupplyAppendOutcome = store.append(emptyList(),
+        listOf(ExpiryEvent.Notice("x-${item.key}-$day", clock.nowEpochMs(), writer, item, day)))
 
     companion object {
         /** Deterministic ids: a short prefix of the item and the dose id or day, inside the 64-character bound. */
@@ -250,14 +292,18 @@ class SupplyLog(private val store: SupplyStore, private val clock: SupplyClock, 
 /** In-memory store for tests and previews. Not durable. */
 class InMemorySupplyStore : SupplyStore {
     private val events = mutableListOf<SupplyEvent>()
+    private val expiry = mutableListOf<ExpiryEvent>()
 
     override fun read(): SupplyRead =
-        SupplyState.fold(events)?.let { SupplyRead.Available(it) } ?: SupplyRead.Failed(SupplyCodes.CORRUPT_ROW)
+        SupplyState.fold(events, expiry)?.let { SupplyRead.Available(it) } ?: SupplyRead.Failed(SupplyCodes.CORRUPT_ROW)
 
-    override fun append(events: List<SupplyEvent>): SupplyAppendOutcome {
-        val state = SupplyState.fold(this.events) ?: return SupplyAppendOutcome.Rejected(SupplyCodes.CORRUPT_ROW)
-        val outcome = SupplyRules.check(state, events)
-        if (outcome == SupplyAppendOutcome.Appended) this.events += events
+    override fun append(events: List<SupplyEvent>, expiry: List<ExpiryEvent>): SupplyAppendOutcome {
+        val state = SupplyState.fold(this.events, this.expiry) ?: return SupplyAppendOutcome.Rejected(SupplyCodes.CORRUPT_ROW)
+        val outcome = SupplyRules.check(state, events, expiry)
+        if (outcome == SupplyAppendOutcome.Appended) {
+            this.events += events
+            this.expiry += expiry
+        }
         return outcome
     }
 }

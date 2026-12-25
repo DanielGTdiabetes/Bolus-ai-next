@@ -105,7 +105,7 @@
     <string name="menu_detail_statistics">Tiempo en rango y medias</string>
     <string name="menu_detail_settings">Cálculo, avisos, datos y conexiones</string>
     <string name="menu_detail_basal">Dosis de insulina lenta</string>
-    <string name="menu_detail_supplies">Agujas y sensores</string>
+    <string name="menu_detail_supplies">Agujas, sensores y caducidades</string>
     <string name="menu_detail_profile">Modo enfermo y modo alcohol</string>
     <string name="menu_detail_status">Estado de cada parte del móvil</string>
     <string name="menu_detail_manual">Todavía no disponible</string>

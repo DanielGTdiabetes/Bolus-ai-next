@@ -61,6 +61,9 @@ object DiagnosticSources {
     /** The notes sent to the Dexcom app and the writes to Nightscout (ADR 0092). */
     const val EXTERNAL_SYNC = "external_sync"
     const val SUPPLIES_NOTICE = "supplies_notice"
+
+    /** The notices of what expires in Suministros (ADR 0118). */
+    const val SUPPLIES_EXPIRY = "supplies_expiry"
     const val MORNING_SUMMARY = "morning_summary"
     const val MFP_LINK = "mfp_link"
     const val MFP_EXIT = "mfp_exit"

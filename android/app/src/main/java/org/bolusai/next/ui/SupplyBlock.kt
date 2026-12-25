@@ -6,6 +6,7 @@ import android.widget.LinearLayout
 import androidx.lifecycle.ViewModel
 import org.bolusai.next.R
 import org.bolusai.next.supplies.ClosableSupplyStore
+import org.bolusai.supplies.ExpiryItem
 import org.bolusai.supplies.SupplyAppendOutcome
 import org.bolusai.supplies.SupplyCodes
 import org.bolusai.supplies.SupplyEntry
@@ -14,6 +15,7 @@ import org.bolusai.supplies.SupplyItem
 import org.bolusai.supplies.SupplyLog
 import org.bolusai.supplies.SupplyRead
 import org.bolusai.supplies.SupplyState
+import java.time.LocalDate
 
 /** What the form of Suministros shows and the user types for one item. */
 internal data class SupplyFields(val quantity: String, val threshold: String)
@@ -101,6 +103,9 @@ internal object SupplyText {
     fun useFailed(code: String) = "La dosis está guardada, pero no se ha descontado la aguja ($code)."
 }
 
+/** How the last «Nueva, abierta hoy» ended: [code] is null when it was stored. */
+internal data class StartedPen(val item: ExpiryItem, val code: String?)
+
 /** What Suministros keeps while the activity lives: the stock, the typed form and the last message. */
 internal class SupplyModel(private val store: ClosableSupplyStore, val log: SupplyLog) : ViewModel() {
     var state: SupplyRead? = null
@@ -110,8 +115,68 @@ internal class SupplyModel(private val store: ClosableSupplyStore, val log: Supp
     var rejection: String? = null
     var saved = false
 
+    /** ADR 0118: what is typed about the items that expire, the rows left open and the item [rejection] is about. */
+    var expiryFields: Map<ExpiryItem, ExpiryFields>? = null
+    var openItems: Set<ExpiryItem> = emptySet()
+    var rejectedItem: ExpiryItem? = null
+        private set
+    var started: StartedPen? = null
+        private set
+
     fun load() {
         state = log.read()
+    }
+
+    private fun refuse(code: String, item: ExpiryItem? = null) {
+        rejection = code
+        rejectedItem = item
+        // The field to correct is in sight.
+        if (item != null) openItems += item
+    }
+
+    /** «Guardar»: every count, threshold and date that changed, all together or none. [today] is the local day. */
+    fun save(today: LocalDate, ids: () -> String) {
+        val current = (state as? SupplyRead.Available)?.state ?: return
+        saved = false
+        started = null
+        rejectedItem = null
+        val entries = when (val change = SupplyText.read(fields.orEmpty(), current)) {
+            is SupplyChange.Invalid -> return refuse(change.code)
+            is SupplyChange.Entries -> change.entries
+        }
+        val declared = expiryFields.orEmpty().mapValues { (item, typed) ->
+            when (val read = SupplyExpiryText.read(item, typed, current.expiry.of(item), today)) {
+                is ExpiryTyped.Invalid -> return refuse(read.code, item)
+                is ExpiryTyped.Declared -> read.declaration
+            }
+        }
+        saved = applied(log.save(current, entries, declared, ids))
+        if (saved) {
+            fields = null
+            expiryFields = null
+        }
+    }
+
+    /**
+     * «Nueva, abierta hoy»: stores [item] as its fields show it, opened [today]. The rest of the form stays as typed.
+     */
+    fun startNew(item: ExpiryItem, today: LocalDate, ids: () -> String) {
+        val current = (state as? SupplyRead.Available)?.state ?: return
+        saved = false
+        // The message of an earlier «Guardar» does not stay on screen beside this one.
+        rejection = null
+        rejectedItem = null
+        val typed = (expiryFields?.get(item) ?: SupplyExpiryText.fields(current.expiry.of(item)))
+            .copy(opened = SupplyExpiryText.dayText(today))
+        val code = when (val read = SupplyExpiryText.read(item, typed, current.expiry.of(item), today)) {
+            is ExpiryTyped.Invalid -> read.code
+            is ExpiryTyped.Declared ->
+                (log.save(current, emptyList(), mapOf(item to read.declaration), ids) as? SupplyAppendOutcome.Rejected)?.code
+        }
+        started = StartedPen(item, code)
+        if (code != null) return
+        load()
+        expiryFields = expiryFields?.let { it + (item to typed) }
     }
 
     fun applied(outcome: SupplyAppendOutcome): Boolean {
@@ -124,17 +189,27 @@ internal class SupplyModel(private val store: ClosableSupplyStore, val log: Supp
         fields = null
         rejection = null
         saved = false
+        expiryFields = null
+        openItems = emptySet()
+        rejectedItem = null
+        started = null
     }
 
     override fun onCleared() = store.close()
 }
 
-/** «Suministros» as a form (ADR 0034): quantity and threshold of each item, one «Guardar». Views only. */
+/**
+ * «Suministros» as a form (ADR 0034): quantity and threshold of each item, what expires (ADR 0118) and one «Guardar».
+ * Views only.
+ */
 internal class SuppliesScreen(
     private val context: Context,
     private val content: LinearLayout,
     private val model: SupplyModel,
     private val noticesAllowed: Boolean,
+    private val today: LocalDate,
+    private val refresh: () -> Unit,
+    private val startNew: (ExpiryItem) -> Unit,
     private val save: () -> Unit,
     private val allowNotices: () -> Unit,
 ) {
@@ -150,8 +225,6 @@ internal class SuppliesScreen(
         val fields = model.fields ?: SupplyText.fields(state).also { model.fields = it }
         val box = kit.card(content, null, "supplies:form")
         kit.views.help(box, SupplyText.TITLE_HELP, "supplies:help")
-        model.rejection?.let { kit.views.text(box, SupplyText.rejected(it), "supplies:rejected", 14f, false, R.color.error_text) }
-        if (model.saved) kit.views.text(box, SupplyText.SAVED, "supplies:saved", 14f)
         SupplyItem.entries.forEach { item ->
             val key = item.key
             kit.views.title(box, SupplyText.name(item), "supplies:$key:title", 16f)
@@ -167,10 +240,16 @@ internal class SuppliesScreen(
                 update { it.copy(threshold = v) }
             }.inputType = InputType.TYPE_CLASS_NUMBER
         }
-        kit.views.primary(box, SupplyText.SAVE, "supplies:save", true, save)
+        SupplyExpiryForm(context, content, model, state.expiry, today, refresh, startNew).render()
+        model.rejection?.let { code ->
+            val item = model.rejectedItem?.let { "${SupplyExpiryText.name(it, state.expiry.of(it).label)}: " }.orEmpty()
+            kit.views.text(content, item + SupplyExpiryText.rejected(code), "supplies:rejected", 14f, false, R.color.error_text)
+        }
+        if (model.saved) kit.views.text(content, SupplyText.SAVED, "supplies:saved", 14f)
+        kit.views.primary(content, SupplyText.SAVE, "supplies:save", true, save)
         if (!noticesAllowed) {
-            kit.views.help(box, SupplyText.NOTICES_OFF, "supplies:notices_off")
-            kit.views.secondary(box, SupplyText.ALLOW_NOTICES, "supplies:allow_notices", true, allowNotices)
+            kit.views.help(content, SupplyText.NOTICES_OFF, "supplies:notices_off")
+            kit.views.secondary(content, SupplyText.ALLOW_NOTICES, "supplies:allow_notices", true, allowNotices)
         }
     }
 }
