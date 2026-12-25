@@ -5,6 +5,8 @@
 - Responsables de decisión: el propietario («prepara para hacerlas todas»; y a «Ejercicio anotado: ¿quieres un
   interruptor, apagado al principio, para que el aviso de baja salte antes?», «100 durante, 80 después»); Claude lo técnico
 - Evidencia clínica: declaración EASD/ISPAD 2020 sobre MCG y ejercicio en DM1, https://doi.org/10.1111/pedi.13105 (§5.1)
+- Modificado por: [ADR 0122](0122-an-answer-silences-the-whole-event.md): el riesgo de siempre suena una vez tras el aviso
+  adelantado, sin repetirse cada vez que la previsión cruza el límite, y contestado conserva su respuesta
 - Amplía: ADR 0053 (alertas de glucosa) y ADR 0047 (anotar en Historial). El ejercicio previsto de Bolo (ADR 0031) no
   cambia
 

@@ -9,6 +9,9 @@
   del 15, ya aprobados en el ADR 0087 (ADA 2026 §6, SEEN 2020). `VALIDATION` sigue «pending»
 - Fuente de Legacy: ninguna. `bolus_ai` no vuelve a avisar tras un botón: diferencia deliberada
 - Modifica: ADR 0053 (qué pasa tras pulsar un botón)
+- **Sustituido el 2026-12-25 por el [ADR 0122](0122-an-answer-silences-the-whole-event.md)**, antes de publicarse: las
+  dos reglas siguen, ahora para toda la baja y no para una apertura del episodio. `HypoRealert`, su prueba y su tabla ya
+  no existen con ese nombre; lo que sigue es la decisión original
 
 ## Contexto
 
