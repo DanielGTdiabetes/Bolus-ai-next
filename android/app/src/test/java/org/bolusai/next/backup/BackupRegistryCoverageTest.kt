@@ -34,6 +34,8 @@ class BackupRegistryCoverageTest {
         "org/bolusai/next/alerts/HypoFullScreen.kt" to mapOf("FILE" to org.bolusai.next.alerts.StoredFullScreenAlertSwitch.FILE),
         // ADR 0104: the last choice of the box of the basal form.
         "org/bolusai/next/basal/BasalWakeChoice.kt" to mapOf("FILE" to org.bolusai.next.basal.StoredBasalWakeChoice.FILE),
+        // ADR 0120: the pairs of time zones already notified.
+        "org/bolusai/next/zone/ZoneNotices.kt" to mapOf("FILE" to org.bolusai.next.zone.PreferencesZoneNoticeRecord.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )

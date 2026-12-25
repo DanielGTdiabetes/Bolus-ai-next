@@ -176,6 +176,12 @@ internal object AndroidStatusProviders {
                 NoticeSwitch.On(org.bolusai.next.basal.BasalStatusNoticeText.STATUS) to
                     NextRun.OnEvent(org.bolusai.next.basal.BasalStatusNoticeText.NEXT_RUN)
             },
+            // ADR 0120: the notice of another time zone has no switch; it is always on.
+            notice(app, "notice.time_zone", org.bolusai.next.zone.ZoneText.STATUS_NAME, org.bolusai.next.zone.ZoneNotices.CHANNEL,
+                DiagnosticSources.ZONE_NOTICE, false, clock, log, limits) { _, _ ->
+                NoticeSwitch.On(org.bolusai.next.zone.ZoneText.STATUS) to
+                    NextRun.OnEvent(org.bolusai.next.zone.ZoneText.NEXT_RUN)
+            },
             notice(app, "notice.morning_summary", "Resumen de la noche", MorningSummaryNotices.CHANNEL,
                 DiagnosticSources.MORNING_SUMMARY, true, clock, log, limits) { now, _ ->
                 var next: NextRun = NextRun.Unknown

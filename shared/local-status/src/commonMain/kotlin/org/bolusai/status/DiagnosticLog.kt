@@ -58,6 +58,9 @@ object DiagnosticSources {
     /** The notice of «Estado basal» (ADR 0096). */
     const val BASAL_STATUS_NOTICE = "basal_status_notice"
 
+    /** The notice that the phone is in another time zone than the settings (ADR 0120). */
+    const val ZONE_NOTICE = "zone_notice"
+
     /** The notes sent to the Dexcom app and the writes to Nightscout (ADR 0092). */
     const val EXTERNAL_SYNC = "external_sync"
     const val SUPPLIES_NOTICE = "supplies_notice"
