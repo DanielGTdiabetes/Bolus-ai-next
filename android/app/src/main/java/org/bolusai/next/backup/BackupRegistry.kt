@@ -194,5 +194,8 @@ internal object BackupRegistry {
         org.bolusai.next.alerts.StoredFullScreenAlertSwitch.FILE to "Switch of the full-screen notice of the risk of " +
             "hypoglycaemia (ADR 0098): it depends on what the system of this phone allows, so a restored phone starts " +
             "with it off until the user turns it on again.",
+        org.bolusai.next.zone.PreferencesZoneNoticeRecord.FILE to "Pairs of time zones already notified and the zone last " +
+            "seen in the settings (ADR 0120). The zone itself is in clinical-profile.db; on a restored phone a difference " +
+            "still open is said once more at worst.",
     )
 }

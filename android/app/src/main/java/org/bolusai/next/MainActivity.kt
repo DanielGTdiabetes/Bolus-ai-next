@@ -638,6 +638,8 @@ class MainActivity : ComponentActivity() {
         // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036), and so does Predicción,
         // whose lane is that IOB carried forward (ADR 0040).
         profile.changed = {
+            // ADR 0120: settings just read or saved may leave the phone in another zone than theirs, or no longer.
+            org.bolusai.next.zone.ZoneNotices.check(applicationContext, profile.gate)
             if (navigation.current == Destination.SETTINGS || navigation.current == Destination.HOME ||
                 navigation.current in BlockingDetails.destinations) {
                 rememberScroll()
@@ -684,6 +686,8 @@ class MainActivity : ComponentActivity() {
                 settingsSection = SettingsSection.ANALYSIS
                 open(Destination.SETTINGS)
             }
+            // ADR 0120: the notice of another time zone opens Ajustes → Cálculo at the zone.
+            org.bolusai.next.zone.ZoneNotices.ACTION_OPEN -> openZoneSetting()
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -798,6 +802,7 @@ class MainActivity : ComponentActivity() {
         org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
         // ADR 0096: the notice of «Estado basal» looks again.
         org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
+        checkZone()
         // ADR 0092: opening Next runs a pass of the external writes (a retry that waits comes back here too).
         org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
         if (showsExternalSync()) externalSync.load(applicationContext)
@@ -942,11 +947,55 @@ class MainActivity : ComponentActivity() {
             }).also { it.render() }
     }
 
+    /** ADR 0120: the zone of the phone the form of Ajustes → Cálculo was built with; null while it has not been. */
+    private var shownPhoneZone: String? = null
+    /** ADR 0120: the form of Ajustes → Cálculo has to appear with the zone field in view, once it is read. */
+    private var zoneFieldWanted = false
+
     private fun renderProfile() {
         val zone = java.util.TimeZone.getDefault().id.takeIf { AndroidTimeZoneRules.exists(it) }
-        ClinicalProfileScreen(this, findViewById(R.id.screen_content), profile, zone, profileDetailsOpen) {
-            profileDetailsOpen = it
-        }.render()
+        shownPhoneZone = org.bolusai.next.zone.PhoneZone.id()
+        ClinicalProfileScreen(this, findViewById(R.id.screen_content), profile, zone, profileDetailsOpen,
+            onDetailsToggled = { profileDetailsOpen = it },
+            zoneLine = { org.bolusai.next.zone.ZoneText.line(org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock())) },
+        ).render()
+        if (zoneFieldWanted) scrollToZoneField()
+    }
+
+    /**
+     * ADR 0120: Ajustes → Cálculo with the zone field in view, from Bolo's line or the notice. Navigation and scrolling
+     * only: the zone changes when the person fills the field in and saves the form.
+     */
+    private fun openZoneSetting() {
+        settingsSection = SettingsSection.CALCULATION
+        zoneFieldWanted = true
+        // Coming from the notice, the place Ajustes had when Next was left is not the one to return to.
+        pausedPosition = null
+        open(Destination.SETTINGS)
+    }
+
+    private fun scrollToZoneField() {
+        val scroll = findViewById<ScrollView>(R.id.screen_scroll)
+        scroll.doOnPreDraw {
+            // Absent while the settings are being read: the repaint that brings the form scrolls then.
+            val field = scroll.findViewWithTag<View>("profile:time_zone")
+            if (navigation.current == Destination.SETTINGS && field != null) {
+                zoneFieldWanted = false
+                val top = (topIn(scroll, field) - (48 * resources.displayMetrics.density).toInt()).coerceAtLeast(0)
+                scrollPositions[Destination.SETTINGS.route] = top
+                scroll.scrollTo(0, top)
+            }
+        }
+    }
+
+    /**
+     * ADR 0120: on opening Next the notice of another time zone looks again, with the settings already in memory if
+     * there are any. The form of Ajustes → Cálculo is built again only if the zone changed while Next was away.
+     */
+    private fun checkZone() {
+        org.bolusai.next.zone.ZoneNotices.check(applicationContext, profile.gate)
+        if (navigation.current == Destination.SETTINGS && settingsSection == SettingsSection.CALCULATION &&
+            shownPhoneZone?.equals(org.bolusai.next.zone.PhoneZone.id()) == false) { rememberScroll(); render() }
     }
 
     /**
@@ -1874,6 +1923,10 @@ class MainActivity : ComponentActivity() {
                     val local = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
                     local.hour * 60 + local.minute
                 },
+            // ADR 0120: worked out from the settings already in memory; it never enters the request.
+            zoneLine = org.bolusai.next.zone.ZoneText.bolusLine(
+                org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock()), testCalculation.form.mealTimeDeclared),
+            openZone = ::openZoneSetting,
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))

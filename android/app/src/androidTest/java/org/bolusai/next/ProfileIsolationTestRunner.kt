@@ -55,6 +55,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.missedbolus.MissedBolusGuard.activateForInstrumentation()
         // ADR 0096: no test opens the app's own basal-status-notice.db, evaluates «Estado basal» for it or shows it.
         org.bolusai.next.basal.BasalStatusNoticeGuard.activateForInstrumentation()
+        // ADR 0120: no test reads the record of the time zone notice nor shows it.
+        org.bolusai.next.zone.ZoneNoticeGuard.activateForInstrumentation()
         // ADR 0065: no test opens the app's own diagnostic-log.db, and «Estado» looks at no file of the app.
         org.bolusai.next.status.LocalStatusGuard.activateForInstrumentation()
         // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.
