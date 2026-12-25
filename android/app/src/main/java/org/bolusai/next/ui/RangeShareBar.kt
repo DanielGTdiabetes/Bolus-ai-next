@@ -1,5 +1,6 @@
 package org.bolusai.next.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -86,6 +87,7 @@ private class RangeInk(context: Context) {
  * The stacked bar of the ranges of «Estadísticas» (ADR 0119), from low to high. Drawing only: every figure is also
  * text on the screen, and [show] says whether the screen reader hears it from the bar or from that text.
  */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class RangeShareBar(context: Context, private val ring: Boolean = false) : View(context) {
     private val density = resources.displayMetrics.density
     private val ink = RangeInk(context)

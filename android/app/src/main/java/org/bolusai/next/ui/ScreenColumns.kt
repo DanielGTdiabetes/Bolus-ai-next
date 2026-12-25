@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.View
 import android.widget.LinearLayout
+import androidx.core.view.isGone
+import androidx.core.view.isNotEmpty
 import kotlin.math.max
 
 /**
@@ -24,7 +26,7 @@ internal class ScreenColumns @JvmOverloads constructor(context: Context, attrs: 
     private val gap = (20 * resources.displayMetrics.density).toInt()
 
     /** The next card opens the right column. The first call of a screen wins. */
-    fun startRight() { if (right == NONE && childCount > 0) right = childCount }
+    fun startRight() { if (right == NONE && isNotEmpty()) right = childCount }
 
     override fun removeAllViews() {
         right = NONE
@@ -41,7 +43,7 @@ internal class ScreenColumns @JvmOverloads constructor(context: Context, attrs: 
         balanced = NONE
     }
 
-    private fun shown(): List<Int> = (0 until childCount).filter { getChildAt(it).visibility != GONE }
+    private fun shown(): List<Int> = (0 until childCount).filterNot { getChildAt(it).isGone }
 
     /** Two cards in view or more make two columns; a single one keeps the whole width. */
     private fun split(): Boolean = twoColumns && shown().size > 1
@@ -72,7 +74,7 @@ internal class ScreenColumns @JvmOverloads constructor(context: Context, attrs: 
     private fun firstRight(): Int {
         if (right in 1 until childCount) return right
         if (balanced == NONE) {
-            val heights = (0 until childCount).map { index -> getChildAt(index).let { if (it.visibility == GONE) 0 else tall(it) } }
+            val heights = (0 until childCount).map { index -> getChildAt(index).let { if (it.isGone) 0 else tall(it) } }
             balanced = ColumnSplit.of(heights)
         }
         return balanced

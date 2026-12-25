@@ -58,13 +58,12 @@ class DarkThemeDeviceTest {
             R.color.accent to R.color.page_background,
             R.color.accent to R.color.status_background,
             R.color.accent to R.color.accent_surface,
-            R.color.on_hero to R.color.hero_start,
-            R.color.on_hero to R.color.hero_end,
             // ADR 0058: primary buttons and the group tones of «Más».
             R.color.on_accent to R.color.accent,
             R.color.tone_teal to R.color.page_background,
             R.color.tone_violet to R.color.page_background,
-            R.color.tone_amber to R.color.page_background,
+            R.color.danger_text to R.color.danger_surface,
+            R.color.ok_text to R.color.ok_background,
         )
         for (night in listOf(false, true)) {
             val context = themed(instrumentation.targetContext, night)

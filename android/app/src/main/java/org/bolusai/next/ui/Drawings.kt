@@ -1,5 +1,6 @@
 package org.bolusai.next.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -8,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.view.View
+import androidx.core.graphics.withClip
 import org.bolusai.next.R
 import kotlin.math.cos
 import kotlin.math.min
@@ -59,6 +61,7 @@ internal abstract class Drawing(context: Context) : View(context) {
 internal data class Part(val size: Double, val color: Int)
 
 /** A ring shared out between its parts, clockwise from the top with a gap between them, and a short text in its centre. */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class PartsRing(context: Context, private val strokeDp: Float = 7f) : Drawing(context) {
     private var parts: List<Part> = emptyList()
     private var centre: String? = null
@@ -106,6 +109,7 @@ internal class PartsRing(context: Context, private val strokeDp: Float = 7f) : D
 }
 
 /** A share of a whole, or a time left, as a ring drawn clockwise from the top. */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class ShareArc(context: Context, private val strokeDp: Float = 9f) : Drawing(context) {
     private var share = 0f
     private val track = paint(R.color.ring_track, Paint.Style.STROKE, strokeDp)
@@ -161,12 +165,16 @@ internal class MissingFigure(context: Context) : Drawing(context) {
 }
 
 /** Parts side by side in one bar; a [dashed] part is only outlined, for what is still to come. */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class PartsBar(context: Context, private val radiusDp: Float = 14f) : Drawing(context) {
     private var parts: List<Pair<Part, Boolean>> = emptyList()
     private val fill = paint(R.color.accent)
-    private val line = paint(R.color.accent, Paint.Style.STROKE, 2f)
+    private val line = paint(R.color.accent, Paint.Style.STROKE, 2f).apply {
+        pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
+    }
     private val box = RectF()
     private val path = Path()
+    private val corners = FloatArray(8)
 
     fun show(parts: List<Pair<Part, Boolean>>): PartsBar = apply {
         this.parts = parts.filter { it.first.size > 0 }
@@ -191,10 +199,11 @@ internal class PartsBar(context: Context, private val radiusDp: Float = 14f) : D
             val b = if (index == parts.lastIndex) outer else inner
             path.reset()
             if (dashed) box.inset(density, density)
-            path.addRoundRect(box, floatArrayOf(a, a, b, b, b, b, a, a), Path.Direction.CW)
+            corners[0] = a; corners[1] = a; corners[6] = a; corners[7] = a
+            for (corner in 2..5) corners[corner] = b
+            path.addRoundRect(box, corners, Path.Direction.CW)
             if (dashed) {
                 line.color = ink(part.color)
-                line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
                 canvas.drawPath(path, line)
             } else {
                 fill.color = ink(part.color)
@@ -260,10 +269,7 @@ internal class CarbBowl(context: Context) : Drawing(context) {
         path.cubicTo(left + w * 0.78f, top + h, left + w, top + h * 0.6f, left + w, top)
         path.close()
         canvas.drawPath(path, inside)
-        canvas.save()
-        canvas.clipPath(path)
-        canvas.drawRect(left, top + h * (1f - share), left + w, top + h, fill)
-        canvas.restore()
+        canvas.withClip(path) { drawRect(left, top + h * (1f - share), left + w, top + h, fill) }
         canvas.drawPath(path, line)
         canvas.drawLine(left + w * 0.36f, top + h + 4f * density, left + w * 0.64f, top + h + 4f * density, line)
     }
@@ -304,6 +310,7 @@ internal class SinceClock(context: Context) : Drawing(context) {
 }
 
 /** The pen of the redesign with [dose] written in its window, or the window left empty without one. */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class PenPicture(context: Context, basal: Boolean) : Drawing(context) {
     private val picture = BitmapFactory.decodeResource(resources, if (basal) R.drawable.pen_basal else R.drawable.pen_rapid,
         BitmapFactory.Options().apply { inScaled = false })
@@ -328,10 +335,7 @@ internal class PenPicture(context: Context, basal: Boolean) : Drawing(context) {
         // The picture fades into the page at its top and foot, so only the empty margins are cut away.
         val top = -CROP_TOP * unit
         target.set(left, top, left + shown, top + shown * DESIGN_HEIGHT / DESIGN_WIDTH)
-        canvas.save()
-        canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
-        canvas.drawBitmap(picture, null, target, brush)
-        canvas.restore()
+        canvas.withClip(0f, 0f, width.toFloat(), height.toFloat()) { drawBitmap(picture, null, target, brush) }
         melt(canvas, 26f, 34f)
         dose?.let {
             figure.textSize = 14f * unit
@@ -383,7 +387,7 @@ internal class PlatePicture(context: Context) : Drawing(context) {
         val shown = min(width.toFloat(), MAX_WIDTH_DP * density)
         val unit = shown / DESIGN_WIDTH
         val left = (width - shown) / 2f
-        target.set(left, 0f, left + shown, shown * DESIGN_HEIGHT / DESIGN_WIDTH)
+        target.set(left, 0f, left + shown, height.toFloat())
         canvas.drawBitmap(picture, null, target, brush)
         melt(canvas, 28f, 40f)
         val cx = left + 195f * unit
@@ -480,6 +484,7 @@ internal class LevelBar(context: Context) : Drawing(context) {
  * The needles in boxes of a hundred, or the sensors one by one, as many as are typed. A count that does not fit ends in
  * «+N»; without a count, or with none left, nothing is drawn. The figure is always in the field above.
  */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class StockPicture(context: Context, private val item: org.bolusai.supplies.SupplyItem) : Drawing(context) {
     private var count = 0
     private var low = false
@@ -588,6 +593,7 @@ internal class ScaleDial(context: Context) : Drawing(context) {
 }
 
 /** The viewfinder of Escanear: the photo to send, or the empty plate until there is one, with the corners of the frame. */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class Viewfinder(context: Context, private val photo: android.graphics.Bitmap?) : Drawing(context) {
     private val picture = photo ?: BitmapFactory.decodeResource(resources, R.drawable.plate, BitmapFactory.Options().apply { inScaled = false })
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -605,15 +611,12 @@ internal class Viewfinder(context: Context, private val photo: android.graphics.
         target.set(0f, 0f, width.toFloat(), height.toFloat())
         outline.reset()
         outline.addRoundRect(target, 26f * density, 26f * density, Path.Direction.CW)
-        canvas.save()
-        canvas.clipPath(outline)
         // The picture fills the frame without being stretched: what does not fit is left out evenly on both sides.
         val scale = maxOf(width.toFloat() / picture.width, height.toFloat() / picture.height)
         val wide = (width / scale).toInt()
         val high = (height / scale).toInt()
         source.set((picture.width - wide) / 2, (picture.height - high) / 2, (picture.width + wide) / 2, (picture.height + high) / 2)
-        canvas.drawBitmap(picture, source, target, brush)
-        canvas.restore()
+        canvas.withClip(outline) { drawBitmap(picture, source, target, brush) }
         if (photo != null) return
         val inset = 24f * density
         val arm = 40f * density
@@ -706,10 +709,12 @@ internal class ChangeTrack(context: Context) : Drawing(context) {
 }
 
 /** A small screen in the colours of a theme; «Sistema» shows half of each. It carries no figure. */
+@SuppressLint("ViewConstructor") // Made in code only.
 internal class ThemePicture(context: Context, private val choice: ThemeChoice) : Drawing(context) {
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
     private val box = RectF()
     private val path = Path()
+    private val half = Path()
 
     private fun themed(night: Boolean) = context.createConfigurationContext(android.content.res.Configuration(resources.configuration).apply {
         uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
@@ -724,15 +729,13 @@ internal class ThemePicture(context: Context, private val choice: ThemeChoice) :
             ThemeChoice.DARK -> screen(canvas, dark)
             ThemeChoice.SYSTEM -> {
                 screen(canvas, dark)
-                path.reset()
-                path.moveTo(0f, 0f)
-                path.lineTo(width.toFloat(), 0f)
-                path.lineTo(0f, height.toFloat())
-                path.close()
-                canvas.save()
-                canvas.clipPath(path)
-                screen(canvas, light)
-                canvas.restore()
+                half.reset()
+                half.moveTo(0f, 0f)
+                half.lineTo(width.toFloat(), 0f)
+                half.lineTo(0f, height.toFloat())
+                half.close()
+                // The outline is used again by the drawing inside.
+                canvas.withClip(half) { screen(this, light) }
             }
         }
     }

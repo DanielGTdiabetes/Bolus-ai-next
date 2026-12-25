@@ -68,9 +68,13 @@ class PresentationTest {
     @Test fun accentsKeepWcagAaContrastInLightAndDark() {
         val pairs = listOf("on_accent" to "accent", "accent" to "page_background", "accent" to "status_background",
             "accent" to "accent_surface", "secondary_text" to "status_background", "tone_teal" to "page_background",
-            "tone_violet" to "page_background", "tone_amber" to "page_background",
-            // ADR 0100: the tops of the gradients of a raised card and of the accent button.
-            "on_accent" to "accent_top", "secondary_text" to "surface_top", "accent" to "surface_top",
+            "tone_violet" to "page_background",
+            // ADR 0126: every text of the redesign on the surface it is written on.
+            "primary_text" to "button_surface", "primary_text" to "segment_selected", "accent" to "button_surface",
+            "primary_text" to "field_background", "secondary_text" to "field_background", "danger_text" to "danger_surface",
+            "primary_text" to "danger_surface", "ok_text" to "ok_background", "ok_text" to "status_background",
+            "carbs_text" to "status_background", "carbs_text" to "page_background", "glucose_near" to "page_background",
+            "glucose_in" to "page_background", "glucose_out" to "page_background",
             // ADR 0098: the white text of the full screen on both reds of its blink, and its buttons.
             "on_hero" to "hypo_alert_bright", "on_hero" to "hypo_alert_dark", "hypo_alert_dark" to "on_hero",
             // ADR 0103: the green of the readings in range on the chart card.

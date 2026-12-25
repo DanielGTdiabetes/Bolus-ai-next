@@ -16,8 +16,6 @@
     <color name="non_authoritative_text">#FFD995</color>
     <color name="accent">#7AA7FF</color>
     <color name="accent_surface">#273752</color>
-    <color name="hero_start">#17365D</color>
-    <color name="hero_end">#204D74</color>
     <color name="on_hero">#FFFFFF</color>
     <color name="lane_insulin">#6EA8FF</color>
     <color name="lane_carbs">#F5A524</color>
@@ -25,19 +23,10 @@
     <color name="on_accent">#0B1424</color>
     <color name="tone_teal">#5EEAD4</color>
     <color name="tone_violet">#C4B5FD</color>
-    <color name="tone_amber">#FCD34D</color>
     <!-- ADR 0098: the full screen of the risk of hypoglycaemia is the same red in both themes. -->
     <color name="hypo_alert_bright">#C62828</color>
     <color name="hypo_alert_dark">#7F1010</color>
-    <!-- ADR 0100: the relief. The top of the gradient of a raised card and of the accent button. -->
-    <color name="surface_top">#252E3B</color>
-    <color name="accent_top">#8EB4FF</color>
-    <!-- ADR 0103: the ring of Inicio on the blue card, as in the light theme. -->
-    <color name="ring_in">#4ADE80</color>
-    <color name="ring_near">#FDBA74</color>
-    <color name="ring_out">#FCA5A5</color>
-    <!-- ADR 0103: the icons of the bottom bar in green and the open one in orange (owner's choice). -->
-    <color name="tab_icon">#4ADE80</color>
+    <!-- ADR 0103: the label of the open tab in orange (owner's choice); the others stay quiet. -->
     <color name="tab_selected">#FDBA74</color>
     <!-- ADR 0126: the surfaces of the redesign. -->
     <color name="carbs_fill">#F5A524</color>
@@ -86,4 +75,6 @@
     <color name="duo_hole">#0D1A24</color>
     <color name="sensor">#E6ECF5</color>
     <color name="notice_fill">#F6A823</color>
+    <!-- Corners of the viewfinder, over a photograph in both themes. -->
+    <color name="viewfinder">#FFFFFF</color>
 </resources>

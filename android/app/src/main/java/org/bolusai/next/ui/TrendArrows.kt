@@ -1,5 +1,6 @@
 package org.bolusai.next.ui
 
+import androidx.core.graphics.withTranslation
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.SensorTrend
 import org.bolusai.engine.candidate.SensorTrends
@@ -56,13 +57,12 @@ internal object TrendArrows {
         val head = size * 0.34f
         val offsets = if (trend == SensorTrend.DOUBLE_UP || trend == SensorTrend.DOUBLE_DOWN) listOf(-0.42f, 0.42f) else listOf(0f)
         offsets.forEach { side ->
-            canvas.save()
-            canvas.translate(cx + side * size, cy)
-            canvas.rotate(degrees)
-            canvas.drawLine(-half, 0f, half, 0f, paint)
-            canvas.drawLine(half, 0f, half - head, -head, paint)
-            canvas.drawLine(half, 0f, half - head, head, paint)
-            canvas.restore()
+            canvas.withTranslation(cx + side * size, cy) {
+                rotate(degrees)
+                drawLine(-half, 0f, half, 0f, paint)
+                drawLine(half, 0f, half - head, -head, paint)
+                drawLine(half, 0f, half - head, head, paint)
+            }
         }
     }
 }

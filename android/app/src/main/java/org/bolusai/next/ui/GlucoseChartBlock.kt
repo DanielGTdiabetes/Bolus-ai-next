@@ -458,14 +458,13 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
 
     /** Each dose, meal and exercise under the curve, at its time: its symbol and its amount. Neighbours sit side by side. */
     private fun markers(canvas: Canvas, curve: GlucoseCurve, x: (Float) -> Float, y: (Float) -> Float, bottom: Float, radius: Float) {
-        var taken = Float.NEGATIVE_INFINITY
         val cy = bottom + radius
-        curve.markers.forEach { marker ->
+        val places = MarkerPlaces.of(curve.markers.map { x(it.x) },
+            curve.markers.map { maxOf(radius, label.measureText(it.label) / 2f) }, 5f * density, width.toFloat())
+        curve.markers.forEachIndexed { index, marker ->
             val (fill, icon) = marks.getValue(marker.kind)
-            val half = maxOf(radius, label.measureText(marker.label) / 2f)
             val at = x(marker.x)
-            val cx = maxOf(at, taken + half + 5f * density).coerceIn(half, maxOf(half, width - half))
-            taken = cx + half
+            val cx = places[index]
             stem.color = ink(fill)
             val near = curve.dots.minByOrNull { kotlin.math.abs(it.x - marker.x) }
             val from = near?.takeIf { kotlin.math.abs(it.x - marker.x) < 0.04f }?.let { y(it.y) } ?: (bottom - radius)
@@ -552,5 +551,24 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
     private companion object {
         /** From this many readings on, the line gets thinner. */
         const val DENSE = 80
+    }
+}
+
+/** Where the symbols under a curve go so that none covers another: each at its time or beside its neighbour. */
+internal object MarkerPlaces {
+    /** [at] in order of time with half the width of each; the ones that do not fit at the right edge move left. */
+    fun of(at: List<Float>, halves: List<Float>, gap: Float, width: Float): List<Float> {
+        val places = at.toFloatArray()
+        var taken = Float.NEGATIVE_INFINITY
+        places.indices.forEach { index ->
+            places[index] = maxOf(places[index], halves[index], taken + gap + halves[index])
+            taken = places[index] + halves[index]
+        }
+        var room = width
+        places.indices.reversed().forEach { index ->
+            places[index] = minOf(places[index], room - halves[index])
+            room = places[index] - halves[index] - gap
+        }
+        return places.toList()
     }
 }

@@ -8,6 +8,8 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.ScrollView
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
+import androidx.core.graphics.withClip
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -289,15 +291,15 @@ class ScreenTourDeviceTest {
                 val place = IntArray(2).also(scroll::getLocationInWindow)
                 val origin = IntArray(2).also(shell::getLocationInWindow)
                 val top = (place[1] - origin[1]).toFloat()
-                canvas.save()
-                canvas.clipRect(0f, top, shell.width.toFloat(), bitmap.height.toFloat())
-                canvas.drawColor(activity.getColor(R.color.page_background))
-                canvas.translate((place[0] - origin[0]).toFloat(), top)
-                content.draw(canvas)
-                canvas.restore()
+                val left = (place[0] - origin[0]).toFloat()
+                canvas.withClip(left, top, shell.width.toFloat(), bitmap.height.toFloat()) {
+                    drawColor(activity.getColor(R.color.page_background))
+                    translate(left, top)
+                    content.draw(this)
+                }
             }
             val folder = File(activity.filesDir, "tour").apply { mkdirs() }
-            val small = Bitmap.createScaledBitmap(bitmap, bitmap.width / 2, bitmap.height / 2, true)
+            val small = bitmap.scale(bitmap.width / 2, bitmap.height / 2)
             File(folder, "$name.png").outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
@@ -397,7 +399,7 @@ class ScreenTourDeviceTest {
             val bitmap = createBitmap(page.width, page.height)
             page.draw(Canvas(bitmap))
             val folder = File(context.filesDir, "tour").apply { mkdirs() }
-            val small = Bitmap.createScaledBitmap(bitmap, bitmap.width / 2, bitmap.height / 2, true)
+            val small = bitmap.scale(bitmap.width / 2, bitmap.height / 2)
             File(folder, "$name.png").outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
         ActivityScenario.launch<HypoAlertActivity>(HypoAlertActivity.intent(context, "e1", "🚨 Riesgo de hipoglucemia",

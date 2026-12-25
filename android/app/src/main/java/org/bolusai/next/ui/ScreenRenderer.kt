@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.withTranslation
 import androidx.core.view.isVisible
 import org.bolusai.next.GlucoseStatusMessageKey
 import org.bolusai.next.GlucoseStatusPresenter
@@ -930,9 +931,6 @@ private class CentredIcon(private val icon: android.graphics.drawable.Drawable, 
     override fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int,
                       bottom: Int, paint: android.graphics.Paint) {
         val metrics = paint.fontMetrics
-        canvas.save()
-        canvas.translate(x, y + (metrics.ascent + metrics.descent) / 2f - icon.bounds.height() / 2f)
-        icon.draw(canvas)
-        canvas.restore()
+        canvas.withTranslation(x, y + (metrics.ascent + metrics.descent) / 2f - icon.bounds.height() / 2f) { icon.draw(this) }
     }
 }

@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.core.view.children
+import androidx.core.view.isEmpty
 import androidx.core.view.isVisible
 import android.widget.TextView
 import androidx.lifecycle.ViewModel
@@ -544,7 +545,7 @@ internal class TestCalculationScreen(
 
         fun tile(title: String, spoken: String, tag: String, default: Boolean, dashed: Boolean = false,
                  head: (LinearLayout) -> Unit): LinearLayout =
-            kit.foldTile(row, bodies, pieces.cell(row, row.childCount == 0), "$title, $spoken", tag,
+            kit.foldTile(row, bodies, pieces.cell(row, row.isEmpty()), "$title, $spoken", tag,
                 model.folds[tag] ?: default, { model.folds[tag] = it }, title, dashed, head)
 
         /** A small card: the icon, the name of the input and what is chosen now. */
