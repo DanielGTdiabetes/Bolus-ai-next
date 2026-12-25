@@ -167,6 +167,7 @@ internal object LocalBackupText {
         "morning-summary" to "Resumen de la noche",
         "isf-suggestions" to "Sugerencias de ISF",
         "missed-bolus" to "Avisos de comida sin dosis",
+        "hypo-rescue" to "Avisos tras un rescate",
         "external-sync" to "Envíos a Dexcom y Nightscout",
         "exercise-log" to "Ejercicio",
         "exercise-low-alert" to "Aviso de baja con ejercicio",

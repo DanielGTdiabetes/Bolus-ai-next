@@ -141,6 +141,13 @@ internal object BackupRegistry {
                 if (it.read() is org.bolusai.next.missedbolus.MissedBolusRead.Failed) refuse("missed-bolus")
             }
         },
+        // ADR 0113: the rescues already reminded; a restored phone does not remind them again.
+        DatabaseSpec("hypo-rescue", org.bolusai.next.rescue.SqliteHypoRescueStore.DATABASE_NAME,
+            org.bolusai.next.rescue.HypoRescueSchema.VERSION) { context, name ->
+            org.bolusai.next.rescue.SqliteHypoRescueStore(context, name).use {
+                if (it.read() is org.bolusai.next.rescue.HypoRescueRead.Failed) refuse("hypo-rescue")
+            }
+        },
         // ADR 0092: what was already sent to Dexcom and Nightscout, so a restored phone never sends it again.
         DatabaseSpec("external-sync", org.bolusai.next.externalsync.SqliteExternalSyncStore.DATABASE_NAME,
             org.bolusai.next.externalsync.ExternalSyncSchema.VERSION) { context, name ->

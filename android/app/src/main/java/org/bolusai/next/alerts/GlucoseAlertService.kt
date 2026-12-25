@@ -5,9 +5,11 @@ import org.bolusai.engine.alerts.AlertCycle
 import org.bolusai.engine.alerts.AlertEpisode
 import org.bolusai.engine.alerts.AlertInput
 import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertStatus
-import org.bolusai.engine.alerts.CandidateGlucoseAlerts
+import org.bolusai.engine.alerts.HypoRealert
+import org.bolusai.engine.alerts.HypoRealertReason
 import java.time.Instant
 import java.time.ZoneId
 
@@ -15,6 +17,9 @@ import java.time.ZoneId
 internal interface AlertNotices {
     /** Shows [episode], with the active insulin of the evaluation that raised it when it was known. */
     fun show(episode: AlertEpisode, iob: AlertIob)
+
+    /** ADR 0114: shows again an [episode] already answered, saying why ([reason]). */
+    fun showAgain(episode: AlertEpisode, iob: AlertIob, reason: HypoRealertReason) = show(episode, iob)
 
     /** Removes every shown notice whose episode is not in [keep]. */
     fun keepOnly(keep: Set<String>)
@@ -26,7 +31,8 @@ internal interface AlertNotices {
 /**
  * Use case of the alerts on the phone (ADR 0053), Legacy's `companion_check` and the three buttons of its message. It
  * reads the inputs outside the store, then evaluates and stores in one transaction with the single engine, and shows
- * at most one notice per evaluation. Nothing is sent anywhere, calculated for a dose or written to another store.
+ * at most one notice per evaluation. ADR 0114: an answered risk of hypoglycaemia may notify again ([HypoRealert]), a
+ * step around the same evaluation. Nothing is sent anywhere, calculated for a dose or written to another store.
  */
 internal class GlucoseAlertService(
     private val store: () -> GlucoseAlertStore,
@@ -46,15 +52,20 @@ internal class GlucoseAlertService(
         val input = inputs(nowEpochMs)
         require(input.nowEpochMs == nowEpochMs) { "glucose_alerts.input_instant_mismatch" }
         var cycle: AlertCycle? = null
+        var again: HypoRealertReason? = null
         val read = store().use { s ->
             s.update { data ->
                 val preferences = data.preferences ?: return@update null
-                CandidateGlucoseAlerts.cycle(data.episodes, preferences, input, secondOfDay(nowEpochMs), newId)
-                    .also { cycle = it }.let { data.copy(episodes = it.episodes) }
+                val result = HypoRealert.cycle(data.hypoFollowUp, data.episodes, preferences, input,
+                    secondOfDay(nowEpochMs), newId)
+                cycle = result.cycle
+                again = result.reopened
+                data.copy(episodes = result.cycle.episodes, hypoFollowUp = result.followUp)
             }
         }
         if (read !is GlucoseAlertRead.Available) return null
-        cycle?.notify?.let { notices.show(it, input.iob) }
+        val reason = again
+        cycle?.notify?.let { if (reason == null) notices.show(it, input.iob) else notices.showAgain(it, input.iob, reason) }
         sync(read)
         return cycle
     }
@@ -69,11 +80,24 @@ internal class GlucoseAlertService(
         val read = store().use { s ->
             s.update { data ->
                 if (data.episodes.none { it.id == episodeId }) null
-                else data.copy(episodes = CandidateGlucoseAlerts.act(data.episodes, episodeId, action, nowEpochMs))
+                else HypoRealert.act(data.hypoFollowUp, data.episodes, episodeId, action, nowEpochMs)
+                    .let { data.copy(episodes = it.episodes, hypoFollowUp = it.followUp) }
             }
         }
         sync(read)
         return read
+    }
+
+    /**
+     * ADR 0113: a rescue was noted. The risk of hypoglycaemia still pending, if any, is answered as «Entendido»; one
+     * already answered or postponed is left as it is. Returns the store as it was left.
+     */
+    fun rescued(nowEpochMs: Long): GlucoseAlertRead {
+        val read = read()
+        val pending = (read as? GlucoseAlertRead.Available)?.data?.episodes.orEmpty().filter {
+            it.kind == AlertKind.HYPO_RISK && (it.status == AlertStatus.OPEN || it.status == AlertStatus.NOTIFIED)
+        }
+        return pending.fold(read) { _, episode -> act(episode.id, AlertAction.ACKNOWLEDGE, nowEpochMs) }
     }
 
     /** «Guardar» of the preferences. Turning them off resolves nothing here: the next evaluation does, as Legacy. */

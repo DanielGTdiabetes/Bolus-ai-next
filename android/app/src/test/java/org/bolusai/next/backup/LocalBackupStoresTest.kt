@@ -56,14 +56,16 @@ class LocalBackupStoresTest {
             (6 to ClinicalProfileSchema.SCHEMA_V6), listOf(ClinicalProfileSchema.INITIAL_RETENTION))),
         "insulin-doses" to ("insulin-doses.db" to JvmStore(mapOf(1 to DoseLedgerSchema.V1, 2 to DoseLedgerSchema.V2))),
         "dual-plans" to ("dual-plans.db" to JvmStore(mapOf(1 to DualPlanSchema.V1))),
-        "meal-log" to ("meal-log.db" to JvmStore(mapOf(1 to MealLogSchema.V1, 2 to MealLogSchema.V2))),
+        "meal-log" to ("meal-log.db" to JvmStore(mapOf(1 to MealLogSchema.V1, 2 to MealLogSchema.V2,
+            3 to MealLogSchema.V3, 4 to MealLogSchema.V4))),
         "basal-doses" to ("basal-doses.db" to JvmStore(mapOf(1 to BasalLogSchema.V1, 2 to BasalLogSchema.V2_ADDED))),
         "basal-reminder" to ("basal-reminder.db" to JvmStore(mapOf(1 to BasalReminderSchema.V1))),
         "temporary-modes" to ("temporary-modes.db" to
             JvmStore(mapOf(1 to org.bolusai.next.modes.TemporaryModeSchema.V1))),
         "injection-sites" to ("injection-sites.db" to JvmStore(mapOf(1 to InjectionSiteSchema.V1))),
         "supplies" to ("supplies.db" to JvmStore(mapOf(1 to SupplySchema.V1, 2 to SupplySchema.V2_ADDED))),
-        "glucose-alerts" to ("glucose-alerts.db" to JvmStore(mapOf(1 to GlucoseAlertSchema.V1))),
+        "glucose-alerts" to ("glucose-alerts.db" to JvmStore(mapOf(1 to GlucoseAlertSchema.V1,
+            2 to GlucoseAlertSchema.V2_ADDED))),
         "forecast-seed" to ("forecast-seed.db" to JvmStore(mapOf(1 to OutcomeSeedSchema.V1))),
         "meal-path-seed" to ("meal-path-seed.db" to JvmStore(mapOf(1 to org.bolusai.next.forecast.MealPathSeedSchema.V1))),
         "dexcom-observations" to ("dexcom-observations.db" to JvmStore(mapOf(1 to emptyList<String>(),
@@ -72,6 +74,7 @@ class LocalBackupStoresTest {
         "isf-suggestions" to ("isf-suggestions.db" to
             JvmStore(mapOf(1 to org.bolusai.next.suggestions.IsfSuggestionSchema.V1))),
         "missed-bolus" to ("missed-bolus.db" to JvmStore(mapOf(1 to org.bolusai.next.missedbolus.MissedBolusSchema.V1))),
+        "hypo-rescue" to ("hypo-rescue.db" to JvmStore(mapOf(1 to org.bolusai.next.rescue.HypoRescueSchema.V1))),
         "external-sync" to ("external-sync.db" to JvmStore(mapOf(1 to org.bolusai.next.externalsync.ExternalSyncSchema.V1))),
         "exercise-log" to ("exercise-log.db" to JvmStore(mapOf(1 to org.bolusai.next.exercise.ExerciseLogSchema.V1))),
     )
@@ -87,6 +90,11 @@ class LocalBackupStoresTest {
             "INSERT INTO dose_events (seq, event_id, kind, at_ms, writer, units, origin, calculation_sha256, calculation_request, " +
                 "calculation_result, status) VALUES (5, 'e-calc', 'dose', 5000, 'w', '3', 'test_calculation', '${"a".repeat(64)}', " +
                 "'{\"carbs\":\"45\"}', '{\"total\":\"3\",\"usableForTreatment\":false}', $status)",
+        ),
+        "meal-log" to listOf(
+            "INSERT INTO meal_events (seq, event_id, kind, at_ms, writer, status) VALUES (1, 'c-start', 'tracking_started', 1000, 'w', $status)",
+            "INSERT INTO meal_events (seq, event_id, kind, at_ms, writer, carbs, dose_event_id, status) VALUES (2, 'c-meal', 'meal', 2000, 'w', '45', 'e-dose', $status)",
+            "INSERT INTO meal_events (seq, event_id, kind, at_ms, writer, carbs, occurred_ms, rescue, status) VALUES (3, 'c-rescue', 'meal', 3000, 'w', '15', 2900, 1, $status)",
         ),
         "dual-plans" to listOf(
             "INSERT INTO dual_plan_events (seq, event_id, kind, at_ms, writer, first_dose_event_id, upfront_units, later_units, " +
@@ -136,6 +144,10 @@ class LocalBackupStoresTest {
             "INSERT INTO reminder_meals (meal_id, status, at_ms) VALUES ('m-b', 'notified', 3000)",
             "INSERT INTO reminder_meals (meal_id, status, at_ms) VALUES ('m-a', 'dismissed', 2000)",
         ),
+        "hypo-rescue" to listOf(
+            "INSERT INTO rescue_notices (rescue_id, shown_at_ms) VALUES ('c-b', 3000)",
+            "INSERT INTO rescue_notices (rescue_id, shown_at_ms) VALUES ('c-a', 2000)",
+        ),
         "temporary-modes" to listOf(
             "INSERT INTO temporary_modes (id, sick_since_ms, alcohol_since_ms) VALUES (1, 1000, NULL)",
         ),
@@ -155,6 +167,8 @@ class LocalBackupStoresTest {
                 "VALUES ('ep-b', 'fp-b', 'low', 'critical', 'open', 'v', 'r', 1000, 1000, 'rules-1')",
             "INSERT INTO alert_episodes (id, fingerprint, kind, severity, status, variant, route, detail, opened_at_ms, updated_at_ms, " +
                 "resolved_at_ms, rule_set) VALUES ('ep-a', 'fp-a', 'high', 'high', 'resolved', 'v', 'r', 'x', 2000, 3000, 3000, 'rules-1')",
+            "INSERT INTO hypo_follow_up (id, episode_id, opened_at_ms, latest_at_ms, latest_mg_dl, answered_at_ms, answered_mg_dl, " +
+                "level2_at_ms, rule_set) VALUES (1, 'ep-b', 1000, 900, 66, 900, 66, NULL, 'rules-2')",
         ),
     )
 
@@ -354,6 +368,29 @@ class LocalBackupStoresTest {
                 refused(insert.replace("(4, 'x2'", "(10, 'x4'").replace("'supplies_rapid_pen_1'", "'supplies_glucagon'"), "CHECK")
             }
         }
+    }
+
+    /** ADR 0113: every meal of an earlier Next is a meal, never a rescue. ADR 0114: its alerts gain an empty table. */
+    @Test fun mealsAndAlertsFromAnEarlierVersionAreMigratedWithoutARescueNorAFollowUp() {
+        val (source, sourceBackup) = phone("source", versions = mapOf("meal-log" to 3, "glucose-alerts" to 1))
+        JvmStore(mapOf(1 to MealLogSchema.V1, 2 to MealLogSchema.V2, 3 to MealLogSchema.V3)).open(source, "meal-log.db")
+        JvmStore(mapOf(1 to GlucoseAlertSchema.V1)).open(source, "glucose-alerts.db")
+        JdbcDriver.open(File(source, "meal-log.db"), OpenMode.READ).use { c -> rows.getValue("meal-log").take(2).forEach(c::execute) }
+        JdbcDriver.open(File(source, "glucose-alerts.db"), OpenMode.READ).use { c ->
+            rows.getValue("glucose-alerts").take(3).forEach(c::execute)
+        }
+        val (target, targetBackup) = phone("target")
+        assertTrue(targetBackup.restore(source(export(sourceBackup))) is RestoreOutcome.Restored)
+        val (version, meals) = dump(File(target, "meal-log.db"))
+        assertEquals(4, version)
+        val before = dump(File(source, "meal-log.db")).second.getValue("meal_events")
+        val after = meals.getValue("meal_events")
+        assertEquals(before, after.map { it.dropLast(1) })
+        assertEquals(listOf<BackupValue>(BackupValue.Integer(0), BackupValue.Integer(0)), after.map { it.last() })
+        val (alertsVersion, alerts) = dump(File(target, "glucose-alerts.db"))
+        assertEquals(2, alertsVersion)
+        assertEquals(emptyList<List<BackupValue>>(), alerts.getValue("hypo_follow_up"))
+        assertEquals(dump(File(source, "glucose-alerts.db")).second.getValue("alert_episodes"), alerts.getValue("alert_episodes"))
     }
 
     @Test fun aPhoneWithDataIsRefusedAndLeftAsItIs() {

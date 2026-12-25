@@ -254,6 +254,8 @@ open class DexcomG7Receiver : BroadcastReceiver() {
                 org.bolusai.next.alerts.GlucoseAlerts.check(application)
                 // ADR 0086: so is the reminder of a meal without a dose, which this way also comes back after a restart.
                 org.bolusai.next.missedbolus.MissedBolusNotices.check(application)
+                // ADR 0113: and the reminder to look at the glucose again after a rescue.
+                org.bolusai.next.rescue.HypoRescueNotices.check(application)
                 // ADR 0091: and the reminder of a second dose, so a deferred or lost alarm is made up within one reading.
                 org.bolusai.next.doses.DualReminder.check(application)
                 // ADR 0096: and the notice of «Estado basal», which sees a night end with the first reading after it.

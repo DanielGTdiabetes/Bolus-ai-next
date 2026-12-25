@@ -182,6 +182,28 @@ class HypoFullScreenDeviceTest {
         }
     }
 
+    /** ADR 0113: «He tomado hidratos» opens its form and answers nothing by itself. */
+    @Test fun theFullScreenOpensTheRescueWithoutAnsweringTheEpisode() {
+        seedPending()
+        val opened: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        HypoAlertActivity.rescue = { _, id -> opened += id }
+        try {
+            launchHypo().use { scenario ->
+                until("rescue") { screen(scenario, HypoAlertActivity.TAG_RESCUE) != null }
+                assertEquals(org.bolusai.next.rescue.RescueText.TITLE,
+                    (screen(scenario, HypoAlertActivity.TAG_RESCUE) as TextView).text)
+                scenario.onActivity {
+                    assertTrue(requireNotNull(it.window.decorView.findViewWithTag<View>(HypoAlertActivity.TAG_RESCUE)).performClick())
+                }
+                until("closed") { scenario.state == Lifecycle.State.DESTROYED }
+            }
+        } finally {
+            HypoAlertActivity.rescue = null
+        }
+        assertEquals(listOf("e1"), opened.toList())
+        assertTrue(pressed.isEmpty())
+    }
+
     @Test fun theFullScreenClosesWhenItsNoticeIsWithdrawn() {
         seedPending()
         launchHypo().use { scenario ->

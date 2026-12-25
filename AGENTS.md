@@ -599,6 +599,28 @@ intensidad) y se guarda solo en el móvil.
 - La regla es candidata (`usableForTreatment = false`); no concede autoridad
   de tratamiento.
 
+### Rescate de hipoglucemia y nuevo aviso — 2026-12-25
+
+Decisión del propietario (ADR 0113 y 0114); para el aviso que vuelve eligió
+«Bajo 54 y a los 15 min». Las cifras son las del ADR 0087: 15 g, 15 minutos,
+70 y 54 mg/dL; no se añade ninguna.
+
+- «He tomado hidratos» (aviso de hipoglucemia, su pantalla completa, Compañero
+  y la guía de glucosa baja de Bolo) anota los hidratos en el registro de
+  comidas con la marca de rescate. Propone 15 g; nada se guarda sin «Guardar».
+- La marca es un campo, nunca un nombre: una corrección la conserva. Un rescate
+  cuenta en el COB y se envía como cualquier comida, y nunca da el aviso de
+  comida sin dosis, la revisión después de comer ni una comida en espera.
+- 15 minutos después, una sola notificación «Vuelve a mirar la glucosa» con la
+  lectura, su antigüedad y su flecha, o su causa. Solo texto, nunca una dosis.
+- Un riesgo de hipoglucemia ya contestado vuelve a avisar: una vez por episodio
+  por debajo de 54 mg/dL, y a los 15 minutos de «Entendido» o «Descartar» si
+  sigue por debajo de 70 sin subir. «30 min» son 30 minutos de silencio: solo
+  una lectura nueva por debajo de 54 los rompe. Un dato viejo nunca reabre.
+- Es un paso aparte del motor de avisos, cuyos vectores de Legacy no cambian.
+  Regla candidata (`usableForTreatment = false`); no concede autoridad de
+  tratamiento ni cambia el bolo, su huella ni su auditoría.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

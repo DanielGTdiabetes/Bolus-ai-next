@@ -11,7 +11,9 @@ import org.bolusai.engine.alerts.AlertMeals
 import org.bolusai.engine.alerts.AlertMode
 import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertReading
+import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
 import org.bolusai.engine.alerts.CandidateGlucoseAlerts
+import org.bolusai.engine.alerts.HypoFollowUp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -83,6 +85,52 @@ class SqliteGlucoseAlertStoreDeviceTest {
             db.execSQL("CREATE TABLE extra (x)")
         }
         store().use { s -> assertEquals(GlucoseAlertRead.Failed(GlucoseAlertCodes.UNSUPPORTED_SCHEMA), s.read()) }
+    }
+
+    /** ADR 0114: a v1 file gains the empty table; its preferences and episodes are read as they were. */
+    @Test fun aVersionOneFileIsUpgradedInPlaceAndTheFollowUpSurvivesReopening() {
+        raw().use { db ->
+            GlucoseAlertSchema.V1.forEach(db::execSQL)
+            db.execSQL("INSERT INTO alert_preferences VALUES (1, 1, 'active', 1350, 405, 15, 60)")
+            db.execSQL("INSERT INTO alert_episodes (id, fingerprint, kind, severity, status, variant, route, opened_at_ms, " +
+                "updated_at_ms, last_notified_at_ms, acknowledged_at_ms, rule_set) VALUES ('e1', 'hypo_risk:active', 'hypo_risk', " +
+                "'critical', 'monitoring', 'hypo_risk', 'forecast', 1000, 2000, 1000, 2000, '${CandidateGlucoseAlertRules.ID}')")
+            db.version = 1
+        }
+        val followUp = HypoFollowUp("e1", 1_000, AlertReading(3_000, 61), AlertReading(1_900, 66), 3_000)
+        store().use { s ->
+            val before = data(s)
+            assertEquals(preferences, before.preferences)
+            assertEquals(listOf("e1"), before.episodes.map { it.id })
+            assertNull(before.hypoFollowUp)
+            s.update { it.copy(hypoFollowUp = followUp) }
+        }
+        store().use { s ->
+            assertEquals(followUp, data(s).hypoFollowUp)
+            s.update { it.copy(hypoFollowUp = HypoFollowUp("e1", 1_000, null, null, null)) }
+            assertEquals(HypoFollowUp("e1", 1_000, null, null, null), data(s).hypoFollowUp)
+            s.update { it.copy(hypoFollowUp = null) }
+            assertNull(data(s).hypoFollowUp)
+        }
+        raw().use { db ->
+            assertEquals(2, db.version)
+            try {
+                db.execSQL("INSERT INTO hypo_follow_up (id, episode_id, opened_at_ms, latest_at_ms, rule_set) " +
+                    "VALUES (1, 'e1', 1, 1, 'x')")
+                fail("a reading without its value was stored")
+            } catch (_: android.database.SQLException) {
+            }
+        }
+    }
+
+    @Test fun anAlteredVersionOneFileIsNotUpgraded() {
+        raw().use { db ->
+            GlucoseAlertSchema.V1.forEach(db::execSQL)
+            db.execSQL("CREATE TABLE extra (x)")
+            db.version = 1
+        }
+        store().use { s -> assertEquals(GlucoseAlertRead.Failed(GlucoseAlertCodes.UNSUPPORTED_SCHEMA), s.read()) }
+        raw().use { assertEquals(1, it.version) }
     }
 
     @Test fun theAppsOwnFileIsDeniedDuringInstrumentation() {

@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import org.bolusai.engine.alerts.AlertAction
 import org.bolusai.engine.alerts.AlertEpisode
 import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertMode
 import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertRoute
@@ -16,6 +17,8 @@ import org.bolusai.engine.alerts.AlertSeverity
 import org.bolusai.engine.alerts.AlertStatus
 import org.bolusai.engine.alerts.AlertVariant
 import org.bolusai.engine.alerts.CandidateGlucoseAlerts
+import org.bolusai.engine.alerts.HypoRealertReason
+import org.bolusai.engine.alerts.HypoRealertRules
 import org.bolusai.next.R
 import org.bolusai.next.alerts.GlucoseAlertData
 import org.bolusai.next.alerts.GlucoseAlertRead
@@ -23,6 +26,7 @@ import org.bolusai.next.alerts.GlucoseAlertService
 import org.bolusai.next.alerts.FullScreenAlertSwitch
 import org.bolusai.next.alerts.HypoFullScreen
 import org.bolusai.next.navigation.Destination
+import org.bolusai.next.rescue.RescueText
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -95,6 +99,20 @@ internal object GlucoseAlertText {
         AlertAction.ACKNOWLEDGE -> "✅ Entendido"
         AlertAction.SNOOZE -> "🔕 30 min"
         AlertAction.DISMISS -> "Descartar"
+    }
+
+    /**
+     * ADR 0113: the buttons of a notice. Android shows three at most, so a [rescue] (a risk of hypoglycaemia, which also
+     * offers «He tomado hidratos») leaves «Descartar» to the full screen and Compañero.
+     */
+    fun noticeActions(rescue: Boolean): List<AlertAction> =
+        if (rescue) listOf(AlertAction.ACKNOWLEDGE, AlertAction.SNOOZE) else AlertAction.entries
+
+    /** ADR 0114: why an answered risk of hypoglycaemia notifies again; it goes before the text of the notice. */
+    fun again(reason: HypoRealertReason): String = when (reason) {
+        HypoRealertReason.BELOW_LEVEL_2 -> "La glucosa está por debajo de ${HypoRealertRules.LEVEL_2_BELOW_MGDL} mg/dL."
+        HypoRealertReason.STILL_LOW -> "Han pasado ${HypoRealertRules.RECHECK_MINUTES} minutos y la glucosa sigue por " +
+            "debajo de ${HypoRealertRules.STILL_LOW_BELOW_MGDL} mg/dL, sin subir."
     }
 
     /**
@@ -328,6 +346,8 @@ internal class GlucoseAlertScreen(
     /** Opens the system settings of the channel of the full-screen notice. */
     private val openFullScreenChannel: () -> Unit = {},
     private val openGeneralChannel: () -> Unit = {},
+    /** ADR 0113: opens «He tomado hidratos» for an episode of risk of hypoglycaemia; null offers no button. */
+    private val rescue: ((AlertEpisode) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -389,6 +409,9 @@ internal class GlucoseAlertScreen(
                 ink = R.color.secondary_text)
             val (routeLabel, destination) = GlucoseAlertText.route(episode)
             kit.views.inline(item, routeLabel, "alerts:episode:${episode.id}:open", true) { open(destination) }
+            if (rescue != null && episode.kind == AlertKind.HYPO_RISK) {
+                kit.views.secondary(item, RescueText.TITLE, "alerts:episode:${episode.id}:rescue", true) { rescue(episode) }
+            }
             for (action in GlucoseAlertText.actions(episode.status)) {
                 kit.views.secondary(item, GlucoseAlertText.action(action), "alerts:episode:${episode.id}:${action.code}",
                     true) { act(episode, action) }

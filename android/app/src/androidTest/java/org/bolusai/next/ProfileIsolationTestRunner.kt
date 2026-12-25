@@ -53,6 +53,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         MainActivity.temporaryModeStoreFactory = { org.bolusai.next.application.InMemoryTemporaryModeStore() }
         // ADR 0086: no test opens the app's own missed-bolus.db, runs the reminder, sets its alarm or shows its notice.
         org.bolusai.next.missedbolus.MissedBolusGuard.activateForInstrumentation()
+        // ADR 0113: no test opens the app's own hypo-rescue.db, runs the reminder, sets its alarm or shows its notice.
+        org.bolusai.next.rescue.HypoRescueGuard.activateForInstrumentation()
         // ADR 0096: no test opens the app's own basal-status-notice.db, evaluates «Estado basal» for it or shows it.
         org.bolusai.next.basal.BasalStatusNoticeGuard.activateForInstrumentation()
         // ADR 0120: no test reads the record of the time zone notice nor shows it.

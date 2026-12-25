@@ -120,6 +120,56 @@ class MealLogTest {
             log.correctMeal("c4", original, MealNote("40"), 1_000, null))
     }
 
+    /** ADR 0113: the mark is a field of its own, never the name, the amount or the absence of a dose. */
+    @Test fun aRescueIsMarkedAndAMealIsNot() {
+        log.startTracking("t1")
+        now = 5_000
+        assertEquals(MealAppendOutcome.Appended, log.noteRescue("r1", "15", 4_000, modes = setOf(MealMode.SICK)))
+        assertEquals(MealAppendOutcome.Appended, log.noteMeal("m1", MealNote("15", name = "Rescate")))
+        assertEquals(MealEvent.Meal("r1", 5_000, "test/synthetic", "15", null, null, null, null, null, 4_000, null, null,
+            setOf(MealMode.SICK), rescue = true), state().meals.single { it.eventId == "r1" })
+        assertEquals(listOf("m1" to false, "r1" to true), state().meals.map { it.eventId to it.rescue }.sortedBy { it.first })
+    }
+
+    @Test fun aRescueRetryIsNotASecondOneAndAMealUnderItsIdIsAConflict() {
+        log.startTracking("t1")
+        now = 5_000
+        log.noteRescue("r1", "15", 4_000)
+        now = 6_000
+        assertEquals(MealAppendOutcome.Replayed, log.noteRescue("r1", "15", 4_000))
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.EVENT_ID_CONFLICT), log.noteRescue("r1", "20", 4_000))
+        // The same carbohydrates at the same hour without the mark are another statement.
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.EVENT_ID_CONFLICT),
+            store.append(state().meals.single().copy(rescue = false)))
+        assertEquals(1, state().meals.size)
+    }
+
+    @Test fun aRescueNeverHasADoseAndFollowsTheRulesOfAnyMeal() {
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.TRACKING_NOT_STARTED), log.noteRescue("r1", "15", 900))
+        log.startTracking("t1")
+        now = 5_000
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.RESCUE_WITH_DOSE), store.append(
+            MealEvent.Meal("r1", 5_000, "w", "15", null, null, null, null, "d1", rescue = true)))
+        assertEquals(MealAppendOutcome.Rejected(MealLogCodes.QUANTITY_NOT_CANONICAL), log.noteRescue("r1", "15,5", 4_000))
+        assertEquals(emptyList(), state().meals)
+    }
+
+    @Test fun aCorrectionKeepsTheRescueAndCannotAddNorRemoveIt() {
+        log.startTracking("t1")
+        now = 5_000
+        log.noteRescue("r1", "15", 4_000)
+        log.noteMeal("m1", MealNote("40"))
+        now = 6_000
+        val rescue = state().meals.single { it.eventId == "r1" }
+        assertEquals(MealAppendOutcome.Appended, log.correctMeal("r2", rescue, MealNote("20"), 3_000, null))
+        val corrected = state().meals.single { it.eventId == "r2" }
+        assertEquals(listOf<Any?>(true, "20", 3_000L), listOf(corrected.rescue, corrected.carbsText, corrected.takenAtEpochMs))
+        val mismatch = MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_RESCUE_MISMATCH)
+        assertEquals(mismatch, store.append(MealEvent.Meal("r3", 6_000, "w", "20", null, null, null, null, null, 3_000, null, "r2")))
+        assertEquals(mismatch, store.append(
+            MealEvent.Meal("m2", 6_000, "w", "40", null, null, null, null, null, 3_000, null, "m1", rescue = true)))
+    }
+
     /** ADR 0079: a meal carries the modes on when it was noted and a correction keeps them. */
     @Test fun aMealCarriesItsModesAndACorrectionKeepsThem() {
         log.startTracking("t1")

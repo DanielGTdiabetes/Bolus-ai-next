@@ -4,9 +4,15 @@ import org.bolusai.dexcomg7.GlucoseChartPoint
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.NoReadingCause
 import org.bolusai.engine.alerts.AlertGlucose
+import org.bolusai.engine.alerts.AlertInput
+import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertMeal
 import org.bolusai.engine.alerts.AlertMeals
+import org.bolusai.engine.alerts.AlertMode
+import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertReading
+import org.bolusai.engine.alerts.CandidateGlucoseAlerts
 import org.bolusai.meallog.MealEvent
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.meallog.MealLogState
@@ -38,4 +44,20 @@ class GlucoseAlertInputsTest {
         assertEquals(AlertMeals.Unknown(GlucoseAlertInputs.MEAL_CARBS_UNREADABLE), GlucoseAlertInputs.meals(
             MealLogRead.Available(MealLogState(0, listOf(meal("m:1", "20", 10_000)), emptyList()))))
     }
+
+    /** ADR 0113: the rise a rescue is meant to cause never asks for the review after a meal. */
+    @Test fun aRescueIsNotAMealOfTheAlerts() {
+        val now = 86_400_000L
+        fun log(rescue: Boolean) = MealLogRead.Available(MealLogState(0, listOf(meal("m1", "45", now - 120 * 60_000L)
+            .copy(rescue = rescue)), emptyList()))
+        fun kinds(meals: AlertMeals): List<AlertKind> = CandidateGlucoseAlerts.cycle(emptyList(),
+            AlertPreferences(true, AlertMode.ACTIVE, 23 * 60, 7 * 60, 20, 120),
+            AlertInput(now, AlertGlucose.Readings((0..6).map { AlertReading(now - (30 - it * 5) * 60_000L, 170 + it * 5) }),
+                AlertIob.Known(0.0), meals), 43_200) { "e" + ++ids }.episodes.map { it.kind }
+        assertEquals(AlertMeals.Known(emptyList()), GlucoseAlertInputs.meals(log(rescue = true)))
+        assertEquals(true, AlertKind.POSTMEAL_HIGH in kinds(GlucoseAlertInputs.meals(log(rescue = false))))
+        assertEquals(false, AlertKind.POSTMEAL_HIGH in kinds(GlucoseAlertInputs.meals(log(rescue = true))))
+    }
+
+    private var ids = 0
 }

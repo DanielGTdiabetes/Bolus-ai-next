@@ -141,6 +141,8 @@ class GlucoseAlertDeviceTest {
             click(scenario, "tab:/notifications")
             await(scenario, "episode") { text(it, "alerts:episode:e1:title") == "🚨 Riesgo de hipoglucemia" }
             scenario.onActivity { assertNull(view(it, "alerts:form")) }
+            // ADR 0113
+            scenario.onActivity { assertEquals("He tomado hidratos", text(it, "alerts:episode:e1:rescue")) }
             click(scenario, "alerts:episode:e1:snooze")
             await(scenario, "snoozed") { text(it, "alerts:episode:e1:since")?.contains("pospuesto") == true }
             assertEquals(AlertStatus.SNOOZED, stored().episodes.single().status)

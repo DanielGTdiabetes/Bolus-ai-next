@@ -96,6 +96,8 @@ class DexcomG7ReceiverDeviceTest {
             org.bolusai.next.modes.SickReminderReceiver::class.java.name,
             // ADR 0086: and the alarm of the missed-bolus reminder.
             org.bolusai.next.missedbolus.MissedBolusReceiver::class.java.name,
+            // ADR 0113: and the alarm of the reminder after a rescue.
+            org.bolusai.next.rescue.HypoRescueReceiver::class.java.name,
             // ADR 0118: and the alarm of the expiry notices of Suministros.
             org.bolusai.next.supplies.SupplyExpiryReceiver::class.java.name,
             // ADR 0116: and the alarm of the automatic copy.

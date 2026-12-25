@@ -51,6 +51,12 @@ object MealLogCodes {
     const val ALREADY_VOIDED = "meal_log.meal_already_voided"
     const val ALREADY_REPLACED = "meal_log.meal_already_replaced"
     const val CORRECTION_DOSE_MISMATCH = "meal_log.correction_dose_mismatch"
+
+    /** ADR 0113: a correction never turns a meal into a rescue nor a rescue into a meal. */
+    const val CORRECTION_RESCUE_MISMATCH = "meal_log.correction_rescue_mismatch"
+
+    /** ADR 0113: the carbohydrates taken for a low glucose are never noted together with a dose. */
+    const val RESCUE_WITH_DOSE = "meal_log.rescue_with_dose"
     const val OCCURRED_AFTER_NOTE = "meal_log.occurred_after_note"
     const val OCCURRED_BEFORE_TRACKING = "meal_log.occurred_before_tracking_start"
     const val INVALID_NOTE = "meal_log.invalid_note"
@@ -98,6 +104,11 @@ sealed interface MealEvent {
         val replacesEventId: String? = null,
         /** ADR 0079: the temporary modes on when the meal was noted; a correction keeps them. */
         val modes: Set<MealMode> = emptySet(),
+        /**
+         * ADR 0113: the person noted it as the carbohydrates taken for a low glucose. They count in every total and in
+         * COB as those of any meal; only what expects a meal to have a dose leaves it out. A correction keeps it.
+         */
+        val rescue: Boolean = false,
     ) : MealEvent {
         /** The instant it was eaten: the one COB, totals, days and marks use. */
         val takenAtEpochMs: Long get() = occurredAtEpochMs ?: atEpochMs
@@ -146,6 +157,7 @@ object MealEvents {
                 event.replacesEventId != null && (!EVENT_ID.matches(event.replacesEventId) ||
                     event.replacesEventId == event.eventId) -> MealLogCodes.INVALID_EVENT_ID
                 event.occurredAtEpochMs != null && event.occurredAtEpochMs > event.atEpochMs -> MealLogCodes.OCCURRED_AFTER_NOTE
+                event.rescue && event.doseEventId != null -> MealLogCodes.RESCUE_WITH_DOSE
                 else -> null
             }
         }
@@ -252,7 +264,10 @@ object MealLogRules {
         }
     }
 
-    /** A correction replaces a meal in force and keeps the dose it was noted with and its modes (ADR 0079). */
+    /**
+     * A correction replaces a meal in force and keeps the dose it was noted with, its modes (ADR 0079) and whether it
+     * was a rescue (ADR 0113).
+     */
     private fun correction(state: MealLogState, event: MealEvent.Meal): MealAppendOutcome {
         val target = event.replacesEventId
         val original = state.meals.firstOrNull { it.eventId == target } ?: return MealAppendOutcome.Rejected(when {
@@ -263,6 +278,7 @@ object MealLogRules {
         return if (original.doseEventId != event.doseEventId || original.modes != event.modes) {
             MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_DOSE_MISMATCH)
         }
+        else if (original.rescue != event.rescue) MealAppendOutcome.Rejected(MealLogCodes.CORRECTION_RESCUE_MISMATCH)
         else MealAppendOutcome.Appended
     }
 }
@@ -291,17 +307,25 @@ class MealHistoryLog(private val log: MealLog, private val clock: MealClock, pri
         MealAppendOutcome = log.append(MealEvent.Meal(eventId, clock.nowEpochMs(), writer, note.carbsText, note.fiberText,
             note.fatText, note.proteinText, note.name, doseEventId, modes = modes))
 
+    /**
+     * ADR 0113: notes [carbsText] grams taken at [takenAtEpochMs] for a low glucose. It is a meal without a dose, marked
+     * as a rescue; what was not stated (fibre, fat, protein) stays unknown.
+     */
+    fun noteRescue(eventId: String, carbsText: String, takenAtEpochMs: Long, modes: Set<MealMode> = emptySet()):
+        MealAppendOutcome = log.append(MealEvent.Meal(eventId, clock.nowEpochMs(), writer, carbsText, null, null, null, null,
+            null, occurredAtEpochMs = takenAtEpochMs, modes = modes, rescue = true))
+
     fun voidMeal(eventId: String, mealEventId: String): MealAppendOutcome =
         log.append(MealEvent.Void(eventId, clock.nowEpochMs(), writer, mealEventId))
 
     /**
      * ADR 0045: corrects [original] with what the user states now, the instant it was eaten and a note. The correction
-     * keeps the dose [original] was noted with; [original] stays stored for audit.
+     * keeps the dose [original] was noted with and whether it was a rescue; [original] stays stored for audit.
      */
     fun correctMeal(eventId: String, original: MealEvent.Meal, meal: MealNote, takenAtEpochMs: Long, note: String?):
         MealAppendOutcome = log.append(MealEvent.Meal(eventId, clock.nowEpochMs(), writer, meal.carbsText, meal.fiberText,
             meal.fatText, meal.proteinText, meal.name, original.doseEventId, takenAtEpochMs, note, original.eventId,
-            original.modes))
+            original.modes, original.rescue))
 }
 
 /** In-memory log for tests and previews. Not durable. */

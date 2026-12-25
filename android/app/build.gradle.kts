@@ -83,6 +83,8 @@ dependencies {
     implementation(project(":shared:local-backup"))
     // ADR 0086: the reminder of a meal noted without a dose; it reads the two logs and writes neither.
     implementation(project(":shared:missed-bolus"))
+    // ADR 0113: the rescue of a low glucose and its reminder to look again; it reads the meal log and writes nothing.
+    implementation(project(":shared:hypo-rescue"))
     // ADR 0092: the outbox planner and the contracts of the Dexcom notes and Nightscout; the app sends.
     implementation(project(":shared:external-sync"))
     // ADR 0115: local exercise log; no engine reads it, the app only gives the low limit it raises to the alerts.
