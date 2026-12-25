@@ -123,9 +123,10 @@ class DexcomG7ReceiverDeviceTest {
         // Android 17 adds ACCESS_LOCAL_NETWORK by itself to an app with INTERNET that targets an earlier release; the
         // manifest does not declare it (verify.ps1 checks the manifest) and the link reaches MyFitnessPal's hosts only.
         // ADR 0075: BLUETOOTH_SCAN and BLUETOOTH_CONNECT for the Prozis scale.
+        // CAMERA for the photo of a plate (ADR 0094) and USE_FULL_SCREEN_INTENT for the full screen notice (ADR 0098).
         assertEquals(listOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN",
-            "android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS",
-            "android.permission.QUERY_ALL_PACKAGES"),
+            "android.permission.CAMERA", "android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS",
+            "android.permission.QUERY_ALL_PACKAGES", "android.permission.USE_FULL_SCREEN_INTENT"),
             info.requestedPermissions.orEmpty().filter { it.startsWith("android.permission.") }
                 .filter { it != "android.permission.ACCESS_LOCAL_NETWORK" }.sorted())
         assertTrue("android.permission.QUERY_ALL_PACKAGES" in info.requestedPermissions.orEmpty())

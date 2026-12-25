@@ -67,12 +67,15 @@ private class RangeInk(context: Context) {
         val radius = minOf(4f * density, box.width() / 2f, box.height() / 2f)
         canvas.drawRoundRect(box, radius, radius, inks.getValue(look))
         if (!look.striped) return
+        // Worked out before the clip: inside it `density` would be the one of the canvas, which is 0 on the screen.
+        val height = box.height()
+        val step = 5f * density
+        val first = box.left - height + 2f * density
+        val stripes = ((box.right - first) / step).toInt() + 1
         canvas.withClip(box) {
-            val height = box.height()
-            var x = box.left - height + 2f * density
-            while (x < box.right) {
+            repeat(stripes) { index ->
+                val x = first + index * step
                 drawLine(x, box.bottom, x + height, box.top, stripe)
-                x += 5f * density
             }
         }
     }

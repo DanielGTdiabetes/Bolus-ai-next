@@ -162,6 +162,8 @@ class NavigationDeviceTest {
                     (destination == Destination.STATISTICS && tag.startsWith("stats:form:")) ||
                     // ADR 0094: the note that goes with the plate photo of Escanear.
                     (destination == Destination.SCAN && tag == "photo:note") ||
+                    // ADR 0117: the number of a barcode typed by hand in Escanear.
+                    (destination == Destination.SCAN && tag == "product:number") ||
                     // ADR 0061: the time of the notice and the declared rules of the events of the morning summary.
                     (destination == Destination.MORNING && tag in setOf("morning:time", "morning:hypo_mg_dl",
                         "morning:hypo_readings", "morning:hyper_mg_dl", "morning:hyper_readings"))
