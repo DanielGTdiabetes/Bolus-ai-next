@@ -171,6 +171,7 @@ internal object LocalBackupText {
         "external-sync" to "Envíos a Dexcom y Nightscout",
         "exercise-log" to "Ejercicio",
         "exercise-low-alert" to "Aviso de baja con ejercicio",
+        "phone-zones" to "Cambios de zona horaria",
         "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",

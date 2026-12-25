@@ -8,7 +8,7 @@ package org.bolusai.basal
  * An episode opens when the status says something other than «Basal OK» and closes when it says «Basal OK» or there is
  * no data. The notice is given once when an episode opens or its finding changes (one hypo night becomes several, a
  * high mean becomes a hypo night…); the same finding is not said again while the episode lasts. An unknown status
- * (log or nights unreadable) never opens nor closes an episode.
+ * (log or nights unreadable, or no night left after a change of time zone, ADR 0123) never opens nor closes an episode.
  */
 object BasalStatusNoticeRules {
     const val RULE_VERSION: String = "basal_status_notice.episode.v1"
@@ -49,6 +49,7 @@ object BasalStatusNoticeEpisodes {
      * [BasalWakeSignal], [open] the finding of the episode already said (null: none).
      */
     fun decide(status: BasalStatus, signal: Boolean, open: BasalStatusFinding?): BasalStatusNoticeDecision {
+        if (status == BasalStatus.ZoneChanged) return BasalStatusNoticeDecision.Quiet(open)
         val assessed = status as? BasalStatus.Assessed
         if (assessed == null || assessed.finding == BasalStatusFinding.OK) return BasalStatusNoticeDecision.Quiet(null)
         if (assessed.finding == open) return BasalStatusNoticeDecision.Quiet(open)

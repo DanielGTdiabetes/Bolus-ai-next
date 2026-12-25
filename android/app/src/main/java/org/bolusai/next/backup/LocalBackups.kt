@@ -53,7 +53,7 @@ internal class BackupStores(
 ) {
     val databaseParticipants = databases.map { spec ->
         DatabaseParticipant(spec.id, databaseDir, prefix + spec.fileName, spec.schemaVersion, driver,
-            { name -> openWithStore(spec, name) }, ops)
+            { name -> openWithStore(spec, name) }, ops, spec.selfWritten)
     }
     val preferenceParticipants = preferences.map { spec ->
         PreferencesParticipant(spec.id, prefix + spec.fileName, spec.keys, preferenceFile(prefix + spec.fileName))

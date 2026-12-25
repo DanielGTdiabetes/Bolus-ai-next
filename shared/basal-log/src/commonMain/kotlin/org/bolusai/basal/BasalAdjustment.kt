@@ -121,6 +121,9 @@ object SuggestBasalAdjustment {
     const val LOWER_NOT_POSSIBLE = "basal_adjust.lower_not_possible"
     const val NIGHT_UNKNOWN = "basal_adjust.night_unknown"
 
+    /** A night the suggestion needs was spent in another time zone or touches the change (ADR 0123). */
+    const val NIGHT_OTHER_ZONE = "basal_adjust.night_other_zone"
+
     /**
      * The suggestion for [day], the day of the last ended night. [totals] are the daily totals of the basal log
      * ([EvaluateBasalChange.dailyTotals]), [wakes] the waking glucose by day, [nights] the nights read and [rises] their
@@ -133,16 +136,19 @@ object SuggestBasalAdjustment {
      * 3. Raise only with [BasalAdjustmentRules.PATTERN_DAYS] high mornings ending on [day], their nights read, none low,
      *    every night rising more than [BasalAdjustmentRules.NIGHT_RISE_ABOVE_MG_DL], and the current dose in use for
      *    [BasalAdjustmentRules.WAIT_DAYS] days.
+     *
+     * [uncounted] are the dates of [nights] that do not count after a change of time zone (ADR 0123): neither their hypos
+     * nor their absence are used, and a suggestion that needs one of them is unknown.
      */
     fun suggest(day: String, totals: Map<String, Double>, wakes: Map<String, Double>, nights: List<BasalNight>,
-                rises: List<BasalNightRise>): BasalAdjustment {
+                rises: List<BasalNightRise>, uncounted: Set<String> = emptySet()): BasalAdjustment {
         val latest = totals.keys.maxOrNull() ?: return BasalAdjustment.Unknown(NO_DOSE)
         val dose = totals.getValue(latest)
         val changeDay = when (val change = EvaluateBasalChange.findChange(totals)) {
             is BasalChangeSearch.Found -> change.change.day
             else -> totals.keys.min()
         }
-        val nightByDay = nights.associateBy { it.date }
+        val nightByDay = nights.filter { it.date !in uncounted }.associateBy { it.date }
         val riseByDay = rises.associateBy { it.date }
 
         val lowNight = nightByDay[day]?.hadHypo == true
@@ -156,6 +162,7 @@ object SuggestBasalAdjustment {
                 if (lowNight) BasalLowerReason.NIGHT_HYPO else BasalLowerReason.WAKE_LOW, wake)
         }
 
+        if (day in uncounted) return BasalAdjustment.Unknown(NIGHT_OTHER_ZONE)
         val days = (0 until BasalAdjustmentRules.PATTERN_DAYS).map { BasalDays.plus(day, -it) }
         val dayWakes = days.map { wakes[it] }
         fun hold(reason: BasalHoldReason) = BasalAdjustment.Hold(day, dose, reason)
@@ -164,6 +171,7 @@ object SuggestBasalAdjustment {
         if (values.any { it < BasalAdjustmentRules.WAKE_LOW_BELOW_MG_DL }) return hold(BasalHoldReason.RECENT_LOW)
         if (days.any { nightByDay[it]?.hadHypo == true }) return hold(BasalHoldReason.RECENT_LOW)
         if (values.any { it <= BasalAdjustmentRules.WAKE_HIGH_ABOVE_MG_DL }) return hold(BasalHoldReason.WAKES_NOT_ALL_HIGH)
+        if (days.any { it in uncounted }) return BasalAdjustment.Unknown(NIGHT_OTHER_ZONE)
         if (days.any { nightByDay[it] == null }) return hold(BasalHoldReason.NIGHT_MISSING)
         val dayRises = days.map { riseByDay[it] }
         if (dayRises.any { it == null }) return hold(BasalHoldReason.NIGHT_RISE_UNKNOWN)

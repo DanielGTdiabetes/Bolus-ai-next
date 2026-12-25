@@ -31,6 +31,9 @@ import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.dexcomg7.LatestReadingPresentation
 import org.bolusai.next.R
 import org.bolusai.next.basal.ClosableBasalLog
+import org.bolusai.next.basal.NightZoneText
+import org.bolusai.next.basal.NightZones
+import org.bolusai.next.zone.PhoneZoneRead
 import org.bolusai.profile.CanonicalDecimal
 import org.bolusai.profile.DecimalInput
 import org.bolusai.profile.DecimalInputs
@@ -258,16 +261,23 @@ internal sealed interface BasalImpact {
 
     /** The nights cannot be read from the local Dexcom log: an unread night is not a night without hypo. */
     data class NightsUnavailable(val detail: String) : BasalImpact
+
+    /** A night compared was spent in another time zone or touches the change (ADR 0123): nothing is compared. */
+    data class ZoneChanged(val change: org.bolusai.basal.BasalChange) : BasalImpact
+
+    /** The record of the zones of the phone is unknown: it is never «no change» (ADR 0123). */
+    data class ZonesUnavailable(val code: String) : BasalImpact
 }
 
 /**
  * Runs the comparison of ADR 0049 on the phone: the change from the log, the nights of the span from the local
  * Dexcom readings between 00:00 and 06:00 of each day in [zone] (both ends included, as Legacy's `$gte`/`$lte`), and
  * the check-ins. Only nights that have ended are read. [readings] gives the stored readings of a window that ends at
- * its first argument and spans its second.
+ * its first argument and spans its second. [zones] is the record of the zones of the phone, already with the one of now:
+ * the comparison reads every night of the span, and one left out would count as a night without hypo (ADR 0123).
  */
 internal object BasalImpactReader {
-    fun evaluate(read: BasalLogRead?, days: Int, nowEpochMs: Long, zone: ZoneId,
+    fun evaluate(read: BasalLogRead?, days: Int, nowEpochMs: Long, zone: ZoneId, zones: PhoneZoneRead,
                  readings: (Long, Long) -> GlucoseChartPresentation): BasalImpact {
         val state = when (read) {
             null -> return BasalImpact.LogUnavailable("basal_log.read_pending")
@@ -284,7 +294,14 @@ internal object BasalImpactReader {
             is GlucoseChartPresentation.Unavailable -> return BasalImpact.NightsUnavailable(chart.detail ?: chart.cause.name)
             is GlucoseChartPresentation.Series -> nights(first, last, chart.points, nowEpochMs, zone)
         }
-        return BasalImpact.Done(EvaluateBasalChange.evaluate(state, days, nights), days)
+        val result = EvaluateBasalChange.evaluate(state, days, nights)
+        // Too few waking values is the cause whatever the nights are.
+        if (result is BasalChangeEvaluation.Evaluated) when (zones) {
+            is PhoneZoneRead.Failed -> return BasalImpact.ZonesUnavailable(zones.code)
+            is PhoneZoneRead.Available ->
+                if (NightZones.uncounted(nights, zone, zones).isNotEmpty()) return BasalImpact.ZoneChanged(change)
+        }
+        return BasalImpact.Done(result, days)
     }
 
     fun nights(first: String, last: String, points: List<GlucoseChartPoint>, nowEpochMs: Long, zone: ZoneId):
@@ -471,6 +488,8 @@ internal object BasalText {
         is BasalImpact.LogUnavailable -> listOf(unavailable(impact.code))
         is BasalImpact.NightsUnavailable ->
             listOf("No se pueden leer las noches de Dexcom (${impact.detail}): no se compara sin ellas.")
+        is BasalImpact.ZoneChanged -> listOf(NightZoneText.TITLE, NightZoneText.WHY, changeLine(impact.change))
+        is BasalImpact.ZonesUnavailable -> listOf(NightZoneText.unreadable(impact.code))
         is BasalImpact.Done -> when (val result = impact.result) {
             is BasalChangeEvaluation.Insufficient -> listOfNotNull("Insuficiente", when (result.reason) {
                 BasalInsufficientReason.NOT_ENOUGH_DAYS -> "Hacen falta dosis anotadas en al menos dos días."

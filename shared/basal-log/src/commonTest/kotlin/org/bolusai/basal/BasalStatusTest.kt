@@ -99,6 +99,7 @@ class BasalStatusTest {
             assertEquals(vector.avgWake, legacyRule.meanWakeMgDl?.let(::round), vector.name)
             when (val status = AssessBasalStatus.assess(timeline)) {
                 // Difference 1: Legacy says «Basal OK» with low confidence without a single datum.
+                BasalStatus.ZoneChanged -> error("no vector changes zone")
                 BasalStatus.NoData -> {
                     assertEquals("Basal OK" to "low", vector.message to vector.confidence, vector.name)
                     assertEquals(0 to 0, legacyRule.checkIns to legacyRule.nights, vector.name)

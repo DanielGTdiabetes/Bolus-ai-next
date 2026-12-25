@@ -67,6 +67,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.externalsync.ExternalSyncGuard.activateForInstrumentation()
         // ADR 0115: no test opens the app's own exercise-log.db or reads or changes the switch of its earlier warning.
         org.bolusai.next.exercise.ExerciseStorageGuard.activateForInstrumentation()
+        // ADR 0123: no test opens the app's own phone-zones.db.
+        org.bolusai.next.zone.PhoneZoneGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }

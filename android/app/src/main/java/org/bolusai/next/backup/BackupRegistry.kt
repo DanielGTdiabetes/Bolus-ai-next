@@ -52,8 +52,12 @@ import org.bolusai.supplies.SupplyRead
  * `BackupRegistryCoverageTest` fails while a database or preferences file of the app is in neither list.
  */
 internal object BackupRegistry {
-    /** A SQLite store: its id in the file, file name, the newest schema this version knows and how its code opens it. */
-    class DatabaseSpec(val id: String, val fileName: String, val schemaVersion: Int, val open: (Context, String) -> Unit)
+    /**
+     * A SQLite store: its id in the file, file name, the newest schema this version knows and how its code opens it.
+     * [selfWritten]: Next fills it on its own just by being opened, so its rows do not make a new phone «with data».
+     */
+    class DatabaseSpec(val id: String, val fileName: String, val schemaVersion: Int, val selfWritten: Boolean = false,
+                       val open: (Context, String) -> Unit)
 
     class PreferencesSpec(val id: String, val fileName: String, val keys: Map<String, String>)
 
@@ -160,6 +164,15 @@ internal object BackupRegistry {
             org.bolusai.next.exercise.ExerciseLogSchema.VERSION) { context, name ->
             org.bolusai.next.exercise.SqliteExerciseLog(context, name).use {
                 if (it.read() is org.bolusai.exercise.ExerciseLogRead.Failed) refuse("exercise-log")
+            }
+        },
+        // ADR 0123: the zones the phone has been in, so the nights restored with the readings keep the zone they were
+        // spent in. The restored phone compares it with its own zone at once; its own record, written just by opening
+        // Next, gives way to the one of the copy.
+        DatabaseSpec("phone-zones", org.bolusai.next.zone.SqlitePhoneZoneStore.DATABASE_NAME,
+            org.bolusai.next.zone.PhoneZoneSchema.VERSION, selfWritten = true) { context, name ->
+            org.bolusai.next.zone.SqlitePhoneZoneStore(context, name).use {
+                if (it.read() is org.bolusai.next.zone.PhoneZoneRead.Failed) refuse("phone-zones")
             }
         },
     )

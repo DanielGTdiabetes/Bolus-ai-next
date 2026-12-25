@@ -47,6 +47,8 @@ class BasalStatusDeviceTest {
         MainActivity.mealRepositoryFactory = { SqliteMealRepository(it, null) }
         MainActivity.profileRepositoryFactory = { SqliteClinicalProfileRepository(it, null) }
         MainActivity.dexcomPresentationReader = { LatestReadingPresentation.NoReading(NoReadingCause.NO_READING_RECORDED, null) }
+        // ADR 0123: a record of zones that starts now, so no night is left out.
+        org.bolusai.next.zone.PhoneZones.storeFactory = { org.bolusai.next.zone.SqlitePhoneZoneStore(it, null) }
         MainActivity.basalLogFactory = {
             store ?: SqliteBasalLog(context, null).also { log -> seeded.forEach { log.append(it) }; store = log }
         }
@@ -59,6 +61,7 @@ class BasalStatusDeviceTest {
         MainActivity.dexcomPresentationReader = null
         MainActivity.basalLogFactory = null
         MainActivity.basalNightsReader = null
+        org.bolusai.next.zone.PhoneZones.storeFactory = null
         MainActivity.basalEventIds = { UUID.randomUUID().toString() }
         MainActivity.clock = { System.currentTimeMillis() }
     }
@@ -137,6 +140,25 @@ class BasalStatusDeviceTest {
         // One read of the nights per visit, from 00:00 of the first of the 14 days.
         assertEquals(listOf(at to at - today.minusDays(13).atStartOfDay(zone).toInstant().toEpochMilli()), asked.distinct())
         assertEquals(1, asked.size)
+    }
+
+    /** ADR 0123: the phone has just changed zone; the history still shows what Dexcom holds. */
+    @Test fun afterAChangeOfZoneTheStatusSaysItIsNotCalculated() {
+        val other = listOf("Pacific/Kiritimati", "Pacific/Pago_Pago").first {
+            java.time.ZoneId.of(it).rules.getOffset(java.time.Instant.ofEpochMilli(at)) != zone.rules.getOffset(java.time.Instant.ofEpochMilli(at))
+        }
+        org.bolusai.next.zone.PhoneZones.storeFactory = {
+            org.bolusai.next.zone.SqlitePhoneZoneStore(it, null).apply { observe(other, instant(-10, 12)); observe(other, instant(0, 11)) }
+        }
+        MainActivity.basalNightsReader = { now, window -> GlucoseChartPresentation.Series(now - window, now,
+            listOf(GlucoseChartPoint(instant(0, 3), 55)), emptyList(), 0) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openBasal(scenario)
+            scenario.onActivity { activity ->
+                assertEquals("Sin calcular por cambio de zona", text(activity, "basal:status:line:0"))
+                assertEquals("Las noches pasadas en otra zona horaria y la del viaje no cuentan.", text(activity, "basal:status:line:1"))
+            }
+        }
     }
 
     @Test fun theLateDoseIsCalculatedAndFillsTheFormOnlyWhenAsked() {

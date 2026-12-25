@@ -88,14 +88,14 @@ componente con filtro del sistema.
 | Comidas de hoy de MyFitnessPal | La del móvil | «Hoy» es el día local |
 | Segunda dosis, bolo olvidado, modos y envíos externos | Instantes, sin zona | Nada |
 
-**Hallazgo sin corregir.** Tras un salto grande, una hipoglucemia de las 10:00 de
+**Hallazgo, corregido después por el ADR 0123.** Tras un salto grande, una hipoglucemia de las 10:00 de
 Madrid del día anterior cae a las 04:00 de Nueva York y cuenta como nocturna.
 Con «Sugerir ajuste de la basal» marcado puede salir «bajar 2 U» sin que hubiera
 hipoglucemia de noche; una subida de día puede contar igual hacia el otro lado.
 Afecta a las 3 noches que mira la regla y solo es texto. No se cambia aquí: Next
 no guarda en qué zona se pasó cada noche, así que corregirlo pide decidir qué
 noches valen después de un viaje, que es la regla del ADR 0096 y la decide el
-propietario. No se ha encontrado ningún otro caso que pueda confundir sobre la
+propietario: lo hizo el mismo día (ADR 0123). No se ha encontrado ningún otro caso que pueda confundir sobre la
 insulina.
 
 ## Límites
