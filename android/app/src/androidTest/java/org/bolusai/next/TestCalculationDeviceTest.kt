@@ -314,6 +314,8 @@ class TestCalculationDeviceTest {
                     assertEquals(it.getString(R.string.test_calc_total, "0"), text(it, "test_calc:total"))
                     assertEquals(org.bolusai.next.ui.BolusSafetyText.hypoGuide(org.bolusai.engine.safety.HypoGuide.LEVEL_2),
                         listOf(text(it, "test_calc:safety:hypo_guide:0"), text(it, "test_calc:safety:hypo_guide:1")))
+                    // ADR 0113: the guide offers to note the carbohydrates taken.
+                    assertEquals("He tomado hidratos", text(it, "test_calc:safety:rescue"))
                     assertEquals("Glucosa bajando rápido: 2,4 mg/dL por minuto", text(it, "test_calc:safety:rapid_fall"))
                     // The method is in the folded details, not under the result.
                     assertEquals(View.GONE, requireNotNull(view(it, "test_calc:details")).visibility)

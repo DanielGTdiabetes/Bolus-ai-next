@@ -192,10 +192,11 @@ try {
         # ADR 0051: the basal reminder is the same kind of receiver, for its own alarm and notice buttons.
         # ADR 0061: and the alarm of the morning summary. ADR 0073: and the buttons of an ISF suggestion notice.
         # ADR 0079: and the alarm of the sick-mode reminder. ADR 0086: and the alarm and dismissals of the reminder of
-        # a meal noted without a dose.
+        # a meal noted without a dose. ADR 0113: and the alarm of the reminder after a rescue.
         $reminderNames = @("org.bolusai.next.doses.DualReminderReceiver", "org.bolusai.next.basal.BasalReminderReceiver",
             "org.bolusai.next.morning.MorningSummaryReceiver", "org.bolusai.next.suggestions.IsfSuggestionReceiver",
-            "org.bolusai.next.modes.SickReminderReceiver", "org.bolusai.next.missedbolus.MissedBolusReceiver")
+            "org.bolusai.next.modes.SickReminderReceiver", "org.bolusai.next.missedbolus.MissedBolusReceiver",
+            "org.bolusai.next.rescue.HypoRescueReceiver")
         foreach ($reminderName in $reminderNames) {
             $reminders = @($allReceivers | Where-Object { $_.GetAttribute("name", $androidNs) -ceq $reminderName })
             if ($reminders.Count -ne 1 -or $reminders[0].GetAttribute("exported", $androidNs) -cne "false" -or
@@ -471,6 +472,8 @@ try {
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\iob\CandidateIob.kt"; Rules = "CandidateIobRules" },
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\cob\CandidateCob.kt"; Rules = "CandidateCobRules" },
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\alerts\CandidateGlucoseAlerts.kt"; Rules = "CandidateGlucoseAlertRules" },
+            # ADR 0114: when an answered risk of hypoglycaemia notifies again is a candidate rule too.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\alerts\HypoRealert.kt"; Rules = "HypoRealertRules" },
             # ADR 0057: the band and the bench are informative and enter no dose.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\GlucoseOutcomes.kt"; Rules = "GlucoseOutcomeRules" },
             # ADR 0063: the formula candidates are measured, never drawn, and enter no dose.
@@ -683,6 +686,39 @@ try {
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
             -Pattern 'MissedBolusGuard.activateForInstrumentation()')) {
         throw "The instrumentation runner must activate the missed-bolus reminder barrier (ADR 0086)"
+    }
+    # ADR 0113: a rescue notes only its carbohydrates in the meal log. Its reminder stays on the phone, uses an inexact
+    # alarm, never notes a dose and is closed to instrumentation; its form is opened by Next alone. Its shared module
+    # reads the meal log and takes the figures of the rule of 15 from the engine, and nothing else.
+    $rescueAndroid = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\rescue") -Recurse -File)
+    $rescueShared = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\hypo-rescue\src\commonMain") -Recurse -File)
+    $rescueNetwork = @(($rescueAndroid + $rescueShared) |
+        Select-String -Pattern 'java\.net\.|HttpURLConnection|okhttp|Socket|ContentResolver|sendBroadcast|setExact|USE_EXACT_ALARM|SCHEDULE_EXACT_ALARM|\.append\(|noteDose|noteMeal\(|doseLedger|unitsText' -List)
+    if ($rescueNetwork.Count -gt 0) {
+        throw "The rescue must use an inexact local alarm, send nothing itself and know no dose (ADR 0113): $($rescueNetwork.Path -join ', ')"
+    }
+    $rescueReferences = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "shared\hypo-rescue") -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\build\\' } |
+        Select-String -Pattern 'org\.bolusai\.(profile|meals|dexcomg7|insulin|basal|supplies|injection|mfp|externalsync|next)|org\.bolusai\.engine\.(?!safety\.BolusSafetyRules)|^import (android|java)\.' -List)
+    if ($rescueReferences.Count -gt 0) {
+        throw "The rescue module may only read the meal log and the figures of the rule of 15 (ADR 0113): $($rescueReferences.Path -join ', ')"
+    }
+    if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet `
+            -Pattern 'HypoRescueGuard.activateForInstrumentation()')) {
+        throw "The instrumentation runner must activate the rescue reminder barrier (ADR 0113)"
+    }
+    $rescueActivities = @(([xml](Get-Content -Raw -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\AndroidManifest.xml"))).SelectNodes("//activity") |
+        Where-Object { $_.GetAttribute("name", "http://schemas.android.com/apk/res/android") -ceq ".rescue.RescueActivity" })
+    if ($rescueActivities.Count -ne 1 -or $rescueActivities[0].SelectNodes("*").Count -ne 0 -or
+            $rescueActivities[0].GetAttribute("exported", "http://schemas.android.com/apk/res/android") -cne "false") {
+        throw "The rescue form must be declared once, not exported and without filters (ADR 0113)"
+    }
+    # A rescue never waits for a dose: Bolo's waiting meals and its hint of an addition never read the meal log.
+    $rescueInBolus = @(@("PendingImportedMeals.kt", "MealAdditionHint.kt") |
+        ForEach-Object { Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\application\$_" } |
+        ForEach-Object { Select-String -LiteralPath $_ -Pattern 'org\.bolusai\.meallog|MealLogRead' -List })
+    if ($rescueInBolus.Count -gt 0) {
+        throw "Bolo must not offer an entry of the meal log as a meal waiting for a dose nor as an addition (ADR 0113): $($rescueInBolus.Path -join ', ')"
     }
     # ADR 0053: the glucose alerts stay on the phone and closed to instrumentation.
     $alertSources = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\alerts") -Recurse -File)
@@ -1286,7 +1322,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Could not wake the display for UI instrumentation" }
             # Direct instrumentation avoids collecting unrelated device logcat or clinical data.
             $instrumentation = @(adb shell am instrument -w -r `
-                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.forecast.SqliteMealPathSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.modes.SqliteTemporaryModeStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.suggestions.SqliteIsfSuggestionStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileAutosensDeviceTest,org.bolusai.next.profile.ClinicalProfileDualAutoDeviceTest,org.bolusai.next.profile.ClinicalProfileTrendRoundingDeviceTest,org.bolusai.next.profile.ClinicalProfileCarbCurveDeviceTest,org.bolusai.next.basal.SqliteBasalStatusNoticeStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileBasalAdjustmentDeviceTest,org.bolusai.next.AutosensDeviceTest,org.bolusai.next.ScaleDeviceTest,org.bolusai.next.HypoFullScreenDeviceTest `
+                -e class org.bolusai.next.glucose.dexcom.AndroidDexcomSenderEvidenceTest,org.bolusai.next.NavigationDeviceTest,org.bolusai.next.MealDraftDeviceTest,org.bolusai.next.MealFormDeviceTest,org.bolusai.next.meals.SqliteMealRepositoryDeviceTest,org.bolusai.next.DarkThemeDeviceTest,org.bolusai.next.TestCalculationDeviceTest,org.bolusai.next.GlucoseChartDeviceTest,org.bolusai.next.profile.SqliteClinicalProfileRepositoryDeviceTest,org.bolusai.next.profile.ClinicalProfileConfirmationDeviceTest,org.bolusai.next.profile.ClinicalProfileLimitsDeviceTest,org.bolusai.next.profile.ClinicalProfileInsulinActionDeviceTest,org.bolusai.next.profile.ClinicalProfileRetentionDeviceTest,org.bolusai.next.profile.ClinicalProfileWarsawStrategyDeviceTest,org.bolusai.next.ClinicalProfileDeviceTest,org.bolusai.next.ClinicalProfileConfirmationUiDeviceTest,org.bolusai.next.ClinicalProfileUnavailabilityDeviceTest,org.bolusai.next.BolusProfileDetailsDeviceTest,org.bolusai.next.ProfileStorageGuardDeviceTest,org.bolusai.next.glucose.dexcom.DexcomBundleExtrasDeviceTest,org.bolusai.next.glucose.dexcom.storage.SqliteDexcomObservationStoreDeviceTest,org.bolusai.next.DexcomLogDiagnosticsDeviceTest,org.bolusai.next.glucose.dexcom.storage.DexcomLogIsolationDeviceTest,org.bolusai.next.glucose.dexcom.DexcomG7ReceiverDeviceTest,org.bolusai.next.doses.SqliteDoseLedgerDeviceTest,org.bolusai.next.mfp.MfpWebSessionDeviceTest,org.bolusai.next.mfp.MfpNetworkBoundaryDeviceTest,org.bolusai.next.MfpLinkDeviceTest,org.bolusai.next.ActivityDeviceTest,org.bolusai.next.meallog.SqliteMealLogDeviceTest,org.bolusai.next.doses.SqliteDualPlansDeviceTest,org.bolusai.next.FoodCatalogDeviceTest,org.bolusai.next.basal.SqliteBasalLogDeviceTest,org.bolusai.next.BasalDeviceTest,org.bolusai.next.BasalStatusDeviceTest,org.bolusai.next.alerts.SqliteGlucoseAlertStoreDeviceTest,org.bolusai.next.GlucoseAlertDeviceTest,org.bolusai.next.injection.SqliteInjectionSiteLogDeviceTest,org.bolusai.next.supplies.SqliteSupplyStoreDeviceTest,org.bolusai.next.basal.SqliteBasalReminderStoreDeviceTest,org.bolusai.next.RotationSuppliesDeviceTest,org.bolusai.next.ForecastBandDeviceTest,org.bolusai.next.forecast.SqliteOutcomeSeedStoreDeviceTest,org.bolusai.next.forecast.SqliteMealPathSeedStoreDeviceTest,org.bolusai.next.morning.SqliteMorningSummaryStoreDeviceTest,org.bolusai.next.modes.SqliteTemporaryModeStoreDeviceTest,org.bolusai.next.MorningSummaryDeviceTest,org.bolusai.next.GlucoseStatsDeviceTest,org.bolusai.next.WhatIfDeviceTest,org.bolusai.next.LocalStatusDeviceTest,org.bolusai.next.status.LocalStatusStorageDeviceTest,org.bolusai.next.IsfCheckDeviceTest,org.bolusai.next.profile.ClinicalProfilePreBolusDeviceTest,org.bolusai.next.backup.LocalBackupDeviceTest,org.bolusai.next.suggestions.SqliteIsfSuggestionStoreDeviceTest,org.bolusai.next.profile.ClinicalProfileAutosensDeviceTest,org.bolusai.next.profile.ClinicalProfileDualAutoDeviceTest,org.bolusai.next.profile.ClinicalProfileTrendRoundingDeviceTest,org.bolusai.next.profile.ClinicalProfileCarbCurveDeviceTest,org.bolusai.next.basal.SqliteBasalStatusNoticeStoreDeviceTest,org.bolusai.next.rescue.SqliteHypoRescueStoreDeviceTest,org.bolusai.next.RescueDeviceTest,org.bolusai.next.profile.ClinicalProfileBasalAdjustmentDeviceTest,org.bolusai.next.AutosensDeviceTest,org.bolusai.next.ScaleDeviceTest,org.bolusai.next.HypoFullScreenDeviceTest `
                 "$testPackage/$isolationRunner")
             $instrumentationExit = $LASTEXITCODE
             $instrumentation | Write-Output

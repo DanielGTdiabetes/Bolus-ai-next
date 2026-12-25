@@ -505,6 +505,8 @@ class MainActivity : ComponentActivity() {
                 val store = mealLogStore(applicationContext)
                 return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) {
                     org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                    // ADR 0113: a rescue corrected or voided in Historial moves or withdraws its reminder.
+                    org.bolusai.next.rescue.HypoRescueNotices.check(applicationContext)
                     org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
                 } as T
             }
@@ -674,6 +676,8 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.modes.SickReminder.ACTION_OPEN_BOLUS -> open(Destination.BOLUS)
             // ADR 0086: the reminder of a meal without a dose opens Historial, where the meal and the doses are listed.
             org.bolusai.next.missedbolus.MissedBolusNotices.ACTION_OPEN -> open(Destination.HISTORY)
+            // ADR 0113: the reminder to look at the glucose again opens Inicio, where the reading and its trend are.
+            org.bolusai.next.rescue.HypoRescueNotices.ACTION_OPEN -> open(Destination.HOME)
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
@@ -775,6 +779,12 @@ class MainActivity : ComponentActivity() {
             loadDualPlans()
             if (navigation.current == Destination.HISTORY) render()
         }
+        // ADR 0113: a rescue noted in its own form: the meal log is read again and the screen shows it.
+        if (org.bolusai.next.rescue.HypoRescueNotices.takeSaved() && !showsDoseSummary(navigation.current)) {
+            mealLog.load()
+            rememberScroll()
+            render()
+        }
         if (navigation.current == Destination.HOME) sites.load()
         if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
@@ -796,6 +806,8 @@ class MainActivity : ComponentActivity() {
         syncMorning()
         // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
         org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+        // ADR 0113: so does the reminder to look at the glucose again after a rescue.
+        org.bolusai.next.rescue.HypoRescueNotices.check(applicationContext)
         // ADR 0096: the notice of «Estado basal» looks again.
         org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
         // ADR 0092: opening Next runs a pass of the external writes (a retry that waits comes back here too).
@@ -1250,6 +1262,8 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             open = ::open,
+            // ADR 0113
+            rescue = { episode -> startActivity(org.bolusai.next.rescue.RescueActivity.intent(this, episode.id)) },
             openSettings = { settingsSection = SettingsSection.ALERTS; open(Destination.SETTINGS) },
             save = save@{
                 val form = alerts.form ?: return@save
@@ -1868,6 +1882,8 @@ class MainActivity : ComponentActivity() {
             },
             // ADR 0107: a dose noted in the last 90 minutes suggests declaring the addition; nothing is declared here.
             backToForm = ::backToBolusForm,
+            // ADR 0113
+            rescue = { startActivity(org.bolusai.next.rescue.RescueActivity.intent(this, null)) },
             chosenMeal = (meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot,
             additionHintMinute = org.bolusai.next.application.MealAdditionHint
                 .doseAt(clock(), doseHistory.state, testCalculation.form)?.let {

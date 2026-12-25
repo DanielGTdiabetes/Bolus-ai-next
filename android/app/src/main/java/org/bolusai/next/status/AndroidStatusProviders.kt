@@ -169,6 +169,13 @@ internal object AndroidStatusProviders {
                 NoticeSwitch.On(org.bolusai.next.missedbolus.MissedBolusText.STATUS) to
                     NextRun.OnEvent(org.bolusai.next.missedbolus.MissedBolusText.NEXT_RUN)
             },
+            // ADR 0113: the reminder after a rescue has no switch; it follows a rescue the person notes.
+            notice(app, "notice.hypo_rescue", org.bolusai.next.rescue.RescueText.NOTICE_TITLE,
+                org.bolusai.next.rescue.HypoRescueNotices.CHANNEL, DiagnosticSources.HYPO_RESCUE, true, clock, log,
+                limits) { _, _ ->
+                NoticeSwitch.On(org.bolusai.next.rescue.RescueText.STATUS) to
+                    NextRun.OnEvent(org.bolusai.next.rescue.RescueText.NEXT_RUN)
+            },
             // ADR 0096: the notice of «Estado basal» has no switch; it is always on.
             notice(app, "notice.basal_status", org.bolusai.next.basal.BasalStatusNoticeText.TITLE,
                 org.bolusai.next.basal.BasalStatusNotices.CHANNEL, DiagnosticSources.BASAL_STATUS_NOTICE, true, clock, log,

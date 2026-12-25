@@ -215,7 +215,7 @@ internal object HistoryText {
                     DoseHistoryText.givenApart(it).orEmpty().let { apart -> if (apart.isEmpty()) "" else " · $apart" } +
                     marks(it.replacesEventId, it.note, voided), voided, it.calculation?.resultText, HistoryKind.DOSE)
             fun meal(it: MealEvent.Meal, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
-                "Comida · ${MealLogText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,
+                "${MealLogText.kind(it)} · ${MealLogText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,
                 HistoryKind.MEAL)
             val items = read.state.doses.map { dose(it, false) } + read.state.voided.map { dose(it, true) } +
                 mealState?.meals.orEmpty().map { meal(it, false) } + mealState?.voided.orEmpty().map { meal(it, true) }

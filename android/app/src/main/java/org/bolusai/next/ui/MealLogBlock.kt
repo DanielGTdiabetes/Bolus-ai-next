@@ -10,6 +10,7 @@ import org.bolusai.meallog.MealLogRead
 import org.bolusai.meallog.MealNote
 import org.bolusai.next.R
 import org.bolusai.next.meallog.ClosableMealLog
+import org.bolusai.next.rescue.RescueText
 import org.bolusai.profile.DecimalInput
 import org.bolusai.profile.DecimalInputs
 import java.time.ZoneId
@@ -87,7 +88,11 @@ internal object MealLogText {
         listOfNotNull(meal.fiberText?.let { "fibra ${grams(it)} g" }, meal.fatText?.let { "grasa ${grams(it)} g" },
             meal.proteinText?.let { "proteína ${grams(it)} g" }, meal.name)).joinToString(" · ")
 
-    fun meal(meal: MealEvent.Meal, zone: ZoneId) = "${DoseHistoryText.time(meal.takenAtEpochMs, zone)} · ${content(meal)}"
+    /** ADR 0113: how an entry is named; the name typed by the person never decides it. */
+    fun kind(meal: MealEvent.Meal): String = if (meal.rescue) RescueText.NAME else "Comida"
+
+    fun meal(meal: MealEvent.Meal, zone: ZoneId) = "${DoseHistoryText.time(meal.takenAtEpochMs, zone)} · " +
+        (if (meal.rescue) "${kind(meal)} · " else "") + content(meal)
 
     fun noteQuestion(note: MealNote) = "¿Anotar ${grams(note.carbsText)} g de hidratos como tomados ahora?"
 

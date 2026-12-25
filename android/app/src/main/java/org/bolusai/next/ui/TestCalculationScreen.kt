@@ -31,6 +31,7 @@ import org.bolusai.next.application.EntryChecks
 import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.KetoneTest
 import org.bolusai.next.R
+import org.bolusai.next.rescue.RescueText
 import org.bolusai.next.application.AutosensRun
 import org.bolusai.engine.candidate.MealAdditionRules
 import org.bolusai.next.application.CarbsChoice
@@ -495,6 +496,8 @@ internal class TestCalculationScreen(
     private val backToForm: () -> Unit = {},
     /** ADR 0108: the meal Bolo has chosen, named on the result screen when the calculation used it. */
     private val chosenMeal: org.bolusai.meals.MealRecord? = null,
+    /** ADR 0113: opens «He tomado hidratos» from the low-glucose guide; null offers no button. */
+    private val rescue: (() -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -802,6 +805,7 @@ internal class TestCalculationScreen(
                 label(card, line, "test_calc:safety:hypo_guide:$index", if (level2 && index == 0) 18f else 16f,
                     bold = true, ink = R.color.error_text)
             }
+            rescue?.let { kit.views.secondary(card, RescueText.TITLE, "test_calc:safety:rescue", true, it) }
         }
         warnings?.rapidFall?.let { check ->
             val urgent = BolusSafetyText.urgent(check)

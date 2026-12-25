@@ -55,6 +55,9 @@ object DiagnosticSources {
     /** The reminder of a meal noted without a dose (ADR 0086). */
     const val MISSED_BOLUS = "missed_bolus"
 
+    /** The reminder to look at the glucose again after a rescue (ADR 0113). */
+    const val HYPO_RESCUE = "hypo_rescue"
+
     /** The notice of «Estado basal» (ADR 0096). */
     const val BASAL_STATUS_NOTICE = "basal_status_notice"
 

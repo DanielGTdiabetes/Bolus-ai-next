@@ -62,6 +62,9 @@ internal object LocalStores {
     /** ADR 0086: the meals the reminder of a meal without a dose already reminded or that were dismissed. */
     val MISSED_BOLUS = StoreSpec(org.bolusai.next.missedbolus.SqliteMissedBolusStore.DATABASE_NAME,
         "Avisos de comida sin dosis", org.bolusai.next.missedbolus.MissedBolusSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0113: the rescues whose reminder to look at the glucose again was already shown. */
+    val HYPO_RESCUE = StoreSpec(org.bolusai.next.rescue.SqliteHypoRescueStore.DATABASE_NAME,
+        "Avisos tras un rescate", org.bolusai.next.rescue.HypoRescueSchema.VERSION, StoreKind.SETTINGS)
     /** ADR 0096: the finding of «Estado basal» already notified. */
     val BASAL_STATUS_NOTICE = StoreSpec(org.bolusai.next.basal.SqliteBasalStatusNoticeStore.DATABASE_NAME,
         "Aviso del estado de la basal", org.bolusai.next.basal.BasalStatusNoticeSchema.VERSION, StoreKind.SETTINGS)
@@ -72,7 +75,7 @@ internal object LocalStores {
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, BASAL_STATUS_NOTICE, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
+        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, HYPO_RESCUE, BASAL_STATUS_NOTICE, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
         TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */
