@@ -55,7 +55,8 @@ internal object SupplyText {
     private fun lower(item: SupplyItem) = name(item).lowercase()
 
     /** Legacy's bot text, «Quedan pocas agujas: N», without its fixed thresholds. */
-    fun notice(item: SupplyItem, quantity: Int) = "Quedan pocas ${lower(item)}: $quantity"
+    fun notice(item: SupplyItem, quantity: Int) =
+        "Quedan ${if (item == SupplyItem.SENSORS) "pocos" else "pocas"} ${lower(item)}: $quantity"
 
     fun unavailable(code: String) = "Suministros no disponibles ($code)"
 
@@ -223,23 +224,13 @@ internal class SuppliesScreen(
             return
         }
         val fields = model.fields ?: SupplyText.fields(state).also { model.fields = it }
-        val box = kit.card(content, null, "supplies:form")
-        kit.views.help(box, SupplyText.TITLE_HELP, "supplies:help")
-        SupplyItem.entries.forEach { item ->
-            val key = item.key
-            kit.views.title(box, SupplyText.name(item), "supplies:$key:title", 16f)
-            kit.views.text(box, SupplyText.status(state, item), "supplies:$key:status", 14f, false,
-                if (state.stock(item).low) R.color.error_text else R.color.secondary_text)
-            val typed = fields.getValue(item)
-            fun update(change: (SupplyFields) -> SupplyFields) {
-                model.fields = model.fields?.let { it + (item to change(it.getValue(item))) }
-            }
-            kit.field(box, SupplyText.QUANTITY, "supplies:$key:quantity", typed.quantity) { v -> update { it.copy(quantity = v) } }
-                .inputType = InputType.TYPE_CLASS_NUMBER
-            kit.field(box, SupplyText.THRESHOLD, "supplies:$key:threshold", typed.threshold) { v ->
-                update { it.copy(threshold = v) }
-            }.inputType = InputType.TYPE_CLASS_NUMBER
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "supplies:form"
+            content.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
+        kit.views.help(box, SupplyText.TITLE_HELP, "supplies:help")
+        SupplyItem.entries.forEach { item -> card(box, item, state, fields.getValue(item)) }
         SupplyExpiryForm(context, content, model, state.expiry, today, refresh, startNew).render()
         model.rejection?.let { code ->
             val item = model.rejectedItem?.let { "${SupplyExpiryText.name(it, state.expiry.of(it).label)}: " }.orEmpty()
@@ -251,5 +242,31 @@ internal class SuppliesScreen(
             kit.views.help(content, SupplyText.NOTICES_OFF, "supplies:notices_off")
             kit.views.secondary(content, SupplyText.ALLOW_NOTICES, "supplies:allow_notices", true, allowNotices)
         }
+    }
+
+    /** ADR 0126: one card per item: its count between − and +, drawn as what is counted, and its notice. */
+    private fun card(box: LinearLayout, item: SupplyItem, state: SupplyState, typed: SupplyFields) {
+        val key = item.key
+        val low = state.stock(item).low
+        val card = if (low) Pieces(context).tinted(box, R.color.status_background, R.color.notice_border) else kit.card(box, null)
+        kit.views.title(card, SupplyText.name(item), "supplies:$key:title", 18f)
+        kit.views.text(card, SupplyText.status(state, item), "supplies:$key:status", 14f, false,
+            if (low) R.color.error_text else R.color.secondary_text)
+        fun update(change: (SupplyFields) -> SupplyFields) {
+            model.fields = model.fields?.let { it + (item to change(it.getValue(item))) }
+        }
+        val picture = StockPicture(context, item)
+        AmountStepper.field(context, card, kit, SupplyText.QUANTITY, "supplies:$key:quantity", typed.quantity, "1", "", zero = true) { v ->
+            update { it.copy(quantity = v) }
+            picture.show(v.trim().toIntOrNull(), low)
+        }.apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            textSize = 30f
+        }
+        picture.show(typed.quantity.trim().toIntOrNull(), low)
+        card.addView(picture, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(4); bottomMargin = kit.dp(10) })
+        kit.field(card, SupplyText.THRESHOLD, "supplies:$key:threshold", typed.threshold) { v ->
+            update { it.copy(threshold = v) }
+        }.inputType = InputType.TYPE_CLASS_NUMBER
     }
 }

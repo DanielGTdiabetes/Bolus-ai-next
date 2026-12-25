@@ -1622,16 +1622,13 @@ class MainActivity : ComponentActivity() {
      * or voids one from its form (a new event; the old one stays stored). Nothing is calculated, synchronised or sent.
      */
     private fun renderBasal(part: BasalPart) {
-        if (part == BasalPart.HISTORY) {
-            renderBasalPart(part)
-            renderReminder()
-        } else {
-            // ADR 0124: a saved trip goes before «Anotar basal»; without one, its way in follows the late-dose calculation.
-            val leads = trip.leads(clock())
-            if (part == BasalPart.FORM && leads) renderTrip()
-            renderBasalPart(part)
-            if (part == BasalPart.LATE && !leads) renderTrip()
-        }
+        // ADR 0124: a saved trip goes before «Anotar basal»; without one, its way in follows the late-dose calculation.
+        val leads = trip.leads(clock())
+        if (part == BasalPart.FORM && leads) renderTrip()
+        renderBasalPart(part)
+        // ADR 0126: the reminder goes under the form it is about.
+        if (part == BasalPart.FORM) renderReminder()
+        if (part == BasalPart.LATE && !leads) renderTrip()
     }
 
     /** ADR 0124: «Voy a viajar» works out the basal of a trip and shows it; it notes nothing and fills in no form. */

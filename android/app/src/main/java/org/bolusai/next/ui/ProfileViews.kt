@@ -158,8 +158,8 @@ internal class ProfileViews(private val context: Context) {
             minHeight = dp(48)
             minimumHeight = dp(48)
             // No leading inset: the text lines up with the segment row above it.
-            setPadding(0, dp(6), dp(16), dp(6))
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) }
+            setPadding(0, dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(-2, -2)
         }
 
     fun horizontal(parent: LinearLayout): LinearLayout = LinearLayout(context).apply {

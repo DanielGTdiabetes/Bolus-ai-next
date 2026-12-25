@@ -546,6 +546,8 @@ internal object EntryCards {
         orientation = LinearLayout.VERTICAL
         gravity = android.view.Gravity.CENTER
         val large = context.resources.configuration.fontScale > 1.3f
-        (if (large) card else card.findViewWithTag(ROW)).addView(this, LinearLayout.LayoutParams(-2, -2))
+        (if (large) card else card.findViewWithTag(ROW)).addView(this, LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = dp(context, 10)
+        })
     }
 }

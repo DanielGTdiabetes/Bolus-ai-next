@@ -112,11 +112,10 @@ internal class FormKit(private val context: Context) {
                 }
             }
         }
-        val arrow = TextView(context).apply {
-            textSize = 18f
-            setTextColor(color(R.color.accent))
+        val arrow = android.widget.ImageView(context).apply {
+            setImageDrawable(requireNotNull(context.getDrawable(R.drawable.ic_chevron)).mutate().apply { setTint(color(R.color.secondary_text)) })
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            header.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+            header.addView(this, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(12) })
         }
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -130,7 +129,7 @@ internal class FormKit(private val context: Context) {
             body.visibility = if (shown) View.VISIBLE else View.GONE
             // The summary repeats what the open body shows; it is only needed while folded.
             summaryView?.visibility = if (shown) View.GONE else View.VISIBLE
-            arrow.text = if (shown) "▾" else "▸"
+            arrow.rotation = if (shown) 90f else 0f
             header.contentDescription = title + ((summaryDescription ?: summary)?.let { ", $it" } ?: "")
             if (Build.VERSION.SDK_INT >= 30) {
                 header.stateDescription = context.getString(if (shown) R.string.fold_open else R.string.fold_closed)
@@ -199,6 +198,20 @@ internal class FormKit(private val context: Context) {
         val header = parent.findViewWithTag<LinearLayout>("$tag:toggle") ?: return
         header.addView(DuoIcon.tile(context, icon, tone, 44), 0,
             LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
+    }
+
+    /** ADR 0126: a card with one row that opens something: its tile, its name and a chevron. Touched as a whole. */
+    fun opener(parent: LinearLayout, icon: Int, tone: DuoTone, title: String, detail: String?, tag: String, run: () -> Unit): LinearLayout {
+        val card = views.card(parent, tag)
+        val pieces = Pieces(context)
+        pieces.chevron(pieces.row(card, icon, tone, title, detail, 44).apply { setPadding(0, 0, 0, dp(4)) })
+        Pieces.words(card).let { words -> for (i in 0 until words.childCount) (words.getChildAt(i) as? TextView)?.setTextIsSelectable(false) }
+        card.isClickable = true
+        card.isFocusable = true
+        card.contentDescription = listOfNotNull(title, detail).joinToString(", ")
+        card.foreground = Surfaces.ripple(context, null, radius = Surfaces.CARD)
+        card.setOnClickListener { run() }
+        return card
     }
 
     /** One alternative of a [choices] group. [tag] and the selected state are on the button. */

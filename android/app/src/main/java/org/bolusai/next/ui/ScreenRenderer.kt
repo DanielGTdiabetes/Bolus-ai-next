@@ -314,13 +314,13 @@ internal class ScreenRenderer(
             Destination.FOODS -> renderFoods?.invoke() ?: info(R.string.foods, R.string.foods_detail)
             // ADR 0046: the local basal log and bolus_ai's chart of the last 24 h of readings, without target lines.
             Destination.BASAL -> if (renderBasal != null) {
-                glucose(state, current = dexcomReading?.current)
                 renderBasal.invoke(BasalPart.FORM)
                 // ADR 0054: bolus_ai's late-dose calculation, «Estado basal» and 14-day history.
                 renderBasal.invoke(BasalPart.LATE)
                 // ADR 0049: bolus_ai's «Al Levantarme» and «Impacto cambios».
                 renderBasal.invoke(BasalPart.WAKE)
                 renderBasal.invoke(BasalPart.STATUS)
+                glucose(state, current = dexcomReading?.current)
                 glucoseChart(glucoseChart)
                 renderBasal.invoke(BasalPart.IMPACT)
                 renderBasal.invoke(BasalPart.TIMELINE)

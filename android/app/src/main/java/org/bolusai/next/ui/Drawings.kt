@@ -475,3 +475,89 @@ internal class LevelBar(context: Context) : Drawing(context) {
         }
     }
 }
+
+/**
+ * The needles in boxes of a hundred, or the sensors one by one, as many as are typed. A count that does not fit ends in
+ * «+N»; without a count, or with none left, nothing is drawn. The figure is always in the field above.
+ */
+internal class StockPicture(context: Context, private val item: org.bolusai.supplies.SupplyItem) : Drawing(context) {
+    private var count = 0
+    private var low = false
+    private val fill = paint(R.color.accent)
+    private val edge = paint(R.color.accent, Paint.Style.STROKE, 1.6f).apply { alpha = 150 }
+    private val oval = paint(R.color.sensor)
+    private val dot = paint(R.color.secondary_text)
+    private val more = words(R.color.secondary_text, 14f, true).apply { textAlign = Paint.Align.LEFT }
+    private val box = RectF()
+    private val needles = item == org.bolusai.supplies.SupplyItem.NEEDLES
+
+    fun show(count: Int?, low: Boolean): StockPicture = apply {
+        this.count = maxOf(0, count ?: 0)
+        this.low = low
+        fill.color = ink(if (low) R.color.notice_fill else R.color.accent)
+        requestLayout()
+        invalidate()
+    }
+
+    private val rows get() = if (needles) 1 else (minOf(count, SENSORS) + PER_ROW - 1) / PER_ROW
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val high = if (count == 0) 0f else if (!needles) rows * 34f else if (count <= BOX) 52f else 72f
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), (high * density).toInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (count == 0) return
+        if (needles) boxes(canvas) else sensors(canvas)
+    }
+
+    private fun boxes(canvas: Canvas) {
+        val inset = 5f * density
+        val round = 9f * density
+        if (count <= BOX) {
+            box.set(density, density, width - density, height - density)
+            canvas.drawRoundRect(box, round * 1.5f, round * 1.5f, edge)
+            box.inset(inset, inset)
+            box.right = box.left + maxOf(8f * density, box.width() * count / BOX)
+            canvas.drawRoundRect(box, round, round, fill)
+            return
+        }
+        val total = (count + BOX - 1) / BOX
+        val shown = if (total <= BOXES) total else BOXES - 1
+        val slot = minOf(width.toFloat() / BOXES, 58f * density)
+        repeat(shown) { index ->
+            val left = index * slot + density
+            val right = left + slot - 8f * density
+            box.set(left, 0f, right, 13f * density)
+            canvas.drawRoundRect(box, 3f * density, 3f * density, fill)
+            box.set(left + 2f * density, 14f * density, right - 2f * density, height - density)
+            canvas.drawRoundRect(box, 4f * density, 4f * density, edge)
+            box.inset(inset, inset)
+            // The last box is the one in use; the others are full.
+            val inside = if (index < total - 1) BOX else count - (total - 1) * BOX
+            box.top = box.bottom - maxOf(3f * density, box.height() * inside / BOX)
+            canvas.drawRoundRect(box, 2f * density, 2f * density, fill)
+        }
+        if (shown < total) canvas.drawText("+${count - shown * BOX}", shown * slot + 4f * density, height * 0.62f, more)
+    }
+
+    private fun sensors(canvas: Canvas) {
+        val slot = minOf(width.toFloat() / PER_ROW, 42f * density)
+        val shown = if (count <= SENSORS) count else SENSORS - 1
+        fun left(index: Int) = index % PER_ROW * slot
+        fun top(index: Int) = index / PER_ROW * 34f * density
+        repeat(shown) { index ->
+            box.set(left(index), top(index) + 2f * density, left(index) + slot - 5f * density, top(index) + 29f * density)
+            canvas.drawOval(box, oval)
+            canvas.drawCircle(box.right - box.width() * 0.24f, box.centerY(), 2.2f * density, dot)
+        }
+        if (shown < count) canvas.drawText("+${count - shown}", left(shown), top(shown) + 21f * density, more)
+    }
+
+    private companion object {
+        const val BOX = 100
+        const val BOXES = 6
+        const val PER_ROW = 9
+        const val SENSORS = 18
+    }
+}

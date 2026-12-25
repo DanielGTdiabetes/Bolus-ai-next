@@ -80,6 +80,7 @@ internal class BasalTripCard(
     private val saved: () -> Unit,
 ) {
     private val kit = FormKit(context)
+    private val pieces = Pieces(context)
     private val city = AndroidTripCities::name
 
     fun render() {
@@ -99,7 +100,8 @@ internal class BasalTripCard(
         }
     }
 
-    private fun wayIn(read: BasalTripRead.Available) = kit.views.inline(content, BasalTripText.TITLE, "basal:trip:open", true) {
+    private fun wayIn(read: BasalTripRead.Available) = kit.opener(content, R.drawable.ic_clock, DuoTone.TEAL, BasalTripText.TITLE,
+        "La basal con cambio de hora", "basal:trip:open") {
         model.rejection = null
         model.form = BasalTripEditing.new(AndroidTripCities.city(phoneZoneId), basal, reminder, read.trip)
         saved()
@@ -115,10 +117,12 @@ internal class BasalTripCard(
                 kit.views.help(box, view.route, "basal:trip:route")
                 view.now?.let { kit.views.text(box, it, "basal:trip:now", 17f, bold = true) }
                 view.ways.forEachIndexed { w, way ->
+                    kit.views.divider(box)
                     kit.views.help(box, way.heading, "basal:trip:way:$w").setPadding(0, kit.dp(10), 0, kit.dp(2))
                     way.rows.forEachIndexed { r, row ->
-                        kit.views.text(box, row.line, "basal:trip:way:$w:$r", 17f, bold = true)
-                        kit.views.help(box, row.other, "basal:trip:way:$w:$r:other")
+                        // ADR 0126: one dose per row, from the first to the last.
+                        pieces.row(box, R.drawable.ic_pen, DuoTone.AMBER, row.line, row.other, titleTag = "basal:trip:way:$w:$r",
+                            detailTag = "basal:trip:way:$w:$r:other")
                         row.noted?.let {
                             kit.views.text(box, it, "basal:trip:way:$w:$r:noted", 14f,
                                 ink = if (row.differs) R.color.error_text else R.color.secondary_text)
@@ -134,14 +138,15 @@ internal class BasalTripCard(
                 view.reminder?.let { kit.views.help(box, it, "basal:trip:reminder") }
             }
         }
-        kit.views.help(box, BasalTripText.NOTHING_NOTED, "basal:trip:nothing_noted")
-        val actions = kit.views.horizontal(box)
-        kit.views.inline(actions, BasalTripText.CHANGE, "basal:trip:change", true) {
+        val notice = pieces.tinted(box, R.color.tile_amber, R.color.notice_border)
+        kit.views.text(notice, BasalTripText.NOTHING_NOTED, "basal:trip:nothing_noted", 14f)
+        val actions = kit.columns(box)
+        kit.views.secondary(kit.cell(actions), BasalTripText.CHANGE, "basal:trip:change", true) {
             read.trip?.let { model.form = BasalTripEditing.edit(it, AndroidTripCities::city) }
             model.rejection = null
             saved()
         }
-        kit.views.inline(actions, BasalTripText.CANCEL_TRIP, "basal:trip:cancel", true) {
+        kit.views.danger(kit.cell(actions), BasalTripText.CANCEL_TRIP, "basal:trip:cancel", true) {
             AlertDialog.Builder(context).setMessage(BasalTripText.CANCEL_QUESTION)
                 .setNegativeButton(BasalTripText.KEEP, null)
                 .setPositiveButton(BasalTripText.CANCEL_TRIP) { _, _ ->

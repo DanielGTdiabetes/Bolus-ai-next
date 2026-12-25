@@ -632,6 +632,8 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
     var savedCheckInId: String? = null
     /** The last «Evaluar» of «Impacto cambios»; it is not stored. */
     var impact: BasalImpact? = null
+    /** ADR 0126: which cards under the form are open; the screen starts with them folded. */
+    val folds = mutableMapOf<String, Boolean>()
     /** ADR 0054: the nights read for «Estado basal» and the history, and the late-dose form. */
     val status = BasalStatusModel()
 
@@ -663,6 +665,7 @@ internal class BasalModel(private val store: ClosableBasalLog, val log: BasalDos
         checkInRejection = null
         savedCheckInId = null
         impact = null
+        folds.clear()
         status.reset()
     }
 
@@ -738,6 +741,13 @@ internal class BasalScreen(
         BasalPart.LATE, BasalPart.STATUS, BasalPart.TIMELINE -> Unit
     }
 
+    /** A card under the form: its header says what it holds and it opens on a touch, or when it needs an answer. */
+    private fun card(title: String, summary: String?, tag: String, icon: Int, tone: DuoTone, needed: Boolean = false): LinearLayout =
+        kit.fold(content, title, summary, tag, model.folds[tag] == true || needed) { model.folds[tag] = it }
+            .also { kit.foldIcon(content, tag, icon, tone) }
+
+    private companion object { const val IMPACT_DETAIL = "Compara antes y después" }
+
     /** «Glucosa al levantarme»: the latest reading, or a typed value, with its time; one «Guardar». */
     private fun wake() {
         val form = model.checkIn ?: return
@@ -747,10 +757,9 @@ internal class BasalScreen(
                 "basal:wake", BasalText.AGAIN, anotherCheckIn)
             return
         }
-        val box = kit.card(content, BasalText.WAKE_TITLE, "basal:wake")
-        (model.state as? BasalLogRead.Available)?.let {
-            label(BasalText.latestWake(it.state, zone), "basal:wake:latest", parent = box)
-        }
+        val latest = (model.state as? BasalLogRead.Available)?.let { BasalText.latestWake(it.state, zone) }
+        val box = card(BasalText.WAKE_TITLE, latest, "basal:wake", R.drawable.ic_sun, DuoTone.AMBER, model.checkInRejection != null)
+        latest?.let { label(it, "basal:wake:latest", parent = box) }
         model.checkInRejection?.let { label(BasalText.checkInRejected(it), "basal:wake:rejected", ink = R.color.error_text, parent = box) }
         val source = label(BasalText.prefillLine(form.prefill, nowEpochMs, zone, form.lookup), "basal:wake:source", 13f,
             ink = R.color.secondary_text, parent = box)
@@ -773,7 +782,7 @@ internal class BasalScreen(
 
     /** «Impacto cambios»: two buttons, as bolus_ai, and the last result with its evidence. */
     private fun impact() {
-        val box = kit.card(content, BasalText.IMPACT_TITLE, "basal:impact")
+        val box = card(BasalText.IMPACT_TITLE, IMPACT_DETAIL, "basal:impact", R.drawable.ic_chart, DuoTone.VIOLET, model.impact != null)
         BasalText.impact(model.impact).forEachIndexed { index, line ->
             label(line, "basal:impact:line:$index", if (index == 0) 16f else 14f, bold = index == 0, parent = box)
         }
@@ -793,9 +802,21 @@ internal class BasalScreen(
                 "basal:form", BasalText.AGAIN, another)
             return
         }
-        val box = kit.card(content, BasalText.FORM_TITLE, "basal:form")
+        // ADR 0126: the pen shows the dose typed; nothing on it when it is blank or not a number.
+        fun dose(typed: String) = typed.trim().takeIf { text -> text.replace(',', '.').toDoubleOrNull()?.let { it > 0 } == true }
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "basal:form"
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(16) })
+        }
+        val pen = Pieces(context).pen(content, dose(form.units), basal = true)
+        content.removeView(pen)
+        content.addView(pen, content.indexOfChild(box))
         fun update(change: (BasalForm) -> BasalForm) { model.form = model.form?.let(change) }
-        kit.field(box, BasalText.UNITS, "basal:form:units", form.units) { v -> update { it.copy(units = v) } }
+        AmountStepper.field(context, box, kit, BasalText.UNITS, "basal:form:units", form.units, "1") { v ->
+            update { it.copy(units = v) }
+            pen.show(dose(v))
+        }.textSize = 30f
         if (BasalEditing.showsPrefill(form)) form.prefill?.let {
             kit.views.help(box, BasalText.prefillLine(it, zone), "basal:form:prefill")
         }
@@ -819,6 +840,7 @@ internal class BasalScreen(
             textSize = 15f
             minHeight = dp(48)
             setTextColor(context.getColor(R.color.primary_text))
+            Surfaces.switch(this)
             setOnCheckedChangeListener { _, ticked ->
                 update { it.copy(withWake = ticked) }
                 rememberWake(ticked)
@@ -838,42 +860,44 @@ internal class BasalScreen(
     }
 
     private fun history() {
-        label(BasalText.HISTORY, "basal:history", 17f, bold = true)
+        val asked = model.edit != null || view is BasalView.Loaded && (view.pages || model.choosingDates)
+        val host = card(BasalText.HISTORY, (view as? BasalView.Loaded)?.latest, "basal:history", R.drawable.ic_clock, DuoTone.VIOLET,
+            asked || view is BasalView.Unavailable)
         when (view) {
-            is BasalView.Unavailable -> label(view.line, "basal:state", ink = R.color.error_text)
+            is BasalView.Unavailable -> label(view.line, "basal:state", ink = R.color.error_text, parent = host)
             is BasalView.Loaded -> {
-                label(view.latest, "basal:latest", bold = true)
+                label(view.latest, "basal:latest", bold = true, parent = host)
                 // ADR 0081: the search appears once the log holds more than the list draws.
-                if (view.pages || model.choosingDates || view.total > RecentList.SIZE) searchChooser()
+                if (view.pages || model.choosingDates || view.total > RecentList.SIZE) searchChooser(host)
                 view.period?.let { label(it, "basal:period", bold = true) }
                 if (view.pages && view.total == 0) {
-                    label(BasalText.NONE_IN_PERIOD, "basal:period:empty", 13f, ink = R.color.secondary_text)
+                    label(BasalText.NONE_IN_PERIOD, "basal:period:empty", 13f, ink = R.color.secondary_text, parent = host)
                 }
                 view.days.forEachIndexed { index, day ->
-                    label(day.header, "basal:day:$index", 14f, bold = true, ink = R.color.secondary_text).apply {
+                    label(day.header, "basal:day:$index", 14f, bold = true, ink = R.color.secondary_text, parent = host).apply {
                         (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); bottomMargin = dp(8) }
                     }
                     // ADR 0103: one card per dose, as in Historial.
                     day.entries.forEach { entry ->
-                        val card = EntryCards.card(context, content, "basal:card:${entry.eventId}", R.drawable.ic_pen,
+                        val card = EntryCards.card(context, host, "basal:card:${entry.eventId}", R.drawable.ic_pen,
                             DuoTone.GREEN, entry.line, "basal:entry:${entry.eventId}", entry.voided)
                         sync?.invoke(entry, card)
                         val editing = model.edit
-                        if (editing != null && editing.targetId == entry.eventId) editForm(editing)
+                        if (editing != null && editing.targetId == entry.eventId) editForm(editing, card)
                         else if (entry.editable) kit.views.inline(EntryCards.actions(context, card), BasalText.EDIT,
                             "basal:edit:${entry.eventId}", true) { edit(entry) }
                     }
                 }
                 if (view.shown < view.total) {
-                    label(BasalText.page(view.shown, view.total), "basal:page", 13f, ink = R.color.secondary_text)
+                    label(BasalText.page(view.shown, view.total), "basal:page", 13f, ink = R.color.secondary_text, parent = host)
                     // ADR 0081: only a search by dates pages; the newest entries send to it for the rest.
-                    if (!view.pages) label(BasalText.FIND_OTHERS, "basal:find", 13f, ink = R.color.secondary_text)
+                    if (!view.pages) label(BasalText.FIND_OTHERS, "basal:find", 13f, ink = R.color.secondary_text, parent = host)
                     else Button(context).apply {
                         text = BasalText.MORE
                         tag = "basal:more"
                         isAllCaps = false
                         setOnClickListener { more() }
-                        content.addView(this, LinearLayout.LayoutParams(-1, -2))
+                        host.addView(this, LinearLayout.LayoutParams(-1, -2))
                         Surfaces.button(this) // ADR 0103
                     }
                 }
@@ -881,18 +905,13 @@ internal class BasalScreen(
         }
     }
 
-    /** «Más recientes» or two dates, as the period of Historial; the chosen one is the primary button (ADR 0081). */
-    private fun searchChooser() {
-        val row = kit.views.horizontal(content)
+    /** «Más recientes» or two dates, as the period of Historial (ADR 0081). */
+    private fun searchChooser(host: LinearLayout) {
         val newest = model.dates == null && !model.choosingDates
-        val left = kit.cell(row)
-        val right = kit.cell(row)
-        if (newest) kit.views.primary(left, BasalText.RECENT, "basal:search:recent", true, recent)
-        else kit.views.secondary(left, BasalText.RECENT, "basal:search:recent", true, recent)
-        if (newest) kit.views.secondary(right, BasalText.CHOOSE_DATES, "basal:search:dates", true, chooseDates)
-        else kit.views.primary(right, BasalText.CHOOSE_DATES, "basal:search:dates", true, chooseDates)
+        kit.choices(host, listOf(FormKit.Option(BasalText.RECENT, "basal:search:recent", newest, run = recent),
+            FormKit.Option(BasalText.CHOOSE_DATES, "basal:search:dates", !newest, run = chooseDates)))
         if (!model.choosingDates) return
-        val dates = kit.columns(content)
+        val dates = kit.columns(host)
         val from = kit.cell(dates)
         val to = kit.cell(dates)
         val kind = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE
@@ -900,8 +919,8 @@ internal class BasalScreen(
         kit.views.inline(from, BasalText.CALENDAR, "basal:search:from:pick", true) { pickDay(model.fromText) { model.fromText = it } }
         kit.field(to, BasalText.TO, "basal:search:to", model.toText) { model.toText = it }.asText(kind)
         kit.views.inline(to, BasalText.CALENDAR, "basal:search:to:pick", true) { pickDay(model.toText) { model.toText = it } }
-        model.searchRejection?.let { label(BasalText.rejected(it), "basal:search:rejected", ink = R.color.error_text) }
-        kit.views.primary(content, BasalText.SEARCH, "basal:search", true, search)
+        model.searchRejection?.let { label(BasalText.rejected(it), "basal:search:rejected", ink = R.color.error_text, parent = host) }
+        kit.views.primary(host, BasalText.SEARCH, "basal:search", true, search)
     }
 
     /** The system date picker, opened on the typed day when it can be read, else on today. */
@@ -915,8 +934,12 @@ internal class BasalScreen(
     }
 
     /** The correction of one dose, under it, as every form of Next: tap, change, one «Guardar». */
-    private fun editForm(edit: BasalForm) {
-        val box = kit.card(content, null, "basal:edit_form")
+    private fun editForm(edit: BasalForm, parent: LinearLayout) {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "basal:edit_form"
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
         kit.views.help(box, BasalText.EDIT_HELP, "basal:edit_form:help")
         model.rejection?.let { label(BasalText.rejected(it), "basal:edit_form:rejected", ink = R.color.error_text, parent = box) }
         fun update(change: (BasalForm) -> BasalForm) { model.edit = model.edit?.let(change) }
@@ -929,7 +952,7 @@ internal class BasalScreen(
         kit.field(box, BasalText.NOTE, "basal:edit_form:note", edit.note) { v -> update { it.copy(note = v) } }.asText()
         kit.views.primary(box, BasalText.SAVE, "basal:edit_form:save", true, saveEdit)
         kit.views.secondary(box, BasalText.CANCEL, "basal:edit_form:cancel", true, cancel)
-        kit.views.secondary(box, BasalText.VOID, "basal:edit_form:void", true, void)
+        kit.views.danger(box, BasalText.VOID, "basal:edit_form:void", true, void)
     }
 
     /** Date and then time pickers; the result is the same text the field accepts. */

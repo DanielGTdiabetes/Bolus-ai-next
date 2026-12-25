@@ -84,4 +84,6 @@
     <color name="duo_orange_light">#FFD3A3</color>
     <color name="duo_orange_dark">#E8893A</color>
     <color name="duo_hole">#0D1A24</color>
+    <color name="sensor">#E6ECF5</color>
+    <color name="notice_fill">#F6A823</color>
 </resources>

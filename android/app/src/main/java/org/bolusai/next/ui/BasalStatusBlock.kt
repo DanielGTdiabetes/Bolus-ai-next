@@ -318,12 +318,40 @@ internal class BasalStatusScreen(
 
     private fun status() {
         val box = kit.card(content, BasalStatusText.STATUS_TITLE, "basal:status")
+        wakes(box)
         BasalStatusText.status(model.state, BasalStatusReader.counted(nights(), zone, zones), nowEpochMs, zone).forEachIndexed { index, line ->
             label(line, "basal:status:line:$index", box, if (index == 0) 16f else 14f, bold = index == 0)
         }
         BasalStatusText.signal(model.state, nowEpochMs, zone)?.let { label(it, "basal:status:signal", box) }
         kit.views.help(box, BasalStatusText.STATUS_HELP, "basal:status:help")
         adjustment()
+    }
+
+    /** ADR 0126: the noted waking glucose of the last days; a day without one has a dash. Nothing without any. */
+    private fun wakes(box: LinearLayout) {
+        val noted = (model.state as? org.bolusai.basal.BasalLogRead.Available)?.state?.checkIns.orEmpty()
+            .groupBy { it.checkInDate }.mapValues { (_, all) -> all.maxBy { it.atEpochMs } }
+        val today = java.time.Instant.ofEpochMilli(nowEpochMs).atZone(zone).toLocalDate()
+        val days = (WAKE_DAYS - 1 downTo 0).map { today.minusDays(it.toLong()) }
+        if (days.none { it.toString() in noted }) return
+        val names = java.util.Locale.forLanguageTag("es-ES")
+        val bars = days.map { day ->
+            val value = noted[day.toString()]?.mgDlText?.toDoubleOrNull()
+            ColumnBars.Bar(value, day.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, names),
+                value?.let { GlucoseHeading.of(it).ink } ?: R.color.glucose_in, value?.let { Math.round(it).toString() })
+        }
+        Pieces(context).drawing(box, ColumnBars(context).show(bars), 150).apply {
+            tag = "basal:status:wakes"
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Glucosa al levantarte. " + days.zip(bars).joinToString(", ") { (day, bar) ->
+                "${day.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, names)}: ${bar.text?.let { "$it mg/dL" } ?: "sin anotar"}"
+            }
+        }
+    }
+
+    private companion object {
+        /** Days drawn; presentation only, no rule reads it. */
+        const val WAKE_DAYS = 7
     }
 
     /** ADR 0096: the suggestion of a basal change, only with the switch on; text only, it fills nothing in. */
@@ -354,8 +382,11 @@ internal class BasalStatusScreen(
     private fun timeline() {
         val nights = nights()
         val timeline = BasalStatusText.timeline(model.state, nights, nowEpochMs, zone) ?: return
-        val box = kit.card(content, BasalStatusText.TIMELINE_TITLE, "basal:timeline")
-        label(BasalStatusText.counters(timeline, nights), "basal:timeline:counters", box, 13f, ink = R.color.secondary_text)
+        val counters = BasalStatusText.counters(timeline, nights)
+        val box = kit.fold(content, BasalStatusText.TIMELINE_TITLE, counters, "basal:timeline",
+            model.folds["basal:timeline"] == true) { model.folds["basal:timeline"] = it }
+        kit.foldIcon(content, "basal:timeline", R.drawable.ic_moon, DuoTone.VIOLET)
+        label(counters, "basal:timeline:counters", box, 13f, ink = R.color.secondary_text)
         (nights as? BasalNightsRead.Unavailable)?.let {
             label("No se pueden leer las noches de Dexcom (${it.detail}).", "basal:timeline:nights", box,
                 ink = R.color.error_text)
@@ -378,7 +409,7 @@ internal class BasalStatusScreen(
     /** bolus_ai's «¿Llegas tarde?»: closed until asked for; the result fills the dose of «Anotar basal» on request. */
     private fun late() {
         if (!status.lateOpen) {
-            kit.views.inline(content, BasalStatusText.LATE_OPEN, "basal:late:open", true) {
+            kit.opener(content, R.drawable.ic_clock, DuoTone.AMBER, BasalStatusText.LATE_OPEN, null, "basal:late:open") {
                 status.lateOpen = true
                 repaint()
             }

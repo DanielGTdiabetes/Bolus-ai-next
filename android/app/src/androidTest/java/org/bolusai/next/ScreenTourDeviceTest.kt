@@ -186,8 +186,28 @@ class ScreenTourDeviceTest {
                 org.bolusai.supplies.SupplyEvent.Count("q$id", at - day, writer, item, left),
                 org.bolusai.supplies.SupplyEvent.Threshold("h$id", at - day, writer, item, warn)))
             count("n", org.bolusai.supplies.SupplyItem.NEEDLES, 234, 50); count("s", org.bolusai.supplies.SupplyItem.SENSORS, 1, 2)
+            val state = (log.read() as org.bolusai.supplies.SupplyRead.Available).state
+            org.bolusai.supplies.SupplyLog(log, { at }, writer).save(state, emptyList(), mapOf(
+                org.bolusai.supplies.ExpiryItem.RAPID_PEN_1 to org.bolusai.supplies.ExpiryDeclaration(openedDay = "2026-10-03", lastsDays = 28),
+                org.bolusai.supplies.ExpiryItem.GLUCAGON to org.bolusai.supplies.ExpiryDeclaration(expiresDay = "2027-08-31", quantity = 1))) {
+                UUID.randomUUID().toString() }
         }
         MainActivity.supplyStoreFactory = { stock }
+        val morning = org.bolusai.next.morning.SqliteMorningSummaryStore(instrumentation.targetContext, null).also {
+            it.save(org.bolusai.basal.BasalReminderTime.parse("08:00"), org.bolusai.basal.MorningThresholds(
+                org.bolusai.basal.MorningEventRule.of(70, 3), org.bolusai.basal.MorningEventRule.of(180, 6)))
+        }
+        MainActivity.morningStoreFactory = { morning }
+        val moves = org.bolusai.next.exercise.SqliteExerciseLog(instrumentation.targetContext, null).also {
+            it.append(org.bolusai.exercise.ExerciseEvent.Session("x1", at - 26 * minute, writer, at - 26 * minute, null,
+                org.bolusai.exercise.ExerciseIntensity.entries[1]))
+        }
+        org.bolusai.next.exercise.ExerciseLogs.factory = { moves }
+        val trips = org.bolusai.next.basal.SqliteBasalTripStore(instrumentation.targetContext, null).also {
+            if (InstrumentationRegistry.getArguments().getString("trip") != null) it.save(org.bolusai.basal.BasalTrip("Europe/Madrid",
+                "America/New_York", at + day, at + 9 * day, "14", 22 * 60), at)
+        }
+        org.bolusai.next.basal.BasalTrips.storeFactory = { trips }
         val high = AlertEpisode("e1", "sustained_high:active", AlertKind.SUSTAINED_HIGH, AlertSeverity.HIGH, AlertStatus.NOTIFIED,
             AlertVariant.HIGH_WAIT_ACTIVE_INSULIN, AlertRoute.FORECAST, null, at - 600_000, at - 600_000, at - 600_000,
             null, null, null, null)
@@ -220,6 +240,9 @@ class ScreenTourDeviceTest {
         MainActivity.statsRangeFactory = null
         MainActivity.dexcomLogReader = null
         MainActivity.supplyStoreFactory = null
+        MainActivity.morningStoreFactory = null
+        org.bolusai.next.exercise.ExerciseLogs.factory = null
+        org.bolusai.next.basal.BasalTrips.storeFactory = null
         GlucoseAlerts.storeFactory = null
         MainActivity.clock = { System.currentTimeMillis() }
     }
@@ -307,6 +330,12 @@ class ScreenTourDeviceTest {
                 shot("manual_total")
                 type("emergency:glucose", "62")
                 shot("manual_low")
+            }
+            if (wants("profile")) {
+                via("/menu", "/profile", "profile")
+                click("profile_modes:sick:on")
+                click("profile_modes:alcohol:on")
+                shot("profile_on")
             }
             if (wants("settings")) {
                 via("/menu", "/settings", "settings")
