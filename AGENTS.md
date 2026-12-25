@@ -667,6 +667,30 @@ a «Mi plato» o a un borrador.
 - Gramos y mililitros no se convierten. La regla de fibra (ADR 0029) no cambia.
 - Nada se calcula ni se anota solo; no concede autoridad de tratamiento.
 
+### El botón de un aviso vale para todo el episodio — 2026-12-25
+
+Decisión del propietario (ADR 0122), tras ver que otras alarmas volvían antes
+de los 30 minutos: «Sí, corrígelas». Cambia lo que hacen los botones según los
+ADR 0053, 0114 y 0115.
+
+- «30 min» son 30 minutos de silencio para todos los avisos de esa baja o de
+  esa alta, aunque la glucosa oscile o una lectura falte, llegue tarde o falle;
+  solo los rompe una lectura por debajo de 54 mg/dL. La recuperación se enseña
+  sin sonido.
+- Una bajada rápida, una subida o un aviso adelantado con ejercicio pospuestos
+  que pasan a riesgo de hipoglucemia suenan una vez.
+- «Entendido» o «Descartar» en una baja aguanta hasta 15 minutos a 80 mg/dL o
+  más sin caer. Antes suena por debajo de 54, a los 15 minutos si sigue por
+  debajo de 70 sin haber subido, o si había remontado y vuelve a bajar de 70.
+- «Entendido» o «Descartar» en una alta aguanta hasta 30 minutos seguidos por
+  debajo de 180 mg/dL. Una subida tras una comida da una sola alarma.
+- Una lectura que falta o falla nunca cierra una baja. Lo que no se puede saber
+  (estado ilegible, reloj atrasado, más de 30 minutos sin lecturas tras
+  «Entendido») acaba el silencio, nunca lo alarga.
+- La app evalúa y contesta solo con `AlertEvents`, alrededor del motor de
+  avisos, cuyos vectores de Legacy no cambian. Regla candidata
+  (`usableForTreatment = false`); no concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

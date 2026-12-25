@@ -40,6 +40,7 @@ class HypoFullScreenTest {
     private class Notices(private val switch: FullScreenAlertSwitch) : AlertNotices {
         val shown = mutableListOf<Pair<AlertEpisode, Boolean>>()
         override fun show(episode: AlertEpisode, iob: AlertIob) { shown += episode to HypoFullScreen.wanted(episode, switch.enabled) }
+        override fun showSilently(episode: AlertEpisode, iob: AlertIob) = Unit
         override fun keepOnly(keep: Set<String>) = Unit
         override fun withdraw(episodeId: String) = Unit
     }

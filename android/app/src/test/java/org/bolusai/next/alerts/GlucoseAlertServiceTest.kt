@@ -1,6 +1,7 @@
 package org.bolusai.next.alerts
 
 import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertAgainReason
 import org.bolusai.engine.alerts.AlertEpisode
 import org.bolusai.engine.alerts.AlertGlucose
 import org.bolusai.engine.alerts.AlertInput
@@ -12,7 +13,6 @@ import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertReading
 import org.bolusai.engine.alerts.AlertStatus
 import org.bolusai.engine.alerts.AlertVariant
-import org.bolusai.engine.alerts.HypoRealertReason
 import org.bolusai.next.ui.GlucoseAlertChange
 import org.bolusai.next.ui.GlucoseAlertEditing
 import org.bolusai.next.ui.GlucoseAlertForm
@@ -43,12 +43,14 @@ class GlucoseAlertServiceTest {
         val shown = mutableListOf<Pair<AlertEpisode, AlertIob>>()
         var kept: Set<String>? = null
         val withdrawn = mutableListOf<String>()
-        val again = mutableListOf<HypoRealertReason>()
+        val again = mutableListOf<AlertAgainReason>()
         override fun show(episode: AlertEpisode, iob: AlertIob) { shown += episode to iob }
-        override fun showAgain(episode: AlertEpisode, iob: AlertIob, reason: HypoRealertReason) {
+        override fun showAgain(episode: AlertEpisode, iob: AlertIob, reason: AlertAgainReason) {
             again += reason
             show(episode, iob)
         }
+        val silent = mutableListOf<AlertEpisode>()
+        override fun showSilently(episode: AlertEpisode, iob: AlertIob) { silent += episode }
         override fun keepOnly(keep: Set<String>) { kept = keep }
         override fun withdraw(episodeId: String) { withdrawn += episodeId }
     }
@@ -116,7 +118,7 @@ class GlucoseAlertServiceTest {
             alerts.evaluate(noon + 10 * minute)
             assertEquals(1, notices.shown.size)
             alerts.evaluate(noon + 16 * minute)
-            assertEquals(listOf(HypoRealertReason.STILL_LOW), notices.again)
+            assertEquals(listOf(AlertAgainReason.STILL_LOW), notices.again)
             assertEquals(listOf(id, id), notices.shown.map { it.first.id })
             // The notice is back on screen until it is answered again, and the answer starts the 15 minutes again.
             assertEquals(setOf(id), notices.kept)
@@ -149,7 +151,7 @@ class GlucoseAlertServiceTest {
         assertEquals(AlertStatus.SNOOZED, store.data.episodes.single().status)
         glucose.mgDl = 53
         alerts.evaluate(noon + 26 * minute)
-        assertEquals(listOf(HypoRealertReason.BELOW_LEVEL_2), notices.again)
+        assertEquals(listOf(AlertAgainReason.BELOW_LEVEL_2), notices.again)
         assertEquals(2, notices.shown.size)
         // Postponed again, the same episode has used its one notice below 54.
         alerts.act(id, AlertAction.SNOOZE, noon + 27 * minute)
@@ -188,9 +190,11 @@ class GlucoseAlertServiceTest {
     @Test fun theNoticeOfALowOffersTheRescueAndSaysWhyItIsBack() {
         assertEquals(AlertAction.entries, GlucoseAlertText.noticeActions(rescue = false))
         assertEquals(listOf(AlertAction.ACKNOWLEDGE, AlertAction.SNOOZE), GlucoseAlertText.noticeActions(rescue = true))
-        assertEquals("La glucosa está por debajo de 54 mg/dL.", GlucoseAlertText.again(HypoRealertReason.BELOW_LEVEL_2))
+        assertEquals("La glucosa está por debajo de 54 mg/dL.", GlucoseAlertText.again(AlertAgainReason.BELOW_LEVEL_2))
         assertEquals("Han pasado 15 minutos y la glucosa sigue por debajo de 70 mg/dL, sin subir.",
-            GlucoseAlertText.again(HypoRealertReason.STILL_LOW))
+            GlucoseAlertText.again(AlertAgainReason.STILL_LOW))
+        assertEquals("Habías remontado y la glucosa vuelve a estar por debajo de 70 mg/dL.",
+            GlucoseAlertText.again(AlertAgainReason.FELL_AGAIN))
     }
 
     /** ADR 0091: a pressed button takes its notice away even when the store cannot keep the answer. */
@@ -205,6 +209,7 @@ class GlucoseAlertServiceTest {
         assertEquals(listOf(hypo.id), notices.withdrawn)
         // The episode stays as stored: nothing is claimed that was not kept.
         assertEquals(AlertStatus.NOTIFIED, store.data.episodes.single().status)
+        // ADR 0122: the answer waits for the next change that is stored, here another button.
         store.fail = false
         alerts.act(hypo.id, AlertAction.ACKNOWLEDGE, noon + 120_000)
         assertEquals(AlertStatus.MONITORING, store.data.episodes.single().status)

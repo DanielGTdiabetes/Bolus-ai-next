@@ -297,18 +297,44 @@ public object CandidateGlucoseAlerts {
         localSecondOfDay: Int,
         newId: () -> String,
     ): AlertCycle {
+        check(episodes, localSecondOfDay)
+        val now = input.nowEpochMs
+        if (!preferences.enabled) {
+            val rows = episodes.toMutableList()
+            resolveAbsent(rows, emptySet(), now)
+            return AlertCycle(rows.toList(), UNAVAILABLE, null)
+        }
+        val seen = observe(episodes, input, newId)
+        resolveAbsent(seen.rows, seen.observed, now)
+        val due = listActive(seen.rows, now, seen.touched).firstOrNull { isDue(it, preferences, now, localSecondOfDay) }
+        val notified = due?.copy(status = AlertStatus.NOTIFIED, lastNotifiedAtEpochMs = now, updatedAtEpochMs = now)
+        if (notified != null) seen.rows[seen.rows.indexOfFirst { it.id == notified.id }] = notified
+        return AlertCycle(seen.rows.toList(), seen.snapshot, notified)
+    }
+
+    internal fun check(episodes: List<AlertEpisode>, localSecondOfDay: Int) {
         require(localSecondOfDay in 0 until SECONDS_PER_DAY) { "engine.alerts.local_time_out_of_day" }
         require(episodes.map { it.fingerprint }.toSet().size == episodes.size) { "engine.alerts.duplicate_fingerprint" }
         require(episodes.map { it.id }.toSet().size == episodes.size) { "engine.alerts.duplicate_episode_id" }
+    }
+
+    /** What one evaluation observes, before anything is resolved or delivered. [rows] and [touched] are its own copies. */
+    internal class Observation(
+        val rows: MutableList<AlertEpisode>,
+        val observed: Set<String>,
+        val touched: MutableMap<String, Int>,
+        val snapshot: AlertSnapshot,
+    )
+
+    /**
+     * The first half of [cycle]: the rules over the readings, with every observed episode opened or updated. [cycle] is
+     * Legacy's second half; [AlertEvents] has its own (ADR 0122), so both share these rules and these thresholds.
+     */
+    internal fun observe(episodes: List<AlertEpisode>, input: AlertInput, newId: () -> String): Observation {
         val now = input.nowEpochMs
         val rows = episodes.toMutableList()
         val observed = mutableSetOf<String>()
         val touched = mutableMapOf<String, Int>()
-        val unavailable = AlertSnapshot(AlertState.UNAVAILABLE, null, null, null, null, null)
-        if (!preferences.enabled) {
-            resolveAbsent(rows, observed, now)
-            return AlertCycle(rows.toList(), unavailable, null)
-        }
 
         fun upsert(fingerprint: String, kind: AlertKind, severity: AlertSeverity, variant: AlertVariant,
                    route: AlertRoute, detail: String?, expiresAt: Long?) {
@@ -337,7 +363,7 @@ public object CandidateGlucoseAlerts {
                 lastNotifiedAtEpochMs = if (reopen) null else row.lastNotifiedAtEpochMs)
         }
 
-        var snapshot = unavailable
+        var snapshot = UNAVAILABLE
         when (val glucose = input.glucose) {
             is AlertGlucose.Unavailable -> upsert(SOURCE_UNAVAILABLE, AlertKind.DATA_QUALITY, AlertSeverity.INFO,
                 AlertVariant.SOURCE_UNAVAILABLE, AlertRoute.DIAGNOSTICS, glucose.cause, null)
@@ -348,12 +374,7 @@ public object CandidateGlucoseAlerts {
                 }
             }
         }
-        resolveAbsent(rows, observed, now)
-        val visible = listActive(rows, now, touched)
-        val due = visible.firstOrNull { isDue(it, preferences, now, localSecondOfDay) }
-        val notified = due?.copy(status = AlertStatus.NOTIFIED, lastNotifiedAtEpochMs = now, updatedAtEpochMs = now)
-        if (notified != null) rows[rows.indexOfFirst { it.id == notified.id }] = notified
-        return AlertCycle(rows.toList(), snapshot, notified)
+        return Observation(rows, observed, touched, snapshot)
     }
 
     /** The episodes that are still active, most urgent first: what Compañero lists. Applies expiry and snooze end. */
@@ -530,7 +551,7 @@ public object CandidateGlucoseAlerts {
      * `list_active_episodes`: expiry, end of snooze, then most urgent and most recently updated first. [touched] is the
      * order in which this evaluation changed episodes (later is more recent); ending a snooze changes it too.
      */
-    private fun listActive(rows: MutableList<AlertEpisode>, now: Long, touched: MutableMap<String, Int>): List<AlertEpisode> {
+    internal fun listActive(rows: MutableList<AlertEpisode>, now: Long, touched: MutableMap<String, Int>): List<AlertEpisode> {
         val visible = mutableListOf<AlertEpisode>()
         for (i in rows.indices) {
             val row = rows[i]
@@ -554,7 +575,7 @@ public object CandidateGlucoseAlerts {
     }
 
     /** `episodes_due_for_notification` for one episode. */
-    private fun isDue(row: AlertEpisode, preferences: AlertPreferences, now: Long, localSecondOfDay: Int): Boolean {
+    internal fun isDue(row: AlertEpisode, preferences: AlertPreferences, now: Long, localSecondOfDay: Int): Boolean {
         if (row.status == AlertStatus.SNOOZED || row.status == AlertStatus.MONITORING) return false
         val critical = row.severity == AlertSeverity.CRITICAL
         if (insideQuietHours(preferences, localSecondOfDay) && !critical) return false
@@ -575,6 +596,7 @@ public object CandidateGlucoseAlerts {
         return if (start < end) localSecondOfDay in start until end else localSecondOfDay >= start || localSecondOfDay < end
     }
 
+    private val UNAVAILABLE = AlertSnapshot(AlertState.UNAVAILABLE, null, null, null, null, null)
     private const val SECONDS_PER_DAY = 86_400
     private const val SOURCE_UNAVAILABLE = "data_quality:source_unavailable"
     private const val STALE_READING = "data_quality:stale_cgm"
