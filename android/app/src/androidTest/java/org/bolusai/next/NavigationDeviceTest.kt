@@ -148,6 +148,8 @@ class NavigationDeviceTest {
             assertTrue("Unexpected editable field in ${destination.route}: ${fields.map { it.tag }}", fields.all {
                 val tag = it.tag?.toString().orEmpty()
                 (destination == Destination.BOLUS && tag.startsWith("test_calc:")) ||
+                    // ADR 0125: the typed numbers of «Calculadora de emergencia».
+                    (destination == Destination.MANUAL && tag.startsWith("emergency:")) ||
                     (destination == Destination.SETTINGS && tag.startsWith("profile:")) ||
                     (destination in listOf(Destination.FAVORITES, Destination.MEALS) && tag.startsWith("meal:")) ||
                     (destination == Destination.FOODS && tag.startsWith("foods:")) ||
