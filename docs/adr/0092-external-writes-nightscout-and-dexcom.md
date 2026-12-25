@@ -363,3 +363,19 @@ anotaciones ya enviadas siguen como enviadas y no se reenvían: reenviarlas
 crearía otra anotación en Dexcom (su identidad sale del intent, que cambia con
 el tipo), así que las afectadas se corrigen a mano en la app Dexcom. El defecto del receptor (rama Double) queda anotado en ese proyecto;
 esta enmienda no lo modifica.
+
+## Enmienda 2026-12-20: tipo de glucosa cerrado por versión del receptor
+
+El APK G7 2.16 instalado y comprobado en el Pixel (`versionCode` 17825, receptor
+`com.bolusai.EventInjectorReceiver` revisado como `b4603d1d`) lee `glucose` con
+`getDoubleExtra` y deja la glucosa nula cuando el resultado es `<= 0`. Por ello,
+solo en el emisor de Next, `DexcomExtras` acepta una tabla cerrada de contratos:
+
+- 4537 conserva `glucose` como `Int`, como exige la enmienda anterior.
+- 17825 envía `glucose` como `Double`.
+- Cualquier otra versión, incluida una futura, no se considera compatible y no
+  recibe ningún broadcast hasta que se revise y apruebe expresamente su contrato.
+
+La comprobación se hace antes de anunciar disponibilidad y de emitir; los
+límites 1–400 y las acciones del contrato siguen validándose. Esto no modifica
+la política de recepción de ADR 0023 ni reenvía anotaciones existentes.
