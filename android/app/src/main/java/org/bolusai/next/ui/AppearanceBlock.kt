@@ -61,9 +61,31 @@ internal class AppearanceScreen(
         val kit = FormKit(context)
         val box = kit.card(content, context.getString(R.string.appearance_title), "appearance")
         kit.views.help(box, context.getString(R.string.appearance_detail))
-        kit.choices(box, ThemeChoice.entries.map { choice ->
-            FormKit.Option(context.getString(choice.label), "appearance:${choice.name}", choice == editing) { choose(choice) }
-        })
+        // ADR 0126: each theme as a small screen drawn with its own colours, with its name under it.
+        val pieces = Pieces(context)
+        val row = pieces.cells(box)
+        ThemeChoice.entries.forEachIndexed { index, choice ->
+            val name = context.getString(choice.label)
+            val tile = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                tag = "appearance:${choice.name}"
+                isSelected = choice == editing
+                isClickable = true
+                isFocusable = true
+                contentDescription = name
+                setPadding(kit.dp(8), kit.dp(12), kit.dp(8), kit.dp(8))
+                background = Surfaces.ripple(context, Surfaces.box(context, if (isSelected) R.color.segment_selected else R.color.field_background,
+                    if (isSelected) R.color.accent else R.color.status_border, Surfaces.BUTTON), radius = Surfaces.BUTTON)
+                setOnClickListener { choose(choice) }
+                row.addView(this, pieces.cell(row, index == 0, 8))
+            }
+            tile.addView(ThemePicture(context, choice), LinearLayout.LayoutParams(kit.dp(64), kit.dp(108)).apply { bottomMargin = kit.dp(8) })
+            kit.views.text(tile, name, null, 14f, bold = choice == editing).apply {
+                setTextIsSelectable(false)
+                gravity = android.view.Gravity.CENTER
+            }
+        }
         kit.views.primary(box, context.getString(R.string.appearance_save), "appearance:save", editing != saved) {
             save(editing)
         }

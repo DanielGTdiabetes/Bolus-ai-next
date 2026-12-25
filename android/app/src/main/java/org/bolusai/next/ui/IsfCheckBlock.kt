@@ -106,7 +106,9 @@ internal class IsfCheckState {
     var runStored: Boolean = true
 }
 
-internal data class IsfBucketCard(val key: String, val title: String, val status: String, val lines: List<String>)
+/** [change] is the engine's difference between the observed and the configured ISF, as a fraction; null without both. */
+internal data class IsfBucketCard(val key: String, val title: String, val status: String, val lines: List<String>,
+                                  val change: Double? = null, val state: IsfBucketStatus = IsfBucketStatus.INSUFFICIENT_DATA)
 
 internal sealed interface IsfCheckView {
     /** Not run yet, or closed. */
@@ -245,7 +247,8 @@ internal object IsfCheckText {
             IsfBucketStatus.INSUFFICIENT_DATA -> lines += "Hacen falta ${IsfCheckRules.MIN_EVENTS} correcciones limpias."
             IsfBucketStatus.ISF_NOT_CONFIGURED -> lines += "No hay ISF en este tramo (Ajustes → Cálculo): no se compara."
         }
-        return IsfBucketCard(stat.key, stretch(stat.key, stat.fromMinute, stat.toMinute), status(stat.status), lines)
+        return IsfBucketCard(stat.key, stretch(stat.key, stat.fromMinute, stat.toMinute), status(stat.status), lines,
+            if (median != null && current != null) stat.changeRatio else null, stat.status)
     }
 
     fun event(event: IsfEvent, zone: ZoneId): String {
@@ -330,10 +333,25 @@ internal class IsfCheckScreen(
         view.hypoNotice?.let { kit.views.text(summary, it, "isf_check:hypo", ink = R.color.error_text) }
         kit.views.text(summary, view.summary, "isf_check:summary")
         kit.views.secondary(summary, IsfCheckText.CLOSE, "isf_check:close", true, close)
-        view.buckets.forEach { bucket ->
-            val card = kit.card(content, bucket.title, "isf_check:bucket:${bucket.key}")
-            kit.views.text(card, bucket.status, "isf_check:bucket:${bucket.key}:status", bold = true)
-            bucket.lines.forEach { kit.views.text(card, it, size = 14f) }
+        val card = kit.views.card(content)
+        view.buckets.forEachIndexed { index, bucket ->
+            if (index > 0) kit.views.divider(card)
+            val box = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                tag = "isf_check:bucket:${bucket.key}"
+                card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+            kit.views.title(box, bucket.title, size = 16f)
+            val ink = when (bucket.state) {
+                IsfBucketStatus.OK -> R.color.ok_text
+                IsfBucketStatus.INSUFFICIENT_DATA, IsfBucketStatus.ISF_NOT_CONFIGURED -> R.color.secondary_text
+                else -> R.color.non_authoritative_text
+            }
+            kit.views.text(box, bucket.status, "isf_check:bucket:${bucket.key}:status", 14f, bold = true, ink = ink)
+            // ADR 0126: where the observed value falls, with the band in which the rule sees no change.
+            bucket.change?.let { box.addView(ChangeTrack(context).show(it, IsfCheckRules.CHANGE_RATIO, ink),
+                LinearLayout.LayoutParams(-1, kit.dp(24)).apply { topMargin = kit.dp(4); bottomMargin = kit.dp(4) }) }
+            bucket.lines.forEach { kit.views.text(box, it, size = 14f, ink = R.color.secondary_text) }
         }
         val body = kit.fold(content, view.eventsTitle, null, "isf_check:events", state.eventsOpen, toggledEvents)
         if (view.events.isEmpty()) kit.views.help(body, IsfCheckText.NO_EVENTS)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR 0126: the tabs of an open foldable, parted from the page by a hairline at their right. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item><shape android:shape="rectangle"><solid android:color="@color/status_border" /></shape></item>
+    <item android:right="1dp"><shape android:shape="rectangle"><solid android:color="@color/status_background" /></shape></item>
+</layer-list>

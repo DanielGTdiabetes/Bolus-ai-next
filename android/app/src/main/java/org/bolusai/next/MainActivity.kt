@@ -1166,6 +1166,8 @@ class MainActivity : ComponentActivity() {
         ClinicalProfileScreen(this, findViewById(R.id.screen_content), profile, zone, profileDetailsOpen,
             onDetailsToggled = { profileDetailsOpen = it },
             zoneLine = { org.bolusai.next.zone.ZoneText.line(org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock())) },
+            clock = clock,
+            actionCurve = org.bolusai.next.ui.ActionCurve.of(profile.gate),
         ).render()
         if (zoneFieldWanted) scrollToZoneField()
     }

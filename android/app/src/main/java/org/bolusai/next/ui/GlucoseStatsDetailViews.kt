@@ -32,7 +32,9 @@ internal class GlucoseStatsDetailViews(private val context: Context, private val
         val box = kit.card(parent, GlucoseStatsDetailText.BLOCKS_TITLE, "stats:blocks")
         figures.blocksNote?.let { kit.views.text(box, it, "stats:blocks:note", 14f, ink = R.color.error_text) }
         val configuration = context.resources.configuration
-        val columns = GlucoseStatsDetailText.columns(configuration.screenWidthDp, configuration.fontScale)
+        // ADR 0126: on an open foldable the card has half of the screen.
+        val width = if (WideScreen.of(context)) configuration.screenWidthDp / 2 else configuration.screenWidthDp
+        val columns = GlucoseStatsDetailText.columns(width, configuration.fontScale)
         figures.blocks.chunked(columns).forEachIndexed { index, group ->
             if (index > 0) kit.views.divider(box)
             val row = if (columns > 1) kit.columns(box) else null

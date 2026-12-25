@@ -1,5 +1,6 @@
 package org.bolusai.next.ui
 
+import org.bolusai.next.R
 import android.content.Context
 import android.widget.LinearLayout
 import androidx.lifecycle.ViewModel
@@ -231,10 +232,11 @@ internal class LocalBackupScreen(
 ) {
     fun render() {
         val kit = FormKit(context)
-        val box = kit.card(content, "Copia de seguridad", "backup")
+        val box = kit.views.card(content, "backup")
+        Pieces(context).row(box, R.drawable.ic_box, DuoTone.AMBER, "Copia de seguridad", LocalBackupText.lastExport(view.lastExportEpochMs, zone),
+            56, detailTag = "backup:last")
         kit.views.help(box, "Guarda todos los datos de Next en un archivo que eliges tú, sin subir nada a Internet. " +
             "Restaurar solo funciona en una instalación de Next sin datos.")
-        kit.views.text(box, LocalBackupText.lastExport(view.lastExportEpochMs, zone), "backup:last")
         view.restoredFromEpochMs?.let {
             kit.views.text(box, "Datos restaurados de la copia del ${LocalBackupText.date(it, zone)}.", "backup:restored")
             kit.views.help(box, LocalBackupText.RELINK_MFP)

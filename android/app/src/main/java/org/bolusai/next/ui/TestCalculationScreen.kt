@@ -574,9 +574,11 @@ internal class TestCalculationScreen(
      */
     fun render() {
         val form = model.form
-        val result = LinearLayout(context).apply {
+        // ADR 0126: on an open foldable the result has its own two columns: the dose and its warnings, then the amount.
+        val result = ScreenColumns(context).apply {
             orientation = LinearLayout.VERTICAL
             clipChildren = false
+            twoColumns = model.result != null && WideScreen.of(context)
         }
         // ADR 0126: the inputs of the calculation, each in its card; only what needs typing starts open.
         val all = LinearLayout(context).apply {
@@ -978,6 +980,7 @@ internal class TestCalculationScreen(
             label(card, line, "test_calc:declared:$index", 14f, ink = R.color.secondary_text)
         }
         val pending = model.pendingQuestion()
+        parent.startRight()
         if (pending is EntryChecks.Question.Dose) renderQuestion(parent, pending) else afterTotal?.invoke(parent)
 
         // ADR 0108: how the total came out, under the button that notes the dose, so total, warnings and button are seen

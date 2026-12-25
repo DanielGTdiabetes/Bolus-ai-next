@@ -340,6 +340,7 @@ internal class HistoryScreen(
         label(view.since, "history:since", 12f, ink = R.color.secondary_text, parent = totals)
         if (view.total == 0) label(HistoryText.EMPTY, "history:empty", 13f, ink = R.color.secondary_text)
         if (view.days.isNotEmpty()) curve()
+        content.startRight()
         view.days.forEachIndexed { index, day ->
             label(day.header, "history:day:$index", 15f, bold = true).apply {
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); bottomMargin = dp(8) }

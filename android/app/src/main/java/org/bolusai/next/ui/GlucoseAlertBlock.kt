@@ -470,8 +470,12 @@ internal class GlucoseAlertScreen(
         kit.views.secondary(item, routeLabel, "$tag:open", true) { open(destination) }
         val answers = pieces.cells(item)
         GlucoseAlertText.actions(episode.status).forEachIndexed { index, action ->
-            kit.views.secondary(answers, GlucoseAlertText.action(action), "$tag:${action.code}", true) { act(episode, action) }
-                .layoutParams = pieces.cell(answers, index == 0, 8)
+            kit.views.secondary(answers, GlucoseAlertText.action(action), "$tag:${action.code}", true) { act(episode, action) }.apply {
+                // Three side by side: small enough for «Entendido» to stay in one line on a narrow phone.
+                textSize = 13f
+                setPadding(kit.dp(4), paddingTop, kit.dp(4), paddingBottom)
+                layoutParams = pieces.cell(answers, index == 0, 8)
+            }
         }
     }
 
@@ -485,23 +489,7 @@ internal class GlucoseAlertScreen(
             model.form = model.form?.let(change)
             if (repaint) { model.saved = false; refresh() }
         }
-        if (form.fullScreen) {
-            kit.views.title(box, "Hipoglucemia")
-            kit.choices(box, listOf(
-                FormKit.Option("Alarma insistente", "alerts:alarm", form.insistent) {
-                    update({ it.copy(insistent = true) }, true)
-                },
-                FormKit.Option("Aviso normal", "alerts:normal", !form.insistent) {
-                    update({ it.copy(insistent = false) }, true)
-                },
-            ))
-            kit.views.help(box, "La alarma pide a Android repetir el tono y la vibración hasta responder. " +
-                "Comprueba el volumen de alarmas y No molestar en el nuevo canal. Guarda antes de probar.")
-            kit.views.secondary(box, "Probar en 10 segundos", "alerts:trial", true) {
-                org.bolusai.next.alerts.HypoTrial.arm(context.applicationContext, form.insistent)
-            }
-        }
-        label(GlucoseAlertText.ENABLED, "alerts:form:enabled:label", box, 13f, ink = R.color.secondary_text)
+        pieces.row(box, R.drawable.ic_bell, DuoTone.AMBER, GlucoseAlertText.ENABLED, null, 48, titleTag = "alerts:form:enabled:label")
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:enabled:on", form.enabled == true) {
                 update({ it.copy(enabled = true) }, true)
@@ -516,17 +504,24 @@ internal class GlucoseAlertScreen(
                 update({ it.copy(mode = mode) }, true)
             }
         })
+        // ADR 0126: the rest as a strip of the day; two hours that cannot be read draw nothing.
+        val strip = RestStrip(context).show(form.quietStart, form.quietEnd)
+        box.addView(strip, LinearLayout.LayoutParams(-1, kit.dp(38)).apply { topMargin = kit.dp(6); bottomMargin = kit.dp(4) })
+        val hours = kit.columns(box)
         val time = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
-        kit.field(box, GlucoseAlertText.QUIET_START, "alerts:form:quiet_start", form.quietStart) { v ->
+        kit.field(kit.cell(hours), GlucoseAlertText.QUIET_START, "alerts:form:quiet_start", form.quietStart) { v ->
             update({ it.copy(quietStart = v) }, false)
+            model.form?.let { strip.show(it.quietStart, it.quietEnd) }
         }.inputType = time
-        kit.field(box, GlucoseAlertText.QUIET_END, "alerts:form:quiet_end", form.quietEnd) { v ->
+        kit.field(kit.cell(hours), GlucoseAlertText.QUIET_END, "alerts:form:quiet_end", form.quietEnd) { v ->
             update({ it.copy(quietEnd = v) }, false)
+            model.form?.let { strip.show(it.quietStart, it.quietEnd) }
         }.inputType = time
-        kit.field(box, GlucoseAlertText.REPEAT_CRITICAL, "alerts:form:repeat_critical", form.repeatCritical) { v ->
+        val repeats = kit.columns(box)
+        kit.field(kit.cell(repeats), GlucoseAlertText.REPEAT_CRITICAL, "alerts:form:repeat_critical", form.repeatCritical) { v ->
             update({ it.copy(repeatCritical = v) }, false)
         }.inputType = InputType.TYPE_CLASS_NUMBER
-        kit.field(box, GlucoseAlertText.REPEAT_HIGH, "alerts:form:repeat_high", form.repeatHigh) { v ->
+        kit.field(kit.cell(repeats), GlucoseAlertText.REPEAT_HIGH, "alerts:form:repeat_high", form.repeatHigh) { v ->
             update({ it.copy(repeatHigh = v) }, false)
         }.inputType = InputType.TYPE_CLASS_NUMBER
         kit.views.title(box, "Sonido y vibración")
@@ -551,7 +546,8 @@ internal class GlucoseAlertScreen(
     /** ADR 0115: the earlier low warning with noted exercise, part of the same form and of its one «Guardar». */
     private fun exerciseLow(box: LinearLayout, form: GlucoseAlertForm,
                             update: ((GlucoseAlertForm) -> GlucoseAlertForm, Boolean) -> Unit) {
-        label(ExerciseText.LOW_ALERT, "alerts:form:exercise_low:label", box, 13f, ink = R.color.secondary_text)
+        kit.views.divider(box)
+        pieces.row(box, R.drawable.ic_exercise, DuoTone.GREEN, ExerciseText.LOW_ALERT, null, 48, titleTag = "alerts:form:exercise_low:label")
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:exercise_low:on", form.exerciseLow) {
                 update({ it.copy(exerciseLow = true) }, true)
@@ -569,7 +565,8 @@ internal class GlucoseAlertScreen(
      */
     private fun fullScreen(box: LinearLayout, form: GlucoseAlertForm,
                            update: ((GlucoseAlertForm) -> GlucoseAlertForm, Boolean) -> Unit) {
-        label(GlucoseAlertText.FULL_SCREEN, "alerts:form:full_screen:label", box, 13f, ink = R.color.secondary_text)
+        kit.views.divider(box)
+        pieces.row(box, R.drawable.ic_thermo, DuoTone.RED, GlucoseAlertText.FULL_SCREEN, null, 48, titleTag = "alerts:form:full_screen:label")
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:full_screen:on", form.fullScreen) {
                 update({ it.copy(fullScreen = true) }, true)
@@ -580,6 +577,19 @@ internal class GlucoseAlertScreen(
         ))
         kit.views.help(box, GlucoseAlertText.FULL_SCREEN_HELP, "alerts:form:full_screen:help")
         if (!form.fullScreen) return
+        kit.choices(box, listOf(
+            FormKit.Option("Alarma insistente", "alerts:alarm", form.insistent) {
+                update({ it.copy(insistent = true) }, true)
+            },
+            FormKit.Option("Aviso normal", "alerts:normal", !form.insistent) {
+                update({ it.copy(insistent = false) }, true)
+            },
+        ))
+        kit.views.help(box, "La alarma pide a Android repetir el tono y la vibración hasta responder. " +
+            "Comprueba el volumen de alarmas y No molestar en el nuevo canal. Guarda antes de probar.")
+        kit.views.secondary(box, "Probar en 10 segundos", "alerts:trial", true) {
+            org.bolusai.next.alerts.HypoTrial.arm(context.applicationContext, form.insistent)
+        }
         val access = fullScreenAccess()
         val channel = context.getSystemService(android.app.NotificationManager::class.java)
             .getNotificationChannel(HypoFullScreen.channelId(form.insistent))

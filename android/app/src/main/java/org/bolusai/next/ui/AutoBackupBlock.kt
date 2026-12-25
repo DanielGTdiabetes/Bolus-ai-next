@@ -1,5 +1,6 @@
 package org.bolusai.next.ui
 
+import org.bolusai.next.R
 import android.content.Context
 import android.widget.LinearLayout
 import org.bolusai.backup.AutoBackupCodes
@@ -125,7 +126,8 @@ internal class AutoBackupCard(
     fun render() {
         val form = FormKit(context)
         val kit = form.views
-        val box = form.card(content, AutoBackupText.TITLE, "auto_backup")
+        val box = kit.card(content, "auto_backup")
+        Pieces(context).row(box, R.drawable.ic_cloud, DuoTone.TEAL, AutoBackupText.TITLE, null, 48)
         kit.help(box, AutoBackupText.ABOUT, "auto_backup:about")
         kit.help(box, AutoBackupText.WARNING, "auto_backup:warning")
         val state = (view.read as? AutoBackupStateRead.Loaded)?.state
@@ -142,7 +144,7 @@ internal class AutoBackupCard(
         if (state?.active == true) {
             if (state.failure != null) kit.primary(box, AutoBackupText.RETRY, "auto_backup:retry", !view.working) { retry() }
             kit.secondary(box, AutoBackupText.CHANGE, "auto_backup:choose", !view.working) { choose() }
-            kit.secondary(box, AutoBackupText.TURN_OFF, "auto_backup:off", !view.working) { turnOff() }
+            kit.danger(box, AutoBackupText.TURN_OFF, "auto_backup:off", !view.working) { turnOff() }
         } else {
             kit.primary(box, AutoBackupText.CHOOSE, "auto_backup:choose", !view.working) { choose() }
         }

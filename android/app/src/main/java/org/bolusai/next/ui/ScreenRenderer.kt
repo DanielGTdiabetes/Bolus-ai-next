@@ -184,10 +184,10 @@ internal class ScreenRenderer(
     private fun source(row: LinearLayout, destination: Destination, label: Int, icon: Int, tone: DuoTone) {
         button(row, label, "link:${destination.route}") { open(destination) }.apply {
             gravity = Gravity.CENTER
-            textSize = 14f
-            setPadding(dp(10), dp(8), dp(8), dp(8))
+            textSize = 13f
+            setPadding(dp(8), dp(8), dp(4), dp(8))
             setCompoundDrawablesRelative(DuoIcon.drawable(context, icon, tone, 22), null, null, null)
-            compoundDrawablePadding = dp(6)
+            compoundDrawablePadding = dp(4)
         }
     }
 
@@ -232,14 +232,15 @@ internal class ScreenRenderer(
         }
         button(parent, label, "tab:${destination.route}", action).apply {
             val expandedLabels = context.resources.configuration.fontScale > 1.3f
-            layoutParams = if (expandedLabels) LinearLayout.LayoutParams(-2, -1)
+            layoutParams = if (parent.orientation == LinearLayout.VERTICAL) LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+                else if (expandedLabels) LinearLayout.LayoutParams(-2, -1)
                 // «Notificaciones» is the longest label: a wider tab keeps it on one line.
                 else LinearLayout.LayoutParams(0, -1, if (destination == Destination.COMPANION) 1.4f else 1f)
             text = context.getString(label)
             contentDescription = context.getString(label)
             gravity = Gravity.CENTER
             textSize = 11f
-            val horizontalPadding = if (expandedLabels) dp(16) else 0
+            val horizontalPadding = if (expandedLabels && parent.orientation == LinearLayout.HORIZONTAL) dp(16) else 0
             setPadding(horizontalPadding, dp(8), horizontalPadding, dp(8))
             minWidth = 0
             minimumWidth = 0
@@ -285,6 +286,7 @@ internal class ScreenRenderer(
                forecastBench: List<String>? = null, rangeRing: RangeRing? = null) {
         check(!state.allowsCalculation && !state.allowsTreatment)
         content.removeAllViews()
+        (content as? ScreenColumns)?.twoColumns = WideScreen.of(context) && destination != Destination.MORE
         when (destination) {
             Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand, rangeRing)
             Destination.MORE -> menu()
@@ -300,6 +302,7 @@ internal class ScreenRenderer(
                 // ADR 0103: no card repeating the screen's title; the photo starts the screen.
                 renderPhoto?.invoke()
                 // bolus_ai's ScanPage carries the scale itself, between the photo and the plate.
+                content.startRight()
                 renderScale?.invoke() ?: link(Destination.SCALE)
                 renderPlate?.invoke(false) ?: info(R.string.plate_title, R.string.plate_detail)
                 link(Destination.BOLUS)
@@ -318,6 +321,7 @@ internal class ScreenRenderer(
                 // ADR 0054: bolus_ai's late-dose calculation, «Estado basal» and 14-day history.
                 renderBasal.invoke(BasalPart.LATE)
                 // ADR 0049: bolus_ai's «Al Levantarme» and «Impacto cambios».
+                content.startRight()
                 renderBasal.invoke(BasalPart.WAKE)
                 renderBasal.invoke(BasalPart.STATUS)
                 glucose(state, current = dexcomReading?.current)
@@ -531,9 +535,12 @@ internal class ScreenRenderer(
     /** Diagnóstico (ADR 0057, phase 2): the table of the bench and the state of the seed, as technical lines. */
     private fun forecastBench(lines: List<String>?) {
         if (lines == null) return
-        card().also { box ->
+        // ADR 0126: long and seldom read, so it is folded until it is wanted.
+        val kit = FormKit(context)
+        val folded = kit.fold(content, ForecastBenchBlock.TITLE, null, "forecast_bench:fold", false) { }
+        kit.foldIcon(content, "forecast_bench:fold", R.drawable.ic_chart, DuoTone.VIOLET)
+        folded.also { box ->
             box.tag = "forecast_bench"
-            text(box, ForecastBenchBlock.TITLE, 17f, true)
             lines.forEachIndexed { index, line ->
                 text(box, line, 12f, ink = R.color.secondary_text).apply {
                     tag = "forecast_bench_line_$index"
@@ -652,6 +659,7 @@ internal class ScreenRenderer(
         summary?.notes?.forEachIndexed { index, note ->
             text(content, note, 13f, ink = R.color.secondary_text).tag = "home:note:$index"
         }
+        content.startRight()
         // ADR 0101: «Calcular bolo» is the one main action of Inicio; ADR 0126: the other ways in are tiles under it.
         button(content, R.string.calculate_link, "link:${Destination.BOLUS.route}") { open(Destination.BOLUS) }.apply {
             Surfaces.primary(this)
@@ -706,22 +714,23 @@ internal class ScreenRenderer(
 
     private fun menu() {
         // ADR 0126: each group is a grid of tiles, two to a row; one with large fonts.
+        val perRow = if (WideScreen.of(context)) 4 else 2
         menuSections.forEach { section ->
             heading(section.title)
-            section.links.chunked(2).forEach { pair ->
+            section.links.chunked(perRow).forEach { pair ->
                 val row = pieces.cells(content)
                 pair.forEachIndexed { index, link ->
                     tile(row, index == 0, link.icon, link.tone, link.label, link.detail, "link:${link.destination.route}") { open(link.destination) }
                 }
-                evenOut(row, pair.size)
+                evenOut(row, pair.size, perRow)
             }
         }
     }
 
     /** A last row with one tile keeps the width of the others. */
-    private fun evenOut(row: LinearLayout, tiles: Int) {
-        if (tiles == 1 && row.orientation == LinearLayout.HORIZONTAL) {
-            row.addView(android.widget.Space(context), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(12) })
+    private fun evenOut(row: LinearLayout, tiles: Int, perRow: Int) {
+        if (row.orientation == LinearLayout.HORIZONTAL) repeat(perRow - tiles) {
+            row.addView(android.widget.Space(context), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(12) })
         }
     }
 
@@ -748,6 +757,7 @@ internal class ScreenRenderer(
             }
         }
         if (!mealChosen()) renderSelection?.invoke() ?: card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
+        content.startRight()
         if (reading?.current?.value == null) withoutGlucose(state, reading?.current)
         // ADR 0024: the calculation of the single engine, only in Bolo.
         renderTestCalculation?.invoke()
@@ -827,6 +837,7 @@ internal class ScreenRenderer(
             sections.forEachIndexed { index, section -> settingsTab(row, section, section == selected, index == 0) }
         }
         content.addView(android.widget.Space(context), LinearLayout.LayoutParams(1, dp(8)))
+        content.startRight()
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&

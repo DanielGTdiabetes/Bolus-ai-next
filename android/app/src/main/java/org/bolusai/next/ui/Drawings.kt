@@ -632,3 +632,137 @@ internal class Viewfinder(context: Context, private val photo: android.graphics.
         }
     }
 }
+
+/** The hours of rest over the 24 of the day. Two hours that cannot be read, or that are the same, draw no rest. */
+internal class RestStrip(context: Context) : Drawing(context) {
+    private var rest: Pair<Int, Int>? = null
+    private val track = paint(R.color.ring_track)
+    private val fill = paint(R.color.tone_violet)
+    private val hours = words(R.color.secondary_text, 12f)
+    private val box = RectF()
+
+    fun show(from: String, until: String): RestStrip = apply {
+        val start = minute(from)
+        val end = minute(until)
+        rest = if (start == null || end == null || start == end) null else start to end
+        invalidate()
+    }
+
+    private fun minute(text: String): Int? = HOUR.matchEntire(text.trim())?.let { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }
+        ?.takeIf { it < DAY }
+
+    override fun onDraw(canvas: Canvas) {
+        val high = 14f * density
+        fun bar(from: Int, until: Int, brush: Paint) {
+            box.set(width * from / DAY.toFloat(), 0f, width * until / DAY.toFloat(), high)
+            canvas.drawRoundRect(box, high / 2f, high / 2f, brush)
+        }
+        bar(0, DAY, track)
+        rest?.let { (from, until) ->
+            if (from < until) bar(from, until, fill) else { bar(from, DAY, fill); if (until > 0) bar(0, until, fill) }
+        }
+        val base = high + hours.textSize * 1.5f
+        listOf(0 to Paint.Align.LEFT, 12 to Paint.Align.CENTER, 24 to Paint.Align.RIGHT).forEach { (hour, align) ->
+            hours.textAlign = align
+            canvas.drawText("%02d:00".format(java.util.Locale.ROOT, hour), width * hour / 24f, base, hours)
+        }
+    }
+
+    private companion object {
+        const val DAY = 1440
+        val HOUR = Regex("([0-9]{1,2}):([0-5][0-9])")
+    }
+}
+
+/** A change around zero: the band in which it is none and the point where it falls, held at the ends when it is larger. */
+internal class ChangeTrack(context: Context) : Drawing(context) {
+    private var change = 0.0
+    private var band = 0.0
+    private val track = paint(R.color.ring_track)
+    private val still = paint(R.color.ok_border)
+    private val dot = paint(R.color.accent)
+    private val box = RectF()
+
+    fun show(change: Double, band: Double, color: Int): ChangeTrack = apply {
+        this.change = change
+        this.band = band
+        dot.color = ink(color)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = 8f * density
+        val left = radius
+        val room = width - 2f * radius
+        val middle = height / 2f
+        // Four bands from side to side, so the quiet one is seen in the middle with room around it.
+        fun x(value: Double) = left + room * (0.5 + value / (band * 4)).coerceIn(0.0, 1.0).toFloat()
+        box.set(0f, middle - 3f * density, width.toFloat(), middle + 3f * density)
+        canvas.drawRoundRect(box, 3f * density, 3f * density, track)
+        box.set(x(-band), middle - 3f * density, x(band), middle + 3f * density)
+        canvas.drawRect(box, still)
+        canvas.drawCircle(x(change), middle, radius, dot)
+    }
+}
+
+/** A small screen in the colours of a theme; «Sistema» shows half of each. It carries no figure. */
+internal class ThemePicture(context: Context, private val choice: ThemeChoice) : Drawing(context) {
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val box = RectF()
+    private val path = Path()
+
+    private fun themed(night: Boolean) = context.createConfigurationContext(android.content.res.Configuration(resources.configuration).apply {
+        uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+            if (night) android.content.res.Configuration.UI_MODE_NIGHT_YES else android.content.res.Configuration.UI_MODE_NIGHT_NO
+    })
+    private val light = themed(false)
+    private val dark = themed(true)
+
+    override fun onDraw(canvas: Canvas) {
+        when (choice) {
+            ThemeChoice.LIGHT -> screen(canvas, light)
+            ThemeChoice.DARK -> screen(canvas, dark)
+            ThemeChoice.SYSTEM -> {
+                screen(canvas, dark)
+                path.reset()
+                path.moveTo(0f, 0f)
+                path.lineTo(width.toFloat(), 0f)
+                path.lineTo(0f, height.toFloat())
+                path.close()
+                canvas.save()
+                canvas.clipPath(path)
+                screen(canvas, light)
+                canvas.restore()
+            }
+        }
+    }
+
+    private fun screen(canvas: Canvas, theme: Context) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        fun block(left: Float, top: Float, right: Float, bottom: Float, radius: Float, color: Int) {
+            brush.style = Paint.Style.FILL
+            brush.color = theme.getColor(color)
+            box.set(w * left, h * top, w * right, h * bottom)
+            canvas.drawRoundRect(box, radius * density, radius * density, brush)
+        }
+        block(0f, 0f, 1f, 1f, 12f, R.color.page_background)
+        brush.style = Paint.Style.STROKE
+        brush.strokeWidth = 1.5f * density
+        brush.color = theme.getColor(R.color.button_border)
+        box.inset(density, density)
+        canvas.drawRoundRect(box, 12f * density, 12f * density, brush)
+        block(0.14f, 0.12f, 0.6f, 0.2f, 3f, R.color.primary_text)
+        brush.style = Paint.Style.STROKE
+        brush.strokeWidth = 3f * density
+        brush.strokeCap = Paint.Cap.ROUND
+        brush.color = theme.getColor(R.color.glucose_in)
+        path.reset()
+        path.moveTo(w * 0.14f, h * 0.46f)
+        path.cubicTo(w * 0.35f, h * 0.2f, w * 0.55f, h * 0.62f, w * 0.86f, h * 0.36f)
+        canvas.drawPath(path, brush)
+        block(0.12f, 0.58f, 0.47f, 0.74f, 5f, R.color.status_background)
+        block(0.53f, 0.58f, 0.88f, 0.74f, 5f, R.color.status_background)
+        block(0.12f, 0.8f, 0.88f, 0.91f, 5f, R.color.accent)
+    }
+}
