@@ -711,6 +711,27 @@ sin anotar nada por ti», «Sí, añádelo». Regla de expertos publicada
   Autosens ni «Sugerir ajuste de la basal». Regla candidata
   (`usableForTreatment = false`); no concede autoridad de tratamiento.
 
+### Calculadora de emergencia — 2026-12-25
+
+Pedida por el propietario (ADR 0125, LF-008): «nos falta la función de la
+calculadora manual o de emergencias». Un bolo solo con números escritos a mano,
+para cuando fallan los ajustes o los registros del móvil.
+
+- Llama al motor único; no tiene fórmula propia ni lee sensor o registros. Solo
+  los ajustes en uso proponen ratio, ISF, objetivo y límites; lo que no tengan
+  se escribe, sin valores por defecto.
+- Todos los campos son obligatorios y el IOB en blanco nunca es `0`. Al caducar
+  la glucosa (10 minutos) se borran también hidratos e IOB.
+- No anota, guarda ni envía nada. Regla candidata
+  (`usableForTreatment = false`); no concede autoridad de tratamiento.
+
+### «Compañero» se llama «Notificaciones» — 2026-12-25
+
+Decisión del propietario: «Quiero aprovechar para cambiar el nombre del menú
+"compañero" a notificaciones». Ningún texto de la app dice ya «Compañero»; en
+este archivo, los ADR y el código ese nombre designa la misma pestaña. Solo
+cambia la presentación.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

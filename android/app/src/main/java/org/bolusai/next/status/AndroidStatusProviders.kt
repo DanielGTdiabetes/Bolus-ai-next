@@ -126,7 +126,7 @@ internal object AndroidStatusProviders {
                     when (val read = GlucoseAlerts.store(app).use { it.read() }) {
                         is GlucoseAlertRead.Failed -> NoticeSwitch.Unknown(read.code)
                         is GlucoseAlertRead.Available -> if (read.data.preferences?.enabled == true) NoticeSwitch.On()
-                            else NoticeSwitch.Off("Apagadas por ti en Compañero.")
+                            else NoticeSwitch.Off("Apagadas por ti en Ajustes → Avisos.")
                     }
                 } to (last?.let { NextRun.Alarm(it.atEpochMs + GlucoseAlerts.CHECK_INTERVAL_MS) }
                     ?: NextRun.OnEvent("con cada lectura de Dexcom y al abrir Next"))

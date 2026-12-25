@@ -324,6 +324,7 @@ class MainActivity : ComponentActivity() {
         return bolusRefresh.tick()
     }
     private lateinit var testCalculation: TestCalculationModel
+    private lateinit var emergency: org.bolusai.next.ui.EmergencyModel
     /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
     private lateinit var foods: FoodCatalogModel
     private var foodsScreen: FoodCatalogScreen? = null
@@ -496,6 +497,7 @@ class MainActivity : ComponentActivity() {
         })[GlucoseOutcomeModel::class.java]
         outcomes.changed = { if (showsOutcomes(navigation.current)) { rememberScroll(); render() } }
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
+        emergency = ViewModelProvider(this)[org.bolusai.next.ui.EmergencyModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
         plate = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -678,7 +680,7 @@ class MainActivity : ComponentActivity() {
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
             renderScale = ::renderScale, renderNightscout = ::renderNightscout, renderDexcomWrites = ::renderDexcomWrites,
-            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate)
+            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate, renderManual = ::renderManual)
         meals.changed = { keepPlateInStep(); render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -828,6 +830,8 @@ class MainActivity : ComponentActivity() {
         resumed = true
         // ADR 0084: the reading is loaded again below and repaints Bolo when it lands; from then on Bolo ticks.
         if (navigation.current == Destination.BOLUS) bolusTicker.start()
+        // ADR 0125: a typed glucose may have expired while the app was away.
+        if (navigation.current == Destination.MANUAL && emergency.dropExpired(clock())) { rememberScroll(); render() }
         refreshReview(navigation.current)
         MfpExitWatchService.draftsSaved = {
             // A field being typed in keeps its keyboard; Bolo's next tick or touch paints the new meal.
@@ -927,7 +931,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isReviewDestination(destination: Destination): Boolean =
-        destination in listOf(Destination.BOLUS, Destination.MANUAL)
+        destination == Destination.BOLUS
 
     private fun refreshReview(destination: Destination) {
         if (isReviewDestination(destination)) meals.refreshSelection()
@@ -2175,6 +2179,20 @@ class MainActivity : ComponentActivity() {
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
+    }
+
+    /**
+     * ADR 0125: «Calculadora de emergencia». Only the settings in use propose its ratios and limits; without them every
+     * field is typed. No register, reading or network takes part.
+     */
+    private fun renderManual() {
+        org.bolusai.next.ui.EmergencyScreen(this, findViewById(R.id.screen_content), emergency,
+            org.bolusai.next.application.EmergencyCalculation.proposed(TestCalculation.profile(profile.gate),
+                TestCalculation.localMinute(profile.gate, clock())),
+            now = clock,
+            changed = { rememberScroll(); render() },
+            rescue = { startActivity(org.bolusai.next.rescue.RescueActivity.intent(this, null)) },
+        ).render()
     }
 
     /**
