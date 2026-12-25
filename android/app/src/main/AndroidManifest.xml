@@ -142,6 +142,13 @@
             android:name=".supplies.SupplyExpiryReceiver"
             android:exported="false" />
         <!--
+            ADR 0116: takes the inexact alarm of the automatic copy. Only Next's own explicit intent reaches it: not
+            exported, without an intent filter and without a permission.
+        -->
+        <receiver
+            android:name=".backup.AutoBackupReceiver"
+            android:exported="false" />
+        <!--
             ADR 0083: the home-screen widget of the current glucose. Not exported and without a permission: only the
             system's widget updates and Next's own alarm reach it. Its single intent filter is the widget update the
             system needs to list it. It reads the local log read-only and shows; it never writes or uses the network.

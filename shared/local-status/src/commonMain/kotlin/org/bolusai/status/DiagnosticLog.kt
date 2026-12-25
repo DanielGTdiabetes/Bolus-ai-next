@@ -63,6 +63,9 @@ object DiagnosticSources {
 
     /** The notes sent to the Dexcom app and the writes to Nightscout (ADR 0092). */
     const val EXTERNAL_SYNC = "external_sync"
+
+    /** The automatic daily copy (ADR 0116). */
+    const val AUTO_BACKUP = "auto_backup"
     const val SUPPLIES_NOTICE = "supplies_notice"
 
     /** The notices of what expires in Suministros (ADR 0118). */

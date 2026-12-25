@@ -111,6 +111,12 @@ internal object AndroidStatusProviders {
                 org.bolusai.next.ui.ExternalSyncText.STATUS_TITLE) {
                 org.bolusai.next.ui.ExternalSyncStatus.items(app, java.time.ZoneId.systemDefault())
             },
+            // ADR 0116: the automatic copy, from its own state; looking makes no copy.
+            FunctionProvider(org.bolusai.next.ui.AutoBackupText.STATUS_ID, StatusGroup.SOURCES,
+                org.bolusai.next.ui.AutoBackupText.TITLE) { now ->
+                listOf(org.bolusai.next.ui.AutoBackupText.status(org.bolusai.next.backup.AutoBackups.read(app), now,
+                    ZoneId.systemDefault()))
+            },
             FunctionProvider(NoticeStatus.SYSTEM_ID, StatusGroup.NOTICES, NoticeStatus.SYSTEM_TITLE) {
                 listOf(NoticeStatus.system(limits()))
             },
@@ -186,6 +192,16 @@ internal object AndroidStatusProviders {
                 DiagnosticSources.ZONE_NOTICE, false, clock, log, limits) { _, _ ->
                 NoticeSwitch.On(org.bolusai.next.zone.ZoneText.STATUS) to
                     NextRun.OnEvent(org.bolusai.next.zone.ZoneText.NEXT_RUN)
+            },
+            // ADR 0116: the notice of days without a good automatic copy.
+            notice(app, "notice.auto_backup", org.bolusai.next.ui.AutoBackupText.NOTICE_TITLE,
+                org.bolusai.next.backup.AutoBackups.CHANNEL, DiagnosticSources.AUTO_BACKUP, true, clock, log, limits) { _, _ ->
+                when (val read = org.bolusai.next.backup.AutoBackups.read(app)) {
+                    is org.bolusai.backup.AutoBackupStateRead.Failed -> NoticeSwitch.Unknown(read.code)
+                    is org.bolusai.backup.AutoBackupStateRead.Loaded ->
+                        if (read.state.active) NoticeSwitch.On(org.bolusai.next.ui.AutoBackupText.STATUS_NOTICE)
+                        else NoticeSwitch.Off(org.bolusai.next.ui.AutoBackupText.STATUS_NOTICE_OFF)
+                } to NextRun.OnEvent(org.bolusai.next.ui.AutoBackupText.NEXT_RUN)
             },
             notice(app, "notice.morning_summary", "Resumen de la noche", MorningSummaryNotices.CHANNEL,
                 DiagnosticSources.MORNING_SUMMARY, true, clock, log, limits) { now, _ ->

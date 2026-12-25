@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import org.bolusai.next.backup.AutoBackups
 import org.bolusai.next.backup.LocalBackups
 import org.bolusai.next.ui.LocalBackupModel
 import org.bolusai.next.ui.LocalBackupOperations
@@ -394,6 +395,10 @@ class MainActivity : ComponentActivity() {
     private val backupChoose = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) backup.choose { contentResolver.openInputStream(uri) ?: throw java.io.IOException("backup.no_stream") }
     }
+    /** ADR 0116: the document of the automatic copy, created once in the same picker. */
+    private val autoBackupChoose = registerForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
+        if (uri != null) AutoBackups.choose(applicationContext, uri.toString())
+    }
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = goBack()
     }
@@ -608,6 +613,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         backup.restored = { runOnUiThread(::restartAfterRestore) }
+        AutoBackups.changed = backup.changed
         glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
         photo = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -704,6 +710,11 @@ class MainActivity : ComponentActivity() {
             }
             // ADR 0120: the notice of another time zone opens Ajustes → Cálculo at the zone.
             org.bolusai.next.zone.ZoneNotices.ACTION_OPEN -> openZoneSetting()
+            // ADR 0116: the notice of days without a good automatic copy opens Ajustes → Datos, where its cause is.
+            AutoBackups.ACTION_OPEN -> {
+                settingsSection = SettingsSection.DATA
+                open(Destination.SETTINGS)
+            }
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
             MfpReviewNotifier.ACTION_REVIEW -> {
                 open(Destination.MEALS)
@@ -822,6 +833,8 @@ class MainActivity : ComponentActivity() {
         // ADR 0096: the notice of «Estado basal» looks again.
         org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
         checkZone()
+        // ADR 0116: opening Next is a chance for the daily copy, and sets its alarm again.
+        AutoBackups.check(applicationContext)
         // ADR 0092: opening Next runs a pass of the external writes (a retry that waits comes back here too).
         org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
         if (showsExternalSync()) externalSync.load(applicationContext)
@@ -904,6 +917,7 @@ class MainActivity : ComponentActivity() {
         scale.changed = null
         scaleScreen = null
         status.changed = null
+        if (AutoBackups.changed === backup.changed) AutoBackups.changed = null
         closeMfpSession()
         super.onDestroy()
     }
@@ -1756,11 +1770,18 @@ class MainActivity : ComponentActivity() {
         LocalBackupScreen(this, findViewById(R.id.screen_content), backup.view, java.time.ZoneId.systemDefault(),
             export = {
                 val day = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                backupExport.launch("bolus-ai-next-copia-.json")
+                backupExport.launch("bolus-ai-next-copia-$day.json")
             },
             choose = { backupChoose.launch(arrayOf("*/*")) },
             restore = backup::restore,
             cancel = backup::cancel,
+        ).render()
+        // ADR 0116: once too; later looks (a reading, a copy that ends) repaint through AutoBackups.changed.
+        if (AutoBackups.view.read == null) AutoBackups.load(this)
+        org.bolusai.next.ui.AutoBackupCard(this, findViewById(R.id.screen_content), AutoBackups.view, java.time.ZoneId.systemDefault(),
+            choose = { autoBackupChoose.launch(org.bolusai.next.ui.AutoBackupText.FILE_NAME) },
+            retry = { AutoBackups.retry(applicationContext) },
+            turnOff = { AutoBackups.turnOff(applicationContext) },
         ).render()
     }
 

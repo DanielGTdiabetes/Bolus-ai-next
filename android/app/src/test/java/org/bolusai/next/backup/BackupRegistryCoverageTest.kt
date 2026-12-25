@@ -52,7 +52,10 @@ class BackupRegistryCoverageTest {
             "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE,
             // ADR 0092: the Keystore key that encrypts the Nightscout secret; it belongs to the excluded write settings.
             "org/bolusai/next/externalsync/ExternalSyncSettingsStore.kt" to
-                org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE)
+                org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE,
+            // ADR 0116: the private folder of the automatic copy; the files of the folder only take its name from there.
+            "org/bolusai/next/backup/AutoBackups.kt" to AutoBackupFolder.NAME,
+            "org/bolusai/next/backup/AutoBackupFiles.kt" to AutoBackupFolder.NAME)
 
     /**
      * ADR 0092: reads the system certificate authorities (the read-only `AndroidCAStore`) into a key store held in memory
