@@ -36,9 +36,10 @@ class SupplyExpiryAppTest {
     private val madrid = ZoneId.of("Europe/Madrid")
     private val today = LocalDate.of(2026, 12, 25)
     private var next = 0
+    private var now = 1_000L
     private val ids = { "e${next++}" }
     private val store = MemoryStore()
-    private val log = SupplyLog(store, SupplyClock { 1_000L }, "test/1")
+    private val log = SupplyLog(store, SupplyClock { now }, "test/1")
 
     private fun state() = (log.read() as SupplyRead.Available).state
     private fun declare(item: ExpiryItem, declaration: ExpiryDeclaration) =
@@ -87,18 +88,26 @@ class SupplyExpiryAppTest {
     fun theNoticeNamesTheItemAndItsDatesAndNothingElse() {
         val opened = ExpiryDeclaration(label = "Azul", openedDay = "2026-12-01", lastsDays = 28)
         val texts = listOf(
-            SupplyExpiryText.notice(ExpiryItem.RAPID_PEN_1, opened) to
+            SupplyExpiryText.notice(ExpiryItem.RAPID_PEN_1, opened, today) to
                 "Insulina rápida «Azul», abierta el 01/12/2026, caduca el 29/12/2026",
-            SupplyExpiryText.notice(ExpiryItem.RAPID_PEN_2, opened.copy(label = null)) to
+            SupplyExpiryText.notice(ExpiryItem.RAPID_PEN_2, opened.copy(label = null), today) to
                 "Insulina rápida 2, abierta el 01/12/2026, caduca el 29/12/2026",
-            SupplyExpiryText.notice(ExpiryItem.BASAL_PEN, opened.copy(label = null, lastsDays = 42)) to
+            SupplyExpiryText.notice(ExpiryItem.BASAL_PEN, opened.copy(label = null, lastsDays = 42), today) to
                 "Insulina basal, abierta el 01/12/2026, caduca el 12/01/2027",
-            SupplyExpiryText.notice(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2028-02-29", quantity = 1)) to
+            SupplyExpiryText.notice(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2028-02-29", quantity = 1), today) to
                 "Glucagón, caduca el 29/02/2028",
-            SupplyExpiryText.notice(ExpiryItem.KETONE_STRIPS, ExpiryDeclaration(expiresDay = "2027-08-31")) to
+            SupplyExpiryText.notice(ExpiryItem.KETONE_STRIPS, ExpiryDeclaration(expiresDay = "2027-08-31"), today) to
                 "Tiras de cetonas, caduca el 31/08/2027",
         )
-        texts.forEach { (text, expected) ->
+        val late = listOf(
+            SupplyExpiryText.notice(ExpiryItem.RAPID_PEN_1, opened, LocalDate.of(2026, 12, 30)) to
+                "Insulina rápida «Azul», abierta el 01/12/2026, caducó el 29/12",
+            SupplyExpiryText.notice(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2026-12-31"), LocalDate.of(2027, 1, 2)) to
+                "Glucagón, caducó el 31/12/2026",
+            SupplyExpiryText.notice(ExpiryItem.RAPID_PEN_1, opened, LocalDate.of(2026, 12, 29)) to
+                "Insulina rápida «Azul», abierta el 01/12/2026, caduca el 29/12/2026",
+        )
+        (texts + late).forEach { (text, expected) ->
             assertEquals(expected, text)
             assertFalse(text, Regex("(?i)\\bU\\b|unidad|dosis|puedes|sigue|usa|tira la|cambia").containsMatchIn(text))
         }
@@ -221,7 +230,9 @@ class SupplyExpiryAppTest {
         assertEquals(emptyList<ExpiryItem>(), plan("2027-03-28T08:59").notifyNow)
         assertEquals(listOf(ExpiryItem.GLUCAGON), plan("2027-03-28T09:00").notifyNow)
         assertEquals(listOf(ExpiryItem.GLUCAGON), plan("2027-03-28T23:59").notifyNow)
-        assertEquals(SupplyExpirySchedule("2027-03-29", emptyList(), null), plan("2027-03-29T00:00"))
+        // Not given that day: a late one waits for the hour of the next.
+        assertEquals(SupplyExpirySchedule("2027-03-29", emptyList(), at("2027-03-29T09:00"), at("2027-03-30T09:00")),
+            plan("2027-03-29T00:00"))
         declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2027-10-31", noticeDays = 1))
         assertEquals(at("2027-10-31T09:00"), plan("2027-10-30T09:00").nextAlarmMs)
         assertEquals(25 * 3_600_000L, plan("2027-10-30T09:00").nextAlarmMs!! - at("2027-10-30T09:00"))
@@ -242,8 +253,8 @@ class SupplyExpiryAppTest {
         assertEquals(listOf(ExpiryItem.GLUCAGON), SupplyExpirySchedule.of(alarm, tokyo, state().expiry).notifyNow)
         // Given in Madrid, the same local day in Honolulu does not repeat it.
         val given = mutableListOf<ExpiryItem>()
-        SupplyExpiryDelivery.run(alarm, madrid, log, true) { item, _ -> given += item }
-        SupplyExpiryDelivery.run(at("2027-05-10T09:00", honolulu), honolulu, log, true) { item, _ -> given += item }
+        SupplyExpiryDelivery.run(alarm, madrid, log, true) { item, _, _ -> given += item }
+        SupplyExpiryDelivery.run(at("2027-05-10T09:00", honolulu), honolulu, log, true) { item, _, _ -> given += item }
         assertEquals(listOf(ExpiryItem.GLUCAGON), given)
         assertEquals("2027-05-10", state().expiry.of(ExpiryItem.GLUCAGON).dueDay)
     }
@@ -253,9 +264,9 @@ class SupplyExpiryAppTest {
         declare(ExpiryItem.RAPID_PEN_1, ExpiryDeclaration("Azul", "2026-12-01", 28, noticeDays = 1))
         declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2026-12-28"))
         val shown = mutableListOf<String>()
-        fun run(text: String, allowed: Boolean = true) = SupplyExpiryDelivery.run(at(text), madrid, log, allowed) { item, declared ->
+        fun run(text: String, allowed: Boolean = true) = SupplyExpiryDelivery.run(at(text), madrid, log, allowed) { item, declared, day ->
             assertTrue(state().expiry.noticedOn(item, text.take(10)))
-            shown += SupplyExpiryText.notice(item, declared)
+            shown += SupplyExpiryText.notice(item, declared, day)
         }!!
         assertEquals(at("2026-12-28T09:00"), run("2026-12-27T12:00").nextAlarmMs)
         assertEquals(emptyList<String>(), shown)
@@ -274,9 +285,71 @@ class SupplyExpiryAppTest {
     }
 
     @Test
+    fun aNoticeMissedWithTheNotificationsOffComesOnceWhenTheyAreAllowed() {
+        now = at("2026-12-20T12:00")
+        declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2026-12-28"))
+        val shown = mutableListOf<String>()
+        fun run(text: String, allowed: Boolean) = SupplyExpiryDelivery.run(at(text), madrid, log, allowed) { item, declared, day ->
+            shown += SupplyExpiryText.notice(item, declared, day)
+        }!!
+        // Off on the day and after it: nothing is recorded and it is tried again every day.
+        assertEquals(at("2026-12-29T09:00"), run("2026-12-28T09:00", false).nextAlarmMs)
+        assertEquals(at("2026-12-31T09:00"), run("2026-12-30T09:00", false).nextAlarmMs)
+        assertEquals(1, state().expiry.events.size)
+        // Allowed again before the hour, it waits for it.
+        assertEquals(at("2026-12-31T09:00"), run("2026-12-31T08:00", true).nextAlarmMs)
+        assertEquals(emptyList<String>(), shown)
+        assertNull(run("2026-12-31T22:15", true).nextAlarmMs)
+        assertEquals(listOf("Glucagón, caducó el 28/12"), shown)
+        for (day in listOf("2026-12-31T23:00", "2027-01-01T09:00")) assertNull(run(day, true).nextAlarmMs)
+        assertEquals(1, shown.size)
+    }
+
+    @Test
+    fun aNewPenBeforeTheLateNoticeCancelsIt() {
+        now = at("2026-12-01T12:00")
+        declare(ExpiryItem.RAPID_PEN_1, ExpiryDeclaration("Azul", "2026-12-01", 20))
+        now = at("2026-12-25T08:00")
+        assertEquals(listOf(ExpiryItem.RAPID_PEN_1),
+            SupplyExpirySchedule.of(at("2026-12-25T09:00"), madrid, state().expiry).notifyNow)
+        model().startNew(ExpiryItem.RAPID_PEN_1, today, ids)
+        val run = SupplyExpiryDelivery.run(at("2026-12-25T09:00"), madrid, log, true) { _, _, _ -> error("shown") }!!
+        assertEquals(at("2027-01-14T09:00"), run.nextAlarmMs)
+    }
+
+    @Test
+    fun aDateTypedOnTheDayOrAfterItHasNoLateNoticeInTheZoneOfThePhone() {
+        // 23:30 of the 27th in Madrid: before the 28th there, already the 28th in Tokyo.
+        now = at("2026-12-27T23:30")
+        declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2026-12-28"))
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        assertEquals(listOf(ExpiryItem.GLUCAGON),
+            SupplyExpirySchedule.of(at("2026-12-29T10:00"), madrid, state().expiry).notifyNow)
+        assertEquals(emptyList<ExpiryItem>(),
+            SupplyExpirySchedule.of(at("2026-12-29T10:00", tokyo), tokyo, state().expiry).notifyNow)
+    }
+
+    @Test
+    fun aReadingOpensNothingWhileNothingCanBeDue() {
+        val checked = at("2026-12-25T12:00")
+        val next = at("2026-12-28T09:00")
+        val memory = SupplyExpiryMemory(checked, madrid, next, waiting = false)
+        assertTrue(memory.nothingDue(checked, madrid, true))
+        assertTrue(memory.nothingDue(next - 1, madrid, true))
+        assertFalse(memory.nothingDue(next, madrid, true))
+        // The clock went back, or the phone travelled: the days are counted again.
+        assertFalse(memory.nothingDue(checked - 1, madrid, true))
+        assertFalse(memory.nothingDue(checked + 1, ZoneId.of("Asia/Tokyo"), true))
+        assertTrue(memory.copy(nextMs = null).nothingDue(next * 2, madrid, true))
+        // Waiting for the notifications: closed while they are off, looked at as soon as they are allowed.
+        assertTrue(memory.copy(waiting = true).nothingDue(checked + 1, madrid, false))
+        assertFalse(memory.copy(waiting = true).nothingDue(checked + 1, madrid, true))
+    }
+
+    @Test
     fun aStoreThatCannotBeReadGivesNoNotice() {
         val failing = SupplyLog(UnavailableSupplyStore, SupplyClock { 1L }, "test/1")
-        assertNull(SupplyExpiryDelivery.run(at("2026-12-28T10:00"), madrid, failing, true) { _, _ -> error("shown") })
+        assertNull(SupplyExpiryDelivery.run(at("2026-12-28T10:00"), madrid, failing, true) { _, _, _ -> error("shown") })
     }
 
     @Test

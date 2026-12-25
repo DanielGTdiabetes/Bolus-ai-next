@@ -8,6 +8,7 @@ import kotlin.test.assertTrue
 
 /** ADR 0118: the insulin in use and the stored supplies that expire. */
 class SupplyExpiryTest {
+    private val DAY_MS = 86_400_000L
     private var now = 1_000L
     private var next = 0
     private val store = InMemorySupplyStore()
@@ -21,7 +22,11 @@ class SupplyExpiryTest {
     private fun opened(day: String, lasts: Int?, notice: Int? = null, label: String? = null) =
         ExpiryDeclaration(label = label, openedDay = day, lastsDays = lasts, noticeDays = notice)
 
-    private fun step(today: String, hourReached: Boolean = true) = ExpiryRules.step(state().expiry, today, hourReached)
+    private fun step(today: String, hourReached: Boolean = true) =
+        ExpiryRules.step(state().expiry, today, hourReached) { SupplyDays.fromEpochDay(it / DAY_MS) }
+
+    /** From now on, what is noted is noted on [day]. */
+    private fun on(day: String) { now = SupplyDays.toEpochDay(day) * DAY_MS }
 
     @Test
     fun aDayIsADayOfTheCalendar() {
@@ -110,14 +115,65 @@ class SupplyExpiryTest {
         assertEquals(ExpiryStep(emptyList(), "2027-03-01"), step("2027-02-27"))
         assertEquals(ExpiryStep(emptyList(), "2027-03-01"), step("2027-03-01", hourReached = false))
         assertEquals(ExpiryStep(listOf(ExpiryItem.GLUCAGON), null), step("2027-03-01"))
-        // Never after its day.
+        log.expiryNoticed(ExpiryItem.GLUCAGON, "2027-03-01")
+        // Given on its day: nothing after it.
         assertEquals(ExpiryStep(emptyList(), null), step("2027-03-02"))
+    }
 
+    @Test
+    fun theDaysTypedBeforeAreCountedBackFromTheDayItExpires() {
         declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2027-03-01", noticeDays = 2))
         assertEquals(ExpiryStep(emptyList(), "2027-02-27"), step("2027-02-26"))
         assertEquals(ExpiryStep(emptyList(), "2027-02-27"), step("2027-02-27", hourReached = false))
         assertEquals(ExpiryStep(listOf(ExpiryItem.GLUCAGON), "2027-02-28"), step("2027-02-27"))
         assertEquals(ExpiryStep(listOf(ExpiryItem.GLUCAGON), "2027-03-01"), step("2027-02-28"))
+    }
+
+    @Test
+    fun aDayThatPassedInSilenceIsToldOnceAndOnlyOnce() {
+        on("2027-02-01")
+        declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2027-03-01", noticeDays = 1))
+        // The notice of the day before is not the one of the day itself.
+        log.expiryNoticed(ExpiryItem.GLUCAGON, "2027-02-28")
+        // The phone was off on the 1st; on the 3rd it waits for the hour.
+        assertEquals(ExpiryStep(emptyList(), "2027-03-03"), step("2027-03-03", hourReached = false))
+        assertEquals(ExpiryStep(listOf(ExpiryItem.GLUCAGON), null), step("2027-03-03"))
+        log.expiryNoticed(ExpiryItem.GLUCAGON, "2027-03-03")
+        for (day in listOf("2027-03-03", "2027-03-04", "2028-03-01")) assertEquals(ExpiryStep(emptyList(), null), step(day))
+        // Saving another field afterwards does not bring it back.
+        on("2027-03-05")
+        declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2027-03-01", quantity = 1))
+        assertEquals(ExpiryStep(emptyList(), null), step("2027-03-05"))
+        // The next date has its own notices.
+        declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2027-04-01"))
+        assertEquals(ExpiryStep(listOf(ExpiryItem.GLUCAGON), null), step("2027-04-02"))
+    }
+
+    @Test
+    fun aDateNotedWhenItHadComeHasNoLateNotice() {
+        on("2027-03-05")
+        declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2027-03-01"))
+        declare(ExpiryItem.KETONE_STRIPS, ExpiryDeclaration(expiresDay = "2027-03-05"))
+        assertEquals(ExpiryStep(listOf(ExpiryItem.KETONE_STRIPS), null), step("2027-03-05"))
+        assertEquals(ExpiryStep(emptyList(), null), step("2027-03-06"))
+        // Noted in time and only renamed after the day: it is still told.
+        on("2027-02-01")
+        declare(ExpiryItem.RAPID_PEN_1, opened("2027-02-01", 28))
+        on("2027-03-05")
+        declare(ExpiryItem.RAPID_PEN_1, opened("2027-02-01", 28, label = "Azul"))
+        assertEquals(listOf(ExpiryItem.RAPID_PEN_1), step("2027-03-06").notifyNow)
+        // Replaced before the late notice: the old one is no longer told.
+        declare(ExpiryItem.RAPID_PEN_1, opened("2027-03-05", 28, label = "Azul"))
+        assertEquals(ExpiryStep(emptyList(), "2027-04-02"), step("2027-03-06"))
+    }
+
+    @Test
+    fun aLateNoticeDoesNotHideTheNextDayOfAnother() {
+        on("2027-02-01")
+        declare(ExpiryItem.GLUCAGON, ExpiryDeclaration(expiresDay = "2027-03-01"))
+        declare(ExpiryItem.RAPID_PEN_1, opened("2027-02-10", 28))
+        assertEquals(ExpiryStep(listOf(ExpiryItem.GLUCAGON), "2027-03-10"), step("2027-03-02"))
+        assertEquals(ExpiryStep(emptyList(), "2027-03-02"), step("2027-03-02", hourReached = false))
     }
 
     @Test

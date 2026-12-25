@@ -192,26 +192,36 @@ object ExpiryEvents {
 
 /** What is known of the items that expire. An item never declared, or cleared, is [ExpiryDeclaration.NONE]. */
 data class ExpiryState(val events: List<ExpiryEvent>, private val declared: Map<ExpiryItem, ExpiryDeclaration>,
-                       private val noticed: Map<ExpiryItem, Set<String>>) {
+                       private val noticed: Map<ExpiryItem, Set<String>>, private val since: Map<ExpiryItem, Long>) {
     fun of(item: ExpiryItem): ExpiryDeclaration = declared[item] ?: ExpiryDeclaration.NONE
 
     fun noticedOn(item: ExpiryItem, day: String): Boolean = day in noticed[item].orEmpty()
+
+    /** Whether a notice of [item] was given on [day] or later. */
+    fun noticedSince(item: ExpiryItem, day: String): Boolean = noticed[item].orEmpty().any { it >= day }
+
+    /** When the person first noted the day [item] expires now; saving its other fields again does not move it. */
+    fun dueDaySince(item: ExpiryItem): Long? = since[item]
 
     /** Days from [today] until [item] expires: 0 on the day itself, negative after it. Null when it is not known. */
     fun daysLeft(item: ExpiryItem, today: String): Long? = of(item).dueDay?.let { SupplyDays.between(today, it) }
 
     companion object {
-        val EMPTY = ExpiryState(emptyList(), emptyMap(), emptyMap())
+        val EMPTY = ExpiryState(emptyList(), emptyMap(), emptyMap(), emptyMap())
 
         /** Folds events in append order; null when they are inconsistent. */
         internal fun fold(events: List<ExpiryEvent>): ExpiryState? {
             val ids = HashSet<String>()
             val declared = HashMap<ExpiryItem, ExpiryDeclaration>()
             val noticed = HashMap<ExpiryItem, Set<String>>()
+            val since = HashMap<ExpiryItem, Long>()
             for (event in events) {
                 if (ExpiryEvents.defect(event) != null || !ids.add(event.eventId)) return null
                 when (event) {
-                    is ExpiryEvent.Declared -> declared[event.item] = event.declaration
+                    is ExpiryEvent.Declared -> {
+                        val before = declared.put(event.item, event.declaration)
+                        if (before == null || before.dueDay != event.declaration.dueDay) since[event.item] = event.atEpochMs
+                    }
                     is ExpiryEvent.Notice -> {
                         val days = noticed[event.item].orEmpty()
                         if (event.day in days) return null
@@ -219,12 +229,15 @@ data class ExpiryState(val events: List<ExpiryEvent>, private val declared: Map<
                     }
                 }
             }
-            return ExpiryState(events.toList(), declared, noticed)
+            return ExpiryState(events.toList(), declared, noticed, since)
         }
     }
 }
 
-/** What the notices do now: the items to warn about today and the next local day to look again, if any. */
+/**
+ * What the notices do now: the items to warn about today and the next local day to look again, if any, once those of
+ * [notifyNow] are given.
+ */
 data class ExpiryStep(val notifyNow: List<ExpiryItem>, val nextDay: String?)
 
 object ExpiryRules {
@@ -235,15 +248,20 @@ object ExpiryRules {
     const val NOTICE_HOUR = 9
 
     /**
-     * From the declared days before (none, the day itself) up to the day it expires, one notice a day at most and
-     * never after it. [hourReached]: whether [NOTICE_HOUR] has passed [today].
+     * From the declared days before (none, the day itself) up to the day it expires, one notice a day at most. A day it
+     * expired without a notice then or later (phone off, notifications off) gets a single late one, unless it was noted
+     * when that day had already come. [hourReached]: whether [NOTICE_HOUR] has passed [today]. [dayOf]: the local day of
+     * an instant.
      */
-    fun step(state: ExpiryState, today: String, hourReached: Boolean): ExpiryStep {
+    fun step(state: ExpiryState, today: String, hourReached: Boolean, dayOf: (Long) -> String): ExpiryStep {
         val now = mutableListOf<ExpiryItem>()
         var next: Long? = null
         for (item in ExpiryItem.entries) {
             val left = state.daysLeft(item, today) ?: continue
-            if (left < 0) continue
+            if (left < 0) {
+                if (late(state, item, dayOf)) if (hourReached) now += item else next = 0L
+                continue
+            }
             val before = state.of(item).noticeDays ?: 0
             val given = state.noticedOn(item, today)
             if (left <= before && hourReached && !given) now += item
@@ -256,6 +274,13 @@ object ExpiryRules {
             next = minOf(next ?: wait, wait)
         }
         return ExpiryStep(now, next?.let { SupplyDays.fromEpochDay(SupplyDays.toEpochDay(today) + it) })
+    }
+
+    /** Whether the day [item] expired, already past, still has to be told. */
+    private fun late(state: ExpiryState, item: ExpiryItem, dayOf: (Long) -> String): Boolean {
+        val due = state.of(item).dueDay ?: return false
+        val noted = state.dueDaySince(item) ?: return false
+        return dayOf(noted) < due && !state.noticedSince(item, due)
     }
 
     /** Whether a notice of [item] on screen still tells the truth on [today]: it is inside its days or already past. */

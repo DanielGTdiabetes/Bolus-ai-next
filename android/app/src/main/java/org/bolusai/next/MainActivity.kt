@@ -793,7 +793,7 @@ class MainActivity : ComponentActivity() {
         syncMorning()
         // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
         org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
-        // ADR 0118: the expiry of the supplies: a notice of today not given yet is given now and its alarm is set again.
+        // ADR 0118: the expiry of the supplies: a notice not given yet is given now and its alarm is set again.
         org.bolusai.next.supplies.SupplyExpiryNotices.check(applicationContext)
         // ADR 0096: the notice of «Estado basal» looks again.
         org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)

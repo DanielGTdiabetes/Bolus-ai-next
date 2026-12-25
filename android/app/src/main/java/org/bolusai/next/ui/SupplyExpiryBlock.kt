@@ -46,7 +46,7 @@ internal object SupplyExpiryText {
     const val QUANTITY = "Cantidad"
     const val NOTICE = "Avisar días antes"
     const val HELP = "El aviso llega sobre las ${ExpiryRules.NOTICE_HOUR}:00, una vez al día desde los días que escribas. " +
-        "En blanco, solo el mismo día."
+        "En blanco, solo el mismo día. Si ese día no pudo llegar, llega después una vez."
     const val CALENDAR = "Calendario"
     const val NEW = "Nueva, abierta hoy"
     const val NEW_SAVED = "Anotada como abierta hoy."
@@ -128,10 +128,12 @@ internal object SupplyExpiryText {
     fun due(state: ExpiryState, item: ExpiryItem, today: LocalDate): Boolean =
         state.daysLeft(item, today.toString())?.let { it <= 0 } ?: false
 
-    /** The notice: the item and its dates, nothing else. */
-    fun notice(item: ExpiryItem, declared: ExpiryDeclaration): String = name(item, declared.label) +
+    /** The notice given on [today]: the item and its dates, nothing else. A late one says it expired, as the screen. */
+    fun notice(item: ExpiryItem, declared: ExpiryDeclaration, today: LocalDate): String = name(item, declared.label) +
         declared.openedDay?.let { ", abierta el ${dayText(it)}" }.orEmpty() +
-        declared.dueDay?.let { ", caduca el ${dayText(it)}" }.orEmpty()
+        declared.dueDay?.let {
+            if (LocalDate.parse(it) < today) ", caducó el ${shortDay(it, today)}" else ", caduca el ${dayText(it)}"
+        }.orEmpty()
 
     /** «Estado»: the items whose day is known, without the name the person gave them. */
     fun watched(state: ExpiryState): String? = ExpiryItem.entries.filter { state.of(it).dueDay != null }

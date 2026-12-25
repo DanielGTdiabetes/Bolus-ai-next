@@ -665,7 +665,11 @@ try {
     $supplyExpiryReaders = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java") -Recurse -File |
         Select-String -Pattern 'ExpiryState|ExpiryItem|ExpiryDeclaration|SupplyExpiry|\.expiry\b' -List |
         Where-Object { @("SqliteSupplyStore.kt", "SupplyExpiryNotices.kt", "SupplyBlock.kt", "SupplyExpiryBlock.kt",
-            "AndroidStatusProviders.kt", "MainActivity.kt") -cnotcontains (Split-Path -Leaf $_.Path) })
+            "AndroidStatusProviders.kt", "MainActivity.kt", "DexcomG7Receiver.kt") -cnotcontains (Split-Path -Leaf $_.Path) })
+    # The Dexcom receiver only wakes the notices: it reads nothing of what expires.
+    $supplyExpiryReaders += @(Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\main\java\org\bolusai\next\glucose\dexcom\DexcomG7Receiver.kt") `
+            -Pattern 'ExpiryState|ExpiryItem|ExpiryDeclaration|SupplyExpiry|\.expiry\b' |
+        Where-Object { $_.Line.Trim() -cne 'org.bolusai.next.supplies.SupplyExpiryNotices.checkOnReading(application)' })
     if ($supplyExpiryReaders.Count -gt 0) {
         throw "Only Suministros, its notices and Estado may read what expires; it never reaches Bolo (ADR 0118): $($supplyExpiryReaders.Path -join ', ')"
     }
