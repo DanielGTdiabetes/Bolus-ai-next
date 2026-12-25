@@ -218,14 +218,11 @@ import org.bolusai.next.ui.SuppliesScreen
 import org.bolusai.next.ui.AppearanceScreen
 import org.bolusai.next.ui.ThemeChoice
 import org.bolusai.next.ui.ThemePreference
-import org.bolusai.next.ui.SupplyChange
 import org.bolusai.next.ui.SupplyModel
-import org.bolusai.next.ui.SupplyText
 import org.bolusai.supplies.SupplyAppendOutcome
 import org.bolusai.supplies.SupplyClock
 import org.bolusai.supplies.SupplyItem
 import org.bolusai.supplies.SupplyLog
-import org.bolusai.supplies.SupplyRead
 import org.bolusai.next.status.AndroidClockText
 import org.bolusai.next.status.AndroidStatusProviders
 import org.bolusai.next.status.DexcomStatusSource
@@ -820,6 +817,8 @@ class MainActivity : ComponentActivity() {
         syncMorning()
         // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
         org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+        // ADR 0118: the expiry of the supplies: a notice not given yet is given now and its alarm is set again.
+        org.bolusai.next.supplies.SupplyExpiryNotices.check(applicationContext)
         // ADR 0096: the notice of «Estado basal» looks again.
         org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
         checkZone()
@@ -1865,22 +1864,18 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    /** ADR 0052: «Suministros» as a form; «Guardar» stores the counts and thresholds that changed, all together. */
+    /**
+     * ADR 0052 and ADR 0118: «Suministros» as a form; «Guardar» stores the counts, thresholds and dates that changed, all
+     * together, and the expiry notices look again. Nothing of this reaches Bolo.
+     */
     private fun renderSupplies() {
         if (supplies.state == null) supplies.load()
         fun repaint() { rememberScroll(); render() }
-        SuppliesScreen(this, findViewById(R.id.screen_content), supplies, noticesAllowed(),
-            save = save@{
-                val state = (supplies.state as? SupplyRead.Available)?.state ?: return@save
-                when (val change = SupplyText.read(supplies.fields.orEmpty(), state)) {
-                    is SupplyChange.Invalid -> { supplies.saved = false; supplies.rejection = change.code }
-                    is SupplyChange.Entries -> {
-                        supplies.saved = supplies.applied(supplies.log.save(state, change.entries) { supplyEventIds() })
-                        if (supplies.saved) supplies.fields = null
-                    }
-                }
-                repaint()
-            },
+        fun today() = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        fun lookAgain() { org.bolusai.next.supplies.SupplyExpiryNotices.check(applicationContext); repaint() }
+        SuppliesScreen(this, findViewById(R.id.screen_content), supplies, noticesAllowed(), today(), ::repaint,
+            startNew = { item -> supplies.startNew(item, today()) { supplyEventIds() }; lookAgain() },
+            save = { supplies.save(today()) { supplyEventIds() }; lookAgain() },
             allowNotices = ::allowNotices,
         ).render()
     }

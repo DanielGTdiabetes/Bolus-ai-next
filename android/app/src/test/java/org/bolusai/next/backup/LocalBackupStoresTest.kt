@@ -62,7 +62,7 @@ class LocalBackupStoresTest {
         "temporary-modes" to ("temporary-modes.db" to
             JvmStore(mapOf(1 to org.bolusai.next.modes.TemporaryModeSchema.V1))),
         "injection-sites" to ("injection-sites.db" to JvmStore(mapOf(1 to InjectionSiteSchema.V1))),
-        "supplies" to ("supplies.db" to JvmStore(mapOf(1 to SupplySchema.V1))),
+        "supplies" to ("supplies.db" to JvmStore(mapOf(1 to SupplySchema.V1, 2 to SupplySchema.V2_ADDED))),
         "glucose-alerts" to ("glucose-alerts.db" to JvmStore(mapOf(1 to GlucoseAlertSchema.V1))),
         "forecast-seed" to ("forecast-seed.db" to JvmStore(mapOf(1 to OutcomeSeedSchema.V1))),
         "meal-path-seed" to ("meal-path-seed.db" to JvmStore(mapOf(1 to org.bolusai.next.forecast.MealPathSeedSchema.V1))),
@@ -105,6 +105,13 @@ class LocalBackupStoresTest {
                 "VALUES (2, 's2', 2000, 'w', 'supplies_needles', 'use', 'e-dose', 'local_inventory_not_clinical')",
             "INSERT INTO supply_events (seq, event_id, at_ms, writer, item, kind, quantity, day, status) " +
                 "VALUES (3, 's3', 3000, 'w', 'supplies_sensors', 'notice', 1, '2026-12-05', 'local_inventory_not_clinical')",
+            "INSERT INTO supply_expiry_events (seq, event_id, at_ms, writer, item, kind, label, opened_day, lasts_days, notice_days, " +
+                "status) VALUES (4, 'x2', 5000, 'w', 'supplies_rapid_pen_1', 'declared', 'Pluma «azul»', '2026-12-01', 28, 2, " +
+                "'local_inventory_not_clinical')",
+            "INSERT INTO supply_expiry_events (seq, event_id, at_ms, writer, item, kind, expires_day, quantity, status) " +
+                "VALUES (7, 'x1', 4000, 'w', 'supplies_glucagon', 'declared', '2028-02-29', 1, 'local_inventory_not_clinical')",
+            "INSERT INTO supply_expiry_events (seq, event_id, at_ms, writer, item, kind, day, status) " +
+                "VALUES (8, 'x3', 6000, 'w', 'supplies_rapid_pen_1', 'notice', '2026-12-29', 'local_inventory_not_clinical')",
         ),
         "external-sync" to listOf(
             "INSERT INTO deliveries (delivery_key, kind, source_event_id, occurred_at_ms, state, code, detail, payload, " +
@@ -309,6 +316,44 @@ class LocalBackupStoresTest {
         assertEquals(dump(File(source, "insulin-doses.db")).second.getValue("dose_events"), events.map { it.take(13) })
         // v2 columns are added, empty, by the store's own migration; every v1 value is kept.
         assertTrue(events.all { row -> row.drop(13).all { it == BackupValue.Null } })
+    }
+
+    @Test fun suppliesFromAVersionWithoutExpiryKeepEveryCount() {
+        // ADR 0118: an older Next, with supplies.db at v1.
+        val (source, sourceBackup) = phone("source", versions = mapOf("supplies" to 1))
+        JvmStore(mapOf(1 to SupplySchema.V1)).open(source, "supplies.db")
+        JdbcDriver.open(File(source, "supplies.db"), OpenMode.READ).use { c -> rows.getValue("supplies").take(3).forEach(c::execute) }
+        val before = dump(File(source, "supplies.db"))
+        assertEquals(1, before.first)
+        val bytes = export(sourceBackup)
+        val (target, targetBackup) = phone("target")
+        assertTrue(targetBackup.restore(source(bytes)) is RestoreOutcome.Restored)
+        // The same file updated in place on the phone ends as the restored one.
+        stores.getValue("supplies").second.open(source, "supplies.db")
+        for (dir in listOf(source, target)) {
+            val file = File(dir, "supplies.db")
+            val (version, tables) = dump(file)
+            assertEquals(2, version)
+            assertEquals(before.second.getValue("supply_events"), tables.getValue("supply_events"))
+            assertEquals(emptyList<List<BackupValue>>(), tables.getValue("supply_expiry_events"))
+            JdbcDriver.open(file, OpenMode.READ).use { c ->
+                val insert = rows.getValue("supplies")[3]
+                fun refused(sql: String, why: String) {
+                    val message = try { c.execute(sql); null } catch (e: IllegalStateException) { e.message.orEmpty() }
+                    assertTrue("$sql: $message", message != null && message.contains(why))
+                }
+                // The id of a count is never the id of a date.
+                refused(insert.replace("'x2'", "'s1'"), "supplies.event_id_conflict")
+                c.execute(insert)
+                refused("UPDATE supply_expiry_events SET lasts_days = 90", "supplies.append_only")
+                refused("DELETE FROM supply_expiry_events", "supplies.append_only")
+                refused("DELETE FROM supply_events", "supplies.append_only")
+                c.execute(rows.getValue("supplies")[5])
+                refused(rows.getValue("supplies")[5].replace("(8, 'x3'", "(9, 'x9'"), "UNIQUE")
+                // An open insulin has no printed date, and what is stored has no opening.
+                refused(insert.replace("(4, 'x2'", "(10, 'x4'").replace("'supplies_rapid_pen_1'", "'supplies_glucagon'"), "CHECK")
+            }
+        }
     }
 
     @Test fun aPhoneWithDataIsRefusedAndLeftAsItIs() {

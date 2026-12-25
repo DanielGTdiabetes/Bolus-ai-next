@@ -5,6 +5,8 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.bolusai.next.MainActivity
+import org.bolusai.supplies.ExpiryDeclaration
+import org.bolusai.supplies.ExpiryItem
 import org.bolusai.supplies.SupplyAppendOutcome
 import org.bolusai.supplies.SupplyClock
 import org.bolusai.supplies.SupplyCodes
@@ -23,7 +25,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** ADR 0052 on a synthetic database file. Never opens the app's own supplies.db and posts no notice. */
+/** ADR 0052 and ADR 0118 on a synthetic database file. Never opens the app's own supplies.db and posts no notice. */
 @RunWith(AndroidJUnit4::class)
 class SqliteSupplyStoreDeviceTest {
     private val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -108,8 +110,74 @@ class SqliteSupplyStoreDeviceTest {
         }
         context.deleteDatabase(name)
         withStore { count(it, 5, null) }
-        raw().use { it.version = 2 }
+        raw().use { it.version = SupplySchema.VERSION + 1 }
         withStore { assertEquals(SupplyRead.Failed(SupplyCodes.UNSUPPORTED_SCHEMA), it.read()) }
+    }
+
+    @Test fun aVersionOneFileIsUpgradedKeepingEveryCount() {
+        raw().use { db ->
+            SupplySchema.V1.forEach(db::execSQL)
+            db.execSQL("INSERT INTO supply_events (seq, event_id, at_ms, writer, item, kind, quantity, status) " +
+                "VALUES (1, 's1', 1000, 'w', 'supplies_needles', 'count', 10, 'local_inventory_not_clinical')")
+            db.execSQL("INSERT INTO supply_events (seq, event_id, at_ms, writer, item, kind, dose_event_id, status) " +
+                "VALUES (2, 's2', 2000, 'w', 'supplies_needles', 'use', 'dose-1', 'local_inventory_not_clinical')")
+            db.version = 1
+        }
+        // The notices and the screen can open the file at once.
+        val other = SqliteSupplyStore(context, name)
+        try {
+            withStore { s ->
+                val state = state(s)
+                assertEquals(9, state.stock(SupplyItem.NEEDLES).quantity)
+                assertEquals(setOf("dose-1"), state.stock(SupplyItem.NEEDLES).uses)
+                assertEquals(2, state.events.size)
+                assertTrue(state.expiry.events.isEmpty())
+                assertEquals(state, state(other))
+                assertEquals(SupplyAppendOutcome.Appended, log(s).use(SupplyItem.NEEDLES, "dose-2"))
+            }
+        } finally {
+            other.close()
+        }
+        raw().use { assertEquals(2, it.version) }
+        withStore { assertEquals(8, state(it).stock(SupplyItem.NEEDLES).quantity) }
+    }
+
+    @Test fun aChangedVersionOneFileIsNotUpgraded() {
+        raw().use { db ->
+            SupplySchema.V1.forEach(db::execSQL)
+            db.execSQL("CREATE TABLE other (x INTEGER)")
+            db.version = 1
+        }
+        withStore { assertEquals(SupplyRead.Failed(SupplyCodes.UNSUPPORTED_SCHEMA), it.read()) }
+        raw().use { assertEquals(1, it.version) }
+    }
+
+    @Test fun datesAndTheirNoticesSurviveReopeningAndAreAppendOnly() {
+        val pen = ExpiryDeclaration("Azul", "2026-12-01", 28, noticeDays = 2)
+        val glucagon = ExpiryDeclaration(expiresDay = "2028-02-29", quantity = 1)
+        withStore { s ->
+            assertEquals(SupplyAppendOutcome.Appended, log(s).save(state(s), listOf(SupplyEntry(SupplyItem.NEEDLES, 5, null)),
+                mapOf(ExpiryItem.RAPID_PEN_1 to pen, ExpiryItem.GLUCAGON to glucagon)) { "c${ids++}" })
+            assertEquals(SupplyAppendOutcome.Appended, log(s).expiryNoticed(ExpiryItem.RAPID_PEN_1, "2026-12-27"))
+        }
+        withStore { s ->
+            assertEquals(pen, state(s).expiry.of(ExpiryItem.RAPID_PEN_1))
+            assertEquals(glucagon, state(s).expiry.of(ExpiryItem.GLUCAGON))
+            assertEquals(ExpiryDeclaration.NONE, state(s).expiry.of(ExpiryItem.BASAL_PEN))
+            assertTrue(state(s).expiry.noticedOn(ExpiryItem.RAPID_PEN_1, "2026-12-27"))
+            assertEquals(SupplyAppendOutcome.Replayed, log(s).expiryNoticed(ExpiryItem.RAPID_PEN_1, "2026-12-27"))
+            assertEquals(5, state(s).stock(SupplyItem.NEEDLES).quantity)
+        }
+        raw().use { db ->
+            for (sql in listOf("UPDATE supply_expiry_events SET lasts_days = 90", "DELETE FROM supply_expiry_events")) {
+                try {
+                    db.execSQL(sql)
+                    fail(sql)
+                } catch (expected: android.database.SQLException) {
+                    assertTrue(expected.message.orEmpty().contains("supplies.append_only"))
+                }
+            }
+        }
     }
 
     @Test fun theAppDatabaseIsDeniedDuringInstrumentation() {

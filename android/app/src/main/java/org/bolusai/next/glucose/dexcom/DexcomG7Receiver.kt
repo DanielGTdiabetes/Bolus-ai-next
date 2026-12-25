@@ -260,6 +260,8 @@ open class DexcomG7Receiver : BroadcastReceiver() {
                 org.bolusai.next.basal.BasalStatusNotices.check(application)
                 // ADR 0120: and the notice of another time zone, against the zone it remembers; the settings are not read.
                 org.bolusai.next.zone.ZoneNotices.check(application)
+                // ADR 0118: and what expires in Suministros, whose alarm is lost on a restart; usually nothing can be due.
+                org.bolusai.next.supplies.SupplyExpiryNotices.checkOnReading(application)
                 // ADR 0083: the home-screen widget redraws on its own worker; it only reads what was just stored.
                 org.bolusai.next.widget.GlucoseWidget.refresh(application)
                 // ADR 0092: a new reading may complete a Dexcom note that waits for one, carries the glucose upload
