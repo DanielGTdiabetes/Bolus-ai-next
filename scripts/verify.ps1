@@ -425,7 +425,9 @@ try {
         # ADR 0096 part 2: the basal adjustment suggestion reads the same presented readings for the rise of each
         # night; its test uses synthetic readings only.
         "android\app\src\main\java\org\bolusai\next\basal\BasalAdjustmentInputs.kt",
-        "android\app\src\test\java\org\bolusai\next\basal\BasalAdjustmentAppTest.kt"
+        "android\app\src\test\java\org\bolusai\next\basal\BasalAdjustmentAppTest.kt",
+        # ADR 0124: the device test of «Voy a viajar» injects "no reading" so the log of the device is never opened.
+        "android\app\src\androidTest\java\org\bolusai\next\BasalTripDeviceTest.kt"
     ) | ForEach-Object { Join-Path $repositoryRoot $_ }
     $dexcomParserConsumers = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android"), (Join-Path $repositoryRoot "shared") -Recurse -File |
         Where-Object { $_.FullName -notmatch '\\build\\' -and -not $_.FullName.StartsWith($dexcomParserRoot + [IO.Path]::DirectorySeparatorChar) } |
