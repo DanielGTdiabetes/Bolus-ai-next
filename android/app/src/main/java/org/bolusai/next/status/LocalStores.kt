@@ -71,6 +71,9 @@ internal object LocalStores {
     /** ADR 0123: the zones the phone has been in, for the nights of the basal. */
     val PHONE_ZONES = StoreSpec(org.bolusai.next.zone.SqlitePhoneZoneStore.DATABASE_NAME, "Cambios de zona horaria",
         org.bolusai.next.zone.PhoneZoneSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0124: the trip of «Voy a viajar», as the person typed it. */
+    val BASAL_TRIP = StoreSpec(org.bolusai.next.basal.SqliteBasalTripStore.DATABASE_NAME, "Viaje de la basal",
+        org.bolusai.next.basal.BasalTripSchema.VERSION, StoreKind.SETTINGS)
     /** ADR 0092: the outbox of the external writes, what was sent to Dexcom and Nightscout and what waits. */
     val EXTERNAL_SYNC = StoreSpec(org.bolusai.next.externalsync.SqliteExternalSyncStore.DATABASE_NAME,
         "Envíos a Dexcom y Nightscout", org.bolusai.next.externalsync.ExternalSyncSchema.VERSION, StoreKind.SETTINGS)
@@ -81,7 +84,7 @@ internal object LocalStores {
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, EXERCISE, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, HYPO_RESCUE, BASAL_STATUS_NOTICE, PHONE_ZONES, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
+        SITES, EXERCISE, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, HYPO_RESCUE, BASAL_STATUS_NOTICE, PHONE_ZONES, BASAL_TRIP, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
         TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */

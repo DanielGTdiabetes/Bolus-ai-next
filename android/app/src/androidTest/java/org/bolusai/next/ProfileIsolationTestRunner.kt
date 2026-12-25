@@ -69,6 +69,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.exercise.ExerciseStorageGuard.activateForInstrumentation()
         // ADR 0123: no test opens the app's own phone-zones.db.
         org.bolusai.next.zone.PhoneZoneGuard.activateForInstrumentation()
+        // ADR 0124: no test opens the app's own basal-trip.db.
+        org.bolusai.next.basal.BasalTripGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }

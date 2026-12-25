@@ -164,7 +164,9 @@ internal object ZoneNotices {
             NotificationManager.IMPORTANCE_DEFAULT).apply { description = ZoneText.CHANNEL_ABOUT })
         val open = Intent(context, MainActivity::class.java).setAction(ACTION_OPEN)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val text = ZoneText.notice(difference)
+        // ADR 0124: a saved trip already has its plan of the basal; the notice only says where.
+        val trip = org.bolusai.next.basal.BasalTrips.now(context, System.currentTimeMillis())
+        val text = ZoneText.notice(difference, trip is org.bolusai.next.basal.BasalTripNow.Active)
         manager.notify(NOTICE_TAG, NOTICE_ID, Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notice)
             .setContentTitle(ZoneText.TITLE)

@@ -177,6 +177,13 @@ internal object BackupRegistry {
                 if (it.read() is org.bolusai.next.zone.PhoneZoneRead.Failed) refuse("phone-zones")
             }
         },
+        // ADR 0124: the trip of «Voy a viajar», so a restored phone keeps showing its plan and the reminder its text.
+        DatabaseSpec("basal-trip", org.bolusai.next.basal.SqliteBasalTripStore.DATABASE_NAME,
+            org.bolusai.next.basal.BasalTripSchema.VERSION) { context, name ->
+            org.bolusai.next.basal.SqliteBasalTripStore(context, name).use {
+                if (it.read() is org.bolusai.next.basal.BasalTripRead.Failed) refuse("basal-trip")
+            }
+        },
     )
 
     val preferences: List<PreferencesSpec> = listOf(

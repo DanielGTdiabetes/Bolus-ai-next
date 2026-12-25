@@ -347,6 +347,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
+    /** ADR 0124: the trip of «Voy a viajar» and its form. */
+    private lateinit var trip: org.bolusai.next.ui.BasalTripModel
     /** ADR 0079: the sick and alcohol modes, switched in Bolo and shown in Inicio. */
     private lateinit var modes: org.bolusai.next.ui.TemporaryModeModel
     /** ADR 0061: the summary of the night and the form of its notice. */
@@ -557,6 +559,11 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = ReminderModel(reminderStore(applicationContext)) as T
         })[ReminderModel::class.java]
+        trip = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.BasalTripModel(org.bolusai.next.basal.BasalTrips.store(applicationContext)) as T
+        })[org.bolusai.next.ui.BasalTripModel::class.java]
         modes = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -818,7 +825,7 @@ class MainActivity : ComponentActivity() {
             render()
         }
         if (navigation.current == Destination.HOME) sites.load()
-        if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
+        if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); trip.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
         // ADR 0065: permissions and system settings may have changed while Next was away.
@@ -1433,7 +1440,22 @@ class MainActivity : ComponentActivity() {
         if (part == BasalPart.HISTORY) {
             renderBasalPart(part)
             renderReminder()
-        } else renderBasalPart(part)
+        } else {
+            // ADR 0124: a saved trip goes before «Anotar basal»; without one, its way in follows the late-dose calculation.
+            val leads = trip.leads(clock())
+            if (part == BasalPart.FORM && leads) renderTrip()
+            renderBasalPart(part)
+            if (part == BasalPart.LATE && !leads) renderTrip()
+        }
+    }
+
+    /** ADR 0124: «Voy a viajar» works out the basal of a trip and shows it; it notes nothing and fills in no form. */
+    private fun renderTrip() {
+        if (basal.state == null) basal.load()
+        if (reminder.state == null) reminder.load()
+        org.bolusai.next.ui.BasalTripCard(this, findViewById(R.id.screen_content), trip, java.time.ZoneId.systemDefault().id,
+            clock(), basal.state, (reminder.state as? org.bolusai.next.basal.ReminderRead.Available)?.time,
+            refresh = { rememberScroll(); render() }, saved = { showSaved("basal:trip") }).render()
     }
 
     private fun renderBasalPart(part: BasalPart) {
@@ -2722,6 +2744,7 @@ class MainActivity : ComponentActivity() {
             sites.reset()
             supplies.reset()
             reminder.reset()
+            trip.reset()
             morning.reset()
             if (destination == Destination.BASAL) { basal.load(); reminder.load() }
             if (destination == Destination.MORNING) morning.load()
