@@ -139,8 +139,10 @@ internal object BackupRegistry {
             }
         },
         // ADR 0086: the meals already reminded or dismissed; a restored phone does not remind them again.
+        // Opening Next notes since when the reminder watches (`reminder_start`). Its other rows are about noted meals, and
+        // a phone with meals is refused by the meal log itself.
         DatabaseSpec("missed-bolus", org.bolusai.next.missedbolus.SqliteMissedBolusStore.DATABASE_NAME,
-            org.bolusai.next.missedbolus.MissedBolusSchema.VERSION) { context, name ->
+            org.bolusai.next.missedbolus.MissedBolusSchema.VERSION, selfWritten = true) { context, name ->
             org.bolusai.next.missedbolus.SqliteMissedBolusStore(context, name).use {
                 if (it.read() is org.bolusai.next.missedbolus.MissedBolusRead.Failed) refuse("missed-bolus")
             }

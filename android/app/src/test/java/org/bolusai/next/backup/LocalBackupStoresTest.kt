@@ -305,7 +305,22 @@ class LocalBackupStoresTest {
         assertEquals(emptyList<String>(), targetBackup.occupied())
         assertTrue(targetBackup.restore(source(bytes)) is RestoreOutcome.Restored)
         assertEquals(dumpAll(source), dumpAll(target))
-        assertEquals(listOf("phone-zones"), BackupRegistry.databases.filter { it.selfWritten }.map { it.id })
+        assertEquals(listOf("missed-bolus", "phone-zones"), BackupRegistry.databases.filter { it.selfWritten }.map { it.id })
+    }
+
+    /** Regression 2026-12-25: opening Next on a new phone notes `reminder_start`, which refused every copy. */
+    @Test fun theStartOfTheMissedBolusReminderOfANewPhoneNeverKeepsACopyFromBeingRestored() {
+        val (source, sourceBackup) = phone("source")
+        fill(source)
+        val bytes = export(sourceBackup)
+        val (target, targetBackup) = phone("target")
+        stores.getValue("missed-bolus").second.open(target, "missed-bolus.db")
+        JdbcDriver.open(File(target, "missed-bolus.db"), OpenMode.READ).use { c ->
+            c.execute("INSERT INTO reminder_start (id, started_at_ms) VALUES (1, 9000)")
+        }
+        assertEquals(emptyList<String>(), targetBackup.occupied())
+        assertTrue(targetBackup.restore(source(bytes)) is RestoreOutcome.Restored)
+        assertEquals(dumpAll(source), dumpAll(target))
     }
 
     @Test fun aTruncatedFileTouchesNothing() {

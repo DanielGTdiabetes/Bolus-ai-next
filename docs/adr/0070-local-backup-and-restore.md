@@ -239,3 +239,12 @@ recordatorio de hacer copia.
 - `meal-drafts.db` define su esquema dentro de su `onCreate`, así que no entra en
   la prueba JVM; en el dispositivo solo se comprueba que su archivo recién creado
   cuenta como vacío. Su ida y vuelta con datos queda sin probar.
+
+## Enmienda 2026-12-25: el móvil nuevo que ya ha abierto Next
+
+Abrir Next anota en `missed-bolus.db` desde cuándo vigila el recordatorio de
+comida sin dosis (`reminder_start`). Esa fila contaba como dato del móvil, así
+que un móvil nuevo podía rechazar cualquier copia con «ya tiene datos». El
+almacén pasa a `selfWritten`, como `phone-zones.db` (ADR 0123): sus filas no
+impiden restaurar y las de la copia las sustituyen. Sus otras filas son de
+comidas anotadas, y un móvil con comidas lo sigue rechazando `meal-log.db`.
