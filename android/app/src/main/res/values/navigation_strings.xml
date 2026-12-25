@@ -3,7 +3,7 @@
     <string name="back">Volver</string>
     <string name="back_symbol">‹</string>
     <string name="home">Inicio</string>
-    <string name="companion">Compañero</string>
+    <string name="companion">Notificaciones</string>
     <string name="scan">Escanear</string>
     <string name="scan_title">Escanear / Pesar</string>
     <string name="bolus">Bolo</string>
@@ -47,7 +47,7 @@
     <string name="macros_absent">Carbohidratos · sin dato\nGrasas · sin dato\nProteínas · sin dato\nFibra · sin dato\nFecha / hora · sin dato</string>
     <string name="manual_detail">Funciona sin conexión y solo con lo que escribes aquí. No usa el sensor ni tus registros, y no aplica fibra, grasa, proteína, ejercicio, Autosens ni los modos enfermo y alcohol. No anota la dosis.</string>
     <string name="alerts_title">Avisos y alertas</string>
-    <string name="alerts_detail">El compañero aún no evalúa alertas ni genera avisos en Next. Este estado no significa que no existan alertas clínicas.</string>
+    <string name="alerts_detail">Next aún no evalúa alertas ni genera avisos. Este estado no significa que no existan alertas clínicas.</string>
     <string name="plate_title">Mi plato</string>
     <string name="plate_detail">Sin alimentos incorporados. No hay un total nutricional calculado.</string>
     <string name="scale_detail">Báscula Bluetooth Prozis.</string>

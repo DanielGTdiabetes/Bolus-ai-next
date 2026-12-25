@@ -254,7 +254,8 @@ internal class ScreenRenderer(
         button(parent, label, "tab:${destination.route}", action).apply {
             val expandedLabels = context.resources.configuration.fontScale > 1.3f
             layoutParams = if (expandedLabels) LinearLayout.LayoutParams(-2, -1)
-                else LinearLayout.LayoutParams(0, -1, 1f)
+                // «Notificaciones» is the longest label: a wider tab keeps it on one line.
+                else LinearLayout.LayoutParams(0, -1, if (destination == Destination.COMPANION) 1.4f else 1f)
             text = context.getString(label)
             contentDescription = context.getString(label)
             gravity = Gravity.CENTER

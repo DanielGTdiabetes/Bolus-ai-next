@@ -725,6 +725,13 @@ para cuando fallan los ajustes o los registros del móvil.
 - No anota, guarda ni envía nada. Regla candidata
   (`usableForTreatment = false`); no concede autoridad de tratamiento.
 
+### «Compañero» se llama «Notificaciones» — 2026-12-25
+
+Decisión del propietario: «Quiero aprovechar para cambiar el nombre del menú
+"compañero" a notificaciones». Ningún texto de la app dice ya «Compañero»; en
+este archivo, los ADR y el código ese nombre designa la misma pestaña. Solo
+cambia la presentación.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first
