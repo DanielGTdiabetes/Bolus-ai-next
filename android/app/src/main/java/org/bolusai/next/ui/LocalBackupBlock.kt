@@ -174,6 +174,7 @@ internal object LocalBackupText {
         "exercise-log" to "Ejercicio",
         "exercise-low-alert" to "Aviso de baja con ejercicio",
         "phone-zones" to "Cambios de zona horaria",
+        "basal-trip" to "Viaje de la basal",
         "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",

@@ -30,9 +30,10 @@ internal object ZoneText {
     }
 
     /** The notice names the difference and not the hours, which would be old as soon as it is read later. */
-    fun notice(difference: ZoneComparison.Different): String =
+    fun notice(difference: ZoneComparison.Different, tripSaved: Boolean = false): String =
         "El móvil está en ${difference.phone.id}. Los tramos del bolo siguen la hora de ${difference.saved.id}, " +
-            "${ahead(difference.savedAheadSeconds)}. Puedes cambiar la zona en Ajustes → Cálculo."
+            "${ahead(difference.savedAheadSeconds)}. Puedes cambiar la zona en Ajustes → Cálculo." +
+            if (tripSaved) " ${org.bolusai.next.basal.BasalTripNoticeText.ZONE_NOTICE}" else ""
 
     private fun ahead(seconds: Int): String {
         val minutes = abs(seconds) / 60

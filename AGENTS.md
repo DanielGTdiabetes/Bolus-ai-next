@@ -689,6 +689,26 @@ ADR 0053, 0114 y 0115.
   «Entendido») acaba el silencio, nunca lo alarga.
 - La app evalúa y contesta solo con `AlertEvents`, alrededor del motor de
   avisos, cuyos vectores de Legacy no cambian. Regla candidata
+
+### Basal en un viaje con cambio de hora — 2026-12-25
+
+Decisión del propietario (ADR 0124): a «Next te dirá cuánta basal y a qué hora,
+sin anotar nada por ti», «Sí, añádelo». Regla de expertos publicada
+(doi 10.1186/2251-6581-12-59), con ejemplos de glargina y nada sobre Toujeo:
+
+- menos de 5 horas de diferencia, menos de 3 días o cambio de hora de verano: la
+  dosis de siempre a la hora de casa. Oeste, 5 o más: mitad a la hora de casa y
+  mitad a esa hora en el destino. Este, 5 o más: una dosis × (0,9 − horas / 24) y
+  luego la de siempre en el destino. Se redondea hacia abajo a unidades enteras,
+  también cada mitad; no se añaden más cifras.
+- Con 12 horas justas se pregunta el sentido; la dosis y la hora de siempre solo
+  se proponen de lo anotado o del recordatorio, a la vista. Lo que falta, dos
+  basales al día o un registro ilegible no se guarda y dice su causa.
+- Lo anotado se ve junto al plan y nunca lo recalcula. El recordatorio de basal
+  suena cuando sonaba, pero con un viaje en curso dice la dosis del plan o
+  ninguna: nunca la entera cuando toca media.
+- Solo es texto: no anota, no rellena «Anotar basal» ni entra en Bolo, IOB,
+  Autosens ni «Sugerir ajuste de la basal». Regla candidata
   (`usableForTreatment = false`); no concede autoridad de tratamiento.
 
 ## 4. Arquitectura obligatoria

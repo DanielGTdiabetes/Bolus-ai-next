@@ -80,6 +80,7 @@ class LocalBackupStoresTest {
         "external-sync" to ("external-sync.db" to JvmStore(mapOf(1 to org.bolusai.next.externalsync.ExternalSyncSchema.V1))),
         "exercise-log" to ("exercise-log.db" to JvmStore(mapOf(1 to org.bolusai.next.exercise.ExerciseLogSchema.V1))),
         "phone-zones" to ("phone-zones.db" to JvmStore(mapOf(1 to org.bolusai.next.zone.PhoneZoneSchema.V1))),
+        "basal-trip" to ("basal-trip.db" to JvmStore(mapOf(1 to org.bolusai.next.basal.BasalTripSchema.V1))),
     )
 
     /** Synthetic rows that satisfy every check and trigger of their store; ids out of order where order matters. */
@@ -156,6 +157,11 @@ class LocalBackupStoresTest {
             "INSERT INTO zone_stays (seq, zone_id, first_seen_ms, previous_last_seen_ms) VALUES (1, 'Europe/Madrid', 1000, NULL)",
             "INSERT INTO zone_stays (seq, zone_id, first_seen_ms, previous_last_seen_ms) VALUES (2, 'America/New_York', 5000, 4000)",
             "INSERT INTO zone_last_check (id, at_ms) VALUES (1, 6000)",
+        ),
+        "basal-trip" to listOf(
+            "INSERT INTO basal_trip (id, saved_at_ms, home_zone, destination_zone, departure_ms, return_ms, usual_units, usual_minute, " +
+                "outbound_direction, return_direction, status) VALUES (1, 1000, 'Europe/Madrid', 'Pacific/Auckland', 5000, 900000000, " +
+                "'20', 1320, 'east', NULL, 'candidate_rule_not_treatment_authority')",
         ),
         "missed-bolus" to listOf(
             "INSERT INTO reminder_start (id, started_at_ms) VALUES (1, 1000)",
