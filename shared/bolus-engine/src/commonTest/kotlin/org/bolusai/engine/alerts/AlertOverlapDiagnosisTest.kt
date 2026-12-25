@@ -11,7 +11,8 @@ import kotlin.test.assertNotEquals
  * Tests whose name starts with `defect_` document TODAY'S WRONG BEHAVIOUR: they pass while the defect is there and go
  * red when it is fixed; the fix then replaces the call by an `assertEquals(wanted, …)`. Tests whose name starts with
  * `correct_` describe what already works and must stay green. `wanted` is the rule the owner asked for (30 minutes of
- * silence for that event, broken only below 54 mg/dL); no scenario here goes below 54. Synthetic readings only.
+ * silence for that event, broken only below 54 mg/dL or when a postponed «Bajada rápida» becomes «Riesgo de
+ * hipoglucemia»); no scenario here goes below 54. Synthetic readings only.
  */
 class AlertOverlapDiagnosisTest {
     private val balanced = AlertPreferences(true, AlertMode.BALANCED, 23 * 60, 7 * 60, 20, 120)
@@ -176,11 +177,11 @@ class AlertOverlapDiagnosisTest {
     }
 
     /**
-     * The same fall answered at its first notice sounds again as «Riesgo de hipoglucemia». Whether it must is a
-     * question for the owner (it is worse news, not the same news); this only states what happens today.
+     * A postponed «Bajada rápida» that becomes «Riesgo de hipoglucemia» does sound inside the thirty minutes: it is
+     * worse news, not the same news. Owner decision of 2026-12-25 («Sí, que suene»), so the fix must keep it.
      */
     @Test
-    fun today_aPostponedRapidDropDoesNotSilenceTheRiskThatFollows() {
+    fun correct_aPostponedRapidDropThatBecomesARiskSounds() {
         val phone = Phone()
         phone.history(166, 158, 150, 142, 134, 126, 118)
         phone.press(1, AlertKind.RAPID_DROP, AlertAction.SNOOZE)
