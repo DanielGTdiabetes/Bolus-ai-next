@@ -144,4 +144,28 @@ class ScaleScreenTest {
         }
         assertEquals("162 g", ScaleText.weight(ScaleState(ScalePhase.CONNECTED, reading = ScaleReading.Weight(162, true, 0))))
     }
+
+    /** ADR 0121: the bowl stays on the scale; the next ingredient is weighed alone. */
+    @Test fun aFoodAddedToThePlateTaresTheScaleAndItsWeightIsNotUsedAgain() {
+        val radio = Radio()
+        val model = connected(radio)
+        radio.events!!.commandAccepted("st")
+        radio.events!!.payload(weight(120))
+        assertEquals(ScaleUse.Grams(120), model.use())
+        model.foodAdded()
+        assertEquals(listOf("st", "gwc", "st"), radio.sent)
+        assertEquals(ScaleUse.Unavailable(ScaleCodes.TARE_PENDING), model.use())
+        assertEquals("-- g", ScaleText.weight(model.state))
+        assertEquals(ScaleText.cause(ScaleCodes.TARE_PENDING), ScaleText.detail(model.state))
+        radio.events!!.commandAccepted("st")
+        radio.events!!.payload(weight(80))
+        assertEquals(ScaleUse.Grams(80), model.use())
+        assertEquals("80 g", ScaleText.weight(model.state))
+    }
+
+    @Test fun withoutAConnectedScaleAddingAFoodSendsNothing() {
+        val radio = Radio()
+        ScaleModel(radio) { now }.foodAdded()
+        assertTrue(radio.sent.isEmpty())
+    }
 }

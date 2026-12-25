@@ -578,6 +578,22 @@ con vibración y sin sonido.
   molestar y abre la página del sistema.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Mi plato — 2026-12-25
+
+Decisión del propietario (ADR 0121): «puedo ir acumulando o crear mi plato, por
+ejemplo, una ensalada, peso tomate, luego la lechuga, luego el pepino, etc.».
+Un solo plato en curso recibe alimentos de la foto, el catálogo, el código de
+barras y a mano, y va a Bolo como una comida.
+
+- Lo que ya tiene su dosis anotada no vuelve nunca al plato; un postre
+  posterior es un plato solo con el postre. «Añadido a una comida» sigue sin
+  preseleccionarse.
+- Si el plato cambia, Bolo descarta el resultado y deja de usar lo anterior.
+- Un nutriente que falta en un alimento deja su total desconocido, nunca `0`.
+- Cada peso es solo del alimento nuevo: la báscula se tara al añadirlo, y un
+  peso que podría ser de otro recipiente no se usa y dice su causa.
+- No cambia el motor ni concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

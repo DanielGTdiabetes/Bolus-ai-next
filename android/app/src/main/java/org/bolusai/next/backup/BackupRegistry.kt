@@ -94,6 +94,12 @@ internal object BackupRegistry {
         DatabaseSpec("injection-sites", SqliteInjectionSiteLog.DATABASE_NAME, InjectionSiteSchema.VERSION) { context, name ->
             SqliteInjectionSiteLog(context, name).use { if (it.read() is SiteLogRead.Failed) refuse("injection-sites") }
         },
+        // ADR 0121: «Mi plato», with what already has its dose, so a restored plate never offers it again.
+        DatabaseSpec("plate", org.bolusai.next.plate.SqlitePlateStore.DATABASE_NAME, org.bolusai.next.plate.PlateSchema.VERSION) { context, name ->
+            org.bolusai.next.plate.SqlitePlateStore(context, name).use {
+                if (it.read() is org.bolusai.plate.PlateRead.Failed) refuse("plate")
+            }
+        },
         DatabaseSpec("supplies", SqliteSupplyStore.DATABASE_NAME, SupplySchema.VERSION) { context, name ->
             SqliteSupplyStore(context, name).use { if (it.read() is SupplyRead.Failed) refuse("supplies") }
         },

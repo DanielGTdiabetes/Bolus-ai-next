@@ -45,6 +45,9 @@ internal object LocalStores {
     val BASAL = StoreSpec(SqliteBasalLog.DATABASE_NAME, "Registro de basal", BasalLogSchema.VERSION, StoreKind.CLINICAL)
     val DUAL_PLANS = StoreSpec(SqliteDualPlans.DATABASE_NAME, "Planes de segunda dosis", DualPlanSchema.VERSION, StoreKind.CLINICAL)
     val SITES = StoreSpec(SqliteInjectionSiteLog.DATABASE_NAME, "Zonas de inyección", InjectionSiteSchema.VERSION, StoreKind.CLINICAL)
+    /** ADR 0121: the plate in progress. */
+    val PLATE = StoreSpec(org.bolusai.next.plate.SqlitePlateStore.DATABASE_NAME, "Mi plato",
+        org.bolusai.next.plate.PlateSchema.VERSION, StoreKind.CLINICAL)
     val SUPPLIES = StoreSpec(SqliteSupplyStore.DATABASE_NAME, "Suministros", SupplySchema.VERSION, StoreKind.SETTINGS)
     val REMINDER = StoreSpec(SqliteBasalReminderStore.DATABASE_NAME, "Recordatorio de basal", BasalReminderSchema.VERSION,
         StoreKind.SETTINGS)
@@ -72,7 +75,7 @@ internal object LocalStores {
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, BASAL_STATUS_NOTICE, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
+        SITES, PLATE, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, BASAL_STATUS_NOTICE, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
         TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */

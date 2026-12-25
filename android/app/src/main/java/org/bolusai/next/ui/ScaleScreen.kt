@@ -53,6 +53,14 @@ internal class ScaleModel(private val radio: ScaleRadio, private val clock: () -
         if (state.phase == ScalePhase.CONNECTED) radio.send(ProzisScale.COMMAND_TARE)
     }
 
+    /** ADR 0121: a weighed food went to the plate; the scale is tared, as on connecting, so the next one is weighed alone. */
+    fun foodAdded() {
+        if (state.phase != ScalePhase.CONNECTED) return
+        session.foodAdded()
+        changed?.invoke()
+        radio.send(ProzisScale.COMMAND_TARE)
+    }
+
     override fun found(deviceName: String) { session.found(deviceName); changed?.invoke() }
 
     /** bolus_ai tares on connecting («aunque marque cero no es real») and then starts the weight stream. */
@@ -114,18 +122,23 @@ internal object ScaleText {
         ScaleCodes.OUT_OF_RANGE -> "Peso fuera del rango de la báscula (${ProzisScale.MIN_GRAMS} a ${ProzisScale.MAX_GRAMS} g). " +
             "Si has quitado el recipiente, pulsa «Tarar»"
         ScaleCodes.ZERO -> "La báscula marca 0 g"
+        ScaleCodes.TARE_PENDING -> "La báscula aún no se ha puesto a cero tras el último alimento. Si no lo hace sola, pulsa «Tarar»"
+        ScaleCodes.BOWL_LIFTED -> "Has levantado el recipiente, y el peso podría ser el de otro. Vuelve a ponerlo y espera a " +
+            "que marque 0 g, o pulsa «Tarar» si usas otro"
         else -> "La báscula no está disponible"
     } + " ($code)."
 
     /** The weight shown: the last one of the live connection, as on the scale's own display. */
     fun weight(state: ScaleState): String {
         val reading = state.reading
-        return if (state.phase == ScalePhase.CONNECTED && reading is ScaleReading.Weight) "${reading.grams} g" else "-- g"
+        // ADR 0121: a weight that is not the next food's is not shown as if it were.
+        return if (state.phase == ScalePhase.CONNECTED && state.hold == null && reading is ScaleReading.Weight) "${reading.grams} g" else "-- g"
     }
 
     /** The line under the weight: why there is no weight, or that it is stable. Null when there is nothing to add. */
     fun detail(state: ScaleState): String? {
         if (state.phase != ScalePhase.CONNECTED) return null
+        state.hold?.let { return cause(it) }
         return when (val reading = state.reading) {
             ScaleReading.None -> "Esperando el primer peso"
             is ScaleReading.Weight -> if (reading.stable) "Peso estable" else null

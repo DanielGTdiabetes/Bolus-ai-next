@@ -73,6 +73,10 @@ internal class PhotoEstimateModel(
     /** «Usar en el bolo» saved the draft but could not choose it because another meal was being saved. */
     var notUsedBusy = false
 
+    /** ADR 0121: the answer is on «Mi plato» and what adding it said, or why it was not added. */
+    var onPlate = false
+    var plateNotice: String? = null
+
     var form: PhotoSettingsForm? = null
         private set
     var formNotice: String? = null
@@ -112,7 +116,7 @@ internal class PhotoEstimateModel(
     }
 
     /** Sends the photo once to the provider chosen in the settings. The photo is dropped when the call ends. */
-    fun send(weightGrams: Int? = null) {
+    fun send(weightGrams: Int? = null, alreadyOnPlate: List<String> = emptyList()) {
         val ready = photo ?: return
         if (sending || disposed.get()) return
         val current = ++request
@@ -122,7 +126,7 @@ internal class PhotoEstimateModel(
         notice = null
         changed?.invoke()
         worker.execute {
-            val noted = ready.photo.weighing(weightGrams).noting(sentNote)
+            val noted = ready.photo.weighing(weightGrams).noting(sentNote).onPlate(alreadyOnPlate)
             val result = EstimateMealPhoto(store, transport).estimate(noted)
             val at = clock()
             val id = ids()
@@ -132,9 +136,17 @@ internal class PhotoEstimateModel(
                 photo = null
                 answer = PhotoAnswer(result, id, at, sentNote)
                 imported = null
+                onPlate = false
+                plateNotice = null
                 changed?.invoke()
             }
         }
+    }
+
+    /** The scale shows a weight that is not this food's alone: nothing is sent, and [code] says what to do. */
+    fun notWeighed(code: String) {
+        notice = code
+        changed?.invoke()
     }
 
     /** Opens the camera (the permission is already granted); a photo taken replaces any earlier one. */
@@ -175,6 +187,8 @@ internal class PhotoEstimateModel(
         imported = null
         importing = false
         notUsedBusy = false
+        onPlate = false
+        plateNotice = null
         preparing = false
         sending = false
         notice = null

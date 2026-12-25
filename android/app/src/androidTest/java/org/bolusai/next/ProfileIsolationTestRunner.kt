@@ -25,6 +25,8 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.basal.BasalStorageGuard.activateForInstrumentation()
         // ADR 0050: no test opens the app's own injection-sites.db.
         org.bolusai.next.injection.InjectionSiteStorageGuard.activateForInstrumentation()
+        // ADR 0121: no test opens the app's own plate.db; without a store of its own, a test has a plate in memory.
+        org.bolusai.next.plate.PlateStorageGuard.activateForInstrumentation()
         // ADR 0052: no test opens the app's own supplies.db or posts a low-stock notice.
         org.bolusai.next.supplies.SupplyStorageGuard.activateForInstrumentation()
         // ADR 0051: no test opens the app's own basal-reminder.db or sets a real reminder alarm.

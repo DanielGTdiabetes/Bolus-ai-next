@@ -328,6 +328,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var testCalculation: TestCalculationModel
     /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
     private lateinit var foods: FoodCatalogModel
+    private var foodsScreen: FoodCatalogScreen? = null
+    private lateinit var plate: org.bolusai.next.ui.PlateModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
     /** ADR 0046: the local basal log, its forms and page; forms reset on leaving Basal. */
@@ -488,6 +490,11 @@ class MainActivity : ComponentActivity() {
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
+        plate = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.PlateModel(plateStore(applicationContext), clock, plateIds) as T
+        })[org.bolusai.next.ui.PlateModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -619,8 +626,8 @@ class MainActivity : ComponentActivity() {
             val phase = scale.state.phase
             // Escanear shows whether the weight will go with the photo, so it is rebuilt when the scale comes or goes;
             // a weight alone only repaints the scale's own lines.
-            if (phase != scalePhase && navigation.current == Destination.SCAN) { rememberScroll(); render() }
-            else scaleScreen?.refresh()
+            if (phase != scalePhase && navigation.current in listOf(Destination.SCAN, Destination.FOODS)) { rememberScroll(); render() }
+            else { scaleScreen?.refresh(); foodsScreen?.followScale() }
             scalePhase = phase
         }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
@@ -631,8 +638,8 @@ class MainActivity : ComponentActivity() {
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
             renderScale = ::renderScale, renderNightscout = ::renderNightscout, renderDexcomWrites = ::renderDexcomWrites,
-            renderExternalDiagnostics = ::renderExternalDiagnostics)
-        meals.changed = { render() }
+            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate)
+        meals.changed = { keepPlateInStep(); render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
         // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036), and so does Predicción,
@@ -644,7 +651,7 @@ class MainActivity : ComponentActivity() {
                 render()
             }
         }
-        meals.selectionChanged = { if (isReviewDestination(navigation.current)) render() }
+        meals.selectionChanged = { keepPlateInStep(); if (isReviewDestination(navigation.current)) render() }
         findViewById<Button>(R.id.back_button).setOnClickListener { goBack() }
         onBackPressedDispatcher.addCallback(this, backCallback)
         render()
@@ -879,6 +886,7 @@ class MainActivity : ComponentActivity() {
         if (plateCameraLazy.isInitialized()) plateCamera.close()
         scale.changed = null
         scaleScreen = null
+        foodsScreen = null
         status.changed = null
         closeMfpSession()
         super.onDestroy()
@@ -894,6 +902,8 @@ class MainActivity : ComponentActivity() {
         if (doseHistory.state == null) doseHistory.load()
         MealDraftScreen(this, findViewById(R.id.screen_content), meals, {
             // «Usar en el bolo»: the meal is what Bolo calculates from, and Bolo opens at its button.
+            // ADR 0121: a meal made from a plate and chosen again here is the person's choice; Bolo keeps it.
+            plate.reusedPlateId = org.bolusai.plate.PlateRules.plateOf(meals.chosenId)
             mealUsedInBolus()
             open(Destination.BOLUS)
         }, coverage = { MealCoverageText.lines(MealCoverage.of(it, doseHistory.state)) }) {
@@ -901,16 +911,129 @@ class MainActivity : ComponentActivity() {
         }.render(kind)
     }
 
-    /** ADR 0044: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
+    /** ADR 0121: «Base de alimentos» adds to «Mi plato»; a weighed food leaves the scale tared for the next one. */
     private fun renderFoods() {
         val weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null
-        FoodCatalogScreen(this, findViewById(R.id.screen_content), foods, weigh, ::manualCarbsToBolus).render()
+        loadPlate()
+        foodsScreen = FoodCatalogScreen(this, findViewById(R.id.screen_content), foods, weigh,
+            renderPlate = { box -> plateScreen("foods:plate", "foods:to_bolus").render(box, whenEmpty = false) },
+            add = { food, grams, weighed ->
+                val entry = org.bolusai.next.application.PlateFoods.catalog(plate.newId(), clock(), food, grams)
+                val stored = entry != null && plate.add(listOf(entry))
+                if (stored) {
+                    keepPlateInStep()
+                    if (weighed) scale.foodAdded()
+                    // The plate and the empty search are at the top, ready for the next ingredient.
+                    scrollPositions[Destination.FOODS.route] = 0
+                    findViewById<ScrollView>(R.id.screen_scroll).scrollTo(0, 0)
+                }
+                stored
+            },
+            repaint = { rememberScroll(); render(); foodsScreen?.focusSearch() }).also { it.render() }
     }
 
     private fun manualCarbsToBolus(carbs: String) {
         testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,
             carbs = carbs, fat = "", protein = "", fiber = ""))
-        open(Destination.BOLUS)
+        if (navigation.current == Destination.BOLUS) { rememberScroll(); render() } else open(Destination.BOLUS)
+    }
+
+    /** The plate as it is stored now, with the doses noted read from the ledger. */
+    private fun loadPlate() {
+        if (doseHistory.state == null) doseHistory.load()
+        plate.load {
+            (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state
+                ?.let { ledger -> (ledger.doses + ledger.voided + ledger.replaced).map { it.eventId }.toSet() }
+        }
+    }
+
+    /** ADR 0121: a dose noted after the first food of the open plate, without being the plate's. */
+    private fun doseSincePlate(): Long? {
+        val since = plate.open?.startedAtEpochMs ?: return null
+        return (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state?.doses
+            ?.map { it.atEpochMs }?.filter { it >= since }?.maxOrNull()
+    }
+
+    private fun plateScreen(tag: String, useTag: String) = org.bolusai.next.ui.PlateScreen(this, plate, tag, useTag,
+        java.time.ZoneId.systemDefault(), doseSincePlate(), use = { usePlate() },
+        changed = { keepPlateInStep(); rememberScroll(); render() }, repaint = { rememberScroll(); render() })
+
+    private fun renderScanPlate(top: Boolean) {
+        if (top) loadPlate()
+        if (top == (plate.open != null)) {
+            plateScreen("plate", "plate:use").render(findViewById(R.id.screen_content), whenEmpty = true)
+        }
+    }
+
+    private fun selectedMealId(): String? =
+        (meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot?.id
+
+    /**
+     * ADR 0121: Bolo never calculates with a plate that is no longer the one on screen. When the plate changes, or its
+     * dose is noted, its meal or its carbohydrates leave Bolo with any result; «Usar en el bolo» brings the new total.
+     */
+    private fun keepPlateInStep() {
+        if (plate.state == null) loadPlate()
+        plate.handed?.takeIf { it.entries != plate.open?.entries }?.let { handed ->
+            plate.handed = null
+            testCalculation.discard()
+            val form = testCalculation.form
+            if (form.carbsChoice == org.bolusai.next.application.CarbsChoice.MANUAL && form.carbs == handed.carbs) {
+                testCalculation.update(form.copy(carbs = ""))
+            }
+        }
+        val selected = selectedMealId()
+        if (plate.outOfStep(selected)) {
+            testCalculation.discard()
+            if (!meals.busy && plate.clearedFor != selected) {
+                plate.clearedFor = selected
+                meals.clearSelection()
+            }
+        } else plate.clearedFor = null
+    }
+
+    /** «Usar en el bolo» of «Mi plato»: the whole plate as one meal with its foods, chosen for Bolo (ADR 0121). */
+    private fun usePlate(replaceChanged: Boolean = false) {
+        val current = plate.open ?: return
+        if (plate.using) return
+        plate.notice = null
+        plate.rejection = null
+        testCalculation.discard()
+        if (org.bolusai.next.application.PlateMeal.fillsManual(current)) {
+            val carbs = checkNotNull(org.bolusai.plate.PlateTotals.of(current.entries).carbs.total)
+            plate.handed = org.bolusai.next.ui.PlateModel.Handed(current.id, current.entries, carbs)
+            return manualCarbsToBolus(carbs)
+        }
+        val from = navigation.current
+        fun repaint() { if (navigation.current == from) { rememberScroll(); render() } }
+        plate.using = true
+        meals.importDraft({ drafts, save ->
+            org.bolusai.next.application.SavePlateMeal(drafts, save).save(current, java.time.ZoneId.systemDefault(), replaceChanged)
+        }) { outcome ->
+            plate.using = false
+            when (outcome) {
+                is org.bolusai.next.application.PlateMealOutcome.Failed ->
+                    plate.notice = "No se ha podido pasar al bolo (${outcome.code})."
+                org.bolusai.next.application.PlateMealOutcome.ChangedInMeals -> if (!isFinishing && navigation.current == from) {
+                    android.app.AlertDialog.Builder(this).setMessage(org.bolusai.next.ui.PlateText.CHANGED_IN_MEALS)
+                        .setNegativeButton(org.bolusai.next.ui.PlateText.CANCEL, null)
+                        .setPositiveButton(org.bolusai.next.ui.PlateText.REPLACE) { _, _ -> usePlate(replaceChanged = true) }.show()
+                }
+                is org.bolusai.next.application.PlateMealOutcome.Ready -> when {
+                    plate.open?.entries != current.entries -> plate.notice = org.bolusai.next.ui.PlateText.CHANGED_MEANWHILE
+                    !plate.used(current.id, outcome.record.revision) -> Unit // its cause is on the card
+                    navigation.current != from -> Unit
+                    meals.select(outcome.record) -> {
+                        plate.reusedPlateId = null
+                        mealUsedInBolus()
+                        if (from != Destination.BOLUS) return@importDraft open(Destination.BOLUS)
+                    }
+                    else -> plate.notice = org.bolusai.next.ui.PlateText.NOT_USED_BUSY
+                }
+            }
+            repaint()
+        }
+        repaint()
     }
 
     private fun cameraPermitted(): Boolean =
@@ -1854,7 +1977,9 @@ class MainActivity : ComponentActivity() {
             changed = { rememberScroll(); render() },
             segmentMinute = TestCalculation.segmentMinute(profile.gate, clock(), testCalculation.form),
             afterResult = ::renderWithBolus,
-            coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)),
+            coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)) +
+                listOfNotNull(org.bolusai.plate.PlateRules.plateOf(selectedMealId())?.let { plate.state?.closed?.get(it) }
+                    ?.let { org.bolusai.next.ui.PlateText.dosedBefore(it, clock(), java.time.ZoneId.systemDefault()) }),
             afterTotal = ::renderDoseRegister,
             modes = org.bolusai.next.ui.ModesSection(modes.state, modes.rejection, java.time.ZoneId.systemDefault(),
                 setSick = { on -> switchMode { modes.setSick(on, it) } },
@@ -2238,9 +2363,20 @@ class MainActivity : ComponentActivity() {
                     if (calculation.modes.alcohol is org.bolusai.engine.candidate.AlcoholMode.On) add(org.bolusai.insulin.DoseMode.ALCOHOL)
                 }
                 val supplement = org.bolusai.next.application.TemporaryModeInputs.supplementText(outcome.sickDay?.supplementUnits)
-                confirmed(DoseHistoryText.noteQuestion(units), coverage,
-                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link, doseModes,
-                        supplement) }) { doseEventId ->
+                fun note(ofPlate: List<String>?) = confirmed(DoseHistoryText.noteQuestion(units) +
+                    if (ofPlate == null) "" else "\n" + org.bolusai.next.ui.PlateText.CLOSES, coverage,
+                    {
+                        // ADR 0121: written first, and it counts only if the ledger has the dose: food with its dose noted
+                        // never stays on the plate, whatever happens between the two.
+                        if (ofPlate != null) plate.open?.let { open -> plate.dosing(it, open.id, ofPlate) }
+                        doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link, doseModes,
+                            supplement)
+                    }) { doseEventId ->
+                    loadPlate()
+                    plate.handed = null
+                    plate.reusedPlateId = null
+                    // The meal of a plate leaves Bolo with its dose; to eat it again it is chosen again in Comidas.
+                    if (org.bolusai.plate.PlateRules.plateOf(selectedMealId()) != null) meals.clearSelection()
                     // ADR 0050 and ADR 0052: the site shown and one needle, as bolus_ai when a bolus is saved.
                     noteSite(InsulinKind.RAPID, SiteText.formChoice(InsulinKind.RAPID, sites.formChoice, sites.state),
                         doseEventId, clock())
@@ -2270,8 +2406,19 @@ class MainActivity : ComponentActivity() {
                     // Inicio, where the dose, its site and the plan of a second dose are. A note that was not stored
                     // (site, needle, meal or plan) keeps Bolo open with its cause, which leaving would erase.
                     if (AfterDose.leavesBolus(doseHistory.rejection, sites.rejection, supplies.rejection,
-                            mealLog.rejection, dualPlans.rejection)) open(Destination.HOME)
+                            mealLog.rejection, dualPlans.rejection, plate.notClosed)) open(Destination.HOME)
                     scrollPositions[Destination.BOLUS.route] = 0
+                }
+                loadPlate()
+                val covering = plate.covering(
+                    selectedMealId().takeIf { testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MEAL_SELECTION },
+                    testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MANUAL)
+                val open = plate.open
+                if (covering != null || open == null || mealNote == null) note(covering) else {
+                    android.app.AlertDialog.Builder(this).setMessage(org.bolusai.next.ui.PlateText.isItThisPlate(open, clock(),
+                        java.time.ZoneId.systemDefault()))
+                        .setNegativeButton(org.bolusai.next.ui.PlateText.NO) { _, _ -> note(null) }
+                        .setPositiveButton(org.bolusai.next.ui.PlateText.YES) { _, _ -> note(open.entryIds) }.show()
                 }
             },
             openHistory = { open(Destination.HISTORY) },
@@ -2434,7 +2581,7 @@ class MainActivity : ComponentActivity() {
                 rememberScroll()
                 render()
             },
-            import = { answer, estimate, useInBolus ->
+            import = { answer, estimate ->
                 if (!photo.importing) {
                     photo.importing = true
                     photo.notUsedBusy = false
@@ -2444,18 +2591,25 @@ class MainActivity : ComponentActivity() {
                     }) { outcome ->
                         photo.importing = false
                         photo.imported = outcome
-                        val record = if (useInBolus) outcome.forBolus() else null
-                        when {
-                            // Only from Escanear: a user who already left is not taken to Bolo.
-                            record != null && navigation.current == Destination.SCAN ->
-                                if (meals.select(record)) open(Destination.BOLUS)
-                                else { photo.notUsedBusy = true; rememberScroll(); render() }
-                            navigation.current == Destination.SCAN -> { rememberScroll(); render() }
-                        }
+                        if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
                     }
                     rememberScroll()
                     render()
                 }
+            },
+            addToPlate = { answer, estimate, useInBolus ->
+                val entries = org.bolusai.next.application.PlateFoods.photo(answer.estimateId, answer.atEpochMs, estimate,
+                    photo.sentWeight, answer.note)
+                if (!photo.onPlate && plate.add(entries)) {
+                    photo.onPlate = true
+                    photo.plateNotice = org.bolusai.next.ui.PlateText.added(plate.open)
+                    keepPlateInStep()
+                    if (photo.sentWeight != null) scale.foodAdded()
+                } else if (!photo.onPlate) {
+                    photo.plateNotice = plate.rejection?.let(org.bolusai.next.ui.PlateText::failure)
+                }
+                if (photo.onPlate && plate.open == null) photo.plateNotice = org.bolusai.next.ui.PlateText.EMPTY
+                if (useInBolus && photo.onPlate && plate.open != null) usePlate() else { rememberScroll(); render() }
             },
             openSettings = {
                 settingsSection = SettingsSection.VISION
@@ -2463,6 +2617,7 @@ class MainActivity : ComponentActivity() {
             },
             repaint = { rememberScroll(); render() },
             weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null,
+            alreadyOnPlate = plate.open?.entries?.map { it.name }.orEmpty(),
         ).render()
     }
 
@@ -2525,6 +2680,11 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.ui.PendingMealsBlock(this, findViewById(R.id.screen_content)).render(
                 org.bolusai.next.application.PendingImportedMeals.of(meals.imported, today, meals.selection, doseHistory.state),
                 enabled = !meals.busy) { record -> if (meals.select(record)) mealUsedInBolus() }
+            loadPlate()
+            val inBolus = plate.covering(selectedMealId(),
+                testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MANUAL) != null
+            org.bolusai.next.ui.PlateOffer(this, plate, java.time.ZoneId.systemDefault())
+                .render(findViewById(R.id.screen_content), inBolus, doseSincePlate()) { usePlate() }
         }
         MealSelectionScreen(this, findViewById(R.id.screen_content), meals, testCalculation.folds) { record ->
             val edit = {
@@ -2543,6 +2703,7 @@ class MainActivity : ComponentActivity() {
         // ADR 0084: Bolo repaints by itself only while it is in view.
         if (destination == Destination.BOLUS && resumed) bolusTicker.start() else bolusTicker.stop()
         scaleScreen = null
+        foodsScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
         val canGoBack = navigation.canGoBack || showsBolusResult()
         backCallback.isEnabled = canGoBack
@@ -2795,6 +2956,13 @@ class MainActivity : ComponentActivity() {
         internal fun siteLog(context: Context): ClosableSiteLog =
             siteLogFactory?.invoke(context) ?: if (InjectionSiteStorageGuard.active) UnavailableSiteLog
             else SqliteInjectionSiteLog(context)
+
+        /** ADR 0121: test seams of «Mi plato». During instrumentation, without one, the plate lives in memory only. */
+        var plateStoreFactory: ((Context) -> org.bolusai.next.plate.ClosablePlateStore)? = null
+        var plateIds: () -> String = { UUID.randomUUID().toString() }
+        internal fun plateStore(context: Context): org.bolusai.next.plate.ClosablePlateStore =
+            plateStoreFactory?.invoke(context) ?: org.bolusai.next.plate.SqlitePlateStore(context,
+                if (org.bolusai.next.plate.PlateStorageGuard.active) null else org.bolusai.next.plate.SqlitePlateStore.DATABASE_NAME)
 
         /** Process-local test seams for the supplies (ADR 0052); production uses the app database. */
         var supplyStoreFactory: ((Context) -> ClosableSupplyStore)? = null

@@ -54,6 +54,8 @@ internal object PhotoEstimateText {
         "se estaba guardando otra comida. Pulsa otra vez «Usar en el bolo»."
     const val OPEN_SETTINGS = "Ajustes de IA / Visión"
     const val WITH_SCALE = "Con la báscula conectada, el peso que marque al pulsar «Enviar» acompaña a la foto."
+    const val ADD_TO_PLATE = "Añadir a Mi plato"
+    const val WITH_PLATE = "Con la foto se envían los nombres de lo que ya hay en Mi plato, para no contarlo dos veces."
     fun sentWeight(grams: Int): String = "Peso enviado con la foto: $grams g."
 
     fun ready(setup: PhotoSetup.Ready): String =
@@ -72,6 +74,8 @@ internal object PhotoEstimateText {
         org.bolusai.next.mealphoto.PlateCamera.UNAVAILABLE -> "No se pudo abrir la cámara trasera; puedes elegir una " +
             "foto de la galería ($code)."
         org.bolusai.next.mealphoto.PlateCamera.CAPTURE_FAILED -> "No se pudo hacer la foto; vuelve a intentarlo ($code)."
+        org.bolusai.scale.ScaleCodes.TARE_PENDING, org.bolusai.scale.ScaleCodes.BOWL_LIFTED -> "No se ha enviado: el peso de la " +
+            "báscula no es solo el de este alimento. ${ScaleText.cause(code)}"
         PhotoEstimateModel.SETTINGS_NOT_STORED -> "No se pudieron guardar los ajustes; siguen como estaban ($code)."
         else -> code
     }
@@ -198,12 +202,16 @@ internal class PhotoEstimateScreen(
     private val cameraPreview: View?,
     /** Presses the shutter. */
     private val shoot: () -> Unit,
-    /** Saves the answer as a draft; with `true` it also chooses that draft for Bolo and opens Bolo. */
-    private val import: (PhotoAnswer, MealPhotoEstimate, Boolean) -> Unit,
+    /** Saves the answer as a draft of its own. */
+    private val import: (PhotoAnswer, MealPhotoEstimate) -> Unit,
+    /** ADR 0121: adds the answer to «Mi plato»; with `true` the whole plate also goes to Bolo. */
+    private val addToPlate: (PhotoAnswer, MealPhotoEstimate, Boolean) -> Unit,
     private val openSettings: () -> Unit,
     private val repaint: () -> Unit,
     /** The weight of the connected scale right now, or why there is none; null when no scale is connected (ADR 0075). */
     private val weigh: (() -> org.bolusai.scale.ScaleUse)? = null,
+    /** The names of what is already on «Mi plato» (ADR 0121). */
+    private val alreadyOnPlate: List<String> = emptyList(),
 ) {
     private val views = PhotoViews(context, content)
 
@@ -244,8 +252,13 @@ internal class PhotoEstimateScreen(
             views.button(if (model.sending) PhotoEstimateText.SENDING else PhotoEstimateText.SEND, "photo:send",
                 !model.sending && model.setup() is PhotoSetup.Ready) {
                 // bolus_ai sends the weight the scale shows, when it shows one, with the photo.
-                model.send((weigh?.invoke() as? org.bolusai.scale.ScaleUse.Grams)?.grams)
+                val use = weigh?.invoke()
+                val held = (use as? org.bolusai.scale.ScaleUse.Unavailable)?.code
+                    ?.takeIf { it == org.bolusai.scale.ScaleCodes.TARE_PENDING || it == org.bolusai.scale.ScaleCodes.BOWL_LIFTED }
+                if (held != null) model.notWeighed(held)
+                else model.send((use as? org.bolusai.scale.ScaleUse.Grams)?.grams, alreadyOnPlate)
             }.also { Surfaces.primary(it) } // ADR 0103: with a photo, sending it is the main action
+            if (alreadyOnPlate.isNotEmpty()) views.label(PhotoEstimateText.WITH_PLATE, "photo:with_plate", 13f, ink = R.color.secondary_text)
             if (weigh != null) views.label(PhotoEstimateText.WITH_SCALE, "photo:with_scale", 13f, ink = R.color.secondary_text)
         }
         model.sentWeight?.let { views.label(PhotoEstimateText.sentWeight(it), "photo:sent_weight") }
@@ -268,10 +281,15 @@ internal class PhotoEstimateScreen(
                 if (model.notUsedBusy) views.label(PhotoEstimateText.NOT_USED_BUSY, "photo:not_used", ink = R.color.error_text)
                 // Owner report 2026-12-11: the estimate goes to the calculation from here, without a detour by Comidas.
                 views.button(PhotoEstimateText.USE_IN_BOLUS, "photo:use_in_bolus", !model.importing) {
-                    import(answer, estimate, true)
+                    addToPlate(answer, estimate, true)
                 }.also { Surfaces.primary(it) }
-                views.button(if (model.importing) PhotoEstimateText.IMPORTING else PhotoEstimateText.IMPORT, "photo:import",
-                    !model.importing) { import(answer, estimate, false) }
+                model.plateNotice?.let { views.label(it, "photo:plate_notice", bold = true) }
+                // On the plate it is one meal with the rest: a draft of its own would be the same food twice.
+                if (!model.onPlate) {
+                    views.button(PhotoEstimateText.ADD_TO_PLATE, "photo:add_to_plate", !model.importing) { addToPlate(answer, estimate, false) }
+                    views.button(if (model.importing) PhotoEstimateText.IMPORTING else PhotoEstimateText.IMPORT, "photo:import",
+                        !model.importing) { import(answer, estimate) }
+                }
             }
         }
     }

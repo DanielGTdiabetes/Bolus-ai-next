@@ -62,6 +62,7 @@ class LocalBackupStoresTest {
         "temporary-modes" to ("temporary-modes.db" to
             JvmStore(mapOf(1 to org.bolusai.next.modes.TemporaryModeSchema.V1))),
         "injection-sites" to ("injection-sites.db" to JvmStore(mapOf(1 to InjectionSiteSchema.V1))),
+        "plate" to ("plate.db" to JvmStore(mapOf(1 to org.bolusai.next.plate.PlateSchema.V1))),
         "supplies" to ("supplies.db" to JvmStore(mapOf(1 to SupplySchema.V1))),
         "glucose-alerts" to ("glucose-alerts.db" to JvmStore(mapOf(1 to GlucoseAlertSchema.V1))),
         "forecast-seed" to ("forecast-seed.db" to JvmStore(mapOf(1 to OutcomeSeedSchema.V1))),
@@ -96,6 +97,12 @@ class LocalBackupStoresTest {
         "injection-sites" to listOf(
             "INSERT INTO site_events (seq, event_id, at_ms, writer, kind, site, used_ms, dose_event_id, status) " +
                 "VALUES (7, 'i1', 2000, 'w', 'rapid', 'abdomen-left', 1900, 'e-dose', $status)",
+        ),
+        "plate" to listOf(
+            "INSERT INTO plate_events (seq, kind, at_ms, subject, origin, food, amount, unit, status) " +
+                "VALUES (1, 'added', 1000, 'f1', 'catalog', '[]', '120', 'g', $status)",
+            "INSERT INTO plate_events (seq, kind, at_ms, subject, plate_id, entry_ids, status) " +
+                "VALUES (2, 'dosing', 2000, 'e-dose', 'f1', 'f1', $status)",
         ),
         "supplies" to listOf(
             "INSERT INTO supply_events (seq, event_id, at_ms, writer, item, kind, quantity, status) " +

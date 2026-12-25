@@ -159,6 +159,7 @@ internal object LocalBackupText {
         "basal-reminder" to "Recordatorio de basal",
         "temporary-modes" to "Modo enfermo y alcohol",
         "injection-sites" to "Zonas de inyección",
+        "plate" to "Mi plato",
         "supplies" to "Suministros",
         "glucose-alerts" to "Alertas de glucosa",
         "forecast-seed" to "Histórico importado para la predicción",
