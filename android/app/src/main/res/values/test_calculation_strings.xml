@@ -29,7 +29,7 @@
     <string name="test_calc_step_computed">%1$s: %2$s U</string>
     <string name="test_calc_step_blocked">%1$s: bloqueado (%2$s)</string>
     <string name="test_calc_fact">   %1$s = %2$s</string>
-    <string name="test_calc_step_meal">A) Comida (hidratos netos de fibra + Warsaw simple)</string>
+    <string name="test_calc_step_meal">A) Comida (hidratos + Warsaw simple)</string>
     <string name="test_calc_step_extended">A2) Warsaw extendido (se suma al total)</string>
     <string name="test_calc_step_correction">B) Corrección</string>
     <string name="test_calc_step_correction_limit">B2) Límite de corrección</string>

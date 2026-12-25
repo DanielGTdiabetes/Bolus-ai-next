@@ -28,7 +28,7 @@ class CandidateEngineInvariantsTest {
     private data class Case(
         val carbs: Double, val glucose: Double?, val iob: Double, val carbRatio: Double, val sensitivity: Double,
         val target: Double, val roundStep: Double, val maxBolus: Double, val maxCorrection: Double, val maxIob: Double,
-        val fiber: Double, val fat: Double, val protein: Double, val fiberFactor: Double, val fiberThreshold: Double,
+        val fiber: Double, val fat: Double, val protein: Double,
         val warsawSimple: Double, val warsawDual: Double, val warsawTrigger: Double, val strategy: WarsawStrategy,
         val exercise: ExercisePlan, val dual: Boolean, val autosens: Double?, val modes: TemporaryModes,
     )
@@ -65,7 +65,6 @@ class CandidateEngineInvariantsTest {
             fiber = if (nextInt(2) == 0) 0.0 else nextDouble(0.0, 40.0),
             fat = if (nextInt(2) == 0) 0.0 else nextDouble(0.0, 80.0),
             protein = if (nextInt(2) == 0) 0.0 else nextDouble(0.0, 80.0),
-            fiberFactor = pick(0.0, 0.5, 1.0), fiberThreshold = pick(0.0, 5.0, 10.0),
             warsawSimple = pick(0.0, 0.1, 0.5), warsawDual = pick(0.0, 0.2, 1.0), warsawTrigger = pick(100.0, 300.0, 600.0),
             strategy = if (nextBoolean()) WarsawStrategy.AUTO else WarsawStrategy.NORMAL,
             exercise = if (nextInt(3) == 0) ExercisePlan.Planned(nextInt(0, 240), ExerciseIntensity.entries[nextInt(3)])
@@ -87,7 +86,7 @@ class CandidateEngineInvariantsTest {
             target = listOf(SegmentValue(0, 1440, Input.Provided(q(target, 0)))),
             roundStep = Input.Provided(q(roundStep, 2)), maxBolus = Input.Provided(q(maxBolus)),
             maxCorrection = Input.Provided(q(maxCorrection)),
-            nutritionRules = NutritionRules(Input.Provided(q(fiberFactor)), Input.Provided(q(fiberThreshold)),
+            nutritionRules = NutritionRules(
                 Input.Provided(q(warsawSimple)), Input.Provided(q(warsawDual)), Input.Provided(q(warsawTrigger, 0))),
             maxIob = Input.Provided(q(maxIob)), minBolusIntervalMin = Input.Provided(Quantity("0")),
         )),

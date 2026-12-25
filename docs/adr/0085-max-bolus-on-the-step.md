@@ -87,7 +87,8 @@ La auditoría del ADR 0082 dejó dos observaciones sin cambiar, «como Legacy»:
 
 - La regla de fibra con fibra mayor o igual que los hidratos (Legacy no
   descuenta nada; observación del ADR 0082) la está analizando el propietario
-  aparte. Este ADR no la cambia.
+  aparte. Este ADR no la cambia. Resuelto en el
+  [ADR 0127](0127-fibre-is-not-deducted-twice.md): la fibra ya no se resta.
 
 ## Pruebas
 

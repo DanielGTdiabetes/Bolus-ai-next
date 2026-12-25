@@ -30,8 +30,8 @@ class CandidateMaxBolusStepTest {
         assertTrue(Warnings.MAX_BOLUS_LIMITED in result.warnings)
         assertEquals(DeliveryOutcome.Split(7.0, 0.0, 0), result.delivery)
         assertFalse(result.usableForTreatment)
-        assertEquals("legacy-backend-core-candidate-v7", result.ruleSetId)
-        assertEquals("0.14.0-candidate", result.engineVersion)
+        assertEquals("legacy-backend-core-candidate-v8", result.ruleSetId)
+        assertEquals("0.15.0-candidate", result.engineVersion)
     }
 
     @Test
@@ -65,8 +65,7 @@ class CandidateMaxBolusStepTest {
 
     @Test
     fun theDualPartsStillAddUpToTheCutTotal() {
-        val rules = NutritionRules(Input.Provided(Quantity("0")), Input.Provided(Quantity("5")),
-            Input.Provided(Quantity("0.1")), Input.Provided(Quantity("0.2")), Input.Provided(Quantity("300")))
+        val rules = NutritionRules(Input.Provided(Quantity("0.1")), Input.Provided(Quantity("0.2")), Input.Provided(Quantity("300")))
         val meal = MealNutrition(Input.Provided(Quantity("0")), Input.Provided(Quantity("20")), Input.Provided(Quantity("30")))
         val result = CandidateEngine.calculate(request(profile = Input.Provided(profile(roundStep = "0.5", maxBolus = "7.3",
             nutritionRules = rules)), nutrition = meal).copy(dualDelivery = true))

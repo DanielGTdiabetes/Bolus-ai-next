@@ -12,10 +12,11 @@ package org.bolusai.engine
  * what it has instead of blocking (ADR 0055). Since 0.12.0 a typed glucose that cannot be read blocks the correction
  * and the total instead of counting as no glucose (ADR 0082). Since 0.13.0 a total cut by a maximum bolus that is not a
  * multiple of the rounding step goes down to that multiple (ADR 0085). Since 0.14.0 the Walsh curve is the published
- * exponential model of oref0 and Loop instead of Legacy's (ADR 0097).
+ * exponential model of oref0 and Loop instead of Legacy's (ADR 0097). Since 0.15.0 the fibre is never deducted from
+ * the carbohydrates, which already come without it (ADR 0127).
  */
 public object EngineIdentity {
     public const val ARTIFACT_NAME: String = "bolus-engine"
-    public const val VERSION: String = "0.14.0-candidate"
+    public const val VERSION: String = "0.15.0-candidate"
     public const val IMPLEMENTS_APPROVED_CLINICAL_RULES: Boolean = false
 }

@@ -61,15 +61,17 @@ class CandidateTemporaryModesTest {
         // 0.12.0-candidate and v6 the hashes above still matched after the maximum-bolus change.
         // Captured again for engine 0.14.0-candidate (ADR 0097), for the same reason: with the version left at
         // 0.13.0-candidate the hashes above still matched after the change of the Walsh curve.
+        // Captured again for engine 0.15.0-candidate, rule set v8 and codec v9 (ADR 0127), for the same reason: with the
+        // fibre no longer deducted and versions, codec and facts left as they were, the hashes above still matched.
         val golden = listOf(
-            request() to ("089d3a851b76e35342b83ac4517d1728fafc8f05aa27838f844be7531495cb09" to
-                "97a10b4c68dd2160f4cd8fae893ac1d467f81c4c1e7cdbbbc17812c6269fb916"),
+            request() to ("58acd29ba9a58ad1bbd88ff5302dc51b800645131d2a80162e13e47a46bbe0fa" to
+                "c1cb5ab9c4fd7e06a30018d1d826c679948eb3af3082b4fbbeba320276b675aa"),
             request(carbs = "0", glucose = Input.Unavailable("glucose.missing")) to
-                ("3f1588c8b5badb3427b388d28afaeddd566043c82158c83b1b1476b1c6db2838" to
-                    "90ddd301093c1d0e913fd940842e98a302e2ac33b35d20951feb53be94c6b629"),
+                ("7a90bfd9b67a69c1f45a986f56f73461884703fbe6ed55369fbb34b8cf3abd34" to
+                    "e0e0967847211ff9d54ca4eb177ef816fa586334e0d84a96f6451f9ffac885c8"),
             request(iob = "1.5", exercise = Input.Provided(ExercisePlan.Planned(45, ExerciseIntensity.HIGH))) to
-                ("e9c967c9f5891d7ed593f14c83ad8214cad87be7b1572b765beb89f144c1b86e" to
-                    "6d008da692b7e9caf091ba8359094b96da045046ee73703f9b30a06eb2bb18ce"),
+                ("8d1b2d3385cdc33300b9ef0a131403724e8ed13287aa09894cdfbf0c4a0357a9" to
+                    "edbbb08d43b053b9cab87c78f0ccba77177ac016ccdf6cc0919723e9f5f012c6"),
         )
         for ((r, expected) in golden) {
             for (request in listOf(r, r.copy(modes = TemporaryModes.OFF),
@@ -81,7 +83,7 @@ class CandidateTemporaryModesTest {
                     "${result.delivery}|${result.sensitivityAdjustment}").encodeToByteArray()))
                 assertNull(result.sickDay)
                 assertNull(result.alcoholWithheldCorrectionUnits)
-                assertTrue(CandidateCodec.encode(request).startsWith("codec=bolus-ai-next/candidate-request/v7\n"))
+                assertTrue(CandidateCodec.encode(request).startsWith("codec=bolus-ai-next/candidate-request/v9\n"))
                 assertFalse(CandidateCodec.encode(request).contains("mode"))
             }
         }
@@ -308,7 +310,7 @@ class CandidateTemporaryModesTest {
     @Test
     fun aModeOnIsTracedInTheFingerprintUnderCodecV8() {
         val text = CandidateCodec.encode(request().copy(modes = TemporaryModes(sick(ketones("2")), AlcoholMode.On(5L))))
-        assertTrue(text.startsWith("codec=bolus-ai-next/candidate-request/v8\n"))
+        assertTrue(text.startsWith("codec=bolus-ai-next/candidate-request/v10\n"))
         assertTrue("modes_rule_set=${TemporaryModeRules.ID}" in text)
         assertTrue("sick.ketones=blood:2:measured_ms=" in text)
         val urine = CandidateCodec.encode(request().copy(modes = sickOnly(sick(urine(UrineKetoneLevel.PLUS_2)))))

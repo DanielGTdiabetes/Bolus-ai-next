@@ -229,8 +229,8 @@ internal class ClinicalProfileScreen(
         ProfileLimit.MAX_CORRECTION -> R.string.profile_limit_max_correction
         ProfileLimit.INSULIN_DIA -> R.string.profile_action_dia
         ProfileLimit.INSULIN_PEAK -> R.string.profile_action_peak
-        ProfileLimit.FIBER_FACTOR -> R.string.profile_nutrition_fiber_factor
-        ProfileLimit.FIBER_THRESHOLD -> R.string.profile_nutrition_fiber_threshold
+        // ADR 0127: stored and never shown; the name exists only so that every field has one.
+        ProfileLimit.FIBER_FACTOR, ProfileLimit.FIBER_THRESHOLD -> R.string.profile_nutrition_fiber_unused
         ProfileLimit.WARSAW_FACTOR_SIMPLE -> R.string.profile_nutrition_warsaw_simple
         ProfileLimit.WARSAW_FACTOR_DUAL -> R.string.profile_nutrition_warsaw_dual
         ProfileLimit.WARSAW_TRIGGER -> R.string.profile_nutrition_warsaw_trigger
@@ -614,7 +614,8 @@ internal class ClinicalProfileScreen(
     }
 
     /**
-     * Fibre and Warsaw settings of content schema 4 (ADR 0029), with validation pending and no default. A factor of 0
+     * Warsaw settings of content schema 4 (ADR 0029; the fibre ones are no longer used, ADR 0127), with validation pending
+     * and no default. A factor of 0
      * switches its rule off; empty stays not configured and blocks a meal that would need the rule. The Warsaw strategy
      * of content schema 7 (ADR 0048) is chosen here too, never in Bolo, and nothing is preselected.
      */
@@ -622,7 +623,7 @@ internal class ClinicalProfileScreen(
         val card = groupCard(R.string.profile_nutrition_title, "profile:nutrition", R.string.profile_nutrition_explanation,
             "profile:nutrition:explanation",
             R.drawable.ic_meal to DuoTone.AMBER, ProfileFieldGroup.NUTRITION_RULES)
-        if (editor.start.limit(ProfileLimit.FIBER_FACTOR) == null) {
+        if (editor.start.limit(ProfileLimit.WARSAW_FACTOR_SIMPLE) == null) {
             ui.notice(card, s(R.string.profile_nutrition_not_in_schema_notice), "profile:nutrition:not_in_schema")
         }
         limitFields(card, ProfileFieldGroup.NUTRITION_RULES, refresh)
@@ -837,7 +838,7 @@ internal class ClinicalProfileScreen(
     }
 
     private fun limitFields(card: LinearLayout, group: ProfileFieldGroup, refresh: () -> Unit) =
-        ProfileLimit.of(group).forEach { limitField(card, it, refresh) }
+        ProfileLimit.of(group).filter { it.inUse }.forEach { limitField(card, it, refresh) }
 
     private fun limitField(card: LinearLayout, limit: ProfileLimit, refresh: () -> Unit, hint: String? = null) {
         val line = ui.horizontal(card)

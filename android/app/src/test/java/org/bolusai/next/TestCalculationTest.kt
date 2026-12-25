@@ -299,17 +299,13 @@ class TestCalculationTest {
             firstLines(confirmed))
         // ADR 0029: nutrition rules that are not configured show as unknown, never as off. ADR 0033: a ceiling and an
         // interval declared as 0 say what that means.
-        assertEquals(listOf("Fibra: factor de descuento: desconocido (profile.fiber_factor.not_configured)",
-            "Fibra: umbral: desconocido (profile.fiber_threshold.not_configured)",
-            "Warsaw: factor simple: desconocido (profile.warsaw_factor_simple.not_configured)",
+        assertEquals(listOf("Warsaw: factor simple: desconocido (profile.warsaw_factor_simple.not_configured)",
             "Warsaw: factor dual: desconocido (profile.warsaw_factor_dual.not_configured)",
             "Warsaw: umbral: desconocido (profile.warsaw_trigger.not_configured)",
             "Techo de IOB: 0 U (sin límite)",
             "Intervalo mínimo entre bolos: 0 min (sin comprobación)"), confirmed.lines().drop(4))
         // A version of an earlier schema has neither rules nor ceiling: unknown, never off and never "no limit".
-        assertEquals(listOf("Fibra: factor de descuento: desconocido (profile.fiber_factor.not_in_schema)",
-            "Fibra: umbral: desconocido (profile.fiber_threshold.not_in_schema)",
-            "Warsaw: factor simple: desconocido (profile.warsaw_factor_simple.not_in_schema)",
+        assertEquals(listOf("Warsaw: factor simple: desconocido (profile.warsaw_factor_simple.not_in_schema)",
             "Warsaw: factor dual: desconocido (profile.warsaw_factor_dual.not_in_schema)",
             "Warsaw: umbral: desconocido (profile.warsaw_trigger.not_in_schema)",
             "Techo de IOB: desconocido (profile.max_iob.not_in_schema)",

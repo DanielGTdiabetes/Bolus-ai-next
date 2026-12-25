@@ -112,14 +112,16 @@ class TemporaryModesIntegrationTest {
         // 0.12.0-candidate and v6 the hashes above still matched after the maximum-bolus change.
         // Captured again for engine 0.14.0-candidate (ADR 0097): this request has no dose ledger, so the Walsh curve
         // never enters it; the engine version is the only thing that moved the hashes.
+        // Captured again for engine 0.15.0-candidate, rule set v8 and codec v9 (ADR 0127): with the fibre no longer
+        // deducted and versions, codec and facts left as they were, the hashes above still matched.
         val gate = profile()
         for (modes in listOf(TemporaryModes.OFF, TemporaryModeInputs.modes(now, TemporaryModeState.OFF, form,
                 { error("the TDD is never read with sick mode off") }, null),
             TemporaryModeInputs.modes(now, TemporaryModeState(null, now - 25 * hour), form, { error("never") }, null))) {
             val request = TestCalculation.request(now, gate, null, null, form, modes = modes)
             val record = CalculationAudit.record(request, TestCalculation.calculate(request), null, null)
-            assertEquals("18ce3e19121eda199e8a1dc105df1b0183bab3ad46f2d5b4e7abd28a9eb803b8", sha256(record.requestText))
-            assertEquals("8c7cb238e10ab8b5979325a421c59e1b91e0ccb7e3833acb3a5356c4bbad4e7a", sha256(record.resultText))
+            assertEquals("f7968eccbc69b121173af20fd85efb0866f0dfda6fec35265c073d32c9a5d510", sha256(record.requestText))
+            assertEquals("296db02fc6989b68ddd13a0a2c96f0f0d23b1297ddb2499df6813d61ac63d846", sha256(record.resultText))
         }
         assertEquals(TestCalculation.dependencies(gate, null, null, form),
             TestCalculation.dependencies(gate, null, null, form, modes = TemporaryModeState.OFF.activeAt(now)))
@@ -141,7 +143,7 @@ class TemporaryModesIntegrationTest {
         assertEquals(9.8, (result.total as StepOutcome.Computed).units, 1e-9)
         assertFalse(result.usableForTreatment)
         val record = CalculationAudit.record(request, result, null, null)
-        assertTrue(record.requestText.startsWith("codec=bolus-ai-next/candidate-request/v8\n"))
+        assertTrue(record.requestText.startsWith("codec=bolus-ai-next/candidate-request/v10\n"))
         assertTrue(record.resultText.startsWith("codec=${CalculationAudit.RESULT_CODEC_MODES}\n"))
         assertTrue("modes.sick.decision=${TemporaryModeCodes.SUPPLEMENT_APPLIED}\n" in record.resultText)
         assertTrue("modes.sick.tdd=38.0:usual_daily_dose:days=0\n" in record.resultText)
@@ -274,7 +276,7 @@ class TemporaryModesIntegrationTest {
             TemporaryModeCodes.SUPPLEMENT_APPLIED).map { TemporaryModeText.warning(it)!! }
         assertTrue(texts.none { Regex("bolus_ai|Legacy|Hermes", RegexOption.IGNORE_CASE).containsMatchIn(it) })
         assertEquals("Riesgo alto de cetoacidosis: busca ayuda urgente", TemporaryModeText.warning(TemporaryModeCodes.URGENT_HELP))
-        assertTrue(CandidateCodec.encode(TestCalculation.request(now, profile(), null, null, form)).contains("v7"))
+        assertTrue(CandidateCodec.encode(TestCalculation.request(now, profile(), null, null, form)).contains("v9"))
     }
     @Test fun aUrineStripAndTheNoMeterDoseAreTracedInTheAudit() {
         val gate = profile(ProfileLimit.TDD_TYPICAL to "38")

@@ -21,7 +21,7 @@ class CandidateIobCeilingTest {
     /** Legacy `max_iob_u=None` is "no limit"; in Next that is the declared value 0. */
     private fun run(v: IobCeilingVector, maxIob: String? = v.maxIob ?: "0") = CandidateEngine.calculate(request(
         profile = Input.Provided(profile(v.carbRatio, v.sensitivity, v.target, roundStep = v.roundStep, maxBolus = v.maxBolus,
-            nutritionRules = NutritionRules(Input.Provided(q("0")), Input.Provided(q("0")),
+            nutritionRules = NutritionRules(
                 Input.Provided(q(IOB_CEILING_VECTORS_WARSAW_SIMPLE)), Input.Provided(q(IOB_CEILING_VECTORS_WARSAW_DUAL)),
                 Input.Provided(q(IOB_CEILING_VECTORS_WARSAW_TRIGGER))),
             maxIob = maxIob, minBolusInterval = v.minBolusIntervalMin.toString())),

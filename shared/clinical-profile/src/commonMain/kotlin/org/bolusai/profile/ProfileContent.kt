@@ -63,7 +63,7 @@ enum class ProfileFieldGroup {
  *   `fiber_threshold_g`) and `WarsawConfig` (`safety_factor`, `safety_factor_dual`, `trigger_threshold_kcal`). Legacy
  *   defaults (0.5, 5 g, 0.1, 0.2, 300 kcal) and ranges are never used. Legacy also has two switches
  *   (`subtract_fiber`, `warsaw.enabled`); here a factor of `0` is the switch off, which gives the same result. The
- *   trigger is whole kcal, as the Legacy `int`.
+ *   trigger is whole kcal, as the Legacy `int`. Since ADR 0127 no rule reads the two fibre fields ([inUse]).
  * - Content schema 5 (ADR 0033): the IOB ceiling and the minimum interval between boluses of Legacy `UserSettings`
  *   (`max_iob_u`, `min_bolus_interval_min`). Legacy reads an absent ceiling as "no limit" and defaults the interval
  *   to `0`; neither default is used here: `0` is a declaration that switches the rule off. The interval is whole
@@ -99,14 +99,19 @@ enum class ProfileLimit(
     val group: ProfileFieldGroup,
     val wholeNumber: Boolean,
     val glucoseDependent: Boolean = false,
+    /**
+     * Whether some rule still reads it. The two fibre fields are kept in every schema since 4, stored and copied as they
+     * were, but no calculation reads them and the form does not show them (ADR 0127).
+     */
+    val inUse: Boolean = true,
 ) {
     ROUND_STEP("round_step", "U", ProfileFieldGroup.CALCULATION_LIMITS, false),
     MAX_BOLUS("max_bolus", "U", ProfileFieldGroup.CALCULATION_LIMITS, false),
     MAX_CORRECTION("max_correction", "U", ProfileFieldGroup.CALCULATION_LIMITS, false),
     INSULIN_DIA("insulin_dia", "h", ProfileFieldGroup.INSULIN_ACTION, false),
     INSULIN_PEAK("insulin_peak", "min", ProfileFieldGroup.INSULIN_ACTION, true),
-    FIBER_FACTOR("fiber_factor", "×", ProfileFieldGroup.NUTRITION_RULES, false),
-    FIBER_THRESHOLD("fiber_threshold", "g", ProfileFieldGroup.NUTRITION_RULES, false),
+    FIBER_FACTOR("fiber_factor", "×", ProfileFieldGroup.NUTRITION_RULES, false, inUse = false),
+    FIBER_THRESHOLD("fiber_threshold", "g", ProfileFieldGroup.NUTRITION_RULES, false, inUse = false),
     WARSAW_FACTOR_SIMPLE("warsaw_factor_simple", "×", ProfileFieldGroup.NUTRITION_RULES, false),
     WARSAW_FACTOR_DUAL("warsaw_factor_dual", "×", ProfileFieldGroup.NUTRITION_RULES, false),
     WARSAW_TRIGGER("warsaw_trigger", "kcal", ProfileFieldGroup.NUTRITION_RULES, true),

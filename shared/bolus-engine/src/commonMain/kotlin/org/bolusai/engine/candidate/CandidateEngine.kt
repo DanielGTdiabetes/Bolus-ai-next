@@ -10,8 +10,11 @@ import kotlin.math.round
  * every result is a test result.
  */
 public object CandidateRuleSet {
-    /** v7 (ADR 0085): a total cut by a maximum off the rounding step goes down to the step; declared divergence. */
-    public const val ID: String = "legacy-backend-core-candidate-v7"
+    /**
+     * v7 (ADR 0085): a total cut by a maximum off the rounding step goes down to the step; declared divergence. v8
+     * (ADR 0127): the fibre is never deducted from the carbohydrates, which already come without it; declared divergence.
+     */
+    public const val ID: String = "legacy-backend-core-candidate-v8"
     public const val LEGACY_REPOSITORY: String = "DanielGTdiabetes/bolus_ai"
     public const val LEGACY_SHA: String = "bcac891d85e6fb3e84398c118061e6aeae3f73f1"
     public const val LEGACY_SOURCE: String = "backend/app/services/bolus_engine.py::_calculate_core"
@@ -52,9 +55,12 @@ public object CandidateRuleSet {
         ExerciseIntensity.HIGH -> 0.75
     }
 
-    /** Legacy features outside this candidate set. They are not applied and the result says so. */
+    /**
+     * Legacy features outside this candidate set. They are not applied and the result says so. `fiber_deduction`
+     * (`eff_carbs = carbs_g - fiber_g * fiber_factor`) is left out on purpose (ADR 0127).
+     */
     public val NOT_APPLIED: List<String> = listOf(
-        "autosens", "techne_rounding",
+        "autosens", "techne_rounding", "fiber_deduction",
     )
 
     /**
@@ -73,7 +79,7 @@ public object CandidateRuleSet {
 
 /** Steps of the candidate rule set, in the order of Legacy `_calculate_core`. */
 public enum class CandidateStep(public val code: String, public val legacyReference: String) {
-    MEAL("meal", "meal_u = eff_carbs / cr (+ warsaw_ins in simple mode); eff_carbs = max(0, carbs_g - fiber_g * fiber_factor)"),
+    MEAL("meal", "meal_u = eff_carbs / cr (+ warsaw_ins in simple mode); eff_carbs = carbs_g, without the fibre deduction (ADR 0127)"),
     EXTENDED("extended", "warsaw_later_u = fpu_count * 10 * warsaw_factor_dual / cr when total_kcal >= warsaw_trigger"),
     CORRECTION("correction", "corr_u = (bg_mgdl - target_mgdl) / isf"),
     CORRECTION_LIMIT("correction_limit", "if corr_u > max_correction_u: corr_u = max_correction_u"),
@@ -241,8 +247,6 @@ public object CandidateEngine {
         val roundStep = limit { it.roundStep }
         val maxBolus = limit { it.maxBolus }
         val maxCorrection = limit { it.maxCorrection }
-        val fiberFactor = limit { it.nutritionRules.fiberFactor }
-        val fiberThreshold = limit { it.nutritionRules.fiberThresholdG }
         val warsawSimple = limit { it.nutritionRules.warsawFactorSimple }
         val warsawDual = limit { it.nutritionRules.warsawFactorDual }
         val warsawTrigger = limit { it.nutritionRules.warsawTriggerKcal }
@@ -251,7 +255,7 @@ public object CandidateEngine {
 
         val steps = mutableListOf<StepResult>()
 
-        // A) Meal: fibre deduction, carbohydrates and Warsaw (ADR 0029). Zero grams needs no ratio, as in Legacy.
+        // A) Meal: carbohydrates and Warsaw (ADR 0029, ADR 0127). Zero grams needs no ratio, as in Legacy.
         // The extended Warsaw component is kept apart until rounding, as Legacy keeps `warsaw_later_u`.
         var extendedU = 0.0
         val meal: StepOutcome = run {
@@ -268,27 +272,11 @@ public object CandidateEngine {
             }
             facts += Fact("carbs_g", carbs)
 
-            // Fibre. A factor of 0 is the Legacy switch off: the fibre amount is then not read.
-            var effectiveCarbs = carbs
-            if (carbs > 0.0 && !isZero(fiberFactor)) {
-                val fiber = read(request.nutrition.fiber)?.value
-                if (fiber != null) {
-                    facts += Fact("fiber_g", fiber)
-                    if (fiber >= carbs) {
-                        // Legacy high-fibre rule: nothing is deducted.
-                        facts += Fact("fiber_at_or_above_carbs", 1.0)
-                    } else if (fiber > 0.0) {
-                        val factor = read(fiberFactor)?.value
-                        val threshold = read(fiberThreshold)?.value
-                        if (factor != null && threshold != null && fiber > threshold) {
-                            val deduction = fiber * factor
-                            effectiveCarbs = max(0.0, carbs - deduction)
-                            facts += Fact("fiber_deduction_g", deduction)
-                        }
-                    }
-                }
+            // Fibre (ADR 0127): the carbohydrates already come without it, so it never changes the dose and an unknown
+            // amount blocks nothing. Only a typed amount that is not a number still blocks, as ADR 0039 keeps it.
+            if (carbs > 0.0) {
+                (request.nutrition.fiber as? Input.Unavailable)?.cause?.takeIf { it in FiberCauses.BLOCKING }?.let { causes += it }
             }
-            facts += Fact("effective_carbs_g", effectiveCarbs)
 
             // Warsaw. Both factors at 0 are the Legacy switch off: fat and protein are then not read.
             var warsawSimpleCarbs: Double? = null
@@ -326,7 +314,7 @@ public object CandidateEngine {
             }
             if (causes.isNotEmpty()) return@run StepOutcome.Blocked(causes.distinct())
 
-            val needsRatio = effectiveCarbs > 0.0 || warsawSimpleCarbs != null || warsawExtendedCarbs != null
+            val needsRatio = carbs > 0.0 || warsawSimpleCarbs != null || warsawExtendedCarbs != null
             if (!needsRatio) return@run StepOutcome.Computed(0.0, facts)
             val baseCr = when (carbRatio) {
                 is Input.Unavailable -> return@run blocked(carbRatio.cause)
@@ -342,7 +330,7 @@ public object CandidateEngine {
                 facts += Fact("carb_ratio_base_g_per_u", baseCr)
                 facts += Fact("autosens_ratio", autosens.ratio)
             }
-            var mealU = if (effectiveCarbs > 0.0) effectiveCarbs / cr else 0.0
+            var mealU = if (carbs > 0.0) carbs / cr else 0.0
             warsawSimpleCarbs?.let {
                 val units = it / cr
                 mealU += units
@@ -951,8 +939,9 @@ public object CandidateCodec {
         fun segments(key: String, list: List<SegmentValue>) = list.forEach { segment ->
             input("$key.${segment.startMinute}-${segment.endMinute}", segment.value) { it.text }
         }
-        // ADR 0079: a request with a temporary mode on carries its lines under codec v8; any other is v7, byte for byte.
-        line("codec", if (request.modes.anyOn) "bolus-ai-next/candidate-request/v8" else "bolus-ai-next/candidate-request/v7")
+        // ADR 0079: a request with a temporary mode on carries its lines under its own codec version. v9 and v10 are v7 and
+        // v8 without the two fibre settings of the profile, which no rule reads any more (ADR 0127).
+        line("codec", if (request.modes.anyOn) "bolus-ai-next/candidate-request/v10" else "bolus-ai-next/candidate-request/v9")
         line("engine", EngineIdentity.VERSION)
         line("rule_set", CandidateRuleSet.ID)
         line("calculation_at_ms", request.calculationAtEpochMs.toString())
@@ -977,8 +966,6 @@ public object CandidateCodec {
         }
         input("iob", request.iob) { "${it.reference}:${it.origin}" }
         (request.profile as? Input.Provided)?.value?.nutritionRules?.let { rules ->
-            input("profile.fiber_factor", rules.fiberFactor) { it.text }
-            input("profile.fiber_threshold", rules.fiberThresholdG) { it.text }
             input("profile.warsaw_factor_simple", rules.warsawFactorSimple) { it.text }
             input("profile.warsaw_factor_dual", rules.warsawFactorDual) { it.text }
             input("profile.warsaw_trigger", rules.warsawTriggerKcal) { it.text }

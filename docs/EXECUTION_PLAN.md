@@ -843,6 +843,14 @@ nuevos. Reglas en el esquema de contenido 4 del perfil, sin defaults; un factor
 bloquea, nunca vale cero. Bolo las toma del formulario o de la revisión de
 comida. Motor `0.5.0-candidate`. LC-008 cubierto salvo la entrega dual.
 
+### La fibra no se resta — 2026-12-25
+
+[ADR 0127](adr/0127-fibre-is-not-deducted-twice.md), decisión del propietario:
+los hidratos de todas sus fuentes ya vienen sin fibra, así que el motor deja de
+restarla. Divergencia declarada de Legacy; sube el bolo de las comidas con mucha
+fibra. Los dos ajustes de fibra se conservan guardados, sin leerse ni mostrarse.
+Motor `0.15.0-candidate`, reglas v8, códec v9. Vectores de Legacy intactos.
+
 ### Decisión sobre MyFitnessPal — 2026-11-28
 
 El propietario descarta Health Connect para la fase 8: en su uso real llega

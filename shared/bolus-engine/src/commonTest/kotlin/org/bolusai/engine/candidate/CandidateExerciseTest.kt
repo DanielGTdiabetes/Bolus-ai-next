@@ -19,7 +19,7 @@ class CandidateExerciseTest {
 
     private fun run(v: ExerciseVector, exercise: Input<ExercisePlan>) = CandidateEngine.calculate(request(
         profile = Input.Provided(profile(v.carbRatio, v.sensitivity, v.target, roundStep = v.roundStep, maxBolus = v.maxBolus,
-            nutritionRules = NutritionRules(Input.Provided(q("0")), Input.Provided(q("0")),
+            nutritionRules = NutritionRules(
                 Input.Provided(q(EXERCISE_VECTORS_WARSAW_SIMPLE)), Input.Provided(q(EXERCISE_VECTORS_WARSAW_DUAL)),
                 Input.Provided(q(EXERCISE_VECTORS_WARSAW_TRIGGER))))),
         carbs = v.carbs,

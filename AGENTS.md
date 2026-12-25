@@ -744,6 +744,23 @@ nada». Solo cambia la presentación.
 - Desde 600 dp de ancho, las mismas tarjetas van en dos columnas; desplegar el
   móvil no crea, quita, borra ni recalcula nada.
 
+### La fibra no se resta de los hidratos — 2026-12-25
+
+Decisión del propietario (ADR 0127): a «¿Quieres que Bolo deje de restar la
+fibra cuando los hidratos ya vienen sin ella?», «Sí, no la restes»; y sobre
+foto, código de barras, MyFitnessPal e hidratos a mano, «esta comprobado que
+vienne sin fibra».
+
+- La fibra no cambia la dosis, venga la comida de donde venga. Divergencia
+  declarada de `bolus_ai`; sube el bolo de las comidas con mucha fibra.
+- Una fibra desconocida ya no bloquea el bolo y sigue sin ser `0`; la que se
+  escribe y no es un número sí bloquea.
+- La fibra sigue en la curva de absorción (ADR 0095), el registro y los envíos.
+- El factor y el umbral guardados no se muestran ni se leen, y no se borran:
+  perfiles y copias siguen valiendo. Los cálculos anteriores no se reescriben.
+- La regla es candidata (`usableForTreatment = false`); no concede autoridad
+  de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

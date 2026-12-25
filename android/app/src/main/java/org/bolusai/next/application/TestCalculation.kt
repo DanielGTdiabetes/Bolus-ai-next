@@ -596,8 +596,6 @@ internal object TestCalculation {
                 maxBolus = limit(content, ProfileLimit.MAX_BOLUS),
                 maxCorrection = limit(content, ProfileLimit.MAX_CORRECTION),
                 nutritionRules = NutritionRules(
-                    fiberFactor = limit(content, ProfileLimit.FIBER_FACTOR),
-                    fiberThresholdG = limit(content, ProfileLimit.FIBER_THRESHOLD),
                     warsawFactorSimple = limit(content, ProfileLimit.WARSAW_FACTOR_SIMPLE),
                     warsawFactorDual = limit(content, ProfileLimit.WARSAW_FACTOR_DUAL),
                     warsawTriggerKcal = limit(content, ProfileLimit.WARSAW_TRIGGER),

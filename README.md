@@ -255,9 +255,11 @@ el registro local de dosis de Bolo (`shared/insulin-history`, `insulin-doses.db`
 anotaciones locales append-only, sin sincronización ni autoridad de tratamiento.
 Bolo permite elegir entre IOB a mano e IOB calculado de ese registro
 ([ADR 0028](docs/adr/0028-local-dose-ledger-and-calculated-iob.md)). El cálculo
-de prueba aplica además el descuento de fibra y Warsaw (grasa y proteína) de
-Legacy, con paridad exacta en 23 vectores y reglas declaradas en el perfil sin
-valores por defecto ([ADR 0029](docs/adr/0029-fiber-and-warsaw-candidate-rules.md)).
+de prueba aplica además Warsaw (grasa y proteína) de Legacy, con reglas
+declaradas en el perfil sin valores por defecto
+([ADR 0029](docs/adr/0029-fiber-and-warsaw-candidate-rules.md)). La fibra no se
+resta, porque los hidratos ya vienen sin ella: divergencia declarada de Legacy
+([ADR 0127](docs/adr/0127-fibre-is-not-deducted-twice.md)).
 También aplica el techo de IOB y el aviso de apilamiento de Legacy, con paridad
 exacta en 28 vectores: el techo recorta el bolo y el aviso no cambia la dosis.
 Los dos se declaran en el perfil; `0` desactiva la regla y un techo sin declarar

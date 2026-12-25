@@ -94,7 +94,8 @@ public data class CarbsValue(public val grams: Quantity, public val origin: Carb
 
 /**
  * Fibre, fat and protein of the meal, in grams (ADR 0029). Each is explicit: an unknown amount is unavailable and is
- * never taken as zero. `0` is a declared fact: the meal has none.
+ * never taken as zero. `0` is a declared fact: the meal has none. The carbohydrates of the request are without the
+ * fibre, which is part of the record and never of the dose (ADR 0127).
  */
 public data class MealNutrition(
     public val fiber: Input<Quantity>,
@@ -102,10 +103,20 @@ public data class MealNutrition(
     public val protein: Input<Quantity>,
 ) {
     public companion object {
-        /** Nothing declared: the rules that would read each amount block. */
+        /** Nothing declared: the rules that would read the fat or the protein block. */
         public val UNKNOWN: MealNutrition = MealNutrition(Input.Unavailable("meal.fiber.missing"),
             Input.Unavailable("meal.fat.missing"), Input.Unavailable("meal.protein.missing"))
     }
+}
+
+/**
+ * Causes of a fibre amount that still block the meal (ADR 0127). The fibre never changes the dose, so an unknown one
+ * blocks nothing; one that was typed and is not a number does, as every other unreadable typed amount (ADR 0039).
+ */
+public object FiberCauses {
+    public const val INVALID: String = "meal.fiber.invalid"
+
+    public val BLOCKING: Set<String> = setOf(INVALID)
 }
 
 /**
@@ -118,14 +129,12 @@ public enum class WarsawStrategy(public val code: String) {
 }
 
 /**
- * Fibre and Warsaw settings of the profile version used (content schema 4, ADR 0029). Legacy has two switches
- * (`calculator.subtract_fiber`, `warsaw.enabled`); Next has none: a factor of `0` gives exactly the Legacy result
- * with the switch off, so switching a rule off is declaring its factor as `0`. Nothing is defaulted: Legacy
- * defaults (0.5, 5 g, 0.1, 0.2, 300 kcal) are never used.
+ * Warsaw settings of the profile version used (content schema 4, ADR 0029). Legacy has a switch (`warsaw.enabled`);
+ * Next has none: factors of `0` give exactly the Legacy result with the switch off. Nothing is defaulted: Legacy
+ * defaults (0.1, 0.2, 300 kcal) are never used. The fibre factor and threshold the profile may still store are not an
+ * input: no rule reads them (ADR 0127).
  */
 public data class NutritionRules(
-    public val fiberFactor: Input<Quantity>,
-    public val fiberThresholdG: Input<Quantity>,
     public val warsawFactorSimple: Input<Quantity>,
     public val warsawFactorDual: Input<Quantity>,
     public val warsawTriggerKcal: Input<Quantity>,
@@ -133,8 +142,6 @@ public data class NutritionRules(
     public companion object {
         /** A profile version whose schema has no nutrition rules: unknown, never filled in. */
         public val NOT_IN_SCHEMA: NutritionRules = NutritionRules(
-            Input.Unavailable("profile.fiber_factor.not_in_schema"),
-            Input.Unavailable("profile.fiber_threshold.not_in_schema"),
             Input.Unavailable("profile.warsaw_factor_simple.not_in_schema"),
             Input.Unavailable("profile.warsaw_factor_dual.not_in_schema"),
             Input.Unavailable("profile.warsaw_trigger.not_in_schema"))

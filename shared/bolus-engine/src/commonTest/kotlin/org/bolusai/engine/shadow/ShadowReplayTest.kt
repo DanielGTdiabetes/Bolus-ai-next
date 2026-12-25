@@ -48,9 +48,45 @@ class ShadowReplayTest {
                 "techne_enabled" to "false", "exercise" to "false", "config_hash" to hash,
                 "expected.meal_u" to v.mealU.toString(), "expected.correction_u" to v.correctionU.toString(),
                 "expected.iob_applied_u" to v.iobAppliedU.toString(), "expected.total_u" to v.totalU.toString())), own)
-            val expected = if (v.strategy == "normal") ShadowClass.MATCH_STRATEGY_INFERRED else ShadowClass.MATCH
+            // ADR 0127: where Legacy deducted fibre, Next does not, and the replay says so.
+            val fiber = v.fiber.toDouble()
+            val deducted = fiber < v.carbs.toDouble() && fiber > v.fiberThreshold.toDouble() && v.fiberFactor != "0"
+            val expected = when {
+                deducted -> ShadowClass.DECLARED_DIVERGENCE
+                v.strategy == "normal" -> ShadowClass.MATCH_STRATEGY_INFERRED
+                else -> ShadowClass.MATCH
+            }
             assertEquals(expected, result.shadowClass, v.name)
+            if (deducted) assertEquals(listOf(ShadowReplay.DIVERGENCE_FIBER_NOT_DEDUCTED), result.reasons, v.name)
         }
+    }
+
+    /** ADR 0127: 12 g of fibre at 0.5 took 6 g out in Legacy, 5.4 U + 2 U; Next doses the 60 g, 6 U + 2 U. */
+    @Test fun theFibreLegacyDeductedIsTheDeclaredDivergenceAndNothingElse() {
+        val fiber = arrayOf<Pair<String, String?>>("fiber" to "12", "expected.meal_u" to "5.4", "expected.total_u" to "7.4")
+        val result = compare(*fiber)
+        assertEquals(ShadowClass.DECLARED_DIVERGENCE, result.shadowClass)
+        assertEquals(listOf(ShadowReplay.DIVERGENCE_FIBER_NOT_DEDUCTED), result.reasons)
+        val total = result.components.first { it.name == "total_u" }
+        assertEquals(7.4, total.legacy)
+        assertEquals(8.0, total.next)
+        // Settings that cannot be verified are still said, with Next's own components.
+        val unverified = compare(*fiber, "config_hash" to "another")
+        assertEquals(ShadowClass.DECLARED_DIVERGENCE, unverified.shadowClass)
+        assertEquals(listOf(ShadowReplay.DIVERGENCE_FIBER_NOT_DEDUCTED, "settings.unverified_for_nutrients"), unverified.reasons)
+        assertEquals(result.components, unverified.components)
+        // Any other number is not explained by the fibre: it stays a mismatch, also the total Next itself gives.
+        assertEquals(ShadowClass.MISMATCH, compare(*fiber, "expected.total_u" to "7.6").shadowClass)
+        assertEquals(ShadowClass.MISMATCH, compare("fiber" to "12").shadowClass)
+        // Both divergences at once are both named.
+        assertEquals(listOf(ShadowReplay.DIVERGENCE_FIBER_NOT_DEDUCTED, ShadowReplay.DIVERGENCE_MAX_BOLUS_OFF_STEP),
+            compare("fiber" to "12", "expected.meal_u" to "5.4", "round_step" to "0.5", "max_bolus" to "7.3",
+                "expected.total_u" to "7.3").reasons)
+        // At the threshold, or from the carbohydrates up, Legacy deducted nothing: a plain match.
+        assertEquals(ShadowClass.MATCH, compare("fiber" to "5").shadowClass)
+        assertEquals(ShadowClass.MATCH, compare("fiber" to "60").shadowClass)
+        // 60 - 5.001 x 0.5 does not fit three decimals: not comparable, never rounded into a match.
+        assertEquals(listOf("value.not_representable.effective_carbs"), compare("fiber" to "5.001").reasons)
     }
 
     /** ADR 0085: Legacy cuts 8 U to a 7.3 U maximum; Next goes down to 7.0 U, the multiple of the 0.5 U step. */

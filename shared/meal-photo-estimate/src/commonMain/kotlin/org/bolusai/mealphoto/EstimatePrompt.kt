@@ -32,7 +32,7 @@ package org.bolusai.mealphoto
  * (`PROMPT_SYSTEM` line 25). It adds no number, no nutritional value and no rule about fibre.
  *
  * v4 (owner, 2026-12-07, ADR 0094 §5; decision 2 of ADR 0062): `carbs_g` is carbohydrate without fiber, as on European
- * labels, and the fiber goes only in `fiber_g`, so Bolo's fiber rule never meets it twice.
+ * labels, and the fiber goes only in `fiber_g`, which Bolo never takes out again (ADR 0127).
  *
  * v5 (ADR 0121): with a plate in progress the user text names what is already on it, in the words of
  * `vision.py::_build_user_prompt` (`existing_items`), so it is not estimated again. bolus_ai says it only with a

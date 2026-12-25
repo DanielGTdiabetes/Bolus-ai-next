@@ -152,7 +152,7 @@ internal object EmergencyCalculation {
                 roundStep = value(EmergencyField.ROUND_STEP),
                 maxBolus = value(EmergencyField.MAX_BOLUS),
                 maxCorrection = value(EmergencyField.MAX_CORRECTION),
-                nutritionRules = NutritionRules(off, off, off, off, off),
+                nutritionRules = NutritionRules(off, off, off),
                 maxIob = value(EmergencyField.MAX_IOB),
                 minBolusIntervalMin = off,
             )),

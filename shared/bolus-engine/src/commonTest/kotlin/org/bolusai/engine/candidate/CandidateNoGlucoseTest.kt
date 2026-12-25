@@ -12,7 +12,7 @@ class CandidateNoGlucoseTest {
 
     private fun run(v: NoGlucoseVector, cause: String = "glucose.manual.missing") = CandidateEngine.calculate(request(
         profile = Input.Provided(profile(v.carbRatio, v.sensitivity, v.target, roundStep = v.roundStep, maxBolus = v.maxBolus,
-            nutritionRules = NutritionRules(Input.Provided(q("0")), Input.Provided(q("0")),
+            nutritionRules = NutritionRules(
                 Input.Provided(q(NO_GLUCOSE_VECTORS_WARSAW_SIMPLE)), Input.Provided(q(NO_GLUCOSE_VECTORS_WARSAW_DUAL)),
                 Input.Provided(q(NO_GLUCOSE_VECTORS_WARSAW_TRIGGER))),
             maxIob = v.maxIob ?: "0", minBolusInterval = "0")),

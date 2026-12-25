@@ -118,7 +118,8 @@ máximo ni con glucosa por debajo de 70 mg/dL. Los fallos estaban alrededor:
   [ADR 0090](0090-trend-arrow-on-screen-and-directed-rounding.md), con
   «Redondeo según la flecha» marcado, la parte de ahora sigue la flecha.
 - **La regla de fibra no es monótona**: con fibra mayor o igual que los
-  hidratos no se descuenta nada. Como Legacy.
+  hidratos no se descuenta nada. Como Legacy. Desde el
+  [ADR 0127](0127-fibre-is-not-deducted-twice.md) la fibra ya no se resta.
 - **El IOB escrito a mano** sigue permitido (sirve para comparar con
   `bolus_ai`); ya no sobrevive a la dosis. Desde el
   [ADR 0088](0088-implausible-values-confirmation-and-fallback-iob.md) solo se

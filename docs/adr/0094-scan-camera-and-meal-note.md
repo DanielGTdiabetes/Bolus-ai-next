@@ -107,7 +107,8 @@ respondió: «Sí, sin fibra».
   estadounidense), la resta antes de escribir `carbs_g`.
 - Es la misma base que los borradores de MyFitnessPal y de las etiquetas de
   aquí. La regla de fibra de Bolo (ADR 0029) no cambia y se aplica igual a una
-  comida de la foto que a cualquier otra.
+  comida de la foto que a cualquier otra. **Sustituido por el ADR 0127**
+  (2026-12-25): Bolo ya no resta la fibra a ninguna comida.
 - Sin números ni valores nutricionales nuevos (`EstimatePromptTest`);
   `NotedPhotoTest` sujeta el texto y la versión.
 

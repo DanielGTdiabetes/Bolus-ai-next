@@ -21,6 +21,17 @@ class ProfileNutritionRulesTest {
         assertEquals(listOf(ProfileLimit.WARSAW_TRIGGER), rules.filter { it.wholeNumber })
     }
 
+    /** ADR 0127: the fibre fields are no longer read, but the schema, the stored text and its fingerprint keep them. */
+    @Test fun onlyTheFibreFieldsAreOutOfUseAndTheyStayInEverySchemaThatHadThem() {
+        assertEquals(listOf(ProfileLimit.FIBER_FACTOR, ProfileLimit.FIBER_THRESHOLD), ProfileLimit.entries.filterNot { it.inUse })
+        for (schema in 4..ProfileCatalog.CURRENT_SCHEMA) {
+            assertTrue(ProfileCatalog.limits(schema)!!.containsAll(rules), "$schema")
+        }
+        val stored = ProfileContent.empty().withLimit(ProfileLimit.FIBER_FACTOR, entered("0.5"))
+        val edited = stored.withLimit(ProfileLimit.WARSAW_TRIGGER, entered("300"))
+        assertEquals(entered("0.5"), edited.limit(ProfileLimit.FIBER_FACTOR))
+    }
+
     @Test fun newProfilesStartWithEveryRuleNotConfiguredAndNothingDefaulted() {
         val empty = ProfileContent.empty()
         assertEquals(ProfileCatalog.CURRENT_SCHEMA, empty.schemaVersion)

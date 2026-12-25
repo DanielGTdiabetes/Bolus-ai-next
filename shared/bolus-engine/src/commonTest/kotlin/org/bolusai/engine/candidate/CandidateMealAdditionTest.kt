@@ -28,8 +28,8 @@ class CandidateMealAdditionTest {
         assertEquals(request(), request)
         assertFalse(request().mealAddition)
         val result = CandidateEngine.calculate(request)
-        assertEquals("089d3a851b76e35342b83ac4517d1728fafc8f05aa27838f844be7531495cb09", result.inputFingerprintSha256)
-        assertEquals("97a10b4c68dd2160f4cd8fae893ac1d467f81c4c1e7cdbbbc17812c6269fb916",
+        assertEquals("58acd29ba9a58ad1bbd88ff5302dc51b800645131d2a80162e13e47a46bbe0fa", result.inputFingerprintSha256)
+        assertEquals("c1cb5ab9c4fd7e06a30018d1d826c679948eb3af3082b4fbbeba320276b675aa",
             EngineSha256.hex(("${result.engineVersion}|${result.ruleSetId}|${result.legacySha}|${result.steps}|" +
                 "${result.total}|${result.warnings}|${result.notApplied}|${result.delivery}|" +
                 "${result.sensitivityAdjustment}").encodeToByteArray()))

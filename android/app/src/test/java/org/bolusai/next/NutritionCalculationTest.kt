@@ -37,7 +37,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * ADR 0029: fibre and Warsaw from the profile version and the meal reach the single engine. Synthetic values only:
+ * ADR 0029 and ADR 0127: fibre and Warsaw from the profile version and the meal reach the single engine. Synthetic values only:
  * ratio 10 g/U, sensitivity 40, target 110; 60 g and 190 mg/dL give meal 6 U and correction 2 U.
  */
 class NutritionCalculationTest {
@@ -81,10 +81,15 @@ class NutritionCalculationTest {
         return (result.step(CandidateStep.MEAL) as StepOutcome.Blocked).causes
     }
 
-    @Test fun fibreAboveTheThresholdIsDeductedWithTheProfileFactor() {
-        // 60 g - 12 g x 0.5 = 54 g -> 5.4 U, plus 2 U of correction.
-        assertEquals(7.4, total(form.copy(fiber = "12")), 1e-9)
-        assertEquals(8.0, total(form.copy(fiber = "5")), 1e-9)
+    /**
+     * ADR 0127, owner decision of 2026-12-25: every source gives the carbohydrates without the fibre, so Bolo never takes
+     * it out again, whatever factor and threshold an earlier version left in the profile. Before: 54 g and 7.4 U.
+     */
+    @Test fun fibreIsNeverDeductedWhateverTheProfileStillStores() {
+        for (fiber in listOf("0", "5", "12", "59.9", "60", "80")) assertEquals(fiber, 8.0, total(form.copy(fiber = fiber)), 1e-9)
+        assertEquals(8.0, total(form.copy(fiber = "12"), profile(mapOf(ProfileLimit.FIBER_FACTOR to "1",
+            ProfileLimit.FIBER_THRESHOLD to "0", ProfileLimit.WARSAW_FACTOR_SIMPLE to "0",
+            ProfileLimit.WARSAW_FACTOR_DUAL to "0"))), 1e-9)
     }
 
     @Test fun warsawUsesTheSimpleFactorBelowTheTriggerAndTheDualFactorFromIt() {
@@ -129,6 +134,7 @@ class NutritionCalculationTest {
         assertEquals(total(form.copy(fiber = "0")), total(form.copy(fiber = "")), 0.0)
         assertEquals(total(form.copy(fat = "0", protein = "0")), total(form.copy(fat = "", protein = " ")), 0.0)
         assertEquals(listOf("meal.protein.invalid"), mealCauses(form.copy(protein = "abc")))
+        assertEquals(listOf("meal.fiber.invalid"), mealCauses(form.copy(fiber = "abc")))
     }
 
     @Test fun aProfileWithoutRulesComputesOnlyWhatDoesNotNeedThem() {
@@ -136,12 +142,12 @@ class NutritionCalculationTest {
         assertEquals(8.0, total(form, none), 1e-9)
         // The profile of these tests declares the IOB ceiling (ADR 0033), so it is content schema 5: the rules exist
         // in it and are not configured. The earlier-schema case is covered in TestCalculationTest.
-        assertEquals(listOf("profile.fiber_factor.not_configured", "profile.fiber_threshold.not_configured"),
-            mealCauses(form.copy(fiber = "12"), none))
+        assertEquals(8.0, total(form.copy(fiber = "12"), none), 1e-9)
         assertEquals(listOf("profile.warsaw_trigger.not_configured"), mealCauses(form.copy(fat = "20", protein = "30"), none))
         // Only one rule entered: the others of schema 4 stay not configured and block when read.
-        val partial = profile(mapOf(ProfileLimit.FIBER_FACTOR to "0.5"))
-        assertEquals(listOf("profile.fiber_threshold.not_configured"), mealCauses(form.copy(fiber = "12"), partial))
+        val partial = profile(mapOf(ProfileLimit.WARSAW_TRIGGER to "300"))
+        assertEquals(listOf("profile.warsaw_factor_dual.not_configured"),
+            mealCauses(form.copy(fat = "20", protein = "30"), partial))
     }
 
     @Test fun factorsAtZeroSwitchTheRulesOffSoNutrientsAreNotNeeded() {
@@ -149,7 +155,7 @@ class NutritionCalculationTest {
             ProfileLimit.WARSAW_FACTOR_DUAL to "0"))
         assertEquals(8.0, total(form.copy(fiber = "", fat = "", protein = ""), off), 1e-9)
         assertEquals(8.0, total(form.copy(fiber = "12", fat = "40", protein = "40"), off), 1e-9)
-        assertTrue("Fibra: factor de descuento: 0 × (regla desactivada)" in
+        assertTrue("Warsaw: factor simple: 0 × (regla desactivada)" in
             TestCalculationText.limits(TestCalculation.profile(off)).lines())
     }
 
@@ -185,8 +191,8 @@ class NutritionCalculationTest {
         val base = calculate(form.copy(fiber = "12", fat = "20", protein = "30")).inputFingerprintSha256
         listOf(calculate(form.copy(fiber = "11", fat = "20", protein = "30")),
             calculate(form.copy(fiber = "12", fat = "20", protein = "30"), profile(strategy = Setting.Declared(WarsawStrategyCode.NORMAL))),
-            calculate(form.copy(fiber = "12", fat = "20", protein = "30"), profile(mapOf(ProfileLimit.FIBER_FACTOR to "0.4",
-                ProfileLimit.FIBER_THRESHOLD to "5", ProfileLimit.WARSAW_FACTOR_SIMPLE to "0.1",
+            calculate(form.copy(fiber = "12", fat = "20", protein = "30"), profile(mapOf(ProfileLimit.FIBER_FACTOR to "0.5",
+                ProfileLimit.FIBER_THRESHOLD to "5", ProfileLimit.WARSAW_FACTOR_SIMPLE to "0.15",
                 ProfileLimit.WARSAW_FACTOR_DUAL to "0.2", ProfileLimit.WARSAW_TRIGGER to "300"))),
         ).forEach { assertNotEquals(base, it.inputFingerprintSha256) }
     }

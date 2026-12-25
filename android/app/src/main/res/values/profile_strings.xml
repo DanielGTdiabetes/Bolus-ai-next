@@ -98,11 +98,11 @@
     <string name="profile_autosens_error_min_above_max">El mínimo no puede ser mayor que el máximo · %1$s</string>
     <string name="profile_autosens_error_bounds_exclude_one">El mínimo no puede pasar de 1 ni el máximo bajar de 1: 1 es «sin ajuste» y debe quedar dentro de los límites · %1$s</string>
     <string name="profile_stacking_preview_unknown">Se guardará: desconocido (versión sin techo de IOB ni intervalo entre bolos)</string>
-    <string name="profile_nutrition_title">Fibra y grasa/proteína (Warsaw)</string>
-    <string name="profile_nutrition_explanation">Fibra: se descuenta fibra × factor de los hidratos cuando la fibra supera el umbral. Warsaw: grasa y proteína pasan a hidratos equivalentes con el factor simple, o con el dual a partir del umbral de kcal. Factor 0 = regla desactivada; vacío bloquea la comida que la necesite.</string>
-    <string name="profile_nutrition_not_in_schema_notice">La versión de partida no tiene reglas de fibra ni Warsaw: siguen desconocidas hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
-    <string name="profile_nutrition_fiber_factor">Fibra: factor de descuento</string>
-    <string name="profile_nutrition_fiber_threshold">Fibra: umbral</string>
+    <string name="profile_nutrition_title">Grasa y proteína (Warsaw)</string>
+    <string name="profile_nutrition_explanation">La grasa y la proteína pasan a hidratos equivalentes con el factor simple, o con el dual a partir del umbral de kcal. Factor 0 = regla desactivada; vacío bloquea la comida que la necesite. La fibra no cambia el bolo: los hidratos se anotan ya sin ella.</string>
+    <string name="profile_nutrition_not_in_schema_notice">La versión de partida no tiene reglas Warsaw: siguen desconocidas hasta que introduzcas algún valor. Nada se rellena automáticamente.</string>
+    <!-- ADR 0127: the two stored fibre fields are never shown. -->
+    <string name="profile_nutrition_fiber_unused">Fibra (sin uso)</string>
     <string name="profile_nutrition_warsaw_simple">Warsaw: factor simple</string>
     <string name="profile_nutrition_warsaw_dual">Warsaw: factor dual</string>
     <string name="profile_nutrition_warsaw_trigger">Warsaw: umbral de grasa y proteína</string>
@@ -111,7 +111,7 @@
     <string name="profile_warsaw_strategy_auto">Automática</string>
     <string name="profile_warsaw_strategy_normal">Factor simple</string>
     <string name="profile_warsaw_strategy_not_in_schema_notice">Los ajustes guardados no tienen estrategia Warsaw: sigue desconocida hasta que la elijas, y una comida con grasa y proteína que la necesite queda bloqueada. Nada se rellena automáticamente.</string>
-    <string name="profile_nutrition_preview_unknown">Se guardará: desconocido (versión sin reglas de fibra y Warsaw)</string>
+    <string name="profile_nutrition_preview_unknown">Se guardará: desconocido (versión sin reglas Warsaw)</string>
     <!-- ADR 0097: the stored code stays «walsh»; the curve is the published exponential model. -->
     <string name="profile_curve_walsh">Exponencial (Walsh)</string>
     <string name="profile_curve_bilinear">Bilineal</string>

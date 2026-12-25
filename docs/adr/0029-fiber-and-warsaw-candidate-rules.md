@@ -3,6 +3,8 @@
 - Estado: aceptado para desarrollo y pruebas, según la autorización del
   propietario de 2026-10-12 (AGENTS.md §3). No aprueba ninguna regla, valor ni
   uso terapéutico
+- **Modificado por el [ADR 0127](0127-fibre-is-not-deducted-twice.md)** (2026-12-25): la fibra ya no se resta ni
+  bloquea si falta, y sus dos ajustes no se leen. Warsaw no cambia
 - Fecha: 2026-11-28
 - Fase y criterio de aceptación: fase 3 (motor, reglas con paridad) y fase 7
   (cálculo local completo), en modo de prueba. Cubre LC-008 salvo la entrega

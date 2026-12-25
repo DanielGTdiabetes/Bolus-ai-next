@@ -33,7 +33,8 @@ bloqueado.
 1. **Formulario manual.** Hidratos, fibra, grasa y proteína en blanco cuentan
    como `0`: es una declaración de quien escribe. Un valor no numérico sigue
    bloqueando. Una comida elegida conserva como desconocido lo que no tenga
-   anotado (por ejemplo, una importación sin fibra) y Bolo lo pide.
+   anotado (por ejemplo, una importación sin fibra) y Bolo lo pide. Desde el
+   ADR 0127, la fibra desconocida ya no bloquea: ningún paso la necesita.
 2. **Sin glucosa utilizable** (ausente, lectura caducada o retenida; una
    glucosa escrita que no es un número no lo es y bloquea, y la escrita hace
    más de 10 minutos cuenta como caducada, ADR 0082): el motor

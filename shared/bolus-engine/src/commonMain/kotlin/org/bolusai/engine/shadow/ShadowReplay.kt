@@ -18,6 +18,7 @@ import org.bolusai.engine.candidate.NutritionRules
 import org.bolusai.engine.candidate.ProfileSnapshot
 import org.bolusai.engine.candidate.Quantity
 import org.bolusai.engine.candidate.SegmentValue
+import org.bolusai.engine.candidate.StepArithmetic
 import org.bolusai.engine.candidate.StepOutcome
 import org.bolusai.engine.candidate.WarsawStrategy
 import kotlin.math.abs
@@ -48,9 +49,10 @@ public enum class ShadowClass {
     MATCH_WITHIN_TRACE_PRECISION,
 
     /**
-     * Equivalent inputs, different result, fully explained by a rule where Next diverges from Legacy on purpose (ADR
-     * 0085): a total cut by a maximum bolus that is not a multiple of the rounding step goes down to the multiple. Never
-     * a match, and never an unexplained mismatch; the reasons name the divergence.
+     * Equivalent inputs, different result, fully explained by a rule where Next diverges from Legacy on purpose: a total
+     * cut by a maximum bolus that is not a multiple of the rounding step goes down to the multiple (ADR 0085), and the
+     * fibre is never deducted from the carbohydrates (ADR 0127). Never a match, and never an unexplained mismatch; the
+     * reasons name the divergence.
      */
     DECLARED_DIVERGENCE,
 
@@ -106,10 +108,14 @@ public object ShadowReplay {
     /** ADR 0085: Next cut the total to the multiple of the step below a maximum off the step; Legacy to the maximum. */
     public const val DIVERGENCE_MAX_BOLUS_OFF_STEP: String = "divergence.max_bolus_down_to_step"
 
+    /** ADR 0127: Legacy took `fiber_g * fiber_factor` out of the carbohydrates; Next never does. */
+    public const val DIVERGENCE_FIBER_NOT_DEDUCTED: String = "divergence.fiber_not_deducted"
+
     /** Half of the last decimal the trace keeps of the IOB. */
     public const val TRACE_IOB_HALF_STEP: Double = 0.005
 
     private const val NULL = "~"
+    private const val OWN_SETTINGS = "as-given"
     private val NO_PROFILE_FINGERPRINT = "0".repeat(64)
 
     /**
@@ -147,7 +153,45 @@ public object ShadowReplay {
         return ShadowInput(requireNotNull(header["legacy_sha"]) { "shadow.input.missing_legacy_sha" }, settings, calculations)
     }
 
+    /**
+     * Compares one stored calculation. When Legacy deducted fibre (ADR 0127) the record is first replayed with the
+     * carbohydrates Legacy dosed: only if that reproduces its numbers is the difference the declared divergence, and the
+     * components then show what Next gives with the carbohydrates of the meal. Anything else keeps its own class.
+     */
     public fun compare(calculation: LegacyCalculation, settings: LegacyRuleSettings): ShadowComparison {
+        val dosed = legacyDosedCarbs(calculation, settings) ?: return replay(calculation, settings)
+        if (!Quantity.isCanonical(dosed)) {
+            return ShadowComparison(calculation.reference, ShadowClass.NOT_COMPARABLE,
+                listOf("value.not_representable.effective_carbs"), emptyList())
+        }
+        val asLegacy = replay(calculation.copy(fields = calculation.fields + ("carbs" to dosed)), settings)
+        if (asLegacy.shadowClass == ShadowClass.MISMATCH || asLegacy.shadowClass == ShadowClass.NOT_COMPARABLE) return asLegacy
+        // Only Next's own numbers are read here; whether the settings were verified is already among the reasons.
+        val own = replay(calculation.copy(fields = calculation.fields + ("config_hash" to OWN_SETTINGS)),
+            settings.copy(configHash = OWN_SETTINGS))
+        return ShadowComparison(calculation.reference, ShadowClass.DECLARED_DIVERGENCE,
+            listOf(DIVERGENCE_FIBER_NOT_DEDUCTED) + asLegacy.reasons, own.components)
+    }
+
+    /**
+     * The grams Legacy dosed after `if fiber_g < carbs_g and fiber_g > fiber_threshold: max(0, carbs_g - fiber_g *
+     * fiber_factor)`, as an exact decimal; null when it deducted nothing or a field is absent or not canonical, which
+     * [replay] reports. It is what Legacy did, never a rule of Next.
+     */
+    private fun legacyDosedCarbs(calculation: LegacyCalculation, settings: LegacyRuleSettings): String? {
+        if (!settings.fiberDeduction) return null
+        fun millis(text: String?) = text?.takeIf(Quantity::isCanonical)?.let { StepArithmetic.thousandths(Quantity(it)) }
+        val carbs = millis(calculation.fields["carbs"]) ?: return null
+        val fiber = millis(calculation.fields["fiber"]) ?: return null
+        val factor = millis(settings.fiberFactor) ?: return null
+        val threshold = millis(settings.fiberThreshold) ?: return null
+        if (factor == 0L || fiber >= carbs || fiber <= threshold) return null
+        val millionths = max(0L, carbs * 1000 - fiber * factor)
+        val fraction = (millionths % 1_000_000).toString().padStart(6, '0').trimEnd('0')
+        return "${millionths / 1_000_000}" + if (fraction.isEmpty()) "" else ".$fraction"
+    }
+
+    private fun replay(calculation: LegacyCalculation, settings: LegacyRuleSettings): ShadowComparison {
         val f = calculation.fields
         val reasons = mutableListOf<String>()
         fun notComparable() = ShadowComparison(calculation.reference, ShadowClass.NOT_COMPARABLE, reasons.distinct(), emptyList())
@@ -224,8 +268,6 @@ public object ShadowReplay {
         if (reasons.isNotEmpty()) return notComparable()
 
         val rules = NutritionRules(
-            fiberFactor = rule(if (settings.fiberDeduction) settings.fiberFactor else "0", "fiber_factor"),
-            fiberThresholdG = rule(settings.fiberThreshold, "fiber_threshold"),
             warsawFactorSimple = rule(if (settings.warsawEnabled) settings.warsawFactorSimple else "0", "warsaw_factor_simple"),
             warsawFactorDual = rule(if (settings.warsawEnabled) settings.warsawFactorDual else "0", "warsaw_factor_dual"),
             warsawTriggerKcal = rule(settings.warsawTrigger, "warsaw_trigger"),

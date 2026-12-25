@@ -367,8 +367,6 @@ internal object TestCalculationText {
                 line("Paso de redondeo", snapshot.roundStep),
                 line("Bolo máximo", snapshot.maxBolus),
                 line("Corrección máxima", snapshot.maxCorrection),
-                rule("Fibra: factor de descuento", snapshot.nutritionRules.fiberFactor, "×"),
-                rule("Fibra: umbral", snapshot.nutritionRules.fiberThresholdG, "g"),
                 rule("Warsaw: factor simple", snapshot.nutritionRules.warsawFactorSimple, "×"),
                 rule("Warsaw: factor dual", snapshot.nutritionRules.warsawFactorDual, "×"),
                 rule("Warsaw: umbral", snapshot.nutritionRules.warsawTriggerKcal, "kcal"),
@@ -404,7 +402,6 @@ internal object TestCalculationText {
     fun cause(code: String): String = when {
         TemporaryModeText.cause(code) != null -> TemporaryModeText.cause(code)!!
         code == "meal.carbs.missing" -> "La comida elegida no tiene hidratos anotados"
-        code == "meal.fiber.missing" -> "La comida elegida no tiene la fibra anotada: edítala y ponla (0 si no tiene)"
         code == "meal.fat.missing" -> "La comida elegida no tiene la grasa anotada: edítala y ponla (0 si no tiene)"
         code == "meal.protein.missing" -> "La comida elegida no tiene la proteína anotada: edítala y ponla (0 si no tiene)"
         code.startsWith("meal.") && code.endsWith(".invalid") -> "Un dato de la comida no es un número válido ($code)"

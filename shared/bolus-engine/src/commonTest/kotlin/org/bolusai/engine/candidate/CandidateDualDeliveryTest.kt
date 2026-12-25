@@ -15,7 +15,7 @@ class CandidateDualDeliveryTest {
     /** Legacy `max_iob_u=None` is "no limit"; in Next that is the declared value 0. */
     private fun request(v: DualDeliveryVector, dual: Boolean) = request(
         profile = Input.Provided(profile(v.carbRatio, v.sensitivity, v.target, roundStep = v.roundStep, maxBolus = v.maxBolus,
-            nutritionRules = NutritionRules(Input.Provided(q("0")), Input.Provided(q("0")),
+            nutritionRules = NutritionRules(
                 Input.Provided(q(DUAL_DELIVERY_VECTORS_WARSAW_SIMPLE)), Input.Provided(q(DUAL_DELIVERY_VECTORS_WARSAW_DUAL)),
                 Input.Provided(q(DUAL_DELIVERY_VECTORS_WARSAW_TRIGGER))),
             maxIob = v.maxIob ?: "0", minBolusInterval = "0")),
