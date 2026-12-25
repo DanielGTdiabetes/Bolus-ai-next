@@ -18,14 +18,15 @@ class PresentationTest {
         val listed = menuSections.flatMap { section -> section.links.map { it.destination } }
         assertEquals("an entry is listed twice", listed.distinct(), listed)
         // Tabs, and what Inicio, Escanear and Bolo already link to. Compañero links nothing (owner decision 2026-12-05).
+        // ADR 0126: the design of December 2026 lists Historial here too; the rest stay where they were.
         val elsewhere = Destination.primary + listOf(Destination.SCALE, Destination.FOODS, Destination.FAVORITES,
-            Destination.HISTORY, Destination.MEALS)
+            Destination.MEALS)
         assertTrue("duplicated in «Más»: ${listed.filter { it in elsewhere }}", listed.none { it in elsewhere })
         assertEquals(setOf(Destination.MOBILE_SETTINGS, Destination.DIAGNOSTICS,
             Destination.BODY_MAP, Destination.SETTINGS, Destination.BASAL,
             Destination.SUPPLIES, Destination.PROFILE, Destination.STATUS, Destination.MANUAL,
             // ADR 0060: «Estadísticas» has no other entry.
-            Destination.STATISTICS,
+            Destination.STATISTICS, Destination.HISTORY,
             // ADR 0061: «Resumen de la noche», out of Compañero by the owner decision of 2026-12-05.
             Destination.MORNING), listed.toSet())
         // Basal and Suministros sit with Ajustes, in the configuration group.

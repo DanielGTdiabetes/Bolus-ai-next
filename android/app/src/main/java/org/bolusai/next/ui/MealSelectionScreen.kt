@@ -16,6 +16,7 @@ internal class MealSelectionScreen(
     private val edit: (MealRecord) -> Unit,
 ) {
     private val kit = FormKit(context)
+    private val pieces = Pieces(context)
     private lateinit var box: LinearLayout
 
     private fun label(text: String, tag: String) = kit.views.text(box, text, tag)
@@ -30,7 +31,13 @@ internal class MealSelectionScreen(
     }
 
     fun render() {
-        box = kit.views.card(content, "selection:card")
+        // Without a chosen meal there is nothing to frame but its words.
+        box = if (model.selection is MealSelection.Reviewed) LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "selection:card"
+            clipChildren = false
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = kit.dp(10) })
+        } else kit.views.card(content, "selection:card")
         when (val state = model.selection) {
             null -> label(context.getString(if (model.busy) R.string.draft_saving
                 else R.string.draft_loading), "selection:loading")
@@ -50,20 +57,34 @@ internal class MealSelectionScreen(
                         is DraftField.Entered -> field.text
                     }
                 }
-                // The name as the title of the card, then the amounts side by side: the exact captured text the
-                // calculation will use.
-                kit.views.title(box, values[0], "selection:name").setTextIsSelectable(true)
+                // ADR 0126: the plate with what the meal carries, from edge to edge; without the three amounts there is no
+                // ring. Under it the exact captured text the calculation will use, as before.
+                val amount = (1..3).map { values[it].replace(',', '.').toDoubleOrNull()?.takeIf { value -> value.isFinite() && value >= 0 } }
+                val parts = if (amount.any { it == null }) emptyList() else listOf(Part(amount[0]!!, R.color.carbs_fill),
+                    Part(amount[2]!!, R.color.tone_teal), Part(amount[1]!!, R.color.tone_violet))
+                box.addView(PlatePicture(context).show(parts, context.getString(R.string.draft_name_plate),
+                    if (amount[0] == null) values[1] else "${values[1].replace('.', ',')} g", context.getString(R.string.plate_carbs)),
+                    LinearLayout.LayoutParams(-1, -2).apply {
+                        marginStart = -content.paddingLeft
+                        marginEnd = -content.paddingRight
+                        topMargin = -content.paddingTop
+                    })
+                kit.views.title(box, values[0], "selection:name").apply {
+                    setTextIsSelectable(true)
+                    gravity = android.view.Gravity.CENTER
+                }
+                val amounts = pieces.cells(box)
+                listOf(1 to R.color.carbs_text, 3 to R.color.tone_teal, 2 to R.color.tone_violet, 4 to R.color.glucose_in)
+                    .forEach { (index, ink) ->
+                        val cell = pieces.stat(amounts, values[index], context.getString(labels[index]), ink, "selection:${tags[index]}")
+                        (cell.getChildAt(0) as android.widget.TextView).setTextIsSelectable(true)
+                    }
                 // ADR 0034: no revision number is shown; a later save of the meal is named as a change.
-                if (state.obsolete) {
+                val status = if (state.obsolete) {
                     kit.views.text(box, context.getString(R.string.meal_selection_obsolete), "selection:status", 14f,
                         ink = R.color.error_text)
                 } else kit.views.help(box, context.getString(R.string.meal_selection_pinned), "selection:status")
-                val amounts = kit.columns(box)
-                (1..4).forEach { index ->
-                    val cell = kit.cell(amounts)
-                    kit.views.help(cell, context.getString(labels[index]))
-                    kit.views.text(cell, values[index], "selection:${tags[index]}", 17f, bold = true).setTextIsSelectable(true)
-                }
+                status.gravity = android.view.Gravity.CENTER
                 val grams = record.content.basis == NutritionBasis.TOTAL_GRAMS
                 // An undeclared basis stops the calculation: a real cause, always visible.
                 if (!grams) label(context.getString(R.string.meal_selection_basis_missing), "selection:basis")
@@ -77,6 +98,7 @@ internal class MealSelectionScreen(
                 // Side by side; stacked with large fonts so no label is squeezed.
                 val actions = kit.views.horizontal(box).apply {
                     if (context.resources.configuration.fontScale > 1.3f) orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
                 }
                 kit.views.inline(actions, context.getString(R.string.meal_selection_edit), "selection:edit", !model.busy) {
                     // The form opens the latest saved record; the pinned snapshot stays unchanged.

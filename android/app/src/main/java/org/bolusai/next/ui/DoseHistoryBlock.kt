@@ -162,6 +162,8 @@ internal class DoseRegisterScreen(
     private val afterRegister: ((LinearLayout) -> Unit)? = null,
     /** Identity of the calculated dose: the typed amount belongs to it and starts again with a new one. */
     private val amountKey: String? = null,
+    /** ADR 0126: canonical units that − and + take and add, the rounding step of the settings; null leaves them out. */
+    private val step: String? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -190,7 +192,7 @@ internal class DoseRegisterScreen(
                 val typed = model.given?.takeIf { it.first == key }?.second ?: units
                 label(DoseHistoryText.calculated(units), "doses:calculated_units", 13f, R.color.secondary_text)
                 lateinit var button: android.widget.Button
-                kit.field(content, DoseHistoryText.GIVEN_HINT, "doses:given_units", typed) { text ->
+                AmountStepper.field(context, content, kit, DoseHistoryText.GIVEN_HINT, "doses:given_units", typed, step) { text ->
                     model.given = key to text
                     button.text = DoseHistoryText.registerTotal(GivenDose.shown(text))
                 }

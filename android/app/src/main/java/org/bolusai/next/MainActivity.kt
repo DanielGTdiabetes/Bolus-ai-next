@@ -250,7 +250,8 @@ class MainActivity : ComponentActivity() {
      * A touch of the user ends it. Technical display time, not clinical.
      */
     private var focusCalculationUntil = 0L
-    private var settingsSection = SettingsSection.NIGHTSCOUT
+    /** ADR 0126: the open section of Ajustes, or null while it shows the grid of its sections. */
+    private var settingsSection: SettingsSection? = null
     /** ADR 0058: the theme being edited in Ajustes → Apariencia before «Guardar»; null shows the saved one. */
     private var themeDraft: ThemeChoice? = null
     /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis; the result lives while the activity does. */
@@ -423,7 +424,6 @@ class MainActivity : ComponentActivity() {
         LocalBackups.recoverApp(applicationContext)
         navigation = AppNavigation(savedInstanceState?.getStringArrayList("routes").orEmpty())
         settingsSection = SettingsSection.entries.find { it.name == savedInstanceState?.getString("settings") }
-            ?: SettingsSection.NIGHTSCOUT
         savedInstanceState?.getBundle("scrolls")?.let { bundle ->
             bundle.keySet().forEach { scrollPositions[it] = bundle.getInt(it) }
         }
@@ -680,7 +680,19 @@ class MainActivity : ComponentActivity() {
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
             renderScale = ::renderScale, renderNightscout = ::renderNightscout, renderDexcomWrites = ::renderDexcomWrites,
-            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate, renderManual = ::renderManual)
+            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate, renderManual = ::renderManual,
+            mealChosen = { meals.selection is org.bolusai.meals.MealSelection.Reviewed },
+            typeGlucose = {
+                if (testCalculation.form.glucoseChoice == org.bolusai.next.application.GlucoseChoice.MANUAL) null else {
+                    {
+                        testCalculation.update(testCalculation.form.copy(
+                            glucoseChoice = org.bolusai.next.application.GlucoseChoice.MANUAL))
+                        testCalculation.folds[org.bolusai.next.ui.BolusLayout.GLUCOSE] = true
+                        rememberScroll()
+                        render()
+                    }
+                }
+            })
         meals.changed = { keepPlateInStep(); render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -940,7 +952,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         rememberScroll()
         outState.putStringArrayList("routes", ArrayList(navigation.save()))
-        outState.putString("settings", settingsSection.name)
+        outState.putString("settings", settingsSection?.name)
         outState.putBundle("scrolls", Bundle().apply {
             scrollPositions.forEach { (route, position) -> putInt(route, position) }
         })
@@ -2158,6 +2170,7 @@ class MainActivity : ComponentActivity() {
             dexcomAge = { TestCalculation.dexcomGlucoseAge(dexcomReading.state, it) },
             iobSource = org.bolusai.next.application.FallbackIob.source(clock(), profile.gate, doseHistory.state),
             // ADR 0087: read again at every repaint, Bolo's tick included, so the warnings are those of the instant.
+            insulinLeft = activityLane().plot?.insulin.orEmpty(),
             safety = { at ->
                 org.bolusai.next.application.BolusSafetyInputs.evaluate(at, bolusSafetyChart(at), testCalculation.request,
                     testCalculation.result)
@@ -2529,6 +2542,9 @@ class MainActivity : ComponentActivity() {
             .joinToString("\n").ifEmpty { null }
         DoseRegisterScreen(this, parent, doseHistory, total, totalNote,
             amountKey = "${testCalculation.calculatedAtEpochMs}:$total",
+            // ADR 0126: − and + move the amount by the rounding step of the settings; without one there are no buttons.
+            step = ((TestCalculation.profile(profile.gate) as? org.bolusai.engine.candidate.Input.Provided)?.value?.roundStep
+                as? org.bolusai.engine.candidate.Input.Provided)?.value?.text,
             registerTotal = register@{ typed ->
                 val calculated = checkNotNull(total)
                 // ADR 0064: the amount given is noted; the calculated one is kept apart in the same record.
@@ -2938,13 +2954,21 @@ class MainActivity : ComponentActivity() {
         scaleScreen = null
         foodsScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
+        // ADR 0126: out of Ajustes the next visit starts at its grid; a screen opened from a section comes back to it.
+        if (Destination.SETTINGS.route !in navigation.save()) settingsSection = null
         val canGoBack = navigation.canGoBack || showsBolusResult()
         backCallback.isEnabled = canGoBack
         findViewById<TextView>(R.id.screen_title).apply {
-            setText(if (showsBolusResult()) R.string.test_calc_result_title else destination.title)
+            setText(when {
+                showsBolusResult() -> R.string.test_calc_result_title
+                destination == Destination.SETTINGS -> settingsSection?.title ?: destination.title
+                else -> destination.title
+            })
             tag = destination.route
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
+        // ADR 0126: Inicio starts with the glucose itself; its name is in the bar.
+        findViewById<View>(R.id.screen_header).visibility = if (destination == Destination.HOME) View.GONE else View.VISIBLE
         findViewById<Button>(R.id.back_button).visibility = if (canGoBack) View.VISIBLE else View.GONE
         if (destination != Destination.MOBILE_SETTINGS && (mfpSession != null || mfp.result != null || mfp.reading)) {
             // ADR 0032: leaving the screen ends the session view and forgets what was read; the cookies stay.

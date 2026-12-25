@@ -1,0 +1,300 @@
+package org.bolusai.next
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.ScrollView
+import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.bolusai.basal.BasalEvent
+import org.bolusai.dexcomg7.ApprovedPermissionSet
+import org.bolusai.dexcomg7.GlucoseChartPoint
+import org.bolusai.dexcomg7.GlucoseChartPresentation
+import org.bolusai.dexcomg7.LatestReadingPresentation
+import org.bolusai.engine.forecast.OutcomeContext
+import org.bolusai.engine.forecast.OutcomeSeed
+import org.bolusai.engine.forecast.SeedBucket
+import org.bolusai.injection.InsulinKind
+import org.bolusai.injection.SiteEvent
+import org.bolusai.insulin.DoseEvent
+import org.bolusai.insulin.DoseOrigin
+import org.bolusai.insulin.DualPlanEvent
+import org.bolusai.meallog.MealEvent
+import org.bolusai.meals.draftField
+import org.bolusai.meals.MealContent
+import org.bolusai.meals.MealKind
+import org.bolusai.meals.MealRecord
+import org.bolusai.next.basal.SqliteBasalLog
+import org.bolusai.next.doses.SqliteDoseLedger
+import org.bolusai.next.doses.SqliteDualPlans
+import org.bolusai.next.forecast.MealPathSeedIntake
+import org.bolusai.next.forecast.MealPathSeedRead
+import org.bolusai.next.forecast.SeedIntake
+import org.bolusai.next.forecast.SeedRead
+import org.bolusai.next.injection.SqliteInjectionSiteLog
+import org.bolusai.next.meallog.SqliteMealLog
+import org.bolusai.next.meals.SqliteMealRepository
+import org.bolusai.next.profile.SqliteClinicalProfileRepository
+import org.bolusai.next.ui.OutcomeHistoryRead
+import org.bolusai.profile.*
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * ADR 0126: goes through the screens with a synthetic day and leaves a drawing of each in `files/tour`, for the review of
+ * the redesign. It asserts that every screen opens; how each looks is judged on the drawings.
+ */
+@RunWith(AndroidJUnit4::class)
+class ScreenTourDeviceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val minute = 60_000L
+    private val hour = 60 * minute
+    private val day = 24 * hour
+    private val at = 1_791_793_800_000L
+    private val writer = "test/synthetic"
+
+    private fun mgDl(back: Long): Int {
+        val h = (at - back).toDouble() / hour
+        return (125 + 34 * sin(h * 1.1) + 22 * cos(h * 0.47)).toInt()
+    }
+
+    private fun series(now: Long, window: Long) = GlucoseChartPresentation.Series(now - window, now,
+        (window / (5 * minute) downTo 0).map { GlucoseChartPoint(now - it * 5 * minute, mgDl(it * 5 * minute)) }, emptyList(), 0)
+
+    @Before fun synthetic() {
+        MainActivity.mealRepositoryFactory = { context ->
+            SqliteMealRepository(context, null).also { repository ->
+                fun f(text: String) = draftField(text)
+                fun save(id: String, kind: MealKind, name: String, c: String, g: String, p: String, fib: String) =
+                    repository.save(MealRecord(id, 0, kind, MealContent(f(name), f(c), f(g), f(p), f(fib),
+                        basis = org.bolusai.meals.NutritionBasis.TOTAL_GRAMS)))
+                save("dish1", MealKind.DISH, "Arroz con pollo", "60", "8", "32", "4")
+                save("dish2", MealKind.DISH, "Lentejas", "42", "6", "18", "11")
+                save("meal1", MealKind.DRAFT, "Macarrones con tomate", "72", "10", "16", "5")
+            }
+        }
+        MainActivity.profileRepositoryFactory = { context ->
+            SqliteClinicalProfileRepository(context, null).also { repository ->
+                fun value(text: String) = ProfileValue.Entered(CanonicalDecimal(text))
+                val content = ProfileContent(ProfileCatalog.CURRENT_SCHEMA, Setting.Declared(GlucoseUnit.MG_DL),
+                    Setting.Declared(ProfileTimeZone("Europe/Madrid")), listOf(
+                        ParameterSchedule.allDay(ProfileParameter.CARB_RATIO, value("10")),
+                        ParameterSchedule.allDay(ProfileParameter.INSULIN_SENSITIVITY, value("40")),
+                        ParameterSchedule.allDay(ProfileParameter.GLUCOSE_TARGET, value("110"))))
+                    .withLimit(ProfileLimit.ROUND_STEP, value("0.5"))
+                    .withLimit(ProfileLimit.MAX_BOLUS, value("12"))
+                    .withLimit(ProfileLimit.MAX_CORRECTION, value("5"))
+                    .withLimit(ProfileLimit.MAX_IOB, value("0"))
+                    .withLimit(ProfileLimit.MIN_BOLUS_INTERVAL, value("0"))
+                    .withLimit(ProfileLimit.INSULIN_DIA, value("5"))
+                    .withLimit(ProfileLimit.INSULIN_PEAK, value("75"))
+                    .withLimit(ProfileLimit.FIBER_FACTOR, value("0")).withLimit(ProfileLimit.FIBER_THRESHOLD, value("0"))
+                    .withLimit(ProfileLimit.WARSAW_FACTOR_SIMPLE, value("0.1")).withLimit(ProfileLimit.WARSAW_FACTOR_DUAL, value("0.2"))
+                    .withLimit(ProfileLimit.WARSAW_TRIGGER, value("300")).withWarsawStrategy(Setting.Declared(WarsawStrategyCode.NORMAL))
+                    .withLimit(ProfileLimit.DUAL_PERCENT_NOW, value("70"))
+                    .withLimit(ProfileLimit.DUAL_SECOND_DOSE_AFTER, value("120"))
+                    .withInsulinCurve(Setting.Declared(InsulinCurveCode.WALSH))
+                check(repository.save(ProfileWrite(0, content, ProfileOrigin.MANUAL, null), at - 1_000, writer) is ProfileSave.Saved)
+                val profiles = ClinicalProfiles(repository, ProfileClock { at }, writer, TimeZoneRules { true })
+                val state = profiles.readState() as ProfileGateState.Evaluated
+                check(profiles.record(profiles.confirmRequest(state, OperationId(UUID.randomUUID().toString())))
+                    is ConfirmationOutcome.Recorded)
+            }
+        }
+        MainActivity.doseLedgerFactory = { context ->
+            SqliteDoseLedger(context, null).also { log ->
+                log.append(DoseEvent.TrackingStarted("t1", at - 30 * day, writer))
+                fun dose(id: String, back: Long, units: String) =
+                    log.append(DoseEvent.Dose(id, at - back, writer, units, DoseOrigin.USER_NOTE, null))
+                dose("d0", day + 2 * hour, "5"); dose("d1", 13 * hour, "6.5"); dose("d2", 70 * minute, "4.5")
+            }
+        }
+        MainActivity.mealLogFactory = { context ->
+            SqliteMealLog(context, null).also { log ->
+                log.append(MealEvent.TrackingStarted("t1", at - 30 * day, writer))
+                fun meal(id: String, back: Long, carbs: String, name: String) =
+                    log.append(MealEvent.Meal(id, at - back, writer, carbs, "4", "12", "20", name, null))
+                meal("m1", 13 * hour, "60", "Lentejas"); meal("m2", 65 * minute, "45", "Tostada y fruta")
+            }
+        }
+        MainActivity.dualPlanFactory = { context ->
+            SqliteDualPlans(context, null).also {
+                if (InstrumentationRegistry.getArguments().getString("dual") == "1")
+                    it.append(DualPlanEvent.Opened("p1", at - 73 * minute, writer, "d2", "4.5", "2", 120, "6.5"))
+            }
+        }
+        val basal = SqliteBasalLog(instrumentation.targetContext, null).also { log ->
+            (1..9).forEach { back ->
+                val taken = at - back * day + 11 * hour
+                val date = java.time.Instant.ofEpochMilli(taken).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
+                log.append(BasalEvent.Dose("b$back", taken, writer, "14", taken, date))
+                log.append(BasalEvent.CheckIn("c$back", taken + minute, writer, "${96 + (back * 13) % 44}", taken - 14 * hour, date, "manual"))
+            }
+        }
+        MainActivity.basalLogFactory = { basal }
+        val sites = SqliteInjectionSiteLog(instrumentation.targetContext, null).also {
+            it.append(SiteEvent("s1", at - 13 * hour, writer, InsulinKind.RAPID, "abd_l_top:1", at - 13 * hour, "d1"))
+            it.append(SiteEvent("s2", at - 70 * minute, writer, InsulinKind.RAPID, "abd_l_top:2", at - 70 * minute, "d2"))
+        }
+        MainActivity.siteLogFactory = { sites }
+        MainActivity.dexcomPresentationReader = {
+            LatestReadingPresentation.Reading(mgDl(0), at - 2 * minute, 2 * minute, at - 2 * minute,
+                ApprovedPermissionSet("adr0023-i2b-2026-10-12", "c".repeat(64)), "ab12cd34",
+                InstrumentationRegistry.getArguments().getString("trend") ?: "FLAT")
+        }
+        MainActivity.dexcomChartReader = { now -> series(now, 3 * hour) }
+        MainActivity.glucoseStatsReader = ::series
+        MainActivity.basalNightsReader = ::series
+        MainActivity.morningReadingsReader = ::series
+        MainActivity.bolusSafetyReader = ::series
+        MainActivity.autosensReader = ::series
+        MainActivity.isfCheckReader = ::series
+        MainActivity.outcomeHistoryReader = { now ->
+            OutcomeHistoryRead(series(now, 20 * day), SeedIntake(SeedRead.Loaded(OutcomeSeed("synthetic", "0123456789ab",
+                now - 20 * day, now - day, OutcomeContext.entries.flatMap { c -> listOf(30, 60, 90, 120).flatMap { h ->
+                    (-15..15).map { SeedBucket(c, h, it * h / 30, 3) } } }), now - day)), MealPathSeedIntake(MealPathSeedRead.None))
+        }
+        val limits = org.bolusai.next.stats.VolatileStatsRange().also { it.save(org.bolusai.next.stats.StatsRangeValues(70, 180, 250)) }
+        MainActivity.statsRangeFactory = { limits }
+        MainActivity.dexcomLogReader = { emptyDexcomLog }
+        MainActivity.clock = { at }
+    }
+
+    @After fun clear() {
+        MainActivity.mealRepositoryFactory = null
+        MainActivity.profileRepositoryFactory = null
+        MainActivity.doseLedgerFactory = null
+        MainActivity.mealLogFactory = null
+        MainActivity.dualPlanFactory = null
+        MainActivity.basalLogFactory = null
+        MainActivity.siteLogFactory = null
+        MainActivity.dexcomPresentationReader = null
+        MainActivity.dexcomChartReader = null
+        MainActivity.glucoseStatsReader = null
+        MainActivity.basalNightsReader = null
+        MainActivity.morningReadingsReader = null
+        MainActivity.bolusSafetyReader = null
+        MainActivity.autosensReader = null
+        MainActivity.isfCheckReader = null
+        MainActivity.outcomeHistoryReader = null
+        MainActivity.statsRangeFactory = null
+        MainActivity.dexcomLogReader = null
+        MainActivity.clock = { System.currentTimeMillis() }
+    }
+
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    private fun view(activity: MainActivity, tag: String): View? = activity.findViewById<View>(R.id.app_shell).findViewWithTag(tag)
+
+    private fun awaitTag(tag: String) {
+        val until = SystemClock.uptimeMillis() + 8_000
+        var there = false
+        while (!there && SystemClock.uptimeMillis() < until) {
+            scenario.onActivity { there = view(it, tag) != null }
+            if (!there) SystemClock.sleep(40)
+        }
+        check(there) { "Missing $tag" }
+    }
+
+    private fun click(tag: String) {
+        awaitTag(tag)
+        scenario.onActivity { check(requireNotNull(view(it, tag)).performClick()) { "No click on $tag" } }
+    }
+
+    private fun type(tag: String, value: String) {
+        awaitTag(tag)
+        scenario.onActivity { (requireNotNull(view(it, tag)) as EditText).setText(value) }
+    }
+
+    /** The shell at the size of the window and, under it, what is left of the scrolled content. */
+    private fun shot(name: String) {
+        SystemClock.sleep(700)
+        instrumentation.waitForIdleSync()
+        scenario.onActivity { activity ->
+            val shell = activity.findViewById<View>(R.id.app_shell)
+            val scroll = activity.findViewById<ScrollView>(R.id.screen_scroll)
+            val content = activity.findViewById<ViewGroup>(R.id.screen_content)
+            scroll.scrollTo(0, 0)
+            val extra = maxOf(0, content.height - scroll.height)
+            val bitmap = createBitmap(shell.width, shell.height + extra)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(activity.getColor(R.color.page_background))
+            shell.draw(canvas)
+            if (extra > 0) {
+                val place = IntArray(2).also(scroll::getLocationInWindow)
+                val origin = IntArray(2).also(shell::getLocationInWindow)
+                val top = (place[1] - origin[1]).toFloat()
+                canvas.save()
+                canvas.clipRect(0f, top, shell.width.toFloat(), bitmap.height.toFloat())
+                canvas.drawColor(activity.getColor(R.color.page_background))
+                canvas.translate((place[0] - origin[0]).toFloat(), top)
+                content.draw(canvas)
+                canvas.restore()
+            }
+            val folder = File(activity.filesDir, "tour").apply { mkdirs() }
+            val small = Bitmap.createScaledBitmap(bitmap, bitmap.width / 2, bitmap.height / 2, true)
+            File(folder, "$name.png").outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
+    private fun via(tab: String, link: String? = null, name: String) {
+        click("tab:$tab")
+        if (link != null) click("link:$link")
+        shot(name)
+    }
+
+    @Test fun everyScreenOpensWithASyntheticDay() {
+        val only = InstrumentationRegistry.getArguments().getString("only")?.split(',')?.toSet()
+        fun wants(name: String) = only == null || name in only
+        ActivityScenario.launch(MainActivity::class.java).use { launched ->
+            scenario = launched
+            SystemClock.sleep(1_500)
+            if (wants("home")) via("/", null, "home")
+            if (wants("menu")) via("/menu", null, "menu")
+            if (wants("companion")) via("/notifications", null, "companion")
+            if (wants("scan")) via("/scan", null, "scan")
+            mapOf("favorites" to "/favorites", "foods" to "/food-db", "scale" to "/scale", "history" to "/history").forEach { (n, r) ->
+                if (wants(n)) via("/", r, n)
+            }
+            mapOf("stats" to Destination("native/stats"), "morning" to Destination("native/morning"), "bodymap" to Destination("/bodymap"),
+                "basal" to Destination("/basal"), "supplies" to Destination("/supplies"), "profile" to Destination("/profile"),
+                "status" to Destination("/status"), "manual" to Destination("/manual"), "mfp" to Destination("native/settings"),
+                "diagnostics" to Destination("native/diagnostics")).forEach { (n, d) -> if (wants(n)) via("/menu", d.route, n) }
+            if (wants("settings")) {
+                via("/menu", "/settings", "settings")
+                listOf("CALCULATION", "ALERTS", "DEXCOM", "NIGHTSCOUT", "VISION", "ANALYSIS", "DATA", "APPEARANCE").forEach {
+                    click("settings:$it"); shot("settings_${it.lowercase()}")
+                }
+            }
+            if (wants("bolus")) {
+                via("/bolus", null, "bolus")
+                click("test_calc:carbs:manual")
+                type("test_calc:carbs", "60")
+                click("test_calc:run")
+                shot("result")
+                click("test_calc:change")
+                click("link:/favorites")
+                awaitTag("meal:select:dish1")
+                click("meal:select:dish1")
+                awaitTag("selection:name")
+                shot("bolus_meal")
+                click("test_calc:dual:on")
+                click("test_calc:run")
+                shot("result_dual")
+            }
+        }
+    }
+
+    private class Destination(val route: String)
+}

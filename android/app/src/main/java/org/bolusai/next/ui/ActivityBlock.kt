@@ -18,7 +18,16 @@ import java.math.RoundingMode
 import java.time.ZoneId
 
 /** One cell of the summary of Inicio: the value, or why there is none, and an optional second line. */
-internal data class HomeMetric(val value: String, val detail: String? = null)
+internal data class HomeMetric(val value: String, val detail: String? = null, val drawing: Drawn? = null) {
+    /** ADR 0126: what the drawing over the value shows, from the same figures as the value; null draws nothing. */
+    sealed interface Drawn {
+        /** The part of what was noted that is still to be absorbed, from 0 to 1. */
+        data class Share(val left: Double) : Drawn
+
+        /** The minute of the local day it is now and the minutes since the last bolus. */
+        data class Since(val nowMinute: Int, val elapsed: Int) : Drawn
+    }
+}
 
 /**
  * What Inicio shows about insulin (ADR 0036): IOB, COB and last bolus, the causes of whatever is absent and the latest
@@ -72,7 +81,8 @@ internal object HomeSummaryText {
         }
         // Whole grams, half to even, as Legacy shows it (`round(total_cob, 0)`); display only.
         val cobMetric = when (val outcome = cob.outcome) {
-            is CobOutcome.Computed -> HomeMetric("${BigDecimal(outcome.grams).setScale(0, RoundingMode.HALF_EVEN).toPlainString()} g")
+            is CobOutcome.Computed -> HomeMetric("${BigDecimal(outcome.grams).setScale(0, RoundingMode.HALF_EVEN).toPlainString()} g",
+                drawing = carbsLeft(outcome))
             is CobOutcome.Blocked -> HomeMetric(NO_DATA).also { causes += COB to cobCause(outcome.causes.first(), meals) }
         }
         val state = (doses as? LedgerRead.Available)?.state
@@ -85,7 +95,8 @@ internal object HomeSummaryText {
                     // The engine input and the ledger disagree: nothing is shown as a bolus.
                     HomeMetric(NO_DATA).also { causes += LAST_BOLUS to cause("last_bolus.history.inconsistent", doses) }
                 } else HomeMetric("${DoseHistoryText.units(newest.unitsText)} U",
-                    if (last.minutes >= MINUTES_PER_DAY) DoseHistoryText.time(newest.takenAtEpochMs, zone) else elapsed(last.minutes))
+                    if (last.minutes >= MINUTES_PER_DAY) DoseHistoryText.time(newest.takenAtEpochMs, zone) else elapsed(last.minutes),
+                    java.time.Instant.ofEpochMilli(atEpochMs).atZone(zone).let { HomeMetric.Drawn.Since(it.hour * 60 + it.minute, last.minutes) })
                 is LastBolus.NoneInLast -> HomeMetric(NO_BOLUS, since?.let { "desde ${DoseHistoryText.time(it, zone)}" })
             }
         }
@@ -109,6 +120,13 @@ internal object HomeSummaryText {
         }
         val lastSite = if ((lastBolus as? Input.Provided)?.value is LastBolus.MinutesAgo) site(newest, state, sites) else null
         return HomeSummary(iobMetric, cobMetric, lastMetric, notes, recent, recentEmpty, recentRows, lastSite)
+    }
+
+    /** What is left of the meals still being absorbed, over what they carried; the engine's own contributions. */
+    private fun carbsLeft(cob: CobOutcome.Computed): HomeMetric.Drawn {
+        val active = cob.contributions.filter { it.remainingGrams > 0.0 }
+        val carried = active.sumOf { it.grams }
+        return HomeMetric.Drawn.Share(if (carried > 0.0) active.sumOf { it.remainingGrams } / carried else 0.0)
     }
 
     /**

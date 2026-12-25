@@ -29,6 +29,8 @@
     <string name="draft_origin">Copia independiente de un plato guardado: editarla no cambia el plato.</string>
     <string name="draft_basis">Los cuatro macros son totales en gramos (g) de este plato o comida, no por 100 g</string>
     <string name="draft_name">Nombre</string>
+    <string name="draft_name_plate">Comida</string>
+    <string name="plate_carbs">hidratos</string>
     <string name="draft_carbs">Hidratos</string>
     <string name="draft_fat">Grasa</string>
     <string name="draft_protein">Proteína</string>

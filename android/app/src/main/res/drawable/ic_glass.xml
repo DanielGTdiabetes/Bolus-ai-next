@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR 0126: two-tone icon of the December 2026 redesign; its colours come from the tone it is drawn in (DuoIcon). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:fillColor="?attr/duoDark"
+        android:pathData="M6 4 H26 L17.8 15 V26 H22 V29 H10 V26 H14.2 V15 Z" />
+    <path
+        android:fillColor="?attr/duoLight"
+        android:pathData="M9.5 7.5 H22.5 L19 12 H13 Z" />
+</vector>

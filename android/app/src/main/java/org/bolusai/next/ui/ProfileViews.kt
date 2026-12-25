@@ -5,8 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -23,24 +21,16 @@ internal class ProfileViews(private val context: Context) {
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
 
-    private fun shape(fill: Int, border: Boolean, radius: Int = 18) = GradientDrawable().apply {
-        setColor(color(fill))
-        cornerRadius = dp(radius).toFloat()
-        if (border) setStroke(dp(1), color(R.color.status_border))
-    }
-
     /** A rounded surface that groups one topic. */
     fun card(parent: LinearLayout, tag: String? = null, fill: Int = R.color.status_background): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             this.tag = tag
-            setPadding(dp(16), dp(14), dp(16), dp(10))
-            if (fill == R.color.status_background) {
-                // ADR 0100: the plain card is raised; a tinted one stays flat.
-                background = Surfaces.raised(context, dp(18).toFloat())
-                Surfaces.lift(this, Surfaces.Level.CARD)
-            } else background = shape(fill, border = false)
-            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            setPadding(dp(18), dp(16), dp(18), dp(12))
+            // ADR 0126: flat cards with a hairline; a tinted one takes the border of the accent.
+            background = if (fill == R.color.status_background) Surfaces.card(context)
+                else Surfaces.box(context, fill, R.color.button_border, Surfaces.CARD)
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         }
 
     fun text(parent: LinearLayout, value: String, tag: String? = null, size: Float = 15f, bold: Boolean = false,
@@ -57,7 +47,7 @@ internal class ProfileViews(private val context: Context) {
         parent.addView(this, LinearLayout.LayoutParams(-1, -2))
     }
 
-    fun title(parent: LinearLayout, value: String, tag: String? = null, size: Float = 17f): TextView =
+    fun title(parent: LinearLayout, value: String, tag: String? = null, size: Float = 18f): TextView =
         text(parent, value, tag, size, bold = true).apply {
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
@@ -71,8 +61,8 @@ internal class ProfileViews(private val context: Context) {
         setPadding(dp(14), dp(12), dp(14), dp(12))
         setTextColor(color(R.color.non_authoritative_text))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        background = shape(R.color.non_authoritative_background, border = false, radius = 14)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        background = Surfaces.box(context, R.color.non_authoritative_background, R.color.notice_border, 18f)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
     }
 
     /**
@@ -108,33 +98,27 @@ internal class ProfileViews(private val context: Context) {
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
     }
 
-    private fun button(parent: LinearLayout, value: String, tag: String, enabled: Boolean, fill: Int?, ink: Int,
+    private enum class Kind { PRIMARY, SECONDARY, DANGER, INLINE }
+
+    private fun button(parent: LinearLayout, value: String, tag: String, enabled: Boolean, kind: Kind,
                        run: () -> Unit) = Button(context).apply {
         text = value
         this.tag = tag
         isAllCaps = false
-        textSize = 15f
-        minHeight = dp(52)
-        minimumHeight = dp(52)
-        stateListAnimator = null
-        setPadding(dp(16), dp(10), dp(16), dp(10))
-        setTextColor(color(ink))
-        // ADR 0100: the accent button and the plain one are raised; the inline one stays flat.
-        val surface = when (fill) {
-            null -> null
-            R.color.accent -> Surfaces.accent(context, dp(14).toFloat())
-            R.color.status_background -> Surfaces.raised(context, dp(14).toFloat())
-            else -> shape(fill, border = false, radius = 14)
-        }
-        background = RippleDrawable(PressFeedback.ripple(context, filled = fill == R.color.accent), surface,
-            if (fill == null) shape(R.color.status_background, false, 14) else null)
-        when (fill) {
-            R.color.accent -> Surfaces.lift(this, Surfaces.Level.PRIMARY)
-            R.color.status_background -> Surfaces.lift(this, Surfaces.Level.BUTTON)
+        isEnabled = enabled
+        // ADR 0126: one filled action per screen; the rest on their own surface, and the inline one without any.
+        when (kind) {
+            Kind.PRIMARY -> Surfaces.primary(this)
+            Kind.SECONDARY -> Surfaces.button(this)
+            Kind.DANGER -> Surfaces.danger(this)
+            Kind.INLINE -> Surfaces.button(this).apply {
+                setTextColor(color(R.color.accent))
+                background = Surfaces.ripple(context, null, radius = 14f)
+            }
         }
         enable(this, enabled)
         setOnClickListener { run() }
-        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
     /** Enables or disables a button and dims it, since the custom backgrounds have no disabled state of their own. */
@@ -145,16 +129,18 @@ internal class ProfileViews(private val context: Context) {
 
     /** The one main action of a screen. */
     fun primary(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
-        button(parent, value, tag, enabled, R.color.accent, R.color.on_accent, run).apply {
-            setTypeface(typeface, Typeface.BOLD)
-        }
+        button(parent, value, tag, enabled, Kind.PRIMARY, run)
 
     fun secondary(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
-        button(parent, value, tag, enabled, R.color.status_background, R.color.accent, run)
+        button(parent, value, tag, enabled, Kind.SECONDARY, run)
+
+    /** ADR 0126: an action that voids or deletes, in red. */
+    fun danger(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
+        button(parent, value, tag, enabled, Kind.DANGER, run)
 
     /** Small action inside a card, such as «Cambiar inicio» on a segment. */
     fun inline(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
-        button(parent, value, tag, enabled, null, R.color.accent, run).apply {
+        button(parent, value, tag, enabled, Kind.INLINE, run).apply {
             minHeight = dp(48)
             minimumHeight = dp(48)
             // No leading inset: the text lines up with the segment row above it.

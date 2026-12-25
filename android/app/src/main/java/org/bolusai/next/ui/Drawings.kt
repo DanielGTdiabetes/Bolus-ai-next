@@ -1,0 +1,477 @@
+package org.bolusai.next.ui
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.view.View
+import org.bolusai.next.R
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * The drawings of the redesign (ADR 0126). Each one draws the figures it is given and computes nothing clinical; without
+ * a figure the screen leaves the drawing out instead of showing an empty or a full one. The figure is always written
+ * next to its drawing, so the screen reader skips every one of them.
+ */
+internal abstract class Drawing(context: Context) : View(context) {
+    protected val density = resources.displayMetrics.density
+    /** Text inside a drawing grows with the system font up to where the drawing still holds it. */
+    protected val textScale = density * min(resources.configuration.fontScale, 1.3f)
+    protected fun ink(id: Int) = context.getColor(id)
+    protected fun paint(id: Int, style: Paint.Style = Paint.Style.FILL, strokeDp: Float = 0f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ink(id)
+        this.style = style
+        strokeWidth = strokeDp * density
+    }
+    protected fun words(id: Int, sizeSp: Float, bold: Boolean = false) = paint(id).apply {
+        textSize = sizeSp * textScale
+        textAlign = Paint.Align.CENTER
+        typeface = runCatching { resources.getFont(R.font.inter) }.getOrNull()
+            ?.let { if (bold) Typeface.create(it, Typeface.BOLD) else it } ?: typeface
+        fontFeatureSettings = "tnum"
+    }
+
+    private val fade = Paint()
+
+    /** Melts the top and the foot of a picture into the page, so it has no edge. */
+    protected fun melt(canvas: Canvas, topDp: Float, footDp: Float) {
+        val page = ink(R.color.page_background)
+        val none = page and 0x00FFFFFF
+        fun band(from: Float, to: Float) {
+            fade.shader = android.graphics.LinearGradient(0f, from, 0f, to, page, none, android.graphics.Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, min(from, to), width.toFloat(), maxOf(from, to), fade)
+        }
+        band(0f, topDp * density)
+        band(height.toFloat(), height - footDp * density)
+    }
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+}
+
+/** One part of a [PartsRing] or a [PartsBar]: its size in its own unit and its colour. */
+internal data class Part(val size: Double, val color: Int)
+
+/** A ring shared out between its parts, clockwise from the top with a gap between them, and a short text in its centre. */
+internal class PartsRing(context: Context, private val strokeDp: Float = 7f) : Drawing(context) {
+    private var parts: List<Part> = emptyList()
+    private var centre: String? = null
+    private var unit: String? = null
+    private val arc = paint(R.color.accent, Paint.Style.STROKE, strokeDp)
+    private val track = paint(R.color.ring_track, Paint.Style.STROKE, strokeDp)
+    private val figure = words(R.color.primary_text, 18f, true)
+    private val small = words(R.color.secondary_text, 11f)
+    private val bounds = RectF()
+
+    fun show(parts: List<Part>, centre: String? = null, unit: String? = null): PartsRing = apply {
+        this.parts = parts.filter { it.size > 0 }
+        this.centre = centre
+        this.unit = unit
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val side = min(width, height).toFloat()
+        val inset = strokeDp * density / 2f
+        bounds.set(width / 2f - side / 2f + inset, height / 2f - side / 2f + inset, width / 2f + side / 2f - inset,
+            height / 2f + side / 2f - inset)
+        val total = parts.sumOf { it.size }
+        if (total <= 0.0) canvas.drawOval(bounds, track)
+        val gap = if (parts.size > 1) GAP_DEGREES else 0f
+        var from = -90f
+        parts.forEach { part ->
+            val sweep = (360.0 * part.size / total).toFloat()
+            arc.color = ink(part.color)
+            // A part smaller than the gap keeps a sliver, so it is never drawn as if it were not there.
+            canvas.drawArc(bounds, from + gap / 2f, (sweep - gap).coerceAtLeast(1.5f), false, arc)
+            from += sweep
+        }
+        centre?.let { text ->
+            val room = side - 4f * inset - 6f * density
+            figure.textSize = 18f * textScale
+            if (figure.measureText(text) > room) figure.textSize *= room / figure.measureText(text)
+            val lift = if (unit == null) 0f else small.textSize * 0.55f
+            canvas.drawText(text, width / 2f, height / 2f - (figure.ascent() + figure.descent()) / 2f - lift, figure)
+            unit?.let { canvas.drawText(it, width / 2f, height / 2f + figure.textSize * 0.5f + small.textSize * 0.45f, small) }
+        }
+    }
+
+    private companion object { const val GAP_DEGREES = 5f }
+}
+
+/** A share of a whole, or a time left, as a ring drawn clockwise from the top. */
+internal class ShareArc(context: Context, private val strokeDp: Float = 9f) : Drawing(context) {
+    private var share = 0f
+    private val track = paint(R.color.ring_track, Paint.Style.STROKE, strokeDp)
+    private val arc = paint(R.color.accent, Paint.Style.STROKE, strokeDp).apply { strokeCap = Paint.Cap.ROUND }
+    private val figure = words(R.color.primary_text, 24f, true)
+    private val small = words(R.color.secondary_text, 12f)
+    private var centre: String? = null
+    private var unit: String? = null
+    private val bounds = RectF()
+
+    fun show(share: Double, color: Int, centre: String? = null, unit: String? = null, centreSp: Float = 24f): ShareArc = apply {
+        this.share = share.coerceIn(0.0, 1.0).toFloat()
+        arc.color = ink(color)
+        this.centre = centre
+        this.unit = unit
+        figure.textSize = centreSp * textScale
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val side = min(width, height).toFloat()
+        val inset = strokeDp * density / 2f
+        bounds.set(width / 2f - side / 2f + inset, height / 2f - side / 2f + inset, width / 2f + side / 2f - inset,
+            height / 2f + side / 2f - inset)
+        canvas.drawOval(bounds, track)
+        if (share > 0f) canvas.drawArc(bounds, -90f, 360f * share, false, arc)
+        centre?.let { text ->
+            val room = side - 4f * inset - 6f * density
+            if (figure.measureText(text) > room) figure.textSize *= room / figure.measureText(text)
+            val lift = if (unit == null) 0f else small.textSize * 0.6f
+            canvas.drawText(text, width / 2f, height / 2f - (figure.ascent() + figure.descent()) / 2f - lift, figure)
+            unit?.let { canvas.drawText(it, width / 2f, height / 2f + figure.textSize * 0.5f + small.textSize * 0.4f, small) }
+        }
+    }
+}
+
+/** An open ring with a dash in its centre: there is no figure to show. */
+internal class MissingFigure(context: Context) : Drawing(context) {
+    private val track = paint(R.color.non_authoritative_background, Paint.Style.STROKE, 12f)
+    private val arc = paint(R.color.carbs_fill, Paint.Style.STROKE, 12f).apply { strokeCap = Paint.Cap.ROUND }
+    private val dash = paint(R.color.primary_text, Paint.Style.STROKE, 9f).apply { strokeCap = Paint.Cap.ROUND }
+    private val bounds = RectF()
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = min(width, height) / 2f - 8f * density
+        val cx = width / 2f
+        val cy = height / 2f
+        bounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawOval(bounds, track)
+        canvas.drawArc(bounds, -90f, 240f, false, arc)
+        canvas.drawLine(cx - radius * 0.3f, cy, cx + radius * 0.3f, cy, dash)
+    }
+}
+
+/** Parts side by side in one bar; a [dashed] part is only outlined, for what is still to come. */
+internal class PartsBar(context: Context, private val radiusDp: Float = 14f) : Drawing(context) {
+    private var parts: List<Pair<Part, Boolean>> = emptyList()
+    private val fill = paint(R.color.accent)
+    private val line = paint(R.color.accent, Paint.Style.STROKE, 2f)
+    private val box = RectF()
+    private val path = Path()
+
+    fun show(parts: List<Pair<Part, Boolean>>): PartsBar = apply {
+        this.parts = parts.filter { it.first.size > 0 }
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val total = parts.sumOf { it.first.size }
+        if (total <= 0.0) return
+        val gap = 4f * density
+        val least = 8f * density
+        val room = width - gap * (parts.size - 1)
+        var left = 0f
+        val sizes = parts.map { maxOf(least, (room * it.first.size / total).toFloat()) }
+        val shrink = room / sizes.sum()
+        parts.forEachIndexed { index, (part, dashed) ->
+            val right = left + sizes[index] * shrink
+            box.set(left, 0f, right, height.toFloat())
+            val outer = radiusDp * density
+            val inner = 3f * density
+            val a = if (index == 0) outer else inner
+            val b = if (index == parts.lastIndex) outer else inner
+            path.reset()
+            if (dashed) box.inset(density, density)
+            path.addRoundRect(box, floatArrayOf(a, a, b, b, b, b, a, a), Path.Direction.CW)
+            if (dashed) {
+                line.color = ink(part.color)
+                line.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
+                canvas.drawPath(path, line)
+            } else {
+                fill.color = ink(part.color)
+                canvas.drawPath(path, fill)
+            }
+            left = right + gap
+        }
+    }
+}
+
+/** The insulin still acting: the engine's own curve from now on, with the line of now at its start. */
+internal class InsulinLeft(context: Context) : Drawing(context) {
+    private var points: List<ChartDot> = emptyList()
+    private val fill = paint(R.color.segment_selected)
+    private val line = paint(R.color.accent, Paint.Style.STROKE, 2f)
+    private val now = paint(R.color.primary_text, Paint.Style.STROKE, 2f).apply { strokeCap = Paint.Cap.ROUND }
+    private val path = Path()
+
+    fun show(points: List<ChartDot>): InsulinLeft = apply { this.points = points; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        if (points.size < 2) return
+        val left = 4f * density
+        val right = width - 2f * density
+        val top = 4f * density
+        val bottom = height - 3f * density
+        fun x(p: ChartDot) = left + p.x * (right - left)
+        fun y(p: ChartDot) = bottom - p.y * (bottom - top) * 0.92f
+        path.reset()
+        points.forEachIndexed { i, p -> if (i == 0) path.moveTo(x(p), y(p)) else path.lineTo(x(p), y(p)) }
+        canvas.drawPath(path, line)
+        path.lineTo(x(points.last()), bottom)
+        path.lineTo(x(points.first()), bottom)
+        path.close()
+        canvas.drawPath(path, fill)
+        canvas.drawLine(0f, bottom, width.toFloat(), bottom, line)
+        canvas.drawLine(left, top, left, bottom, now)
+    }
+}
+
+/** A bowl filled to [share] of the carbohydrates noted that are still to be absorbed. */
+internal class CarbBowl(context: Context) : Drawing(context) {
+    private var share = 0f
+    private val line = paint(R.color.carbs_fill, Paint.Style.STROKE, 2.4f).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val fill = paint(R.color.carbs_fill)
+    private val inside = paint(R.color.tile_carbs)
+    private val path = Path()
+
+    fun show(share: Double): CarbBowl = apply { this.share = share.coerceIn(0.0, 1.0).toFloat(); invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        val w = min(width.toFloat(), height * 1.65f) - 4f * density
+        val h = height - 8f * density
+        val left = (width - w) / 2f
+        val top = 2f * density
+        path.reset()
+        path.moveTo(left, top)
+        path.cubicTo(left, top + h * 0.6f, left + w * 0.22f, top + h, left + w * 0.38f, top + h)
+        path.lineTo(left + w * 0.62f, top + h)
+        path.cubicTo(left + w * 0.78f, top + h, left + w, top + h * 0.6f, left + w, top)
+        path.close()
+        canvas.drawPath(path, inside)
+        canvas.save()
+        canvas.clipPath(path)
+        canvas.drawRect(left, top + h * (1f - share), left + w, top + h, fill)
+        canvas.restore()
+        canvas.drawPath(path, line)
+        canvas.drawLine(left + w * 0.36f, top + h + 4f * density, left + w * 0.64f, top + h + 4f * density, line)
+    }
+}
+
+/** A twelve-hour clock: the time of the last bolus to now, shaded, with the hands at now. */
+internal class SinceClock(context: Context) : Drawing(context) {
+    private var fromMinute = 0
+    private var toMinute = 0
+    private val line = paint(R.color.accent, Paint.Style.STROKE, 2.4f)
+    private val shade = paint(R.color.segment_selected)
+    private val face = paint(R.color.field_background)
+    private val hand = paint(R.color.primary_text, Paint.Style.STROKE, 2.6f).apply { strokeCap = Paint.Cap.ROUND }
+    private val bounds = RectF()
+
+    /** Minutes of the local day; [elapsed] minutes back from [nowMinute], a full face from twelve hours on. */
+    fun show(nowMinute: Int, elapsed: Int): SinceClock = apply {
+        toMinute = nowMinute
+        fromMinute = nowMinute - min(elapsed, 720)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = min(width, height) / 2f - 2f * density
+        val cx = width / 2f
+        val cy = height / 2f
+        bounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        canvas.drawOval(bounds, face)
+        canvas.drawArc(bounds, fromMinute / 2f - 90f, (toMinute - fromMinute) / 2f, true, shade)
+        canvas.drawOval(bounds, line)
+        fun hand(degrees: Float, share: Float) {
+            val angle = Math.toRadians(degrees - 90.0)
+            canvas.drawLine(cx, cy, cx + (radius * share * cos(angle)).toFloat(), cy + (radius * share * sin(angle)).toFloat(), hand)
+        }
+        hand(toMinute / 2f, 0.5f)
+        hand(toMinute % 60 * 6f, 0.78f)
+    }
+}
+
+/** The pen of the redesign with [dose] written in its window, or the window left empty without one. */
+internal class PenPicture(context: Context, basal: Boolean) : Drawing(context) {
+    private val picture = BitmapFactory.decodeResource(resources, if (basal) R.drawable.pen_basal else R.drawable.pen_rapid,
+        BitmapFactory.Options().apply { inScaled = false })
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    // The window of the photographed pen is a pale screen in both themes.
+    private val figure = words(R.color.primary_text, 13f, true).apply { color = WINDOW_INK }
+    private var dose: String? = null
+    private val target = RectF()
+
+    fun show(dose: String?): PenPicture = apply { this.dose = dose; invalidate() }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wide = MeasureSpec.getSize(widthMeasureSpec)
+        val shown = min(wide.toFloat(), MAX_WIDTH_DP * density)
+        setMeasuredDimension(wide, (shown * CROP_HEIGHT / DESIGN_WIDTH).toInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val shown = min(width.toFloat(), MAX_WIDTH_DP * density)
+        val unit = shown / DESIGN_WIDTH
+        val left = (width - shown) / 2f
+        // The picture fades into the page at its top and foot, so only the empty margins are cut away.
+        val top = -CROP_TOP * unit
+        target.set(left, top, left + shown, top + shown * DESIGN_HEIGHT / DESIGN_WIDTH)
+        canvas.save()
+        canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawBitmap(picture, null, target, brush)
+        canvas.restore()
+        melt(canvas, 26f, 34f)
+        dose?.let {
+            figure.textSize = 14f * unit
+            val room = 32f * unit
+            if (figure.measureText(it) > room) figure.textSize *= room / figure.measureText(it)
+            canvas.drawText(it, left + 282f * unit, top + 94f * unit - (figure.ascent() + figure.descent()) / 2f, figure)
+        }
+    }
+
+    private companion object {
+        const val DESIGN_WIDTH = 390f
+        const val DESIGN_HEIGHT = 200f
+        const val CROP_TOP = 20f
+        const val CROP_HEIGHT = 150f
+        const val MAX_WIDTH_DP = 460f
+        const val WINDOW_INK = 0xFF16202E.toInt()
+    }
+}
+
+/** The plate of Bolo: the picture and, over it, the ring of what the meal carries, with its figure in the centre. */
+internal class PlatePicture(context: Context) : Drawing(context) {
+    private val picture = BitmapFactory.decodeResource(resources, R.drawable.plate, BitmapFactory.Options().apply { inScaled = false })
+    private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val arc = paint(R.color.accent, Paint.Style.STROKE)
+    private val figure = words(R.color.primary_text, 72f, true).apply { letterSpacing = -0.04f }
+    private val above = words(R.color.secondary_text, 15f)
+    private val below = words(R.color.carbs_text, 16f, true)
+    private var parts: List<Part> = emptyList()
+    private var title = ""
+    private var amount = ""
+    private var foot = ""
+    private val target = RectF()
+
+    /** [parts] empty leaves the ring out: a meal with a figure missing has no share to draw. */
+    fun show(parts: List<Part>, title: String, amount: String, foot: String): PlatePicture = apply {
+        this.parts = parts.filter { it.size > 0 }
+        this.title = title
+        this.amount = amount
+        this.foot = foot
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val wide = MeasureSpec.getSize(widthMeasureSpec)
+        setMeasuredDimension(wide, (min(wide.toFloat(), MAX_WIDTH_DP * density) * DESIGN_HEIGHT / DESIGN_WIDTH).toInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val shown = min(width.toFloat(), MAX_WIDTH_DP * density)
+        val unit = shown / DESIGN_WIDTH
+        val left = (width - shown) / 2f
+        target.set(left, 0f, left + shown, shown * DESIGN_HEIGHT / DESIGN_WIDTH)
+        canvas.drawBitmap(picture, null, target, brush)
+        melt(canvas, 28f, 40f)
+        val cx = left + 195f * unit
+        val cy = 167f * unit
+        val radius = 112f * unit
+        target.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        arc.strokeWidth = 20f * unit
+        val total = parts.sumOf { it.size }
+        val gap = if (parts.size > 1) 3f else 0f
+        var from = -90f
+        parts.forEach { part ->
+            val sweep = (360.0 * part.size / total).toFloat()
+            arc.color = ink(part.color)
+            canvas.drawArc(target, from + gap / 2f, (sweep - gap).coerceAtLeast(1f), false, arc)
+            from += sweep
+        }
+        val room = 180f * unit
+        figure.textSize = (if (parts.isEmpty() && amount.length > 6) 34f else 66f) * unit
+        if (figure.measureText(amount) > room) figure.textSize *= room / figure.measureText(amount)
+        above.textSize = 15f * unit
+        below.textSize = 16f * unit
+        if (below.measureText(foot) > room) below.textSize *= room / below.measureText(foot)
+        canvas.drawText(title, cx, cy - 46f * unit, above)
+        canvas.drawText(amount, cx, cy - (figure.ascent() + figure.descent()) / 2f - 4f * unit, figure)
+        canvas.drawText(foot, cx, cy + 52f * unit, below)
+    }
+
+    private companion object {
+        const val DESIGN_WIDTH = 390f
+        const val DESIGN_HEIGHT = 334f
+        const val MAX_WIDTH_DP = 460f
+    }
+}
+
+/** Bars side by side, each with its value over it and its label under it; a missing value is a dash, never a zero bar. */
+internal class ColumnBars(context: Context) : Drawing(context) {
+    data class Bar(val value: Double?, val label: String, val color: Int, val text: String? = null)
+
+    private var bars: List<Bar> = emptyList()
+    private val fill = paint(R.color.accent)
+    private val over = words(R.color.primary_text, 12f, true)
+    private val under = words(R.color.secondary_text, 11f)
+    private val box = RectF()
+
+    fun show(bars: List<Bar>): ColumnBars = apply { this.bars = bars; invalidate() }
+
+    override fun onDraw(canvas: Canvas) {
+        if (bars.isEmpty()) return
+        val top = over.textSize * 1.5f
+        val bottom = height - under.textSize * 1.6f
+        val most = bars.mapNotNull { it.value }.maxOrNull()?.takeIf { it > 0 }
+        val slot = width.toFloat() / bars.size
+        val half = min(slot * 0.36f, 20f * density)
+        bars.forEachIndexed { index, bar ->
+            val cx = slot * (index + 0.5f)
+            if (bar.value == null || most == null) canvas.drawText("—", cx, bottom - 4f * density, under)
+            else {
+                val y = bottom - ((bottom - top) * bar.value / most).toFloat().coerceAtLeast(3f * density)
+                box.set(cx - half, y, cx + half, bottom)
+                fill.color = ink(bar.color)
+                canvas.drawRoundRect(box, 6f * density, 6f * density, fill)
+                bar.text?.takeIf { over.measureText(it) <= slot }?.let { canvas.drawText(it, cx, y - 5f * density, over) }
+            }
+            if (under.measureText(bar.label) <= slot) canvas.drawText(bar.label, cx, height - under.textSize * 0.35f, under)
+        }
+    }
+}
+
+/** One value on its whole scale: a track, the part filled up to it, and marks where the scale has them. */
+internal class LevelBar(context: Context) : Drawing(context) {
+    private var share = 0f
+    private val track = paint(R.color.ring_track)
+    private val fill = paint(R.color.accent)
+    private val box = RectF()
+
+    fun show(share: Double, color: Int): LevelBar = apply {
+        this.share = share.coerceIn(0.0, 1.0).toFloat()
+        fill.color = ink(color)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val radius = height / 2f
+        box.set(0f, 0f, width.toFloat(), height.toFloat())
+        canvas.drawRoundRect(box, radius, radius, track)
+        if (share > 0f) {
+            box.set(0f, 0f, maxOf(height.toFloat(), width * share), height.toFloat())
+            canvas.drawRoundRect(box, radius, radius, fill)
+        }
+    }
+}

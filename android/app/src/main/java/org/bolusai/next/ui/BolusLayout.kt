@@ -101,6 +101,25 @@ internal object BolusLayout {
             }).joinToString(" · ")
     }
 
+    /** ADR 0126: under the figure of the glucose card: [glucoseSummary] without the value, which is the figure itself. */
+    fun glucoseFoot(form: TestCalculationForm, nowEpochMs: Long, dexcom: TestCalculation.DexcomGlucoseAge?): String =
+        when (form.glucoseChoice) {
+            GlucoseChoice.DEXCOM -> dexcom?.takeIf { it.current }?.let { "Dexcom · ${age(it.ageMs)}" }
+            GlucoseChoice.MANUAL -> TestCalculation.manualGlucoseAge(form, nowEpochMs)?.takeIf { it.usable }?.let { "A mano · ${age(it.ageMs)}" }
+        } ?: glucoseSummary(form, nowEpochMs, dexcom)
+
+    /**
+     * ADR 0126: the figure of the glucose card, only of a glucose the calculation can use now: a current Dexcom reading
+     * with its arrow, or a typed one still in time. Null otherwise, and the card then says there is none.
+     */
+    fun glucoseFigure(form: TestCalculationForm, nowEpochMs: Long, dexcom: TestCalculation.DexcomGlucoseAge?): String? =
+        when (form.glucoseChoice) {
+            GlucoseChoice.DEXCOM -> dexcom?.takeIf { it.current }?.let { TrendArrows.withValue("${it.valueMgDl}", it.trend) }
+            GlucoseChoice.MANUAL -> form.glucoseMgDl.trim().takeIf {
+                it.isNotEmpty() && TestCalculation.manualGlucoseAge(form, nowEpochMs)?.usable != false
+            }
+        }
+
     /**
      * What a screen reader says instead of [glucoseSummary] when it shows an arrow (ADR 0090): the arrow in words,
      * «Dexcom, 142 mg/dL, bajando despacio, hace 3 min». Null when there is no arrow, and the summary is read as it is.

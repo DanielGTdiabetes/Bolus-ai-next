@@ -357,9 +357,9 @@ internal class HistoryScreen(
      */
     private fun entry(entry: HistoryEntry) {
         val (icon, tone) = when (entry.kind) {
-            HistoryKind.DOSE -> R.drawable.ic_pen to R.color.lane_insulin
-            HistoryKind.MEAL -> R.drawable.ic_meal to R.color.lane_carbs
-            HistoryKind.EXERCISE -> R.drawable.ic_exercise to R.color.tone_violet
+            HistoryKind.DOSE -> R.drawable.ic_pen to DuoTone.BLUE
+            HistoryKind.MEAL -> R.drawable.ic_meal to DuoTone.CARBS
+            HistoryKind.EXERCISE -> R.drawable.ic_exercise to DuoTone.GREEN
         }
         val card = EntryCards.card(context, content, "history:card:${entry.eventId}", icon, tone, entry.line,
             "history:entry:${entry.eventId}", entry.voided)
@@ -481,7 +481,7 @@ internal class HistoryScreen(
 internal object EntryCards {
     private fun dp(context: Context, value: Int) = (value * context.resources.displayMetrics.density).toInt()
 
-    fun card(context: Context, parent: LinearLayout, tag: String, icon: Int, tone: Int, line: String, lineTag: String,
+    fun card(context: Context, parent: LinearLayout, tag: String, icon: Int, tone: DuoTone, line: String, lineTag: String,
              voided: Boolean): LinearLayout {
         val card = ProfileViews(context).card(parent, tag)
         val row = LinearLayout(context).apply {
@@ -489,17 +489,8 @@ internal object EntryCards {
             gravity = android.view.Gravity.CENTER_VERTICAL
             card.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(context, 4) })
         }
-        val ink = context.getColor(tone)
-        row.addView(android.widget.ImageView(context).apply {
-            setImageDrawable(context.getDrawable(icon)?.mutate()?.apply { setTint(ink) })
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 0x29))
-                cornerRadius = dp(context, 10).toFloat()
-            }
-            alpha = if (voided) 0.5f else 1f
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(context, 36), dp(context, 36)).apply { marginEnd = dp(context, 12) })
+        row.addView(DuoIcon.tile(context, icon, tone, 48).apply { alpha = if (voided) 0.5f else 1f },
+            LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply { marginEnd = dp(context, 14) })
         row.addView(TextView(context).apply {
             text = line
             this.tag = lineTag

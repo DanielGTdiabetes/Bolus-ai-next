@@ -856,7 +856,7 @@ internal class BasalScreen(
                     // ADR 0103: one card per dose, as in Historial.
                     day.entries.forEach { entry ->
                         val card = EntryCards.card(context, content, "basal:card:${entry.eventId}", R.drawable.ic_pen,
-                            R.color.tone_amber, entry.line, "basal:entry:${entry.eventId}", entry.voided)
+                            DuoTone.GREEN, entry.line, "basal:entry:${entry.eventId}", entry.voided)
                         sync?.invoke(entry, card)
                         val editing = model.edit
                         if (editing != null && editing.targetId == entry.eventId) editForm(editing)

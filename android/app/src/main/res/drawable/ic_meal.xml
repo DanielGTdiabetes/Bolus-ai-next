@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ADR 0100: Comidas, a 24 dp line icon in the style of Material Symbols Rounded; tinted in code. -->
+<!-- ADR 0126: two-tone icon of the December 2026 redesign; its colours come from the tone it is drawn in (DuoIcon). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M7,3v18M4,3v5a3,3 0,0 0,6 0V3M17,21V3c-2.5,1.5 -3.5,4.5 -3.5,8v2H17" />
+        android:fillColor="?attr/duoLight"
+        android:pathData="M7 3 V11 A4 4 0 0 0 9 14.5 V29 H12.5 V14.5 A4 4 0 0 0 14.5 11 V3 H12.3 V10 H11.7 V3 H9.8 V10 H9.2 V3 Z" />
+    <path
+        android:fillColor="?attr/duoDark"
+        android:pathData="M25 3 C20.5 4.5 19 10 19 17.5 H21.8 V29 H25 Z" />
 </vector>

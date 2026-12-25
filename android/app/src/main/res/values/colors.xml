@@ -40,4 +40,49 @@
     <!-- ADR 0103: the icons of the bottom bar in green and the open one in orange (owner's choice). -->
     <color name="tab_icon">#15803D</color>
     <color name="tab_selected">#B45309</color>
+    <!-- ADR 0126: the surfaces of the redesign. -->
+    <color name="carbs_fill">#D97706</color>
+    <color name="carbs_text">#A34A05</color>
+    <color name="button_surface">#FFFFFF</color>
+    <color name="button_border">#C3CDDB</color>
+    <color name="danger_surface">#FCE1E1</color>
+    <color name="danger_border">#EDB4B4</color>
+    <color name="danger_text">#A61B1B</color>
+    <color name="notice_border">#E3BE6A</color>
+    <color name="field_background">#FBFCFE</color>
+    <color name="ok_background">#E3F5EA</color>
+    <color name="ok_border">#A9DDBF</color>
+    <color name="ok_text">#14532D</color>
+    <color name="segment_selected">#DCE8FE</color>
+    <color name="ring_track">#DDE4EE</color>
+    <color name="switch_off">#B9C4D3</color>
+    <color name="switch_on">#1F8A4C</color>
+    <color name="switch_knob">#FFFFFF</color>
+    <color name="switch_knob_off">#FFFFFF</color>
+    <color name="tab_pill">#FBE9D7</color>
+    <!-- ADR 0126: the two inks and the tile of each icon tone, and the hole of the icons. -->
+    <color name="duo_teal_light">#0F766E</color>
+    <color name="duo_teal_dark">#0B5A50</color>
+    <color name="tile_teal">#D5F0EC</color>
+    <color name="duo_violet_light">#6D4FD0</color>
+    <color name="duo_violet_dark">#4A2FA0</color>
+    <color name="tile_violet">#EAE4FB</color>
+    <color name="duo_amber_light">#E39A0A</color>
+    <color name="duo_amber_dark">#925A05</color>
+    <color name="tile_amber">#FBEED0</color>
+    <color name="duo_blue_light">#4B86F5</color>
+    <color name="duo_blue_dark">#1D4FC0</color>
+    <color name="tile_blue">#DFE9FD</color>
+    <color name="duo_green_light">#1F8A4C</color>
+    <color name="duo_green_dark">#0F5F33</color>
+    <color name="tile_green">#D8F1E1</color>
+    <color name="duo_red_light">#E45454</color>
+    <color name="duo_red_dark">#A92121</color>
+    <color name="tile_red">#FCE1E1</color>
+    <color name="duo_carbs_light">#E8921A</color>
+    <color name="duo_carbs_dark">#A85F05</color>
+    <color name="tile_carbs">#FCE9CC</color>
+    <color name="duo_orange_light">#DB7419</color>
+    <color name="duo_orange_dark">#9C4A08</color>
+    <color name="duo_hole">#FFFFFF</color>
 </resources>

@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ADR 0100: Estado del sistema, a 24 dp line icon in the style of Material Symbols Rounded; tinted in code. -->
+<!-- ADR 0126: two-tone icon of the December 2026 redesign; its colours come from the tone it is drawn in (DuoIcon). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="1.9"
+        android:fillColor="?attr/duoLight"
+        android:pathData="M16 3 L27 7 V15 C27 22 22.5 27 16 29.5 C9.5 27 5 22 5 15 V7 Z" />
+    <path
+        android:strokeColor="?attr/duoHole"
+        android:strokeWidth="3"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M12,3l7,3v5c0,4.5 -3,8.2 -7,10c-4,-1.8 -7,-5.5 -7,-10V6ZM9,12l2,2l4,-4" />
+        android:pathData="M10.8 16 L14.5 19.7 L21.5 12.5" />
 </vector>
