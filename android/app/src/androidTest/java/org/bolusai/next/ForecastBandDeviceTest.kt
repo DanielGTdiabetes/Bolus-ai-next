@@ -202,11 +202,11 @@ class ForecastBandDeviceTest {
             }
             scenario.onActivity { activity ->
                 assertDrawnBand(activity)
-                // The band sits between the chart of readings and the lane of what is left to act.
+                // The band follows the chart of readings; the lane of what is left to act comes further down (ADR 0126).
                 val content = activity.findViewById<android.widget.LinearLayout>(R.id.screen_content)
                 val band = content.indexOfChild(requireNotNull(view(activity, "forecast_band")))
                 assertEquals(content.indexOfChild(requireNotNull(view(activity, "glucose_chart"))) + 1, band)
-                assertEquals(band + 1, content.indexOfChild(requireNotNull(view(activity, "activity_lane"))))
+                assertTrue(content.indexOfChild(requireNotNull(view(activity, "activity_lane"))) > band)
             }
             scenario.onActivity { activity ->
                 // Owner decision 2026-12-05: Inicio draws the band itself and has no link to another screen for it.

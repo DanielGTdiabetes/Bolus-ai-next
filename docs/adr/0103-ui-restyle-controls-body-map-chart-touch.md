@@ -15,6 +15,7 @@
   seleccione, que pasa a naranja»; «en modo claro, el naranja pasa a ser rojo»); Claude lo técnico
 - Evidencia clínica requerida: ninguna. Solo presentación: no cambia el motor, las lecturas, su vigencia, lo que se
   persiste ni la regla del punto sugerido
+- Aspecto actualizado por el [ADR 0126](0126-december-redesign.md)
 
 ## Contexto
 

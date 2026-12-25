@@ -5,11 +5,15 @@ import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.core.view.children
 import androidx.core.view.isEmpty
+import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import android.widget.TextView
 import androidx.lifecycle.ViewModel
@@ -751,12 +755,18 @@ internal class TestCalculationScreen(
         val form = model.form
         val at = now()
         val age = dexcomAge(at)
-        val card = kit.views.card(result, "test_calc:used")
+        val box = kit.views.card(result, "test_calc:used")
+        // The way back sits beside the two lines, so the dose and its button stay near the top.
+        val row = LinearLayout(context).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        val card = if (pieces.stacks) box else LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also {
+            box.addView(row, LinearLayout.LayoutParams(-1, -2))
+            row.addView(it, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         label(card, BolusLayout.usedCarbs(form, chosenMeal), "test_calc:used:carbs", 14f)
         label(card, "Glucosa: " + BolusLayout.glucoseSummary(form, at, age), "test_calc:used:glucose", 14f).apply {
             BolusLayout.glucoseSummaryDescription(form, age)?.let { contentDescription = "Glucosa: $it" }
         }
-        kit.views.inline(card, BolusLayout.CHANGE, "test_calc:change", true) { backToForm() }
+        kit.views.inline(if (pieces.stacks) box else row, BolusLayout.CHANGE, "test_calc:change", true) { backToForm() }
     }
 
     /**
@@ -897,12 +907,31 @@ internal class TestCalculationScreen(
     }
 
     /**
+     * The total, its warnings and the button that notes it are seen together from the top (ADR 0108). The pen is an
+     * ornament: when it would push the button out of view it is not drawn, before the first frame.
+     */
+    private fun yieldToButton(parent: LinearLayout, pen: View) {
+        parent.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                parent.viewTreeObserver.removeOnPreDrawListener(this)
+                val scroll = generateSequence<View>(parent) { it.parent as? View }.firstOrNull { it is ScrollView } ?: return true
+                val button = parent.findViewWithTag<View>("doses:register_total") ?: return true
+                fun top(view: View) = IntArray(2).also(view::getLocationInWindow)[1]
+                if (top(button) + button.height - top(scroll) + scroll.scrollY <= scroll.height) return true
+                pen.isGone = true
+                return false
+            }
+        })
+    }
+
+    /**
      * ADR 0126: what the total is made of, the meal in amber and the correction in blue, with the engine's own amounts
      * ([DoseParts]). When rounding, exercise or a limit moved the total, a line says it, so the parts never look like it.
      */
-    private fun renderOrigin(card: LinearLayout, result: CandidateResult, total: Double) {
+    private fun renderOrigin(card: LinearLayout, result: CandidateResult) {
         val parts = DoseParts.of(result) ?: return
-        if (parts.lowered == 0.0) pieces.drawing(card, PartsBar(context).show(listOf(Part(parts.meal, R.color.carbs_fill) to false,
+        // One part alone needs no bar: its line says it all.
+        if (parts.lowered == 0.0 && parts.meal > 0 && parts.correction > 0) pieces.drawing(card, PartsBar(context).show(listOf(Part(parts.meal, R.color.carbs_fill) to false,
             Part(parts.correction, R.color.accent) to false)), 34, 6)
         val names = pieces.cells(card)
         parts.lines().forEachIndexed { index, (text, ink) ->
@@ -910,9 +939,6 @@ internal class TestCalculationScreen(
                 if (names.orientation == LinearLayout.HORIZONTAL) layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                 if (index > 0 && names.orientation == LinearLayout.HORIZONTAL) gravity = android.view.Gravity.END
             }
-        }
-        parts.notes(total).forEachIndexed { index, line ->
-            label(card, line, "test_calc:part:note:$index", 14f, ink = R.color.secondary_text)
         }
     }
 
@@ -933,16 +959,17 @@ internal class TestCalculationScreen(
             gravity = android.view.Gravity.CENTER
             if (computed != null) {
                 contentDescription = context.getString(R.string.test_calc_total_spoken, TestCalculationText.units(computed.units))
-                Pieces.figure(this, 84f, 34f)
+                includeFontPadding = false
+                Pieces.figure(this, 72f, 30f)
             }
         }
         if (computed != null) {
-            pieces.pen(card, TestCalculationText.units(dual?.nowUnits ?: computed.units), basal = false)
+            yieldToButton(parent, pieces.pen(card, TestCalculationText.units(dual?.nowUnits ?: computed.units), basal = false, tight = true))
             dual?.let {
                 val bar = PartsBar(context).show(listOf(Part(it.nowUnits, R.color.accent) to false, Part(it.laterUnits, R.color.accent) to true))
                 pieces.drawing(card, bar, 34, 6)
             }
-            renderOrigin(card, result, computed.units)
+            renderOrigin(card, result)
         }
         // ADR 0066: a dose computed for a declared hour says so, under the total.
         if (model.form.mealTimeDeclared) (model.request?.localMinuteOfDay as? Input.Provided)?.value?.let {
@@ -988,6 +1015,9 @@ internal class TestCalculationScreen(
         // together; nothing that warns about the dose is here.
         val origin = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         parent.addView(origin, LinearLayout.LayoutParams(-1, -2))
+        if (computed != null) DoseParts.of(result)?.notes(computed.units)?.forEachIndexed { index, line ->
+            label(origin, line, "test_calc:part:note:$index", 14f, ink = R.color.secondary_text)
+        }
         // ADR 0074: with Autosens on, the ratio it applied and why, or the real cause that left it at 1.
         model.autosens?.let { run ->
             AutosensText.bolusLines(run, result).forEachIndexed { index, line ->

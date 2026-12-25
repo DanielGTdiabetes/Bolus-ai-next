@@ -7,6 +7,7 @@
   técnico
 - Evidencia clínica requerida: ninguna. Solo presentación: no cambia el motor, la vigencia de las lecturas, los
   límites de los avisos, lo que se persiste ni lo que dicen los textos
+- Aspecto actualizado por el [ADR 0126](0126-december-redesign.md)
 
 ## Contexto
 

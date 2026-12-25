@@ -169,7 +169,8 @@ class DarkThemeDeviceTest {
                             descendants(shell).filterIsInstance<TextView>()
                                     // A text inside a folded section (Bolo, ADR 0041) is not on screen and has no size.
                                     .filter { view -> generateSequence<View>(view) { it.parent as? View }.all { it.isVisible } }.forEach {
-                                assertTrue("Clipped text in $destination, night=$night", it.layout.height <=
+                                assertTrue("Clipped text in $destination, night=$night, width=$widthDp, scale=$scale: ${it.tag} «${it.text}» " +
+                                    "${it.layout.height} in ${it.height} - ${it.compoundPaddingTop} - ${it.compoundPaddingBottom}", it.layout.height <=
                                     it.height - it.compoundPaddingTop - it.compoundPaddingBottom)
                                 for (line in 0 until it.layout.lineCount) assertEquals(0, it.layout.getEllipsisCount(line))
                             }

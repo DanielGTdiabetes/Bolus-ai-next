@@ -91,7 +91,8 @@ internal class Pieces(private val context: Context) {
         return box
     }
 
-    fun pen(parent: LinearLayout, dose: String?, basal: Boolean, wide: Boolean = true): PenPicture = PenPicture(context, basal).show(dose).also {
+    fun pen(parent: LinearLayout, dose: String?, basal: Boolean, wide: Boolean = true, tight: Boolean = false): PenPicture =
+        PenPicture(context, basal, tight).show(dose).also {
         parent.addView(it, LinearLayout.LayoutParams(-1, -2).apply {
             bottomMargin = dp(4)
             // From edge to edge of the page, whose side margins are 20 dp.

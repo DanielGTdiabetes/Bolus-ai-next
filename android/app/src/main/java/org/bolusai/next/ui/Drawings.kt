@@ -309,9 +309,11 @@ internal class SinceClock(context: Context) : Drawing(context) {
     }
 }
 
-/** The pen of the redesign with [dose] written in its window, or the window left empty without one. */
+/** The pen of the redesign with [dose] written in its window, or the window left empty without one; [tight] shows less page around it. */
 @SuppressLint("ViewConstructor") // Made in code only.
-internal class PenPicture(context: Context, basal: Boolean) : Drawing(context) {
+internal class PenPicture(context: Context, basal: Boolean, private val tight: Boolean = false) : Drawing(context) {
+    private val cropTop = if (tight) 50f else 20f
+    private val cropHeight = if (tight) 88f else 150f
     private val picture = BitmapFactory.decodeResource(resources, if (basal) R.drawable.pen_basal else R.drawable.pen_rapid,
         BitmapFactory.Options().apply { inScaled = false })
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -325,7 +327,7 @@ internal class PenPicture(context: Context, basal: Boolean) : Drawing(context) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val wide = MeasureSpec.getSize(widthMeasureSpec)
         val shown = min(wide.toFloat(), MAX_WIDTH_DP * density)
-        setMeasuredDimension(wide, (shown * CROP_HEIGHT / DESIGN_WIDTH).toInt())
+        setMeasuredDimension(wide, (shown * cropHeight / DESIGN_WIDTH).toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -333,10 +335,10 @@ internal class PenPicture(context: Context, basal: Boolean) : Drawing(context) {
         val unit = shown / DESIGN_WIDTH
         val left = (width - shown) / 2f
         // The picture fades into the page at its top and foot, so only the empty margins are cut away.
-        val top = -CROP_TOP * unit
+        val top = -cropTop * unit
         target.set(left, top, left + shown, top + shown * DESIGN_HEIGHT / DESIGN_WIDTH)
         canvas.withClip(0f, 0f, width.toFloat(), height.toFloat()) { drawBitmap(picture, null, target, brush) }
-        melt(canvas, 26f, 34f)
+        if (tight) melt(canvas, 14f, 16f) else melt(canvas, 26f, 34f)
         dose?.let {
             figure.textSize = 14f * unit
             val room = 32f * unit
@@ -348,8 +350,6 @@ internal class PenPicture(context: Context, basal: Boolean) : Drawing(context) {
     private companion object {
         const val DESIGN_WIDTH = 390f
         const val DESIGN_HEIGHT = 200f
-        const val CROP_TOP = 20f
-        const val CROP_HEIGHT = 150f
         const val MAX_WIDTH_DP = 460f
         const val WINDOW_INK = 0xFF16202E.toInt()
     }

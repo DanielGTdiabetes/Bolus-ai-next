@@ -15,7 +15,8 @@
         <Button
             android:id="@+id/back_button"
             android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/back"
             android:text="@string/back_symbol"
