@@ -356,6 +356,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var mfp: MfpLinkModel
     /** Internal so a device test can hand it a synthetic photo; the system picker and the camera cannot be driven. */
     internal lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+    /** ADR 0117: «Código de barras». Internal so a device test can hand it a frame. */
+    internal lateinit var products: org.bolusai.next.ui.ProductScanModel
     /** ADR 0092: the switches, the outbox and the forms of the external writes. */
     private lateinit var externalSync: org.bolusai.next.ui.ExternalSyncModel
     private lateinit var scale: org.bolusai.next.ui.ScaleModel
@@ -606,6 +608,13 @@ class MainActivity : ComponentActivity() {
                 org.bolusai.next.ui.PhotoEstimateModel(photoSettingsStore(applicationContext), photoTransport(), clock,
                     { UUID.randomUUID().toString() }) as T
         })[org.bolusai.next.ui.PhotoEstimateModel::class.java]
+        products = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.ProductScanModel(productStore(applicationContext), productTransport(applicationContext), clock,
+                    { UUID.randomUUID().toString() }) as T
+        })[org.bolusai.next.ui.ProductScanModel::class.java]
+        products.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
         photo.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
         externalSync = ViewModelProvider(this)[org.bolusai.next.ui.ExternalSyncModel::class.java]
         externalSync.changed = {
@@ -703,6 +712,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_BARCODE_CAMERA_PERMISSION) {
+            // ADR 0117: a denial is shown as the cause; the number can still be typed.
+            if (cameraPermitted()) products.openCamera() else products.cameraFailed(org.bolusai.next.ui.ProductScanText.CAMERA_DENIED)
+            if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+            return
+        }
         if (requestCode == REQUEST_CAMERA_PERMISSION) {
             // ADR 0094: the answer to «Hacer foto». A denial is shown as the cause; the gallery keeps working.
             if (cameraPermitted()) photo.openCamera() else photo.cameraFailed(org.bolusai.next.ui.PhotoEstimateModel.CAMERA_PERMISSION_DENIED)
@@ -739,6 +754,7 @@ class MainActivity : ComponentActivity() {
         // ADR 0062: a photo or an answer never outlives the Escanear screen.
         if (navigation.current == Destination.SCAN && destination != Destination.SCAN) {
             photo.discard()
+            products.clear()
             if (plateCameraLazy.isInitialized()) plateCamera.stop()
         }
         if (navigation.current == Destination.SETTINGS && destination != Destination.SETTINGS) photo.closeForm()
@@ -2552,6 +2568,7 @@ class MainActivity : ComponentActivity() {
     private fun renderPhoto() {
         // ADR 0094: the camera is bound only while it is open on this screen.
         if (photo.cameraOpen) plateCamera.start { code -> photo.cameraFailed(code) }
+        else if (products.scanning) plateCamera.start(products::frame) { code -> products.cameraFailed(code) }
         else if (plateCameraLazy.isInitialized()) plateCamera.stop()
         org.bolusai.next.ui.PhotoEstimateScreen(this, findViewById(R.id.screen_content), photo,
             pick = {
@@ -2561,6 +2578,7 @@ class MainActivity : ComponentActivity() {
                     androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
             openCamera = {
+                products.closeCamera()
                 if (cameraPermitted()) {
                     photo.openCamera()
                     rememberScroll()
@@ -2619,6 +2637,45 @@ class MainActivity : ComponentActivity() {
             weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null,
             alreadyOnPlate = plate.open?.entries?.map { it.name }.orEmpty(),
         ).render()
+        renderProducts()
+    }
+
+    /** ADR 0117: the barcode of a packaged food, after the photo: its portion goes to «Mi plato» or to a draft. */
+    private fun renderProducts() {
+        val weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null
+        org.bolusai.next.ui.ProductScanScreen(this, findViewById(R.id.screen_content), products,
+            openCamera = {
+                photo.closeCamera()
+                if (cameraPermitted()) { products.openCamera(); rememberScroll(); render() }
+                else requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQUEST_BARCODE_CAMERA_PERMISSION)
+            },
+            cameraPreview = if (products.scanning) plateCamera.preview else null,
+            weigh = weigh,
+            add = { portion, useInBolus ->
+                val stored = plate.add(listOf(portion.entry))
+                if (stored) {
+                    keepPlateInStep()
+                    products.done(portion, org.bolusai.next.ui.PlateText.added(plate.open))
+                    // As in Alimentos: a weight left on the scale would be counted again in the next food.
+                    if (portion.entry.amount?.unit == org.bolusai.plate.PlateAmount.GRAMS &&
+                        weigh?.invoke() is org.bolusai.scale.ScaleUse.Grams) scale.foodAdded()
+                } else products.notice = plate.rejection?.let(org.bolusai.next.ui.PlateText::failure)
+                if (stored && useInBolus) usePlate() else { rememberScroll(); render() }
+            },
+            draft = { portion ->
+                products.importing = true
+                meals.importDraft({ _, save ->
+                    org.bolusai.next.application.ProductDraft.save(portion.entry, java.time.ZoneId.systemDefault(), save) ?: ""
+                }) { failure ->
+                    products.importing = false
+                    if (failure.isEmpty()) products.done(portion, org.bolusai.next.ui.ProductScanText.DRAFTED)
+                    else products.notice = "No se ha podido guardar el borrador ($failure)."
+                    if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+                }
+                rememberScroll()
+                render()
+            },
+            repaint = { rememberScroll(); render() }, zone = java.time.ZoneId.systemDefault()).render()
     }
 
     /** ADR 0092: the screens that show the external writes repaint when a pass or a tap changes them. */
@@ -2957,6 +3014,16 @@ class MainActivity : ComponentActivity() {
             siteLogFactory?.invoke(context) ?: if (InjectionSiteStorageGuard.active) UnavailableSiteLog
             else SqliteInjectionSiteLog(context)
 
+        /** ADR 0117: test seams of the barcode. During instrumentation, without them, nothing is asked and nothing is kept. */
+        var productStoreFactory: ((Context) -> org.bolusai.next.products.ProductStore)? = null
+        var productTransportFactory: (() -> org.bolusai.products.ProductTransport)? = null
+        internal fun productStore(context: Context): org.bolusai.next.products.ProductStore =
+            productStoreFactory?.invoke(context) ?: org.bolusai.next.products.SqliteProductStore(context,
+                if (org.bolusai.next.products.ProductGuard.active) null else org.bolusai.next.products.SqliteProductStore.DATABASE_NAME)
+        internal fun productTransport(context: Context): org.bolusai.products.ProductTransport =
+            productTransportFactory?.invoke() ?: org.bolusai.next.products.ProductHttpTransport(
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
+
         /** ADR 0121: test seams of «Mi plato». During instrumentation, without one, the plate lives in memory only. */
         var plateStoreFactory: ((Context) -> org.bolusai.next.plate.ClosablePlateStore)? = null
         var plateIds: () -> String = { UUID.randomUUID().toString() }
@@ -3054,6 +3121,7 @@ class MainActivity : ComponentActivity() {
         var scaleRadioFactory: ((Context) -> org.bolusai.next.scale.ScaleRadio)? = null
         private const val REQUEST_SCALE_PERMISSIONS = 71
         private const val REQUEST_CAMERA_PERMISSION = 72
+        private const val REQUEST_BARCODE_CAMERA_PERMISSION = 117
 
         /**
          * During instrumentation a missing synthetic store gives an empty one that forgets, so no test reads or

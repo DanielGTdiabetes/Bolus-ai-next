@@ -160,6 +160,7 @@ internal object LocalBackupText {
         "temporary-modes" to "Modo enfermo y alcohol",
         "injection-sites" to "Zonas de inyección",
         "plate" to "Mi plato",
+        "saved-products" to "Productos por código de barras",
         "supplies" to "Suministros",
         "glucose-alerts" to "Alertas de glucosa",
         "forecast-seed" to "Histórico importado para la predicción",

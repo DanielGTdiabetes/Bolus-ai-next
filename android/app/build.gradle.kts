@@ -84,6 +84,10 @@ dependencies {
     // ADR 0086: the reminder of a meal noted without a dose; it reads the two logs and writes neither.
     implementation(project(":shared:missed-bolus"))
     implementation(project(":shared:plate"))
+    // ADR 0117: the barcode of a packaged food; the module reads the answer, one transport file asks for it.
+    implementation(project(":shared:product-lookup"))
+    // ADR 0117: decodes the camera frames on the phone (Apache-2.0, docs/licenses). ML Kit would add a content provider.
+    implementation("com.google.zxing:core:3.6.0")
     // ADR 0092: the outbox planner and the contracts of the Dexcom notes and Nightscout; the app sends.
     implementation(project(":shared:external-sync"))
 

@@ -63,6 +63,13 @@ internal object PlateFoods {
         }
     }
 
+    /** [per100] is what the label says per 100 of the unit of [amount] (ADR 0117). */
+    fun product(id: String, atEpochMs: Long, per100: MealFood, amount: PlateAmount, code: String?, fromDatabase: Boolean): PlateEntry =
+        PlateEntry(id, atEpochMs, PlateOrigin.BARCODE, PlateMath.portion(per100, "100", amount), amount, per100,
+            label = (per100.name as DraftField.Entered).text,
+            detail = (code?.let { "Código de barras $it. " } ?: "") + "Valores por 100 ${amount.unit} " +
+                if (fromDatabase) "de Open Food Facts (ODbL), a comprobar con la etiqueta." else "escritos de la etiqueta.")
+
     fun hand(id: String, atEpochMs: Long, food: MealFood): PlateEntry = PlateEntry(id, atEpochMs, PlateOrigin.HAND, food)
 
     /**
@@ -96,6 +103,14 @@ internal object PlateMeal {
             name = DraftField.Entered("$label · ${DAY.format(Instant.ofEpochMilli(plate.startedAtEpochMs).atZone(zone))}"),
             notes = draftField(plate.entries.mapNotNull { it.detail }.distinct().joinToString("\n\n")),
             basis = NutritionBasis.TOTAL_GRAMS), plate.entries.map { it.food })
+    }
+}
+
+/** «Pasar a borrador» of a product (ADR 0117): a draft of its own, off the plate. It returns the failure, or null. */
+internal object ProductDraft {
+    fun save(entry: PlateEntry, zone: ZoneId, save: (MealRecord) -> MealSave): String? {
+        val content = PlateMeal.content(OpenPlate(entry.id, listOf(entry)), zone)
+        return (save(MealRecord(entry.id, 0, MealKind.DRAFT, content)) as? MealSave.Failed)?.reason?.code
     }
 }
 

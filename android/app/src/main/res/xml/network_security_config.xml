@@ -11,6 +11,9 @@
     ProviderEndpoints.httpsHosts of shared/meal-photo-estimate; MealPhotoNetworkSecurityConfigTest and verify.ps1 keep
     both in step. A compatible server on the local network is reached by a plain socket after its addresses are
     checked to be local (AndroidPhotoTransport); cleartext stays refused to the platform clients.
+
+    ADR 0117: the barcode adds one host, exactly and without subdomains. It must equal ProductEndpoint.HOST of
+    shared/product-lookup; ProductNetworkSecurityConfigTest and verify.ps1 keep both in step.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
@@ -26,6 +29,12 @@
     <domain-config cleartextTrafficPermitted="false">
         <domain includeSubdomains="false">api.anthropic.com</domain>
         <domain includeSubdomains="false">api.openai.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">world.openfoodfacts.org</domain>
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
