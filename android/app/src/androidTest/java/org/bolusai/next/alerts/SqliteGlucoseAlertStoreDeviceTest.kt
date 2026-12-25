@@ -4,6 +4,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertEventState
 import org.bolusai.engine.alerts.AlertGlucose
 import org.bolusai.engine.alerts.AlertInput
 import org.bolusai.engine.alerts.AlertIob
@@ -11,7 +13,13 @@ import org.bolusai.engine.alerts.AlertMeals
 import org.bolusai.engine.alerts.AlertMode
 import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertReading
+import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
 import org.bolusai.engine.alerts.CandidateGlucoseAlerts
+import org.bolusai.engine.alerts.HighAnswer
+import org.bolusai.engine.alerts.HighEvent
+import org.bolusai.engine.alerts.LowAnswer
+import org.bolusai.engine.alerts.LowEvent
+import org.bolusai.engine.alerts.LowLevel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -83,6 +91,69 @@ class SqliteGlucoseAlertStoreDeviceTest {
             db.execSQL("CREATE TABLE extra (x)")
         }
         store().use { s -> assertEquals(GlucoseAlertRead.Failed(GlucoseAlertCodes.UNSUPPORTED_SCHEMA), s.read()) }
+    }
+
+    /** ADR 0122: a v1 file gains the two empty tables; its preferences and episodes are read as they were. */
+    @Test fun aVersionOneFileIsUpgradedInPlaceAndTheAnswersSurviveReopening() {
+        raw().use { db ->
+            GlucoseAlertSchema.V1.forEach(db::execSQL)
+            db.execSQL("INSERT INTO alert_preferences VALUES (1, 1, 'active', 1350, 405, 15, 60)")
+            db.execSQL("INSERT INTO alert_episodes (id, fingerprint, kind, severity, status, variant, route, opened_at_ms, " +
+                "updated_at_ms, last_notified_at_ms, acknowledged_at_ms, rule_set) VALUES ('e1', 'hypo_risk:active', 'hypo_risk', " +
+                "'critical', 'monitoring', 'hypo_risk', 'forecast', 1000, 2000, 1000, 2000, '${CandidateGlucoseAlertRules.ID}')")
+            db.version = 1
+        }
+        val full = AlertEventState(
+            LowEvent(AlertReading(3_000, 61), LowAnswer(AlertAction.DISMISS, 2_000, LowLevel.LOW, AlertReading(1_900, 66),
+                2_500, 67, recovered = true, steadySinceEpochMs = 2_900), 2_100, LowLevel.EARLY),
+            HighEvent(3_000, HighAnswer(AlertAction.SNOOZE, 2_000), 1_000, 2_900))
+        val sparse = AlertEventState(LowEvent(null, LowAnswer(AlertAction.SNOOZE, 2_000, LowLevel.RAPID_DROP, null, 2_000, null)))
+        store().use { s ->
+            val before = data(s)
+            assertEquals(preferences, before.preferences)
+            assertEquals(listOf("e1"), before.episodes.map { it.id })
+            assertEquals(AlertEventState(), before.events)
+            s.update { it.copy(events = full) }
+        }
+        store().use { s ->
+            assertEquals(full, data(s).events)
+            s.update { it.copy(events = sparse) }
+            assertEquals(sparse, data(s).events)
+            s.update { it.copy(events = AlertEventState()) }
+            assertEquals(AlertEventState(), data(s).events)
+        }
+        raw().use { db ->
+            assertEquals(2, db.version)
+            try {
+                db.execSQL("UPDATE alert_low_event SET latest_at_ms = 1")
+                fail("a reading without its value was stored")
+            } catch (_: android.database.SQLException) {
+            }
+        }
+    }
+
+    /** ADR 0122: a silence that cannot be read is no silence, and the rest of the store is still read. */
+    @Test fun anAnswerOfAnotherRuleSetIsForgottenAndTheEpisodesAreStillRead() {
+        store().use { s -> s.update { it.copy(preferences = preferences) } }
+        val after = cycleOnce()
+        store().use { s -> s.update { it.copy(events = AlertEventState(
+            LowEvent(answer = LowAnswer(AlertAction.SNOOZE, 2_000, LowLevel.LOW, null, 2_000, null)),
+            HighEvent(answer = HighAnswer(AlertAction.SNOOZE, 2_000)))) } }
+        raw().use { db ->
+            db.execSQL("UPDATE alert_low_event SET rule_set = 'other'")
+            db.execSQL("UPDATE alert_high_event SET rule_set = 'other'")
+        }
+        store().use { s -> assertEquals(after.copy(events = AlertEventState()), data(s)) }
+    }
+
+    @Test fun anAlteredVersionOneFileIsNotUpgraded() {
+        raw().use { db ->
+            GlucoseAlertSchema.V1.forEach(db::execSQL)
+            db.execSQL("CREATE TABLE extra (x)")
+            db.version = 1
+        }
+        store().use { s -> assertEquals(GlucoseAlertRead.Failed(GlucoseAlertCodes.UNSUPPORTED_SCHEMA), s.read()) }
+        raw().use { assertEquals(1, it.version) }
     }
 
     @Test fun theAppsOwnFileIsDeniedDuringInstrumentation() {

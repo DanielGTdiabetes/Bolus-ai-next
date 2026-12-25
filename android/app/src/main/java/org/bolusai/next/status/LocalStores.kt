@@ -45,6 +45,12 @@ internal object LocalStores {
     val BASAL = StoreSpec(SqliteBasalLog.DATABASE_NAME, "Registro de basal", BasalLogSchema.VERSION, StoreKind.CLINICAL)
     val DUAL_PLANS = StoreSpec(SqliteDualPlans.DATABASE_NAME, "Planes de segunda dosis", DualPlanSchema.VERSION, StoreKind.CLINICAL)
     val SITES = StoreSpec(SqliteInjectionSiteLog.DATABASE_NAME, "Zonas de inyección", InjectionSiteSchema.VERSION, StoreKind.CLINICAL)
+    /** ADR 0121: the plate in progress. */
+    val PLATE = StoreSpec(org.bolusai.next.plate.SqlitePlateStore.DATABASE_NAME, "Mi plato",
+        org.bolusai.next.plate.PlateSchema.VERSION, StoreKind.CLINICAL)
+    /** ADR 0117: the packaged foods already used, by barcode. */
+    val PRODUCTS = StoreSpec(org.bolusai.next.products.SqliteProductStore.DATABASE_NAME, "Productos por código de barras",
+        org.bolusai.next.products.ProductSchema.VERSION, StoreKind.CLINICAL)
     val SUPPLIES = StoreSpec(SqliteSupplyStore.DATABASE_NAME, "Suministros", SupplySchema.VERSION, StoreKind.SETTINGS)
     val REMINDER = StoreSpec(SqliteBasalReminderStore.DATABASE_NAME, "Recordatorio de basal", BasalReminderSchema.VERSION,
         StoreKind.SETTINGS)
@@ -62,17 +68,29 @@ internal object LocalStores {
     /** ADR 0086: the meals the reminder of a meal without a dose already reminded or that were dismissed. */
     val MISSED_BOLUS = StoreSpec(org.bolusai.next.missedbolus.SqliteMissedBolusStore.DATABASE_NAME,
         "Avisos de comida sin dosis", org.bolusai.next.missedbolus.MissedBolusSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0113: the rescues whose reminder to look at the glucose again was already shown. */
+    val HYPO_RESCUE = StoreSpec(org.bolusai.next.rescue.SqliteHypoRescueStore.DATABASE_NAME,
+        "Avisos tras un rescate", org.bolusai.next.rescue.HypoRescueSchema.VERSION, StoreKind.SETTINGS)
     /** ADR 0096: the finding of «Estado basal» already notified. */
     val BASAL_STATUS_NOTICE = StoreSpec(org.bolusai.next.basal.SqliteBasalStatusNoticeStore.DATABASE_NAME,
         "Aviso del estado de la basal", org.bolusai.next.basal.BasalStatusNoticeSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0123: the zones the phone has been in, for the nights of the basal. */
+    val PHONE_ZONES = StoreSpec(org.bolusai.next.zone.SqlitePhoneZoneStore.DATABASE_NAME, "Cambios de zona horaria",
+        org.bolusai.next.zone.PhoneZoneSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0124: the trip of «Voy a viajar», as the person typed it. */
+    val BASAL_TRIP = StoreSpec(org.bolusai.next.basal.SqliteBasalTripStore.DATABASE_NAME, "Viaje de la basal",
+        org.bolusai.next.basal.BasalTripSchema.VERSION, StoreKind.SETTINGS)
     /** ADR 0092: the outbox of the external writes, what was sent to Dexcom and Nightscout and what waits. */
     val EXTERNAL_SYNC = StoreSpec(org.bolusai.next.externalsync.SqliteExternalSyncStore.DATABASE_NAME,
         "Envíos a Dexcom y Nightscout", org.bolusai.next.externalsync.ExternalSyncSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0115: the exercise noted by the user. */
+    val EXERCISE = StoreSpec(org.bolusai.next.exercise.SqliteExerciseLog.DATABASE_NAME, "Registro de ejercicio",
+        org.bolusai.next.exercise.ExerciseLogSchema.VERSION, StoreKind.CLINICAL)
     val TECHNICAL_LOG = StoreSpec(SqliteDiagnosticLog.DATABASE_NAME, "Registro técnico", DiagnosticLogSchema.VERSION,
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, BASAL_STATUS_NOTICE, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
+        SITES, PLATE, PRODUCTS, EXERCISE, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, HYPO_RESCUE, BASAL_STATUS_NOTICE, PHONE_ZONES, BASAL_TRIP, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
         TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */

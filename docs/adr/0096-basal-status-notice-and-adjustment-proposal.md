@@ -20,6 +20,8 @@
   del ADR 0054. Legacy no sugiere nunca cuánto cambiar la basal: su «Estado
   basal» solo dice «Revisa tu basal» y su aviso del check-in pide «revisarlo con
   tu endocrino» (y la web no lo enseña)
+- Modificado por: ADR 0123 (2026-12-25), qué noches cuentan tras un cambio de
+  zona horaria
 - Amplía: ADR 0049 (noches y glucosa al levantarse), ADR 0054 («Estado basal» y
   aviso matinal), ADR 0086 (patrón de aviso local sin dosis)
 

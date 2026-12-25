@@ -115,7 +115,7 @@ class BasalAdjustmentAppTest {
         wake(27, "160"); wake(28, "150"); wake(29, "170")
         val now = at(29, 9)
         val adjustment = BasalAdjustmentInputs.suggest(now, madrid, log.read(),
-            series(now, night(27, 110, 150) + night(28, 105, 160) + night(29, 120, 175)))
+            series(now, night(27, 110, 150) + night(28, 105, 160) + night(29, 120, 175)), NO_ZONE_CHANGE)
         val raise = adjustment as BasalAdjustment.Raise
         assertEquals(16.0, raise.fromU, 0.0)
         assertEquals(18.0, raise.toU, 0.0)
@@ -132,7 +132,7 @@ class BasalAdjustmentAppTest {
         wake(30, "60")
         val now = at(30, 3)
         // The night of the 30th has not ended: the day evaluated is the 29th, without a low.
-        val adjustment = BasalAdjustmentInputs.suggest(now, madrid, log.read(), series(now, night(29, 110, 120)))
+        val adjustment = BasalAdjustmentInputs.suggest(now, madrid, log.read(), series(now, night(29, 110, 120)), NO_ZONE_CHANGE)
         assertEquals(BasalAdjustment.Hold(date(29), 16.0, BasalHoldReason.WAKES_MISSING), adjustment)
     }
 
@@ -141,7 +141,7 @@ class BasalAdjustmentAppTest {
         wake(30, "95")
         val now = at(30, 9)
         val points = night(30, 110, 100).map { if (it.measuredAtEpochMs == at(30, 3)) GlucoseChartPoint(it.measuredAtEpochMs, 58) else it }
-        val lower = BasalAdjustmentInputs.suggest(now, madrid, log.read(), series(now, points)) as BasalAdjustment.Lower
+        val lower = BasalAdjustmentInputs.suggest(now, madrid, log.read(), series(now, points), NO_ZONE_CHANGE) as BasalAdjustment.Lower
         assertEquals(BasalLowerReason.NIGHT_HYPO, lower.reason)
         assertEquals(listOf("Sugerencia: bajar la basal de 16 U a 14 U", "Por la hipoglucemia de la noche del 30/1."),
             BasalAdjustmentText.lines(lower))
@@ -150,9 +150,9 @@ class BasalAdjustmentAppTest {
     @Test fun anUnreadableLogOrUnreadableNightsSuggestNothing() {
         val now = at(30, 9)
         assertEquals(BasalAdjustment.Unknown("basal_log.read_failed"), BasalAdjustmentInputs.suggest(now, madrid,
-            BasalLogRead.Failed("basal_log.read_failed"), series(now, emptyList())))
+            BasalLogRead.Failed("basal_log.read_failed"), series(now, emptyList()), NO_ZONE_CHANGE))
         assertEquals(BasalAdjustment.Unknown(BasalAdjustmentInputs.NIGHTS_UNREADABLE), BasalAdjustmentInputs.suggest(now,
-            madrid, log.read(), GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_storage.denied")))
+            madrid, log.read(), GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_storage.denied"), NO_ZONE_CHANGE))
         assertEquals(listOf("Sin sugerencia", "No hay ninguna dosis de basal anotada."),
             BasalAdjustmentText.lines(BasalAdjustment.Unknown(SuggestBasalAdjustment.NO_DOSE)))
     }

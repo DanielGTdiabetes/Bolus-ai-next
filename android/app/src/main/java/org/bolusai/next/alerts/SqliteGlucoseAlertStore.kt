@@ -7,22 +7,35 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteOpenHelper
+import org.bolusai.engine.alerts.AlertAction
 import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertEventRules
+import org.bolusai.engine.alerts.AlertEventState
 import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertMode
 import org.bolusai.engine.alerts.AlertPreferences
+import org.bolusai.engine.alerts.AlertReading
 import org.bolusai.engine.alerts.AlertRoute
 import org.bolusai.engine.alerts.AlertSeverity
 import org.bolusai.engine.alerts.AlertStatus
 import org.bolusai.engine.alerts.AlertVariant
 import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
+import org.bolusai.engine.alerts.HighAnswer
+import org.bolusai.engine.alerts.HighEvent
+import org.bolusai.engine.alerts.LowAnswer
+import org.bolusai.engine.alerts.LowEvent
+import org.bolusai.engine.alerts.LowLevel
 import java.io.Closeable
 
 /**
  * What `glucose-alerts.db` holds (ADR 0053): the preferences the user saved, or null while none were saved (there is
- * no default), and the current row of every episode.
+ * no default), the current row of every episode and what the answers silence of the current low and high (ADR 0122).
  */
-internal data class GlucoseAlertData(val preferences: AlertPreferences?, val episodes: List<AlertEpisode>)
+internal data class GlucoseAlertData(
+    val preferences: AlertPreferences?,
+    val episodes: List<AlertEpisode>,
+    val events: AlertEventState = AlertEventState(),
+)
 
 internal sealed interface GlucoseAlertRead {
     data class Available(val data: GlucoseAlertData) : GlucoseAlertRead
@@ -77,9 +90,12 @@ internal object UnavailableGlucoseAlertStore : GlucoseAlertStore {
     override fun close() = Unit
 }
 
-/** Schema text of `glucose-alerts.db` v1 (ADR 0053), frozen: SQLite keeps it in `sqlite_master.sql`. */
+/**
+ * Schema text of `glucose-alerts.db`, frozen: SQLite keeps it in `sqlite_master.sql`. v1 is ADR 0053; v2 adds one table
+ * for each event, low and high (ADR 0122), and touches no row of v1.
+ */
 internal object GlucoseAlertSchema {
-    const val VERSION = 1
+    const val VERSION = 2
 
     val V1: List<String> = listOf(
         """
@@ -116,10 +132,55 @@ internal object GlucoseAlertSchema {
         """.trimIndent(),
     )
 
+    /** ADR 0122: at most one row each, what the last answer silences and the readings it is compared with. */
+    val V2_ADDED: List<String> = listOf(
+        """
+        CREATE TABLE alert_low_event (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            latest_at_ms INTEGER,
+            latest_mg_dl INTEGER,
+            level2_at_ms INTEGER,
+            sounded TEXT CHECK (sounded IN ('rapid_drop', 'early', 'low')),
+            answer TEXT CHECK (answer IN ('acknowledge', 'snooze', 'dismiss')),
+            answered_at_ms INTEGER,
+            level TEXT CHECK (level IN ('rapid_drop', 'early', 'low')),
+            seen_at_ms INTEGER,
+            seen_mg_dl INTEGER,
+            check_at_ms INTEGER,
+            check_mg_dl INTEGER,
+            recovered INTEGER NOT NULL CHECK (recovered IN (0, 1)),
+            steady_since_ms INTEGER,
+            rule_set TEXT NOT NULL CHECK (length(rule_set) > 0),
+            CHECK ((latest_at_ms IS NULL) = (latest_mg_dl IS NULL)),
+            CHECK ((seen_at_ms IS NULL) = (seen_mg_dl IS NULL)),
+            CHECK ((answer IS NULL) = (answered_at_ms IS NULL)),
+            CHECK ((answer IS NULL) = (level IS NULL)),
+            CHECK ((answer IS NULL) = (check_at_ms IS NULL))
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE alert_high_event (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            latest_at_ms INTEGER,
+            answer TEXT CHECK (answer IN ('acknowledge', 'snooze', 'dismiss')),
+            answered_at_ms INTEGER,
+            notified_at_ms INTEGER,
+            below_since_ms INTEGER,
+            rule_set TEXT NOT NULL CHECK (length(rule_set) > 0),
+            CHECK ((answer IS NULL) = (answered_at_ms IS NULL))
+        )
+        """.trimIndent(),
+    )
+
     private val CREATE_NAME = Regex("^CREATE TABLE ([a-z_0-9]+) ")
 
-    fun matches(db: SQLiteDatabase): Boolean {
-        val expected = V1.associateBy { requireNotNull(CREATE_NAME.find(it)).groupValues[1] }
+    fun matches(db: SQLiteDatabase): Boolean = holds(db, V1 + V2_ADDED)
+
+    /** Exactly the tables of v1: anything else is not migrated. */
+    fun matchesV1(db: SQLiteDatabase): Boolean = holds(db, V1)
+
+    private fun holds(db: SQLiteDatabase, statements: List<String>): Boolean {
+        val expected = statements.associateBy { requireNotNull(CREATE_NAME.find(it)).groupValues[1] }
         val actual = HashMap<String, String?>()
         db.rawQuery("SELECT name, sql FROM sqlite_master", null).use {
             while (it.moveToNext()) actual[it.getString(0)] = if (it.isNull(1)) null else it.getString(1)
@@ -132,8 +193,9 @@ internal object GlucoseAlertSchema {
 /**
  * Device adapter of the alerts (ADR 0053). Unlike the clinical logs this is the mutable state of a notifier, as
  * Legacy's `companion_episodes` and `companion_preferences`: one row of preferences and the current row of every
- * episode, replaced in one exclusive transaction with `synchronous=FULL`. It holds no dose, meal or reading and no
- * calculation reads it. A row of another rule set, or one that does not decode, makes the whole store unreadable.
+ * episode, replaced in one exclusive transaction with `synchronous=FULL`. It holds no dose or meal, and of the readings
+ * only those an answer is compared with (ADR 0122); no calculation reads it. An episode of another rule set, or one that
+ * does not decode, makes the whole store unreadable; an event that does not decode is forgotten, which sounds.
  */
 internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABASE_NAME) : GlucoseAlertStore {
     private class UnsupportedSchema : RuntimeException()
@@ -151,9 +213,15 @@ internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABAS
             db.rawQuery("SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
                 null).use { if (it.moveToFirst()) throw UnsupportedSchema() }
             GlucoseAlertSchema.V1.forEach(db::execSQL)
+            GlucoseAlertSchema.V2_ADDED.forEach(db::execSQL)
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
+        /** v1 to v2 (ADR 0122) only adds the empty tables; SQLiteOpenHelper runs it in one transaction. */
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion != 1 || newVersion != 2 || !GlucoseAlertSchema.matchesV1(db)) throw UnsupportedSchema()
+            GlucoseAlertSchema.V2_ADDED.forEach(db::execSQL)
+        }
+
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
         override fun onOpen(db: SQLiteDatabase) { if (!GlucoseAlertSchema.matches(db)) throw UnsupportedSchema() }
     }
@@ -200,7 +268,12 @@ internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABAS
             "rule_set FROM alert_episodes ORDER BY rowid", null).use {
             while (it.moveToNext()) episodes += decodeEpisode(it)
         }
-        return GlucoseAlertData(preferences, episodes)
+        val low = db.rawQuery("SELECT latest_at_ms, latest_mg_dl, level2_at_ms, sounded, answer, answered_at_ms, level, " +
+            "seen_at_ms, seen_mg_dl, check_at_ms, check_mg_dl, recovered, steady_since_ms, rule_set FROM alert_low_event " +
+            "WHERE id = 1", null).use { if (it.moveToFirst()) decodeLow(it) else null }
+        val high = db.rawQuery("SELECT latest_at_ms, answer, answered_at_ms, notified_at_ms, below_since_ms, rule_set " +
+            "FROM alert_high_event WHERE id = 1", null).use { if (it.moveToFirst()) decodeHigh(it) else null }
+        return GlucoseAlertData(preferences, episodes, AlertEventState(low ?: LowEvent(), high ?: HighEvent()))
     }
 
     private fun write(db: SQLiteDatabase, before: GlucoseAlertData, after: GlucoseAlertData) {
@@ -224,7 +297,70 @@ internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABAS
             if (previous[episode.id] == episode) continue
             db.insertWithOnConflict("alert_episodes", null, episodeRow(episode), SQLiteDatabase.CONFLICT_REPLACE)
         }
+        if (after.events.low != before.events.low) {
+            db.insertWithOnConflict("alert_low_event", null, lowRow(after.events.low), SQLiteDatabase.CONFLICT_REPLACE)
+        }
+        if (after.events.high != before.events.high) {
+            db.insertWithOnConflict("alert_high_event", null, highRow(after.events.high), SQLiteDatabase.CONFLICT_REPLACE)
+        }
     }
+
+    private fun lowRow(low: LowEvent) = ContentValues().apply {
+        put("id", 1)
+        put("latest_at_ms", low.latest?.measuredAtEpochMs)
+        put("latest_mg_dl", low.latest?.mgDl)
+        put("level2_at_ms", low.level2AtEpochMs)
+        put("sounded", low.sounded?.code)
+        put("answer", low.answer?.action?.code)
+        put("answered_at_ms", low.answer?.atEpochMs)
+        put("level", low.answer?.level?.code)
+        put("seen_at_ms", low.answer?.seen?.measuredAtEpochMs)
+        put("seen_mg_dl", low.answer?.seen?.mgDl)
+        put("check_at_ms", low.answer?.checkAtEpochMs)
+        put("check_mg_dl", low.answer?.checkMgDl)
+        put("recovered", if (low.answer?.recovered == true) 1 else 0)
+        put("steady_since_ms", low.answer?.steadySinceEpochMs)
+        put("rule_set", AlertEventRules.ID)
+    }
+
+    private fun highRow(high: HighEvent) = ContentValues().apply {
+        put("id", 1)
+        put("latest_at_ms", high.latestAtEpochMs)
+        put("answer", high.answer?.action?.code)
+        put("answered_at_ms", high.answer?.atEpochMs)
+        put("notified_at_ms", high.notifiedAtEpochMs)
+        put("below_since_ms", high.belowSinceEpochMs)
+        put("rule_set", AlertEventRules.ID)
+    }
+
+    /** Null, nothing answered, when the row is not one of these rules: a silence that cannot be read is no silence. */
+    private fun decodeLow(c: Cursor): LowEvent? {
+        if (c.getString(13) != AlertEventRules.ID) return null
+        fun long(i: Int): Long? = if (c.isNull(i)) null else c.getLong(i)
+        fun reading(i: Int): AlertReading? = if (c.isNull(i)) null else AlertReading(c.getLong(i), c.getInt(i + 1))
+        fun level(i: Int): LowLevel? = if (c.isNull(i)) null else LowLevel.entries.single { it.code == c.getString(i) }
+        return try {
+            val answer = if (c.isNull(4)) null else LowAnswer(action(c.getString(4)), c.getLong(5), requireNotNull(level(6)),
+                reading(7), c.getLong(9), if (c.isNull(10)) null else c.getInt(10), c.getInt(11) == 1, long(12))
+            LowEvent(reading(0), answer, long(2), level(3))
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: NoSuchElementException) {
+            null
+        }
+    }
+
+    private fun decodeHigh(c: Cursor): HighEvent? {
+        if (c.getString(5) != AlertEventRules.ID) return null
+        fun long(i: Int): Long? = if (c.isNull(i)) null else c.getLong(i)
+        return try {
+            HighEvent(long(0), if (c.isNull(1)) null else HighAnswer(action(c.getString(1)), c.getLong(2)), long(3), long(4))
+        } catch (_: NoSuchElementException) {
+            null
+        }
+    }
+
+    private fun action(code: String): AlertAction = AlertAction.entries.single { it.code == code }
 
     private fun episodeRow(e: AlertEpisode) = ContentValues().apply {
         put("id", e.id)

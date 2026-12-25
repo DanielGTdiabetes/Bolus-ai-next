@@ -55,12 +55,24 @@ object DiagnosticSources {
     /** The reminder of a meal noted without a dose (ADR 0086). */
     const val MISSED_BOLUS = "missed_bolus"
 
+    /** The reminder to look at the glucose again after a rescue (ADR 0113). */
+    const val HYPO_RESCUE = "hypo_rescue"
+
     /** The notice of «Estado basal» (ADR 0096). */
     const val BASAL_STATUS_NOTICE = "basal_status_notice"
 
+    /** The notice that the phone is in another time zone than the settings (ADR 0120). */
+    const val ZONE_NOTICE = "zone_notice"
+
     /** The notes sent to the Dexcom app and the writes to Nightscout (ADR 0092). */
     const val EXTERNAL_SYNC = "external_sync"
+
+    /** The automatic daily copy (ADR 0116). */
+    const val AUTO_BACKUP = "auto_backup"
     const val SUPPLIES_NOTICE = "supplies_notice"
+
+    /** The notices of what expires in Suministros (ADR 0118). */
+    const val SUPPLIES_EXPIRY = "supplies_expiry"
     const val MORNING_SUMMARY = "morning_summary"
     const val MFP_LINK = "mfp_link"
     const val MFP_EXIT = "mfp_exit"

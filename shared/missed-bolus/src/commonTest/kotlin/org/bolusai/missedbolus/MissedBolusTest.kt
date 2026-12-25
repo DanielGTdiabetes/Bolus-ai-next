@@ -77,6 +77,18 @@ class MissedBolusTest {
         assertEquals(nothing, decide(200 * M, meals(meal("m-d1", 60 * M, "45", dose = "d1")), doses(dose("d1", 60 * M))))
     }
 
+    /** ADR 0113: a rescue never waits for a dose, whatever its amount; a correction of it is still a rescue. */
+    @Test fun theRescueOfALowGlucoseIsNeverReminded() {
+        val rescue = meal("a", 60 * M, "45").copy(rescue = true)
+        assertEquals(nothing, decide(200 * M, meals(rescue)))
+        assertEquals(nothing, decide(200 * M, meals(rescue, rescue.copy(eventId = "b", atEpochMs = 61 * M, carbsText = "60",
+            occurredAtEpochMs = 60 * M, replacesEventId = "a"))))
+        // It is not an unreadable ledger either: with nothing else to remind, the doses are not even needed.
+        assertEquals(nothing, decide(200 * M, meals(rescue), LedgerRead.Failed("dose_ledger.read_failed")))
+        // A meal beside it keeps its own reminder.
+        assertEquals(listOf("c"), known(decide(200 * M, meals(rescue, meal("c", 65 * M, "45")))).notifyNow.map { it.mealId })
+    }
+
     @Test fun aDoseGivenAtOrAfterTheMealClosesIt() {
         val log = meals(meal("a", 60 * M, "45"))
         assertEquals(nothing, decide(200 * M, log, doses(dose("d", 60 * M))))

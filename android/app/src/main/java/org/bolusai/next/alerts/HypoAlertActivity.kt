@@ -24,6 +24,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import org.bolusai.engine.alerts.AlertAction
 import org.bolusai.next.R
+import org.bolusai.next.rescue.RescueActivity
+import org.bolusai.next.rescue.RescueText
 import org.bolusai.next.ui.GlucoseAlertText
 import org.bolusai.next.ui.TrendArrows
 import org.bolusai.next.ui.UiText
@@ -147,9 +149,13 @@ class HypoAlertActivity : Activity() {
         if (stroke) setStroke(dp(2), getColor(R.color.on_hero))
     }
 
-    private fun button(parent: LinearLayout, id: String, action: AlertAction, main: Boolean) = Button(this).apply {
-        text = GlucoseAlertText.action(action)
-        tag = "$TAG_ACTION${action.code}"
+    private fun button(parent: LinearLayout, id: String, action: AlertAction, main: Boolean) =
+        button(parent, GlucoseAlertText.action(action), "$TAG_ACTION${action.code}", main, wide = main) { press(id, action) }
+
+    private fun button(parent: LinearLayout, label: String, tag: String, main: Boolean, wide: Boolean, run: () -> Unit) =
+        Button(this).apply {
+        text = label
+        this.tag = tag
         isAllCaps = false
         textSize = if (main) 22f else 18f
         setTypeface(typeface, Typeface.BOLD)
@@ -159,13 +165,14 @@ class HypoAlertActivity : Activity() {
         setTextColor(getColor(if (main) R.color.hypo_alert_dark else R.color.on_hero))
         background = RippleDrawable(ColorStateList.valueOf(getColor(if (main) R.color.hypo_alert_bright else R.color.on_hero))
             .withAlpha(0x40), surface(if (main) getColor(R.color.on_hero) else Color.TRANSPARENT, 32, stroke = !main), null)
-        setOnClickListener { press(id, action) }
-        parent.addView(this, LinearLayout.LayoutParams(if (main) -1 else 0, -2, if (main) 0f else 1f))
+        setOnClickListener { run() }
+        parent.addView(this, LinearLayout.LayoutParams(if (wide) -1 else 0, -2, if (wide) 0f else 1f))
     }
 
     /**
      * ADR 0101: the warning sign, the title, the glucose large on its own card with its age, the text, and the buttons at
-     * the foot: «Entendido» the main one, the other two side by side. Texts, tags and actions are those of ADR 0098.
+     * the foot: «Entendido» the main one, the other two side by side. Texts, tags and actions are those of ADR 0098. ADR
+     * 0113 adds «He tomado hidratos» between them, which opens its form and leaves the episode pending until it is saved.
      */
     private fun build(intent: Intent) {
         if (isTrial) {
@@ -221,6 +228,9 @@ class HypoAlertActivity : Activity() {
         // The buttons stay at the foot of the screen; a long text scrolls instead of pushing them off.
         column.addView(View(this), LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12) })
         button(column, id, AlertAction.ACKNOWLEDGE, main = true)
+        button(column, RescueText.TITLE, TAG_RESCUE, main = false, wide = true) { openRescue(id) }.apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
+        }
         val pair = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             column.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
@@ -297,6 +307,13 @@ class HypoAlertActivity : Activity() {
         finish()
     }
 
+    /** ADR 0113: the form takes the notice away when it opens; this screen closes behind it. */
+    private fun openRescue(id: String) {
+        val open = rescue
+        if (open != null) open(applicationContext, id) else startActivity(RescueActivity.intent(this, id))
+        finish()
+    }
+
     /** Back in front: the screen stays only while the episode is still pending and the alerts are on. */
     private fun checkStillPending() {
         val id = episodeId ?: return
@@ -321,6 +338,7 @@ class HypoAlertActivity : Activity() {
         const val TAG_GLUCOSE_STATUS = "hypo_alert:glucose_status"
         const val TAG_GLUCOSE_MEASURED = "hypo_alert:glucose_measured"
         const val TAG_ACTION = "hypo_alert:"
+        const val TAG_RESCUE = "hypo_alert:rescue"
 
         /** Half a period of the blink. A presentation constant, not a clinical parameter. */
         private const val BLINK_MS = 600L
@@ -331,6 +349,9 @@ class HypoAlertActivity : Activity() {
 
         /** Process-local test seam for the buttons; production goes the way of the notice's buttons. */
         @Volatile internal var actions: ((Context, String, AlertAction) -> Unit)? = null
+
+        /** Process-local test seam for «He tomado hidratos»; production opens its form. */
+        @Volatile internal var rescue: ((Context, String) -> Unit)? = null
 
         fun intent(context: Context, episodeId: String, title: String, text: String): Intent =
             Intent(context, HypoAlertActivity::class.java)

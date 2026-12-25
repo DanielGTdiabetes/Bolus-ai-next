@@ -31,6 +31,7 @@ import org.bolusai.next.application.EntryChecks
 import org.bolusai.next.application.FallbackIob
 import org.bolusai.next.application.KetoneTest
 import org.bolusai.next.R
+import org.bolusai.next.rescue.RescueText
 import org.bolusai.next.application.AutosensRun
 import org.bolusai.engine.candidate.MealAdditionRules
 import org.bolusai.next.application.CarbsChoice
@@ -495,6 +496,12 @@ internal class TestCalculationScreen(
     private val backToForm: () -> Unit = {},
     /** ADR 0108: the meal Bolo has chosen, named on the result screen when the calculation used it. */
     private val chosenMeal: org.bolusai.meals.MealRecord? = null,
+    /** ADR 0120: the line that says the segments follow another hour than the phone's, or null. For display only. */
+    private val zoneLine: String? = null,
+    /** ADR 0120: opens the zone in Ajustes → Cálculo; nothing is changed from Bolo. */
+    private val openZone: () -> Unit = {},
+    /** ADR 0113: opens «He tomado hidratos» from the low-glucose guide; null offers no button. */
+    private val rescue: (() -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
@@ -644,6 +651,8 @@ internal class TestCalculationScreen(
             kit.views.help(mealTime, BolusLayout.ratioSegmentLine(
                 org.bolusai.next.application.TestCalculation.ratioSegment(profile, segmentMinute)), "test_calc:meal_time:segment")
         }
+        // ADR 0120: under the row of the hour and not inside it, so it is seen with the row folded.
+        zoneLine?.let { kit.views.inline(inputs, it, "test_calc:zone_difference", true) { openZone() } }
 
         // ADR 0038: delivery is a declaration of the user; what Bolo preselects is shown as the selected choice.
         val deliveryCard = fold(DualText.CHOICE_TITLE, if (dual) DualText.CHOICE_DUAL else DualText.CHOICE_SINGLE,
@@ -802,6 +811,7 @@ internal class TestCalculationScreen(
                 label(card, line, "test_calc:safety:hypo_guide:$index", if (level2 && index == 0) 18f else 16f,
                     bold = true, ink = R.color.error_text)
             }
+            rescue?.let { kit.views.secondary(card, RescueText.TITLE, "test_calc:safety:rescue", true, it) }
         }
         warnings?.rapidFall?.let { check ->
             val urgent = BolusSafetyText.urgent(check)

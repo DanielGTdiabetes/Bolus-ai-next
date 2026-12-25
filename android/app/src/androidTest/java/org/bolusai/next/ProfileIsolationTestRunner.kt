@@ -25,6 +25,10 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         org.bolusai.next.basal.BasalStorageGuard.activateForInstrumentation()
         // ADR 0050: no test opens the app's own injection-sites.db.
         org.bolusai.next.injection.InjectionSiteStorageGuard.activateForInstrumentation()
+        // ADR 0121: no test opens the app's own plate.db; without a store of its own, a test has a plate in memory.
+        org.bolusai.next.plate.PlateStorageGuard.activateForInstrumentation()
+        // ADR 0117: no test asks Open Food Facts nor opens the app's own saved-products.db.
+        org.bolusai.next.products.ProductGuard.activateForInstrumentation()
         // ADR 0052: no test opens the app's own supplies.db or posts a low-stock notice.
         org.bolusai.next.supplies.SupplyStorageGuard.activateForInstrumentation()
         // ADR 0051: no test opens the app's own basal-reminder.db or sets a real reminder alarm.
@@ -53,14 +57,24 @@ class ProfileIsolationTestRunner : AndroidJUnitRunner() {
         MainActivity.temporaryModeStoreFactory = { org.bolusai.next.application.InMemoryTemporaryModeStore() }
         // ADR 0086: no test opens the app's own missed-bolus.db, runs the reminder, sets its alarm or shows its notice.
         org.bolusai.next.missedbolus.MissedBolusGuard.activateForInstrumentation()
+        // ADR 0113: no test opens the app's own hypo-rescue.db, runs the reminder, sets its alarm or shows its notice.
+        org.bolusai.next.rescue.HypoRescueGuard.activateForInstrumentation()
         // ADR 0096: no test opens the app's own basal-status-notice.db, evaluates «Estado basal» for it or shows it.
         org.bolusai.next.basal.BasalStatusNoticeGuard.activateForInstrumentation()
+        // ADR 0120: no test reads the record of the time zone notice nor shows it.
+        org.bolusai.next.zone.ZoneNoticeGuard.activateForInstrumentation()
         // ADR 0065: no test opens the app's own diagnostic-log.db, and «Estado» looks at no file of the app.
         org.bolusai.next.status.LocalStatusGuard.activateForInstrumentation()
         // ADR 0070: the backup is built only over prefixed synthetic files, never over the app's own stores.
         org.bolusai.next.backup.LocalBackupGuard.activateForInstrumentation()
         // ADR 0092: no test opens external-sync.db or the Nightscout secret, sends a Dexcom note or opens a connection.
         org.bolusai.next.externalsync.ExternalSyncGuard.activateForInstrumentation()
+        // ADR 0115: no test opens the app's own exercise-log.db or reads or changes the switch of its earlier warning.
+        org.bolusai.next.exercise.ExerciseStorageGuard.activateForInstrumentation()
+        // ADR 0123: no test opens the app's own phone-zones.db.
+        org.bolusai.next.zone.PhoneZoneGuard.activateForInstrumentation()
+        // ADR 0124: no test opens the app's own basal-trip.db.
+        org.bolusai.next.basal.BasalTripGuard.activateForInstrumentation()
         super.onCreate(arguments)
     }
 }

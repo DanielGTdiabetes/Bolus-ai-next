@@ -96,10 +96,16 @@ class DexcomG7ReceiverDeviceTest {
             org.bolusai.next.modes.SickReminderReceiver::class.java.name,
             // ADR 0086: and the alarm of the missed-bolus reminder.
             org.bolusai.next.missedbolus.MissedBolusReceiver::class.java.name,
+            // ADR 0113: and the alarm of the reminder after a rescue.
+            org.bolusai.next.rescue.HypoRescueReceiver::class.java.name,
+            // ADR 0118: and the alarm of the expiry notices of Suministros.
+            org.bolusai.next.supplies.SupplyExpiryReceiver::class.java.name,
+            // ADR 0116: and the alarm of the automatic copy.
+            org.bolusai.next.backup.AutoBackupReceiver::class.java.name,
             // ADR 0083: and the home-screen widget, reached only by the system's widget updates and Next's own alarm.
             org.bolusai.next.widget.GlucoseWidgetProvider::class.java.name)
         val reminders = info.receivers.orEmpty().filter { it.name in reminderNames }
-        assertEquals(8, reminders.size)
+        assertEquals(reminderNames.size, reminders.size)
         reminders.forEach { reminder ->
             assertFalse(reminder.exported)
             assertEquals(null, reminder.permission)
@@ -117,9 +123,10 @@ class DexcomG7ReceiverDeviceTest {
         // Android 17 adds ACCESS_LOCAL_NETWORK by itself to an app with INTERNET that targets an earlier release; the
         // manifest does not declare it (verify.ps1 checks the manifest) and the link reaches MyFitnessPal's hosts only.
         // ADR 0075: BLUETOOTH_SCAN and BLUETOOTH_CONNECT for the Prozis scale.
+        // CAMERA for the photo of a plate (ADR 0094) and USE_FULL_SCREEN_INTENT for the full screen notice (ADR 0098).
         assertEquals(listOf("android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN",
-            "android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS",
-            "android.permission.QUERY_ALL_PACKAGES"),
+            "android.permission.CAMERA", "android.permission.INTERNET", "android.permission.POST_NOTIFICATIONS",
+            "android.permission.QUERY_ALL_PACKAGES", "android.permission.USE_FULL_SCREEN_INTENT"),
             info.requestedPermissions.orEmpty().filter { it.startsWith("android.permission.") }
                 .filter { it != "android.permission.ACCESS_LOCAL_NETWORK" }.sorted())
         assertTrue("android.permission.QUERY_ALL_PACKAGES" in info.requestedPermissions.orEmpty())

@@ -104,6 +104,7 @@ object MissedBolusReminder {
      * - it is in force (neither voided nor corrected; a correction takes its place with the same identity);
      * - its carbohydrate is a canonical quantity of at least [MissedBolusRules.MIN_CARBS_GRAMS] g;
      * - it is not linked to a dose of the ledger ([MealEvent.Meal.doseEventId], noted in the same act);
+     * - it is not the rescue of a low glucose ([MealEvent.Meal.rescue], ADR 0113), which never waits for a dose;
      * - it was first noted before its notice was due: a meal noted with an hour already past by more than the delay is
      *   not a forgetting in progress;
      * - the dose ledger was started at or before the instant it was eaten, so «no dose» can be said at all;
@@ -135,7 +136,7 @@ object MissedBolusReminder {
         val candidates = log.meals.mapNotNull { meal ->
             val origin = first(meal)
             val due = meal.takenAtEpochMs + MissedBolusRules.DELAY_MS
-            if (origin.atEpochMs < startedAtEpochMs || meal.doseEventId != null || reachesMinimum(meal.carbsText) != true ||
+            if (origin.atEpochMs < startedAtEpochMs || meal.rescue || meal.doseEventId != null || reachesMinimum(meal.carbsText) != true ||
                 due <= origin.atEpochMs) null
             else Triple(meal, origin, due)
         }

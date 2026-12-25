@@ -7,8 +7,11 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.ViewModel
 import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertAgainReason
 import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertEventRules
 import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertMode
 import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertRoute
@@ -23,6 +26,7 @@ import org.bolusai.next.alerts.GlucoseAlertService
 import org.bolusai.next.alerts.FullScreenAlertSwitch
 import org.bolusai.next.alerts.HypoFullScreen
 import org.bolusai.next.navigation.Destination
+import org.bolusai.next.rescue.RescueText
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
@@ -98,6 +102,22 @@ internal object GlucoseAlertText {
     }
 
     /**
+     * ADR 0113: the buttons of a notice. Android shows three at most, so a [rescue] (a risk of hypoglycaemia, which also
+     * offers «He tomado hidratos») leaves «Descartar» to the full screen and Compañero.
+     */
+    fun noticeActions(rescue: Boolean): List<AlertAction> =
+        if (rescue) listOf(AlertAction.ACKNOWLEDGE, AlertAction.SNOOZE) else AlertAction.entries
+
+    /** ADR 0114 and 0122: why an answered risk of hypoglycaemia notifies again; it goes before the text of the notice. */
+    fun again(reason: AlertAgainReason): String = when (reason) {
+        AlertAgainReason.BELOW_LEVEL_2 -> "La glucosa está por debajo de ${AlertEventRules.LEVEL_2_BELOW_MGDL} mg/dL."
+        AlertAgainReason.STILL_LOW -> "Han pasado ${AlertEventRules.RECHECK_MINUTES} minutos y la glucosa sigue por " +
+            "debajo de ${AlertEventRules.STILL_LOW_BELOW_MGDL} mg/dL, sin subir."
+        AlertAgainReason.FELL_AGAIN -> "Habías remontado y la glucosa vuelve a estar por debajo de " +
+            "${AlertEventRules.STILL_LOW_BELOW_MGDL} mg/dL."
+    }
+
+    /**
      * ADR 0091: the buttons an episode still offers, so a pressed one visibly answers. Acknowledged («entendido») the
      * episode is being watched and offers none; postponed it no longer offers «30 min» again. Only what is shown
      * changes: every action still goes through the same engine rule.
@@ -117,6 +137,7 @@ internal object GlucoseAlertText {
 
     fun title(variant: AlertVariant): String = when (variant) {
         AlertVariant.HYPO_RISK -> "Riesgo de hipoglucemia"
+        AlertVariant.HYPO_RISK_EXERCISE -> "Riesgo de hipoglucemia con ejercicio"
         AlertVariant.HYPO_RECOVERY -> "Recuperación de la hipoglucemia"
         AlertVariant.HIGH_WAIT_ACTIVE_INSULIN, AlertVariant.HIGH_REVIEW_POSSIBLE,
         AlertVariant.HIGH_ACTIVE_INSULIN_UNKNOWN -> "Glucosa alta mantenida"
@@ -136,6 +157,8 @@ internal object GlucoseAlertText {
     fun message(episode: AlertEpisode, iob: AlertIob?): String = when (episode.variant) {
         AlertVariant.HYPO_RISK -> "Comprueba la lectura y sigue tu pauta de rescate con hidratos de acción rápida. " +
             "Te pediré revisar de nuevo la recuperación."
+        AlertVariant.HYPO_RISK_EXERCISE -> "Aviso adelantado con ejercicio, con límite de ${episode.detail} mg/dL. " +
+            "Comprueba la lectura y la tendencia, y sigue tu pauta para el ejercicio."
         AlertVariant.HYPO_RECOVERY -> "La glucosa ha remontado. Comprueba de nuevo en unos 15 minutos para confirmar " +
             "que la recuperación se mantiene y evitar sobretratar."
         AlertVariant.HIGH_WAIT_ACTIVE_INSULIN -> {
@@ -194,6 +217,7 @@ internal object GlucoseAlertText {
         GlucoseAlertEditing.QUIET_EQUAL -> "El descanso debe empezar y acabar a horas distintas"
         GlucoseAlertEditing.REPEAT_INVALID -> "Escribe cada cuántos minutos repetir, un número entero mayor que cero"
         GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED -> "Los avisos se han guardado, pero no el aviso a pantalla completa"
+        GlucoseAlertEditing.EXERCISE_NOT_SAVED -> "Los avisos se han guardado, pero no el aviso con ejercicio"
         else -> "No se ha guardado"
     } + " ($code)."
 
@@ -215,6 +239,8 @@ internal data class GlucoseAlertForm(
     /** ADR 0098: born off; shown as stored on this phone, off when nothing is stored. */
     val fullScreen: Boolean = false,
     val insistent: Boolean = false,
+    /** ADR 0115: born off; shown as stored on this phone. */
+    val exerciseLow: Boolean = false,
 )
 
 internal sealed interface GlucoseAlertChange {
@@ -230,6 +256,7 @@ internal object GlucoseAlertEditing {
     const val QUIET_EQUAL = "glucose_alerts.form.quiet_hours_equal"
     const val REPEAT_INVALID = "glucose_alerts.form.repeat_invalid"
     const val FULL_SCREEN_NOT_SAVED = "glucose_alerts.form.full_screen_not_saved"
+    const val EXERCISE_NOT_SAVED = "glucose_alerts.form.exercise_not_saved"
 
     private val CLOCK = DateTimeFormatter.ofPattern("HH:mm").withResolverStyle(ResolverStyle.STRICT)
 
@@ -266,6 +293,8 @@ internal class GlucoseAlertModel(
     val service: GlucoseAlertService,
     /** ADR 0098: the switch «Aviso a pantalla completa» of this phone. */
     val fullScreen: FullScreenAlertSwitch,
+    /** ADR 0115: the switch «Avisar antes de una baja con ejercicio». */
+    val exerciseLow: org.bolusai.next.exercise.ExerciseLowAlertSwitch,
 ) : ViewModel() {
     var read: GlucoseAlertRead? = null
         private set
@@ -276,7 +305,7 @@ internal class GlucoseAlertModel(
     fun load() {
         read = service.read()
         if (form == null) form = GlucoseAlertEditing.of((read as? GlucoseAlertRead.Available)?.data?.preferences,
-            fullScreen.enabled).copy(insistent = fullScreen.insistent)
+            fullScreen.enabled).copy(insistent = fullScreen.insistent, exerciseLow = exerciseLow.enabled)
     }
 
     fun applied(read: GlucoseAlertRead) {
@@ -319,6 +348,8 @@ internal class GlucoseAlertScreen(
     /** Opens the system settings of the channel of the full-screen notice. */
     private val openFullScreenChannel: () -> Unit = {},
     private val openGeneralChannel: () -> Unit = {},
+    /** ADR 0113: opens «He tomado hidratos» for an episode of risk of hypoglycaemia; null offers no button. */
+    private val rescue: ((AlertEpisode) -> Unit)? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -380,6 +411,9 @@ internal class GlucoseAlertScreen(
                 ink = R.color.secondary_text)
             val (routeLabel, destination) = GlucoseAlertText.route(episode)
             kit.views.inline(item, routeLabel, "alerts:episode:${episode.id}:open", true) { open(destination) }
+            if (rescue != null && episode.kind == AlertKind.HYPO_RISK) {
+                kit.views.secondary(item, RescueText.TITLE, "alerts:episode:${episode.id}:rescue", true) { rescue(episode) }
+            }
             for (action in GlucoseAlertText.actions(episode.status)) {
                 kit.views.secondary(item, GlucoseAlertText.action(action), "alerts:episode:${episode.id}:${action.code}",
                     true) { act(episode, action) }
@@ -455,8 +489,24 @@ internal class GlucoseAlertScreen(
             kit.views.secondary(box, "Sonido y vibración · generales", "alerts:form:channel", true, openGeneralChannel)
         } else kit.views.help(box, "Android aún no ha creado el canal general de glucosa.")
         fullScreen(box, form, ::update)
+        exerciseLow(box, form, ::update)
         kit.views.primary(box, GlucoseAlertText.SAVE, "alerts:form:save", true, save)
         kit.views.help(box, GlucoseAlertText.LOCAL, "alerts:form:local")
+    }
+
+    /** ADR 0115: the earlier low warning with noted exercise, part of the same form and of its one «Guardar». */
+    private fun exerciseLow(box: LinearLayout, form: GlucoseAlertForm,
+                            update: ((GlucoseAlertForm) -> GlucoseAlertForm, Boolean) -> Unit) {
+        label(ExerciseText.LOW_ALERT, "alerts:form:exercise_low:label", box, 13f, ink = R.color.secondary_text)
+        kit.choices(box, listOf(
+            FormKit.Option(GlucoseAlertText.ON, "alerts:form:exercise_low:on", form.exerciseLow) {
+                update({ it.copy(exerciseLow = true) }, true)
+            },
+            FormKit.Option(GlucoseAlertText.OFF, "alerts:form:exercise_low:off", !form.exerciseLow) {
+                update({ it.copy(exerciseLow = false) }, true)
+            },
+        ))
+        kit.views.help(box, ExerciseText.LOW_ALERT_HELP, "alerts:form:exercise_low:help")
     }
 
     /**

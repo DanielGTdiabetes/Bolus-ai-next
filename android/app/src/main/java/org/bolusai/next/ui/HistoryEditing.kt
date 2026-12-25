@@ -28,7 +28,7 @@ internal sealed interface HistoryPeriod {
     data class Dates(val from: LocalDate, val to: LocalDate) : HistoryPeriod
 }
 
-internal enum class HistoryKind { DOSE, MEAL }
+internal enum class HistoryKind { DOSE, MEAL, EXERCISE }
 
 /**
  * The form of one entry of Historial being edited (ADR 0045). The texts are what the user sees and types. [eventId] is
@@ -46,6 +46,10 @@ internal data class HistoryEdit(
     val name: String = "",
     val whenText: String,
     val note: String = "",
+    /** ADR 0115: only of an exercise; blank minutes leave a running one running. */
+    val minutes: String = "",
+    val intensity: org.bolusai.exercise.ExerciseIntensity? = null,
+    val running: Boolean = false,
 )
 
 /** What a «Guardar» of the form amounts to. Nothing is stored when the form still shows the entry as it is. */
@@ -54,6 +58,8 @@ internal sealed interface HistoryChange {
     data class Invalid(val code: String) : HistoryChange
     data class Dose(val unitsText: String, val takenAtEpochMs: Long, val note: String?) : HistoryChange
     data class Meal(val meal: MealNote, val takenAtEpochMs: Long, val note: String?) : HistoryChange
+    data class Exercise(val startedAtEpochMs: Long, val minutes: Int?, val intensity: org.bolusai.exercise.ExerciseIntensity,
+                        val note: String?) : HistoryChange
 }
 
 /**

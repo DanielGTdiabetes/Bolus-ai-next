@@ -35,6 +35,8 @@ internal class ClinicalProfileScreen(
     /** Whether the technical block is open. Kept by the activity only while the section stays open (ADR 0016, A3). */
     private val detailsOpen: Boolean = false,
     private val onDetailsToggled: (Boolean) -> Unit = {},
+    /** ADR 0120: the line that says the phone is in another zone than the saved one, or null. Read at every refresh. */
+    private val zoneLine: () -> String? = { null },
 ) {
     private val ui = ProfileViews(context)
     private fun dp(value: Int) = ui.dp(value)
@@ -317,10 +319,19 @@ internal class ClinicalProfileScreen(
                 editor.content.schedule(ProfileParameter.GLUCOSE_TARGET).segments.size), "profile:unit_lock")
         }
         field(card, ProfileEditorField.Zone, s(R.string.profile_zone_label), true, refresh, layout = FieldLayout.STACKED)
+        // ADR 0120: about the stored zone, the one the segments follow until «Guardar».
+        val difference = ui.notice(card, "", "profile:zone_difference")
+        refreshers.add {
+            val line = zoneLine()
+            if (line != null && difference.text.toString() != line) difference.text = line
+            difference.isVisible = line != null
+        }
         deviceZone?.let { zone ->
-            ui.inline(card, s(R.string.profile_device_zone, zone), "profile:device_zone", !model.busy) {
+            val use = ui.inline(card, s(R.string.profile_device_zone, zone), "profile:device_zone", !model.busy) {
                 content.findViewWithTag<EditText>("profile:time_zone")?.setText(zone)
             }
+            // Nothing to fill in when the field already says it.
+            refreshers.add { use.isVisible = model.input(ProfileEditorField.Zone.key) != zone }
         }
     }
 

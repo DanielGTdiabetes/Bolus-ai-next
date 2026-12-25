@@ -148,9 +148,14 @@ internal class MealDraftModel(
         }
     }
 
+    /** The meal last chosen here, before its selection is stored (ADR 0121). */
+    var chosenId: String? = null
+        private set
+
     /** Chooses [record] for Bolo. False when nothing was started because the model is busy or gone. */
     fun select(record: MealRecord): Boolean {
         if (disposed.get() || busy) return false
+        chosenId = record.id
         busy = true
         ++selectionRequest
         readingSelection = false

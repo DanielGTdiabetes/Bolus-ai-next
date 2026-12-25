@@ -159,6 +159,8 @@ internal object LocalBackupText {
         "basal-reminder" to "Recordatorio de basal",
         "temporary-modes" to "Modo enfermo y alcohol",
         "injection-sites" to "Zonas de inyección",
+        "plate" to "Mi plato",
+        "saved-products" to "Productos por código de barras",
         "supplies" to "Suministros",
         "glucose-alerts" to "Alertas de glucosa",
         "forecast-seed" to "Histórico importado para la predicción",
@@ -167,10 +169,16 @@ internal object LocalBackupText {
         "morning-summary" to "Resumen de la noche",
         "isf-suggestions" to "Sugerencias de ISF",
         "missed-bolus" to "Avisos de comida sin dosis",
+        "hypo-rescue" to "Avisos tras un rescate",
         "external-sync" to "Envíos a Dexcom y Nightscout",
+        "exercise-log" to "Ejercicio",
+        "exercise-low-alert" to "Aviso de baja con ejercicio",
+        "phone-zones" to "Cambios de zona horaria",
+        "basal-trip" to "Viaje de la basal",
         "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",
+        AutoBackupText.STORE_ID to AutoBackupText.TITLE,
     )
 
     fun store(id: String): String = stores[id] ?: id
@@ -201,6 +209,7 @@ internal object LocalBackupText {
             BackupCodes.CHANGED_DURING_RESTORE -> "El archivo ha cambiado mientras se restauraba; no se ha tocado nada."
             BackupCodes.WRITTEN_DURING_RESTORE -> "Next ha guardado datos$at mientras se restauraba; no se ha tocado nada."
             BackupCodes.COMMIT_FAILED -> "No se han podido colocar los datos de la copia$at; todo sigue como antes."
+            org.bolusai.backup.AutoBackupCodes.RESTORE_BUSY, org.bolusai.backup.AutoBackupCodes.STATE_NOT_SAVED -> AutoBackupText.cause(code)
             else -> "No se ha podido completar: $code"
         }
     }

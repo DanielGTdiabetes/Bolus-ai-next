@@ -42,7 +42,7 @@ class BasalStatusNoticeAppTest {
     @Test fun beforeSixTheDayEvaluatedIsYesterdaySoNothingMovesDuringTheNight() {
         wake(27, "150"); wake(28, "160"); wake(29, "170")
         val night = at(30, 3)
-        val input = known(BasalStatusNoticeReader.input(night, madrid, log.read(), series(night)))
+        val input = known(BasalStatusNoticeReader.input(night, madrid, log.read(), series(night), NO_ZONE_CHANGE))
         assertEquals(date(29), input.day)
         assertEquals(BasalStatusFinding.WAKE_MEAN_HIGH, (input.status as BasalStatus.Assessed).finding)
         assertTrue(input.signal)
@@ -55,7 +55,7 @@ class BasalStatusNoticeAppTest {
         wake(29, "100"); wake(30, "105")
         val now = at(30, 6, 5)
         val input = known(BasalStatusNoticeReader.input(now, madrid, log.read(),
-            series(now, GlucoseChartPoint(at(30, 3), 62), GlucoseChartPoint(at(29, 3), 98))))
+            series(now, GlucoseChartPoint(at(30, 3), 62), GlucoseChartPoint(at(29, 3), 98)), NO_ZONE_CHANGE))
         assertEquals(date(30), input.day)
         val status = input.status as BasalStatus.Assessed
         assertEquals(BasalStatusFinding.ONE_NIGHT_HYPO, status.finding)
@@ -66,15 +66,15 @@ class BasalStatusNoticeAppTest {
     @Test fun anUnreadableLogOrUnreadableNightsSayNothing() {
         val now = at(30, 9)
         assertEquals(BasalStatusNoticeInput.Unknown("basal_log.read_failed"), BasalStatusNoticeReader.input(now, madrid,
-            BasalLogRead.Failed("basal_log.read_failed"), series(now)))
+            BasalLogRead.Failed("basal_log.read_failed"), series(now), NO_ZONE_CHANGE))
         assertEquals(BasalStatusNoticeInput.Unknown(BasalStatusNoticeCodes.NIGHTS_UNREADABLE), BasalStatusNoticeReader.input(now,
-            madrid, log.read(), GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_storage.denied")))
+            madrid, log.read(), GlucoseChartPresentation.Unavailable(NoReadingCause.LOG_UNREADABLE, "dexcom_storage.denied"), NO_ZONE_CHANGE))
     }
 
     @Test fun theNoticeNamesTheFindingAndItsEvidenceAndNeverADose() {
         wake(28, "150"); wake(29, "160"); wake(30, "171")
         val now = at(30, 9)
-        val input = known(BasalStatusNoticeReader.input(now, madrid, log.read(), series(now, GlucoseChartPoint(at(30, 3), 120))))
+        val input = known(BasalStatusNoticeReader.input(now, madrid, log.read(), series(now, GlucoseChartPoint(at(30, 3), 120)), NO_ZONE_CHANGE))
         val (short, long) = BasalStatusNoticeText.notice(input.status as BasalStatus.Assessed, input.signal)
         assertEquals("Glucosa al levantarte alta: media de 160 mg/dL (por encima de 130).", short)
         assertEquals("$short 3 despertares y 1 noche de Dexcom en los últimos 3 días. ${BasalStatusText.SIGNAL}", long)

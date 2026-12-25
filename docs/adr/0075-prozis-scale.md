@@ -69,8 +69,8 @@ Son contratos del aparato y constantes técnicas, no parámetros clínicos: un p
   peso con ella.
 - **Canal de escritura ausente**: Legacy sigue sin poder tarar; Next no conecta (`scale.channel.missing`).
 - **Mi plato de Escanear** (`PlateBuilder`): Legacy resta del peso lo ya añadido al plato y lo nombra al modelo
-  (`existing_items`). Next no tiene ese plato en Escanear (cada foto es un borrador, ADR 0062), así que el peso
-  enviado es el que marca la báscula.
+  (`existing_items`). Desde el 2026-12-25 Next tiene «Mi plato» (ADR 0121): también lo nombra al modelo, pero no resta
+  pesos, sino que tara la báscula tras cada alimento pesado.
 
 ## iOS
 

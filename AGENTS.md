@@ -578,6 +578,139 @@ con vibración y sin sonido.
   molestar y abre la página del sistema.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
+### Registro de ejercicio — 2026-12-25
+
+Decisión del propietario (ADR 0115): «prepara para hacerlas todas» y, a la
+pregunta del interruptor para que el aviso de baja salte antes, «100 durante,
+80 después». El ejercicio se anota en Historial (hora, minutos o en marcha,
+intensidad) y se guarda solo en el móvil.
+
+- No entra en el bolo, el IOB, el COB, Autosens ni la comprobación de ISF, y no
+  se envía a Dexcom ni a Nightscout.
+- «Avisar antes de una baja con ejercicio» (Ajustes → Avisos) nace apagado. Con
+  él, el riesgo de hipoglucemia avisa con 100 mg/dL o menos durante el ejercicio
+  anotado y con 80 mg/dL o menos hasta 15 horas después (EASD/ISPAD 2020). Son
+  sus únicas cifras; la previsión a 20 minutos y lo demás no cambian.
+- El aviso adelantado nunca calla el de siempre: responderlo no silencia la
+  regla fija, y un registro ilegible deja el límite de 75 mg/dL con su causa en
+  Estado.
+- Un ejercicio en marcha cuenta hasta que la persona lo termina; Compañero lo
+  enseña. No se inventa una duración máxima.
+- La regla es candidata (`usableForTreatment = false`); no concede autoridad
+  de tratamiento.
+
+### Rescate de hipoglucemia y nuevo aviso — 2026-12-25
+
+Decisión del propietario (ADR 0113 y 0114); para el aviso que vuelve eligió
+«Bajo 54 y a los 15 min». Las cifras son las del ADR 0087: 15 g, 15 minutos,
+70 y 54 mg/dL; no se añade ninguna.
+
+- «He tomado hidratos» (aviso de hipoglucemia, su pantalla completa, Compañero
+  y la guía de glucosa baja de Bolo) anota los hidratos en el registro de
+  comidas con la marca de rescate. Propone 15 g; nada se guarda sin «Guardar».
+- La marca es un campo, nunca un nombre: una corrección la conserva. Un rescate
+  cuenta en el COB y se envía como cualquier comida, y nunca da el aviso de
+  comida sin dosis, la revisión después de comer ni una comida en espera.
+- 15 minutos después, una sola notificación «Vuelve a mirar la glucosa» con la
+  lectura, su antigüedad y su flecha, o su causa. Solo texto, nunca una dosis.
+- Un riesgo de hipoglucemia ya contestado vuelve a avisar: una vez por episodio
+  por debajo de 54 mg/dL, y a los 15 minutos de «Entendido» o «Descartar» si
+  sigue por debajo de 70 sin subir. «30 min» son 30 minutos de silencio: solo
+  una lectura nueva por debajo de 54 los rompe. Un dato viejo nunca reabre.
+- Es un paso aparte del motor de avisos, cuyos vectores de Legacy no cambian.
+  Regla candidata (`usableForTreatment = false`); no concede autoridad de
+  tratamiento ni cambia el bolo, su huella ni su auditoría.
+
+### Noches de la basal tras un cambio de zona — 2026-12-25
+
+Decisión del propietario (ADR 0123, modifica el ADR 0096): «Sí, añádelo. Guardo
+los cambios de zona y esas noches dejan de contar para la basal».
+
+- Next anota cuándo ve el móvil en otra zona horaria. Las noches pasadas en una
+  zona con otra hora, y la del viaje, no cuentan para «Estado basal» y su aviso,
+  «Impacto cambios» ni «Sugerir ajuste de la basal»; al volver, cuentan otra vez
+  las pasadas enteras allí.
+- Si falta una noche que la función necesita, dice «Sin calcular por cambio de
+  zona». No hay mínimos ni márgenes nuevos.
+- Se guarda lo observado (última comprobación en una zona y primera en la otra),
+  nunca un instante supuesto. Un registro ilegible deja las funciones sin
+  calcular con su causa; nunca es «sin cambio».
+- Sin cambio de zona, los resultados son los de antes. Bolo, Autosens y el motor
+  no leen el registro; no concede autoridad de tratamiento.
+
+### Mi plato — 2026-12-25
+
+Decisión del propietario (ADR 0121): «puedo ir acumulando o crear mi plato, por
+ejemplo, una ensalada, peso tomate, luego la lechuga, luego el pepino, etc.».
+Un solo plato en curso recibe alimentos de la foto, el catálogo, el código de
+barras y a mano, y va a Bolo como una comida.
+
+- Lo que ya tiene su dosis anotada no vuelve nunca al plato; un postre
+  posterior es un plato solo con el postre. «Añadido a una comida» sigue sin
+  preseleccionarse.
+- Si el plato cambia, Bolo descarta el resultado y deja de usar lo anterior.
+- Un nutriente que falta en un alimento deja su total desconocido, nunca `0`.
+- Cada peso es solo del alimento nuevo: la báscula se tara al añadirlo, y un
+  peso que podría ser de otro recipiente no se usa y dice su causa.
+- No cambia el motor ni concede autoridad de tratamiento.
+
+### Código de barras — 2026-12-25
+
+Decisión del propietario (ADR 0117), «prepara para hacerlas todas»: Escanear
+lee el código de un envase, trae sus valores de Open Food Facts y su porción va
+a «Mi plato» o a un borrador.
+
+- Solo sale del móvil el código, al leerlo o al pulsar «Buscar», con un agente
+  genérico y a un único anfitrión.
+- Son datos de voluntarios: se comparan con la etiqueta y se corrigen. Lo que
+  falta es «Sin dato», nunca `0`; lo imposible se rechaza con su causa.
+- Gramos y mililitros no se convierten. La regla de fibra (ADR 0029) no cambia.
+- Nada se calcula ni se anota solo; no concede autoridad de tratamiento.
+
+### El botón de un aviso vale para todo el episodio — 2026-12-25
+
+Decisión del propietario (ADR 0122), tras ver que otras alarmas volvían antes
+de los 30 minutos: «Sí, corrígelas». Cambia lo que hacen los botones según los
+ADR 0053, 0114 y 0115.
+
+- «30 min» son 30 minutos de silencio para todos los avisos de esa baja o de
+  esa alta, aunque la glucosa oscile o una lectura falte, llegue tarde o falle;
+  solo los rompe una lectura por debajo de 54 mg/dL. La recuperación se enseña
+  sin sonido.
+- Una bajada rápida, una subida o un aviso adelantado con ejercicio pospuestos
+  que pasan a riesgo de hipoglucemia suenan una vez.
+- «Entendido» o «Descartar» en una baja aguanta hasta 15 minutos a 80 mg/dL o
+  más sin caer. Antes suena por debajo de 54, a los 15 minutos si sigue por
+  debajo de 70 sin haber subido, o si había remontado y vuelve a bajar de 70.
+- «Entendido» o «Descartar» en una alta aguanta hasta 30 minutos seguidos por
+  debajo de 180 mg/dL. Una subida tras una comida da una sola alarma.
+- Una lectura que falta o falla nunca cierra una baja. Lo que no se puede saber
+  (estado ilegible, reloj atrasado, más de 30 minutos sin lecturas tras
+  «Entendido») acaba el silencio, nunca lo alarga.
+- La app evalúa y contesta solo con `AlertEvents`, alrededor del motor de
+  avisos, cuyos vectores de Legacy no cambian. Regla candidata
+
+### Basal en un viaje con cambio de hora — 2026-12-25
+
+Decisión del propietario (ADR 0124): a «Next te dirá cuánta basal y a qué hora,
+sin anotar nada por ti», «Sí, añádelo». Regla de expertos publicada
+(doi 10.1186/2251-6581-12-59), con ejemplos de glargina y nada sobre Toujeo:
+
+- menos de 5 horas de diferencia, menos de 3 días o cambio de hora de verano: la
+  dosis de siempre a la hora de casa. Oeste, 5 o más: mitad a la hora de casa y
+  mitad a esa hora en el destino. Este, 5 o más: una dosis × (0,9 − horas / 24) y
+  luego la de siempre en el destino. Se redondea hacia abajo a unidades enteras,
+  también cada mitad; no se añaden más cifras.
+- Con 12 horas justas se pregunta el sentido; la dosis y la hora de siempre solo
+  se proponen de lo anotado o del recordatorio, a la vista. Lo que falta, dos
+  basales al día o un registro ilegible no se guarda y dice su causa.
+- Lo anotado se ve junto al plan y nunca lo recalcula. El recordatorio de basal
+  suena cuando sonaba, pero con un viaje en curso dice la dosis del plan o
+  ninguna: nunca la entera cuando toca media.
+- Solo es texto: no anota, no rellena «Anotar basal» ni entra en Bolo, IOB,
+  Autosens ni «Sugerir ajuste de la basal». Regla candidata
+  (`usableForTreatment = false`); no concede autoridad de tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

@@ -10,10 +10,12 @@ import android.content.Context
 import android.content.Intent
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertAgainReason
 import org.bolusai.engine.alerts.AlertEpisode
 import org.bolusai.engine.alerts.AlertGlucose
 import org.bolusai.engine.alerts.AlertInput
 import org.bolusai.engine.alerts.AlertIob
+import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertMeal
 import org.bolusai.engine.alerts.AlertMeals
 import org.bolusai.engine.alerts.AlertReading
@@ -22,8 +24,11 @@ import org.bolusai.meallog.MealLogRead
 import org.bolusai.next.MainActivity
 import org.bolusai.next.R
 import org.bolusai.next.application.TestCalculation
+import org.bolusai.next.exercise.ExerciseLowAlert
 import org.bolusai.next.glucose.dexcom.readDexcomScreen
 import org.bolusai.next.profile.AndroidTimeZoneRules
+import org.bolusai.next.rescue.RescueActivity
+import org.bolusai.next.rescue.RescueText
 import org.bolusai.next.ui.GlucoseAlertText
 import org.bolusai.profile.ProfileGateState
 import org.bolusai.next.status.TechnicalLog
@@ -50,11 +55,14 @@ internal object GlucoseAlertInputs {
             AlertGlucose.Readings(chart.points.map { AlertReading(it.measuredAtEpochMs, it.valueMgDl) })
     }
 
-    /** Every meal in force with its stated carbohydrates; one that cannot be read makes the whole list unknown. */
+    /**
+     * Every meal in force with its stated carbohydrates; one that cannot be read makes the whole list unknown. ADR 0113:
+     * the rescue of a low glucose is left out, so the rise it is meant to cause never asks for a review after a meal.
+     */
     fun meals(read: MealLogRead): AlertMeals = when (read) {
         is MealLogRead.Failed -> AlertMeals.Unknown(read.code)
         is MealLogRead.Available -> try {
-            AlertMeals.Known(read.state.meals.map { meal ->
+            AlertMeals.Known(read.state.meals.filterNot { it.rescue }.map { meal ->
                 val grams = meal.carbsText.toBigDecimalOrNull()?.takeIf { it.signum() >= 0 }
                     ?: return AlertMeals.Unknown(MEAL_CARBS_UNREADABLE)
                 AlertMeal(meal.eventId, meal.takenAtEpochMs, grams.toDouble())
@@ -88,7 +96,9 @@ internal object GlucoseAlertInputs {
         } catch (_: RuntimeException) {
             AlertMeals.Unknown(READ_FAILED)
         }
-        return AlertInput(nowEpochMs, glucose, iob, meals)
+        // ADR 0115: null, today's rules, with the switch off, without recent exercise or with an unreadable log.
+        val raisedLow = ExerciseLowAlert.raisedLowMgDl(ExerciseLowAlert.read(context, nowEpochMs))
+        return AlertInput(nowEpochMs, glucose, iob, meals, raisedLow)
     }
 }
 
@@ -103,7 +113,16 @@ internal class AndroidAlertNotices(
 ) : AlertNotices {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    override fun show(episode: AlertEpisode, iob: AlertIob) {
+    override fun show(episode: AlertEpisode, iob: AlertIob) = show(episode, GlucoseAlertText.message(episode, iob))
+
+    /** ADR 0114: the same notice, normal or full screen, with why it is back before its text. */
+    override fun showAgain(episode: AlertEpisode, iob: AlertIob, reason: AlertAgainReason) =
+        show(episode, GlucoseAlertText.again(reason) + " " + GlucoseAlertText.message(episode, iob))
+
+    override fun showSilently(episode: AlertEpisode, iob: AlertIob) =
+        show(episode, GlucoseAlertText.message(episode, iob), silent = true)
+
+    private fun show(episode: AlertEpisode, text: String, silent: Boolean = false) {
         if (GlucoseAlertStorageGuard.active || !manager.areNotificationsEnabled()) return
         // ADR 0098: only the risk of hypoglycaemia with the switch on changes how the notice looks; with it off or for
         // any other episode the notice is the one of ADR 0053, on the same channel, unchanged.
@@ -120,7 +139,6 @@ internal class AndroidAlertNotices(
         val open = Intent(context, MainActivity::class.java).setAction(GlucoseAlerts.ACTION_OPEN)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val title = GlucoseAlertText.noticeTitle(episode)
-        val text = GlucoseAlertText.message(episode, iob)
         val builder = Notification.Builder(context, if (full) HypoFullScreen.channelId(loud) else GlucoseAlerts.CHANNEL)
             .setSmallIcon(R.drawable.ic_notice)
             .setContentTitle(title)
@@ -130,13 +148,20 @@ internal class AndroidAlertNotices(
             .setContentIntent(PendingIntent.getActivity(context, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
+        // ADR 0122: Android mutes a member of a group whose alerts belong to its summary; the channel stays the user's.
+        if (silent) builder.setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
         if (full) {
             if (loud) builder.setAutoCancel(false).setOngoing(true)
                 .setContentIntent(HypoAlertActivity.pendingIntent(context, episode.id, title, text))
             builder.setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setFullScreenIntent(HypoAlertActivity.pendingIntent(context, episode.id, title, text), true)
         }
-        for (action in AlertAction.entries) {
+        // ADR 0113: Android shows three buttons at most. A risk of hypoglycaemia offers «He tomado hidratos» in the place of
+        // «Descartar», which stays in the full screen and in Compañero.
+        val rescue = episode.kind == AlertKind.HYPO_RISK
+        if (rescue) builder.addAction(Notification.Action.Builder(null, RescueText.TITLE,
+            RescueActivity.pendingIntent(context, episode.id)).build())
+        for (action in GlucoseAlertText.noticeActions(rescue)) {
             builder.addAction(Notification.Action.Builder(null, GlucoseAlertText.action(action),
                 GlucoseAlerts.actionIntent(context, episode.id, action)).build())
         }
@@ -158,6 +183,7 @@ internal class AndroidAlertNotices(
 
     companion object {
         const val NOTICE_ID = 49
+        const val SILENT_GROUP = "glucose-alerts-silent"
         private val CHANNELS = setOf(GlucoseAlerts.CHANNEL, HypoFullScreen.CHANNEL, HypoFullScreen.ALARM)
     }
 }
@@ -183,6 +209,9 @@ internal object GlucoseAlerts {
      */
     const val CHECK_INTERVAL_MS = 300_000L
 
+    /** ADR 0122: one for the process, because Compañero answers outside [worker]. */
+    private val turn = AlertTurn()
+
     private val worker = Executors.newSingleThreadExecutor()
 
     /** Process-local test seam for the store of Compañero; production uses the app database. */
@@ -204,7 +233,7 @@ internal object GlucoseAlerts {
     fun service(context: Context): GlucoseAlertService {
         val app = context.applicationContext
         return GlucoseAlertService({ store(app) }, { now -> GlucoseAlertInputs.read(app, now) },
-            AndroidAlertNotices(app) { fullScreenSwitch(app).enabled }, ZoneId::systemDefault) { UUID.randomUUID().toString() }
+            AndroidAlertNotices(app) { fullScreenSwitch(app).enabled }, ZoneId::systemDefault, turn) { UUID.randomUUID().toString() }
     }
 
     /** One evaluation off the caller's thread, then the alarm. Never during instrumentation; never throws. */
@@ -214,7 +243,7 @@ internal object GlucoseAlerts {
         worker.execute {
             try {
                 val service = service(app)
-                service.evaluate(System.currentTimeMillis())
+                service.evaluate(System::currentTimeMillis)
                 val enabled = service.enabled()
                 schedule(app, enabled)
                 // ADR 0065: «Estado» shows when the alerts last ran.
@@ -231,7 +260,7 @@ internal object GlucoseAlerts {
     /**
      * A button of a notice, off the caller's thread. Never during instrumentation; never throws. The receiver has
      * already taken the notice away ([withdraw]); if the store cannot keep the answer, the technical log says so and
-     * the episode stays as stored, so the next evaluation decides on it as before.
+     * the answer waits in memory for the next change that is stored (ADR 0122).
      */
     fun act(context: Context, episodeId: String, action: AlertAction, done: () -> Unit) {
         if (GlucoseAlertStorageGuard.active) { done(); return }
@@ -246,6 +275,25 @@ internal object GlucoseAlerts {
                 TechnicalLog.record(app, DiagnosticSources.GLUCOSE_ALERTS, DiagnosticOutcome.FAILED, ACT_FAILED)
             } finally {
                 done()
+            }
+        }
+    }
+
+    /**
+     * ADR 0113: a rescue was noted. A risk of hypoglycaemia still pending is answered as «Entendido», which starts the 15
+     * minutes of ADR 0114; one already answered or postponed stays as the person left it.
+     */
+    fun rescued(context: Context) {
+        if (GlucoseAlertStorageGuard.active) return
+        val app = context.applicationContext
+        worker.execute {
+            try {
+                val read = service(app).rescued(System.currentTimeMillis())
+                if (read is GlucoseAlertRead.Failed) {
+                    TechnicalLog.record(app, DiagnosticSources.GLUCOSE_ALERTS, DiagnosticOutcome.FAILED, read.code)
+                }
+            } catch (_: RuntimeException) {
+                TechnicalLog.record(app, DiagnosticSources.GLUCOSE_ALERTS, DiagnosticOutcome.FAILED, ACT_FAILED)
             }
         }
     }

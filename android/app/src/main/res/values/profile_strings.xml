@@ -17,7 +17,7 @@
     <string name="profile_status_conflict">No se guardó · %1$s. Otra escritura creó una versión más reciente. Descarta este editor y revisa la versión actual.</string>
     <string name="profile_unit_lock">Has cambiado la unidad. Sensibilidad (franjas: %1$d) y objetivo (franjas: %2$d) pasan a «Sin configurar» y conservan sus horas. No se convierte ni se une nada. Guarda este cambio como versión nueva y después introduce los valores en la unidad nueva.</string>
     <string name="profile_unit_required">Declara primero la unidad de glucosa</string>
-    <string name="profile_device_zone">Usar la zona del dispositivo · %1$s</string>
+    <string name="profile_device_zone">Usar la zona del móvil · %1$s</string>
     <string name="profile_preview_value">Se guardará: %1$s</string>
     <string name="profile_preview_missing">Se guardará: sin configurar</string>
     <string name="profile_preview_unknown">Se guardará: desconocido (versión sin límites)</string>

@@ -78,6 +78,18 @@ class DexcomPlannerTest {
             map.getValue(Fx.carbsKey("late")).payload)
     }
 
+    /** ADR 0113: a rescue goes out exactly as the same meal without the mark, to both destinations. */
+    @Test
+    fun aRescueIsSentAsAnyMealWithoutADose() {
+        val meal = Fx.meal("m", "15", T0)
+        fun sent(meal: org.bolusai.meallog.MealEvent.Meal) =
+            Fx.pass(T0 + MIN, Fx.allOn(T0), Fx.sources(meals = listOf(meal), readings = listOf(reading)))
+        val map = sent(meal.copy(rescue = true))
+        assertEquals(sent(meal), map)
+        assertEquals("action=com.bolusai.ADD_MEAL_EVENT;carbs=15;timestamp=$T0;glucose=123", map.getValue(Fx.carbsKey("m")).payload)
+        assertEquals(DeliveryState.PENDING, map.getValue(Fx.nsKey("m")).state)
+    }
+
     /** Vectors of bolus_ai `test_treatment_produces_separate_rapid_and_rounded_carbs_events` (e48c4ab). */
     @Test
     fun aRapidDoseAndItsMealBecomeTwoNotesWithTheLegacyExtras() {

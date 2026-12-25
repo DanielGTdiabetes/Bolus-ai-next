@@ -31,6 +31,8 @@ import org.bolusai.next.profile.AndroidTimeZoneRules
 import org.bolusai.next.status.TechnicalLog
 import org.bolusai.next.ui.BasalImpactReader
 import org.bolusai.next.ui.BasalStatusText
+import org.bolusai.next.zone.PhoneZoneRead
+import org.bolusai.next.zone.PhoneZones
 import org.bolusai.profile.BasalAdjustmentProfile
 import org.bolusai.profile.ProfileGateState
 import org.bolusai.status.DiagnosticOutcome
@@ -253,7 +255,9 @@ internal object BasalStatusNoticeReader {
         return day.minusDays(BasalStatusRules.STATUS_DAYS - 1L).atStartOfDay(zone).toInstant().toEpochMilli()
     }
 
-    fun input(nowEpochMs: Long, zone: ZoneId, basal: BasalLogRead, chart: GlucoseChartPresentation): BasalStatusNoticeInput {
+    /** [zones] is the record of the zones of the phone, already with the one of now (ADR 0123). */
+    fun input(nowEpochMs: Long, zone: ZoneId, basal: BasalLogRead, chart: GlucoseChartPresentation,
+              zones: PhoneZoneRead): BasalStatusNoticeInput {
         val state = when (basal) {
             is BasalLogRead.Failed -> return BasalStatusNoticeInput.Unknown(basal.code)
             is BasalLogRead.Available -> basal.state
@@ -262,10 +266,15 @@ internal object BasalStatusNoticeReader {
             is GlucoseChartPresentation.Unavailable -> return BasalStatusNoticeInput.Unknown(BasalStatusNoticeCodes.NIGHTS_UNREADABLE)
             is GlucoseChartPresentation.Series -> chart.points
         }
+        val known = when (zones) {
+            is PhoneZoneRead.Failed -> return BasalStatusNoticeInput.Unknown(zones.code)
+            is PhoneZoneRead.Available -> zones
+        }
         val day = MorningNightWindow.lastEnded(nowEpochMs, zone).date
         val first = LocalDate.parse(day).minusDays(BasalStatusRules.STATUS_DAYS - 1L).toString()
         val nights = BasalImpactReader.nights(first, day, points, nowEpochMs, zone)
-        val status = AssessBasalStatus.assess(BasalTimelines.build(day, BasalStatusRules.STATUS_DAYS, state, nights))
+        val status = AssessBasalStatus.assess(BasalTimelines.build(day, BasalStatusRules.STATUS_DAYS, state, nights),
+            NightZones.uncounted(nights, zone, known))
         val signal = BasalWakeSignal.raised(state.wakeByDate.mapValues { it.value.mgDlText.toDouble() }, day)
         return BasalStatusNoticeInput.Known(day, status, signal)
     }
@@ -353,6 +362,8 @@ internal object BasalStatusNotices {
 
     private fun run(app: Context, now: Long) {
         val zone = ZoneId.systemDefault()
+        // ADR 0123: before anything can end this pass, so a change of zone is noted even when nothing is evaluated.
+        val zones = PhoneZones.observe(app, now, zone.id)
         store(app).use { store ->
             val read = store.read()
             if (read is BasalStatusNoticeRead.Failed) return note(app, DiagnosticOutcome.FAILED, read.code, now)
@@ -360,11 +371,11 @@ internal object BasalStatusNotices {
             val basal = MainActivity.basalLog(app).use { it.read() }
             val from = minOf(BasalStatusNoticeReader.windowStart(now, zone), BasalAdjustmentInputs.windowStart(now, zone))
             val chart = readDexcomScreen(app, now, windowMs = maxOf(1L, now - from)).chart
-            val input = BasalStatusNoticeReader.input(now, zone, basal, chart)
+            val input = BasalStatusNoticeReader.input(now, zone, basal, chart, zones)
             // Unknown: neither episode is opened nor closed, and nothing is said.
             if (input is BasalStatusNoticeInput.Unknown) return note(app, DiagnosticOutcome.SKIPPED, input.code, now)
             input as BasalStatusNoticeInput.Known
-            val suggestion = suggestion(app, now, zone, basal, chart)
+            val suggestion = suggestion(app, now, zone, basal, chart, zones)
             val outcome = BasalNoticeOutcomes.decide(input.status, input.signal, read.open, suggestion, read.openKind)
             // Recorded before it is shown: a failure after this point never shows it a second time.
             val failed = listOfNotNull(
@@ -386,7 +397,7 @@ internal object BasalStatusNotices {
      * said closes. A profile that cannot be read is an unknown suggestion: the episode said is kept, nothing is said.
      */
     private fun suggestion(app: Context, now: Long, zone: ZoneId, basal: BasalLogRead,
-                           chart: GlucoseChartPresentation): BasalAdjustment? {
+                           chart: GlucoseChartPresentation, zones: PhoneZoneRead): BasalAdjustment? {
         val profile = try {
             MainActivity.profileRepository(app).use { ProfileGateState.of(it.readRecord(), AndroidTimeZoneRules) }
         } catch (_: RuntimeException) {
@@ -395,7 +406,7 @@ internal object BasalStatusNotices {
         return when (val settings = BasalAdjustmentInputs.settings(profile)) {
             BasalAdjustmentProfile.Off -> null
             is BasalAdjustmentProfile.Unavailable -> BasalAdjustment.Unknown(settings.cause)
-            BasalAdjustmentProfile.On -> BasalAdjustmentInputs.suggest(now, zone, basal, chart)
+            BasalAdjustmentProfile.On -> BasalAdjustmentInputs.suggest(now, zone, basal, chart, zones)
         }
     }
 

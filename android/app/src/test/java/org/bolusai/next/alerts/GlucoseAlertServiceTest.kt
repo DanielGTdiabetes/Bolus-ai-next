@@ -1,6 +1,7 @@
 package org.bolusai.next.alerts
 
 import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertAgainReason
 import org.bolusai.engine.alerts.AlertEpisode
 import org.bolusai.engine.alerts.AlertGlucose
 import org.bolusai.engine.alerts.AlertInput
@@ -42,7 +43,14 @@ class GlucoseAlertServiceTest {
         val shown = mutableListOf<Pair<AlertEpisode, AlertIob>>()
         var kept: Set<String>? = null
         val withdrawn = mutableListOf<String>()
+        val again = mutableListOf<AlertAgainReason>()
         override fun show(episode: AlertEpisode, iob: AlertIob) { shown += episode to iob }
+        override fun showAgain(episode: AlertEpisode, iob: AlertIob, reason: AlertAgainReason) {
+            again += reason
+            show(episode, iob)
+        }
+        val silent = mutableListOf<AlertEpisode>()
+        override fun showSilently(episode: AlertEpisode, iob: AlertIob) { silent += episode }
         override fun keepOnly(keep: Set<String>) { kept = keep }
         override fun withdraw(episodeId: String) { withdrawn += episodeId }
     }
@@ -89,6 +97,106 @@ class GlucoseAlertServiceTest {
         assertTrue(store.closed > 0)
     }
 
+    /** One reading, just measured, whose value the test changes between evaluations. */
+    private class Falling(var mgDl: Int) : (Long) -> AlertInput {
+        override fun invoke(now: Long) = AlertInput(now, AlertGlucose.Readings(listOf(AlertReading(now - 1_000, mgDl))),
+            AlertIob.Known(0.0), AlertMeals.Known(emptyList()))
+    }
+
+    private val minute = 60_000L
+
+    /** ADR 0114, rule b): 15 minutes after «Entendido» or «Descartar», still below 70 and not higher. */
+    @Test fun anAnsweredLowThatDoesNotRiseNotifiesAgainAfterFifteenMinutes() {
+        for (action in listOf(AlertAction.ACKNOWLEDGE, AlertAction.DISMISS)) {
+            val store = MemoryStore(GlucoseAlertData(preferences, emptyList()))
+            val notices = Notices()
+            val glucose = Falling(66)
+            val alerts = service(store, notices, glucose)
+            alerts.evaluate(noon)
+            val id = store.data.episodes.single().id
+            alerts.act(id, action, noon + minute)
+            alerts.evaluate(noon + 10 * minute)
+            assertEquals(1, notices.shown.size)
+            alerts.evaluate(noon + 16 * minute)
+            assertEquals(listOf(AlertAgainReason.STILL_LOW), notices.again)
+            assertEquals(listOf(id, id), notices.shown.map { it.first.id })
+            // The notice is back on screen until it is answered again, and the answer starts the 15 minutes again.
+            assertEquals(setOf(id), notices.kept)
+            alerts.act(id, action, noon + 17 * minute)
+            assertEquals(emptySet<String>(), notices.kept)
+            alerts.evaluate(noon + 31 * minute)
+            assertEquals(2, notices.shown.size)
+            alerts.evaluate(noon + 32 * minute)
+            assertEquals(3, notices.shown.size)
+            // Risen above the reading of the button, it stays quiet.
+            alerts.act(id, action, noon + 33 * minute)
+            glucose.mgDl = 69
+            alerts.evaluate(noon + 50 * minute)
+            assertEquals(3, notices.shown.size)
+        }
+    }
+
+    /** ADR 0114: «30 min» is silence for the episode, and only a reading below 54 breaks it, once. */
+    @Test fun aSnoozeIsOnlyBrokenBelow54AndOnce() {
+        val store = MemoryStore(GlucoseAlertData(preferences, emptyList()))
+        val notices = Notices()
+        val glucose = Falling(66)
+        val alerts = service(store, notices, glucose)
+        alerts.evaluate(noon)
+        val id = store.data.episodes.single().id
+        alerts.act(id, AlertAction.SNOOZE, noon + minute)
+        glucose.mgDl = 56
+        for (after in 5..25 step 5) alerts.evaluate(noon + after * minute)
+        assertEquals(1, notices.shown.size)
+        assertEquals(AlertStatus.SNOOZED, store.data.episodes.single().status)
+        glucose.mgDl = 53
+        alerts.evaluate(noon + 26 * minute)
+        assertEquals(listOf(AlertAgainReason.BELOW_LEVEL_2), notices.again)
+        assertEquals(2, notices.shown.size)
+        // Postponed again, the same episode has used its one notice below 54.
+        alerts.act(id, AlertAction.SNOOZE, noon + 27 * minute)
+        glucose.mgDl = 50
+        for (after in 30..55 step 5) alerts.evaluate(noon + after * minute)
+        assertEquals(2, notices.shown.size)
+    }
+
+    /** ADR 0113: noting a rescue answers the pending notice; one the person already answered or postponed stays so. */
+    @Test fun aRescueAnswersOnlyAPendingLow() {
+        val store = MemoryStore(GlucoseAlertData(preferences, emptyList()))
+        val notices = Notices()
+        val alerts = service(store, notices)
+        assertEquals(GlucoseAlertRead.Available(store.data), alerts.rescued(noon))
+        alerts.evaluate(noon)
+        val id = store.data.episodes.single().id
+        alerts.rescued(noon + minute)
+        assertEquals(AlertStatus.MONITORING, store.data.episodes.single().status)
+        assertEquals(noon + minute, store.data.episodes.single().acknowledgedAtEpochMs)
+        assertEquals(listOf(id), notices.withdrawn)
+        alerts.rescued(noon + 5 * minute)
+        assertEquals(noon + minute, store.data.episodes.single().acknowledgedAtEpochMs)
+
+        val postponed = MemoryStore(GlucoseAlertData(preferences, emptyList()))
+        val other = service(postponed, Notices())
+        other.evaluate(noon)
+        other.act(postponed.data.episodes.single().id, AlertAction.SNOOZE, noon + minute)
+        val before = postponed.data
+        other.rescued(noon + 2 * minute)
+        assertEquals(before, postponed.data)
+        postponed.fail = true
+        assertTrue(other.rescued(noon + 3 * minute) is GlucoseAlertRead.Failed)
+    }
+
+    /** ADR 0113 and 0114: three buttons at most, and why the notice is back in plain words. */
+    @Test fun theNoticeOfALowOffersTheRescueAndSaysWhyItIsBack() {
+        assertEquals(AlertAction.entries, GlucoseAlertText.noticeActions(rescue = false))
+        assertEquals(listOf(AlertAction.ACKNOWLEDGE, AlertAction.SNOOZE), GlucoseAlertText.noticeActions(rescue = true))
+        assertEquals("La glucosa está por debajo de 54 mg/dL.", GlucoseAlertText.again(AlertAgainReason.BELOW_LEVEL_2))
+        assertEquals("Han pasado 15 minutos y la glucosa sigue por debajo de 70 mg/dL, sin subir.",
+            GlucoseAlertText.again(AlertAgainReason.STILL_LOW))
+        assertEquals("Habías remontado y la glucosa vuelve a estar por debajo de 70 mg/dL.",
+            GlucoseAlertText.again(AlertAgainReason.FELL_AGAIN))
+    }
+
     /** ADR 0091: a pressed button takes its notice away even when the store cannot keep the answer. */
     @Test fun aButtonTakesItsNoticeAwayAlsoWhenTheStoreFails() {
         val store = MemoryStore(GlucoseAlertData(preferences, emptyList()))
@@ -101,6 +209,7 @@ class GlucoseAlertServiceTest {
         assertEquals(listOf(hypo.id), notices.withdrawn)
         // The episode stays as stored: nothing is claimed that was not kept.
         assertEquals(AlertStatus.NOTIFIED, store.data.episodes.single().status)
+        // ADR 0122: the answer waits for the next change that is stored, here another button.
         store.fail = false
         alerts.act(hypo.id, AlertAction.ACKNOWLEDGE, noon + 120_000)
         assertEquals(AlertStatus.MONITORING, store.data.episodes.single().status)

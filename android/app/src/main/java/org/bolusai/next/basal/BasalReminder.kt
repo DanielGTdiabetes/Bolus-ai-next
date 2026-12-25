@@ -307,8 +307,8 @@ class BasalReminderReceiver : BroadcastReceiver() {
                             BasalReminder.SNOOZE -> kept(store.setStatus(day, BasalReminderStatus.Snoozed(now + BasalReminderRules.SNOOZE_MS)))
                             BasalReminder.DISMISS -> kept(store.setStatus(day, BasalReminderStatus.Dismissed))
                             BasalReminder.FIRE -> if (step.second.notifyNow) {
-                                val latest = (basal as? BasalLogRead.Available)?.state?.latest
-                                BasalReminder.notify(context, ReminderText.notice(latest?.unitsText))
+                                // ADR 0124: with a trip saved the text says its plan; when it rings does not change.
+                                BasalReminder.notify(context, BasalTrips.reminderText(context, now, basal))
                                 store.setStatus(day, BasalReminderStatus.Asked(now))
                                 note(context, DiagnosticOutcome.OK, "basal_reminder.notified", now)
                             } else note(context, DiagnosticOutcome.SKIPPED, "basal_reminder.not_due", now)

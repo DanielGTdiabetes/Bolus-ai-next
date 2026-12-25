@@ -34,6 +34,11 @@ class BackupRegistryCoverageTest {
         "org/bolusai/next/alerts/HypoFullScreen.kt" to mapOf("FILE" to org.bolusai.next.alerts.StoredFullScreenAlertSwitch.FILE),
         // ADR 0104: the last choice of the box of the basal form.
         "org/bolusai/next/basal/BasalWakeChoice.kt" to mapOf("FILE" to org.bolusai.next.basal.StoredBasalWakeChoice.FILE),
+        // ADR 0120: the pairs of time zones already notified.
+        "org/bolusai/next/zone/ZoneNotices.kt" to mapOf("FILE" to org.bolusai.next.zone.PreferencesZoneNoticeRecord.FILE),
+        // ADR 0115: the switch of the earlier low warning with exercise.
+        "org/bolusai/next/exercise/ExerciseLowAlert.kt" to
+            mapOf("FILE" to org.bolusai.next.exercise.StoredExerciseLowAlertSwitch.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )
@@ -47,7 +52,10 @@ class BackupRegistryCoverageTest {
             "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE,
             // ADR 0092: the Keystore key that encrypts the Nightscout secret; it belongs to the excluded write settings.
             "org/bolusai/next/externalsync/ExternalSyncSettingsStore.kt" to
-                org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE)
+                org.bolusai.next.externalsync.KeystoreExternalSettingsStore.FILE,
+            // ADR 0116: the private folder of the automatic copy; the files of the folder only take its name from there.
+            "org/bolusai/next/backup/AutoBackups.kt" to AutoBackupFolder.NAME,
+            "org/bolusai/next/backup/AutoBackupFiles.kt" to AutoBackupFolder.NAME)
 
     /**
      * ADR 0092: reads the system certificate authorities (the read-only `AndroidCAStore`) into a key store held in memory

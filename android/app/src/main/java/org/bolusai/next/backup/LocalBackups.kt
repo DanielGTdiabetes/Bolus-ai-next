@@ -53,7 +53,7 @@ internal class BackupStores(
 ) {
     val databaseParticipants = databases.map { spec ->
         DatabaseParticipant(spec.id, databaseDir, prefix + spec.fileName, spec.schemaVersion, driver,
-            { name -> openWithStore(spec, name) }, ops)
+            { name -> openWithStore(spec, name) }, ops, spec.selfWritten)
     }
     val preferenceParticipants = preferences.map { spec ->
         PreferencesParticipant(spec.id, prefix + spec.fileName, spec.keys, preferenceFile(prefix + spec.fileName))
@@ -84,6 +84,9 @@ internal class BackupStores(
  * `false` (nothing was replaced) or `null` (unknown: the restore threw).
  */
 internal interface RestoreParticipant {
+    /** What a refusal is reported under, as the store of the backup. */
+    val id: String get() = EXTERNAL_WRITES
+
     fun begin(): String?
     fun end(restored: Boolean?)
 
@@ -96,7 +99,7 @@ internal interface RestoreParticipant {
 /** Runs a restore between [RestoreParticipant.begin] and [RestoreParticipant.end]; pure, so the JVM tests check it. */
 internal object GuardedRestore {
     fun run(participant: RestoreParticipant, restore: () -> RestoreOutcome): RestoreOutcome {
-        participant.begin()?.let { return RestoreOutcome.Rejected(it, listOf(RestoreParticipant.EXTERNAL_WRITES)) }
+        participant.begin()?.let { return RestoreOutcome.Rejected(it, listOf(participant.id)) }
         var restored: Boolean? = null
         try {
             return restore().also { restored = it is RestoreOutcome.Restored }
@@ -116,6 +119,8 @@ internal class LocalBackups(
     private val prefix: String = "",
     /** ADR 0092: the external writes stop and are turned off around a restore. */
     private val externalWrites: RestoreParticipant = org.bolusai.next.externalsync.ExternalSync.restoreParticipant(context),
+    /** ADR 0116: so does the automatic copy. */
+    private val automaticCopy: RestoreParticipant = AutoBackups.restoreParticipant(context),
 ) : LocalBackupOperations {
     private val app = context.applicationContext
     private val record = app.getSharedPreferences(prefix + PREFERENCES, Context.MODE_PRIVATE)
@@ -147,6 +152,10 @@ internal class LocalBackups(
         return summary
     }
 
+    /** ADR 0116: the same file for the automatic copy, which keeps its own record of when. */
+    fun exportAutomatic(sink: ByteSink, nowEpochMs: Long): BackupSummary =
+        stores.export(sink, BackupHeader(BackupFormat.VERSION, appVersion(), nowEpochMs))
+
     override fun lastExportEpochMs(): Long? = if (record.contains(LAST_EXPORT)) record.getLong(LAST_EXPORT, 0) else null
 
     override fun occupied(): List<String> = stores.occupied()
@@ -162,7 +171,9 @@ internal class LocalBackups(
         val streams = ArrayList<InputStream>()
         try {
             val outcome = GuardedRestore.run(externalWrites) {
-                stores.restore { BufferedInputStream(open()).also { streams += it }.asSource() }
+                GuardedRestore.run(automaticCopy) {
+                    stores.restore { BufferedInputStream(open()).also { streams += it }.asSource() }
+                }
             }
             if (outcome is RestoreOutcome.Restored) {
                 record.edit(commit = true) {

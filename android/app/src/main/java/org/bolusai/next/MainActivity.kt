@@ -13,6 +13,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import org.bolusai.next.backup.AutoBackups
 import org.bolusai.next.backup.LocalBackups
 import org.bolusai.next.ui.LocalBackupModel
 import org.bolusai.next.ui.LocalBackupOperations
@@ -218,14 +219,11 @@ import org.bolusai.next.ui.SuppliesScreen
 import org.bolusai.next.ui.AppearanceScreen
 import org.bolusai.next.ui.ThemeChoice
 import org.bolusai.next.ui.ThemePreference
-import org.bolusai.next.ui.SupplyChange
 import org.bolusai.next.ui.SupplyModel
-import org.bolusai.next.ui.SupplyText
 import org.bolusai.supplies.SupplyAppendOutcome
 import org.bolusai.supplies.SupplyClock
 import org.bolusai.supplies.SupplyItem
 import org.bolusai.supplies.SupplyLog
-import org.bolusai.supplies.SupplyRead
 import org.bolusai.next.status.AndroidClockText
 import org.bolusai.next.status.AndroidStatusProviders
 import org.bolusai.next.status.DexcomStatusSource
@@ -328,8 +326,12 @@ class MainActivity : ComponentActivity() {
     private lateinit var testCalculation: TestCalculationModel
     /** ADR 0068: the amounts typed in «¿Y si…?» of Predicción; in memory only and reset on leaving the screen. */
     private lateinit var foods: FoodCatalogModel
+    private var foodsScreen: FoodCatalogScreen? = null
+    private lateinit var plate: org.bolusai.next.ui.PlateModel
     private lateinit var doseHistory: DoseHistoryModel
     private lateinit var mealLog: MealLogModel
+    /** ADR 0115: the local exercise log and its form; typing is reset on leaving the screen. */
+    private lateinit var exercise: org.bolusai.next.ui.ExerciseModel
     /** ADR 0046: the local basal log, its forms and page; forms reset on leaving Basal. */
     private lateinit var basal: BasalModel
     private lateinit var alerts: org.bolusai.next.ui.GlucoseAlertModel
@@ -347,6 +349,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
+    /** ADR 0124: the trip of «Voy a viajar» and its form. */
+    private lateinit var trip: org.bolusai.next.ui.BasalTripModel
     /** ADR 0079: the sick and alcohol modes, switched in Bolo and shown in Inicio. */
     private lateinit var modes: org.bolusai.next.ui.TemporaryModeModel
     /** ADR 0061: the summary of the night and the form of its notice. */
@@ -354,6 +358,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var mfp: MfpLinkModel
     /** Internal so a device test can hand it a synthetic photo; the system picker and the camera cannot be driven. */
     internal lateinit var photo: org.bolusai.next.ui.PhotoEstimateModel
+    /** ADR 0117: «Código de barras». Internal so a device test can hand it a frame. */
+    internal lateinit var products: org.bolusai.next.ui.ProductScanModel
     /** ADR 0092: the switches, the outbox and the forms of the external writes. */
     private lateinit var externalSync: org.bolusai.next.ui.ExternalSyncModel
     private lateinit var scale: org.bolusai.next.ui.ScaleModel
@@ -394,6 +400,10 @@ class MainActivity : ComponentActivity() {
     }
     private val backupChoose = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) backup.choose { contentResolver.openInputStream(uri) ?: throw java.io.IOException("backup.no_stream") }
+    }
+    /** ADR 0116: the document of the automatic copy, created once in the same picker. */
+    private val autoBackupChoose = registerForActivityResult(ActivityResultContracts.CreateDocument(BACKUP_MIME)) { uri ->
+        if (uri != null) AutoBackups.choose(applicationContext, uri.toString())
     }
     private val backCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = goBack()
@@ -488,6 +498,11 @@ class MainActivity : ComponentActivity() {
         testCalculation = ViewModelProvider(this)[TestCalculationModel::class.java]
         history = ViewModelProvider(this)[HistoryModel::class.java]
         foods = ViewModelProvider(this)[FoodCatalogModel::class.java]
+        plate = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.PlateModel(plateStore(applicationContext), clock, plateIds) as T
+        })[org.bolusai.next.ui.PlateModel::class.java]
         doseHistory = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -505,10 +520,28 @@ class MainActivity : ComponentActivity() {
                 val store = mealLogStore(applicationContext)
                 return MealLogModel(store, MealHistoryLog(store, MealClock { clock() }, writer())) {
                     org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+                    // ADR 0113: a rescue corrected or voided in Historial moves or withdraws its reminder.
+                    org.bolusai.next.rescue.HypoRescueNotices.check(applicationContext)
                     org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
                 } as T
             }
         })[MealLogModel::class.java]
+        exercise = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val store = org.bolusai.next.exercise.ExerciseLogs.open(applicationContext)
+                return org.bolusai.next.ui.ExerciseModel(store, org.bolusai.exercise.ExerciseHistory(store, { clock() }, writer())) {
+                    org.bolusai.next.exercise.ExerciseLogs.eventIds()
+                } as T
+            }
+        })[org.bolusai.next.ui.ExerciseModel::class.java]
+        exercise.stored = {
+            org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
+                runOnUiThread {
+                    if (!isFinishing && navigation.current == Destination.COMPANION) { alerts.load(); rememberScroll(); render() }
+                }
+            }
+        }
         basal = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -535,6 +568,11 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = ReminderModel(reminderStore(applicationContext)) as T
         })[ReminderModel::class.java]
+        trip = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.BasalTripModel(org.bolusai.next.basal.BasalTrips.store(applicationContext)) as T
+        })[org.bolusai.next.ui.BasalTripModel::class.java]
         modes = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -549,7 +587,8 @@ class MainActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
                 org.bolusai.next.ui.GlucoseAlertModel(org.bolusai.next.alerts.GlucoseAlerts.service(applicationContext),
-                    org.bolusai.next.alerts.GlucoseAlerts.fullScreenSwitch(applicationContext)) as T
+                    org.bolusai.next.alerts.GlucoseAlerts.fullScreenSwitch(applicationContext),
+                    org.bolusai.next.exercise.ExerciseLowAlert.switch(applicationContext)) as T
         })[org.bolusai.next.ui.GlucoseAlertModel::class.java]
         dualPlans = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -592,6 +631,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         backup.restored = { runOnUiThread(::restartAfterRestore) }
+        AutoBackups.changed = backup.changed
         glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
         photo = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -599,6 +639,13 @@ class MainActivity : ComponentActivity() {
                 org.bolusai.next.ui.PhotoEstimateModel(photoSettingsStore(applicationContext), photoTransport(), clock,
                     { UUID.randomUUID().toString() }) as T
         })[org.bolusai.next.ui.PhotoEstimateModel::class.java]
+        products = ViewModelProvider(this, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                org.bolusai.next.ui.ProductScanModel(productStore(applicationContext), productTransport(applicationContext), clock,
+                    { UUID.randomUUID().toString() }) as T
+        })[org.bolusai.next.ui.ProductScanModel::class.java]
+        products.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
         photo.changed = { if (navigation.current == Destination.SCAN) { rememberScroll(); render() } }
         externalSync = ViewModelProvider(this)[org.bolusai.next.ui.ExternalSyncModel::class.java]
         externalSync.changed = {
@@ -619,8 +666,8 @@ class MainActivity : ComponentActivity() {
             val phase = scale.state.phase
             // Escanear shows whether the weight will go with the photo, so it is rebuilt when the scale comes or goes;
             // a weight alone only repaints the scale's own lines.
-            if (phase != scalePhase && navigation.current == Destination.SCAN) { rememberScroll(); render() }
-            else scaleScreen?.refresh()
+            if (phase != scalePhase && navigation.current in listOf(Destination.SCAN, Destination.FOODS)) { rememberScroll(); render() }
+            else { scaleScreen?.refresh(); foodsScreen?.followScale() }
             scalePhase = phase
         }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
@@ -631,20 +678,22 @@ class MainActivity : ComponentActivity() {
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
             renderScale = ::renderScale, renderNightscout = ::renderNightscout, renderDexcomWrites = ::renderDexcomWrites,
-            renderExternalDiagnostics = ::renderExternalDiagnostics)
-        meals.changed = { render() }
+            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate)
+        meals.changed = { keepPlateInStep(); render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
         // Inicio repaints as well: its IOB needs the insulin action of the settings (ADR 0036), and so does Predicción,
         // whose lane is that IOB carried forward (ADR 0040).
         profile.changed = {
+            // ADR 0120: settings just read or saved may leave the phone in another zone than theirs, or no longer.
+            org.bolusai.next.zone.ZoneNotices.check(applicationContext, profile.gate)
             if (navigation.current == Destination.SETTINGS || navigation.current == Destination.HOME ||
                 navigation.current in BlockingDetails.destinations) {
                 rememberScroll()
                 render()
             }
         }
-        meals.selectionChanged = { if (isReviewDestination(navigation.current)) render() }
+        meals.selectionChanged = { keepPlateInStep(); if (isReviewDestination(navigation.current)) render() }
         findViewById<Button>(R.id.back_button).setOnClickListener { goBack() }
         onBackPressedDispatcher.addCallback(this, backCallback)
         render()
@@ -674,6 +723,8 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.modes.SickReminder.ACTION_OPEN_BOLUS -> open(Destination.BOLUS)
             // ADR 0086: the reminder of a meal without a dose opens Historial, where the meal and the doses are listed.
             org.bolusai.next.missedbolus.MissedBolusNotices.ACTION_OPEN -> open(Destination.HISTORY)
+            // ADR 0113: the reminder to look at the glucose again opens Inicio, where the reading and its trend are.
+            org.bolusai.next.rescue.HypoRescueNotices.ACTION_OPEN -> open(Destination.HOME)
             SupplyNotifier.ACTION_OPEN_SUPPLIES -> open(Destination.SUPPLIES)
             // ADR 0053: a notice of the glucose alerts opens Compañero, where its episode is listed.
             org.bolusai.next.alerts.GlucoseAlerts.ACTION_OPEN -> open(Destination.COMPANION)
@@ -682,6 +733,13 @@ class MainActivity : ComponentActivity() {
             // ADR 0073: a suggestion notice opens Ajustes → Análisis, where its card is listed.
             org.bolusai.next.suggestions.IsfSuggestionNotices.ACTION_OPEN_ANALYSIS -> {
                 settingsSection = SettingsSection.ANALYSIS
+                open(Destination.SETTINGS)
+            }
+            // ADR 0120: the notice of another time zone opens Ajustes → Cálculo at the zone.
+            org.bolusai.next.zone.ZoneNotices.ACTION_OPEN -> openZoneSetting()
+            // ADR 0116: the notice of days without a good automatic copy opens Ajustes → Datos, where its cause is.
+            AutoBackups.ACTION_OPEN -> {
+                settingsSection = SettingsSection.DATA
                 open(Destination.SETTINGS)
             }
             MfpReviewNotifier.ACTION_OPEN_LINK -> open(Destination.MOBILE_SETTINGS)
@@ -696,6 +754,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_BARCODE_CAMERA_PERMISSION) {
+            // ADR 0117: a denial is shown as the cause; the number can still be typed.
+            if (cameraPermitted()) products.openCamera() else products.cameraFailed(org.bolusai.next.ui.ProductScanText.CAMERA_DENIED)
+            if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+            return
+        }
         if (requestCode == REQUEST_CAMERA_PERMISSION) {
             // ADR 0094: the answer to «Hacer foto». A denial is shown as the cause; the gallery keeps working.
             if (cameraPermitted()) photo.openCamera() else photo.cameraFailed(org.bolusai.next.ui.PhotoEstimateModel.CAMERA_PERMISSION_DENIED)
@@ -732,6 +796,7 @@ class MainActivity : ComponentActivity() {
         // ADR 0062: a photo or an answer never outlives the Escanear screen.
         if (navigation.current == Destination.SCAN && destination != Destination.SCAN) {
             photo.discard()
+            products.clear()
             if (plateCameraLazy.isInitialized()) plateCamera.stop()
         }
         if (navigation.current == Destination.SETTINGS && destination != Destination.SETTINGS) photo.closeForm()
@@ -773,10 +838,17 @@ class MainActivity : ComponentActivity() {
             doseHistory.load()
             mealLog.load()
             loadDualPlans()
+            exercise.load()
             if (navigation.current == Destination.HISTORY) render()
         }
+        // ADR 0113: a rescue noted in its own form: the meal log is read again and the screen shows it.
+        if (org.bolusai.next.rescue.HypoRescueNotices.takeSaved() && !showsDoseSummary(navigation.current)) {
+            mealLog.load()
+            rememberScroll()
+            render()
+        }
         if (navigation.current == Destination.HOME) sites.load()
-        if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); sites.load(); render() }
+        if (navigation.current == Destination.BASAL) { basal.load(); reminder.load(); trip.load(); sites.load(); render() }
         if (navigation.current == Destination.BODY_MAP) { sites.load(); render() }
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
         // ADR 0065: permissions and system settings may have changed while Next was away.
@@ -796,8 +868,15 @@ class MainActivity : ComponentActivity() {
         syncMorning()
         // ADR 0086: the reminder of a meal without a dose looks again and sets its alarm (lost when the phone restarts).
         org.bolusai.next.missedbolus.MissedBolusNotices.check(applicationContext)
+        // ADR 0118: the expiry of the supplies: a notice not given yet is given now and its alarm is set again.
+        org.bolusai.next.supplies.SupplyExpiryNotices.check(applicationContext)
+        // ADR 0113: so does the reminder to look at the glucose again after a rescue.
+        org.bolusai.next.rescue.HypoRescueNotices.check(applicationContext)
         // ADR 0096: the notice of «Estado basal» looks again.
         org.bolusai.next.basal.BasalStatusNotices.check(applicationContext)
+        checkZone()
+        // ADR 0116: opening Next is a chance for the daily copy, and sets its alarm again.
+        AutoBackups.check(applicationContext)
         // ADR 0092: opening Next runs a pass of the external writes (a retry that waits comes back here too).
         org.bolusai.next.externalsync.ExternalSync.schedule(applicationContext)
         if (showsExternalSync()) externalSync.load(applicationContext)
@@ -879,7 +958,9 @@ class MainActivity : ComponentActivity() {
         if (plateCameraLazy.isInitialized()) plateCamera.close()
         scale.changed = null
         scaleScreen = null
+        foodsScreen = null
         status.changed = null
+        if (AutoBackups.changed === backup.changed) AutoBackups.changed = null
         closeMfpSession()
         super.onDestroy()
     }
@@ -894,6 +975,8 @@ class MainActivity : ComponentActivity() {
         if (doseHistory.state == null) doseHistory.load()
         MealDraftScreen(this, findViewById(R.id.screen_content), meals, {
             // «Usar en el bolo»: the meal is what Bolo calculates from, and Bolo opens at its button.
+            // ADR 0121: a meal made from a plate and chosen again here is the person's choice; Bolo keeps it.
+            plate.reusedPlateId = org.bolusai.plate.PlateRules.plateOf(meals.chosenId)
             mealUsedInBolus()
             open(Destination.BOLUS)
         }, coverage = { MealCoverageText.lines(MealCoverage.of(it, doseHistory.state)) }) {
@@ -901,16 +984,129 @@ class MainActivity : ComponentActivity() {
         }.render(kind)
     }
 
-    /** ADR 0044: the plate of the catalog goes to Bolo as its manual carbohydrates; the other amounts stay blank. */
+    /** ADR 0121: «Base de alimentos» adds to «Mi plato»; a weighed food leaves the scale tared for the next one. */
     private fun renderFoods() {
         val weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null
-        FoodCatalogScreen(this, findViewById(R.id.screen_content), foods, weigh, ::manualCarbsToBolus).render()
+        loadPlate()
+        foodsScreen = FoodCatalogScreen(this, findViewById(R.id.screen_content), foods, weigh,
+            renderPlate = { box -> plateScreen("foods:plate", "foods:to_bolus").render(box, whenEmpty = false) },
+            add = { food, grams, weighed ->
+                val entry = org.bolusai.next.application.PlateFoods.catalog(plate.newId(), clock(), food, grams)
+                val stored = entry != null && plate.add(listOf(entry))
+                if (stored) {
+                    keepPlateInStep()
+                    if (weighed) scale.foodAdded()
+                    // The plate and the empty search are at the top, ready for the next ingredient.
+                    scrollPositions[Destination.FOODS.route] = 0
+                    findViewById<ScrollView>(R.id.screen_scroll).scrollTo(0, 0)
+                }
+                stored
+            },
+            repaint = { rememberScroll(); render(); foodsScreen?.focusSearch() }).also { it.render() }
     }
 
     private fun manualCarbsToBolus(carbs: String) {
         testCalculation.update(testCalculation.form.copy(carbsChoice = org.bolusai.next.application.CarbsChoice.MANUAL,
             carbs = carbs, fat = "", protein = "", fiber = ""))
-        open(Destination.BOLUS)
+        if (navigation.current == Destination.BOLUS) { rememberScroll(); render() } else open(Destination.BOLUS)
+    }
+
+    /** The plate as it is stored now, with the doses noted read from the ledger. */
+    private fun loadPlate() {
+        if (doseHistory.state == null) doseHistory.load()
+        plate.load {
+            (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state
+                ?.let { ledger -> (ledger.doses + ledger.voided + ledger.replaced).map { it.eventId }.toSet() }
+        }
+    }
+
+    /** ADR 0121: a dose noted after the first food of the open plate, without being the plate's. */
+    private fun doseSincePlate(): Long? {
+        val since = plate.open?.startedAtEpochMs ?: return null
+        return (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state?.doses
+            ?.map { it.atEpochMs }?.filter { it >= since }?.maxOrNull()
+    }
+
+    private fun plateScreen(tag: String, useTag: String) = org.bolusai.next.ui.PlateScreen(this, plate, tag, useTag,
+        java.time.ZoneId.systemDefault(), doseSincePlate(), use = { usePlate() },
+        changed = { keepPlateInStep(); rememberScroll(); render() }, repaint = { rememberScroll(); render() })
+
+    private fun renderScanPlate(top: Boolean) {
+        if (top) loadPlate()
+        if (top == (plate.open != null)) {
+            plateScreen("plate", "plate:use").render(findViewById(R.id.screen_content), whenEmpty = true)
+        }
+    }
+
+    private fun selectedMealId(): String? =
+        (meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot?.id
+
+    /**
+     * ADR 0121: Bolo never calculates with a plate that is no longer the one on screen. When the plate changes, or its
+     * dose is noted, its meal or its carbohydrates leave Bolo with any result; «Usar en el bolo» brings the new total.
+     */
+    private fun keepPlateInStep() {
+        if (plate.state == null) loadPlate()
+        plate.handed?.takeIf { it.entries != plate.open?.entries }?.let { handed ->
+            plate.handed = null
+            testCalculation.discard()
+            val form = testCalculation.form
+            if (form.carbsChoice == org.bolusai.next.application.CarbsChoice.MANUAL && form.carbs == handed.carbs) {
+                testCalculation.update(form.copy(carbs = ""))
+            }
+        }
+        val selected = selectedMealId()
+        if (plate.outOfStep(selected)) {
+            testCalculation.discard()
+            if (!meals.busy && plate.clearedFor != selected) {
+                plate.clearedFor = selected
+                meals.clearSelection()
+            }
+        } else plate.clearedFor = null
+    }
+
+    /** «Usar en el bolo» of «Mi plato»: the whole plate as one meal with its foods, chosen for Bolo (ADR 0121). */
+    private fun usePlate(replaceChanged: Boolean = false) {
+        val current = plate.open ?: return
+        if (plate.using) return
+        plate.notice = null
+        plate.rejection = null
+        testCalculation.discard()
+        if (org.bolusai.next.application.PlateMeal.fillsManual(current)) {
+            val carbs = checkNotNull(org.bolusai.plate.PlateTotals.of(current.entries).carbs.total)
+            plate.handed = org.bolusai.next.ui.PlateModel.Handed(current.id, current.entries, carbs)
+            return manualCarbsToBolus(carbs)
+        }
+        val from = navigation.current
+        fun repaint() { if (navigation.current == from) { rememberScroll(); render() } }
+        plate.using = true
+        meals.importDraft({ drafts, save ->
+            org.bolusai.next.application.SavePlateMeal(drafts, save).save(current, java.time.ZoneId.systemDefault(), replaceChanged)
+        }) { outcome ->
+            plate.using = false
+            when (outcome) {
+                is org.bolusai.next.application.PlateMealOutcome.Failed ->
+                    plate.notice = "No se ha podido pasar al bolo (${outcome.code})."
+                org.bolusai.next.application.PlateMealOutcome.ChangedInMeals -> if (!isFinishing && navigation.current == from) {
+                    android.app.AlertDialog.Builder(this).setMessage(org.bolusai.next.ui.PlateText.CHANGED_IN_MEALS)
+                        .setNegativeButton(org.bolusai.next.ui.PlateText.CANCEL, null)
+                        .setPositiveButton(org.bolusai.next.ui.PlateText.REPLACE) { _, _ -> usePlate(replaceChanged = true) }.show()
+                }
+                is org.bolusai.next.application.PlateMealOutcome.Ready -> when {
+                    plate.open?.entries != current.entries -> plate.notice = org.bolusai.next.ui.PlateText.CHANGED_MEANWHILE
+                    !plate.used(current.id, outcome.record.revision) -> Unit // its cause is on the card
+                    navigation.current != from -> Unit
+                    meals.select(outcome.record) -> {
+                        plate.reusedPlateId = null
+                        mealUsedInBolus()
+                        if (from != Destination.BOLUS) return@importDraft open(Destination.BOLUS)
+                    }
+                    else -> plate.notice = org.bolusai.next.ui.PlateText.NOT_USED_BUSY
+                }
+            }
+            repaint()
+        }
+        repaint()
     }
 
     private fun cameraPermitted(): Boolean =
@@ -942,11 +1138,55 @@ class MainActivity : ComponentActivity() {
             }).also { it.render() }
     }
 
+    /** ADR 0120: the zone of the phone the form of Ajustes → Cálculo was built with; null while it has not been. */
+    private var shownPhoneZone: String? = null
+    /** ADR 0120: the form of Ajustes → Cálculo has to appear with the zone field in view, once it is read. */
+    private var zoneFieldWanted = false
+
     private fun renderProfile() {
         val zone = java.util.TimeZone.getDefault().id.takeIf { AndroidTimeZoneRules.exists(it) }
-        ClinicalProfileScreen(this, findViewById(R.id.screen_content), profile, zone, profileDetailsOpen) {
-            profileDetailsOpen = it
-        }.render()
+        shownPhoneZone = org.bolusai.next.zone.PhoneZone.id()
+        ClinicalProfileScreen(this, findViewById(R.id.screen_content), profile, zone, profileDetailsOpen,
+            onDetailsToggled = { profileDetailsOpen = it },
+            zoneLine = { org.bolusai.next.zone.ZoneText.line(org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock())) },
+        ).render()
+        if (zoneFieldWanted) scrollToZoneField()
+    }
+
+    /**
+     * ADR 0120: Ajustes → Cálculo with the zone field in view, from Bolo's line or the notice. Navigation and scrolling
+     * only: the zone changes when the person fills the field in and saves the form.
+     */
+    private fun openZoneSetting() {
+        settingsSection = SettingsSection.CALCULATION
+        zoneFieldWanted = true
+        // Coming from the notice, the place Ajustes had when Next was left is not the one to return to.
+        pausedPosition = null
+        open(Destination.SETTINGS)
+    }
+
+    private fun scrollToZoneField() {
+        val scroll = findViewById<ScrollView>(R.id.screen_scroll)
+        scroll.doOnPreDraw {
+            // Absent while the settings are being read: the repaint that brings the form scrolls then.
+            val field = scroll.findViewWithTag<View>("profile:time_zone")
+            if (navigation.current == Destination.SETTINGS && field != null) {
+                zoneFieldWanted = false
+                val top = (topIn(scroll, field) - (48 * resources.displayMetrics.density).toInt()).coerceAtLeast(0)
+                scrollPositions[Destination.SETTINGS.route] = top
+                scroll.scrollTo(0, top)
+            }
+        }
+    }
+
+    /**
+     * ADR 0120: on opening Next the notice of another time zone looks again, with the settings already in memory if
+     * there are any. The form of Ajustes → Cálculo is built again only if the zone changed while Next was away.
+     */
+    private fun checkZone() {
+        org.bolusai.next.zone.ZoneNotices.check(applicationContext, profile.gate)
+        if (navigation.current == Destination.SETTINGS && settingsSection == SettingsSection.CALCULATION &&
+            shownPhoneZone?.equals(org.bolusai.next.zone.PhoneZone.id()) == false) { rememberScroll(); render() }
     }
 
     /**
@@ -1117,6 +1357,7 @@ class MainActivity : ComponentActivity() {
         fun repaint() { rememberScroll(); render() }
         fun dose(id: String) = doses?.doses?.firstOrNull { it.eventId == id }
         fun meal(id: String) = mealState?.meals?.firstOrNull { it.eventId == id }
+        fun session(id: String) = exercise.session(id)
         /** Re-reads both logs after an append, so every screen shows what is stored now. */
         fun stored(rejection: String?) {
             history.rejection = rejection
@@ -1127,7 +1368,7 @@ class MainActivity : ComponentActivity() {
         }
         renderLogNotes()
         HistoryScreen(this, findViewById(R.id.screen_content),
-            HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period),
+            HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period, exercise.state),
             history, zone,
             more = { history.shown += HistoryText.PAGE; repaint() },
             lastWeek = {
@@ -1161,6 +1402,9 @@ class MainActivity : ComponentActivity() {
                 history.edit = when (entry.kind) {
                     HistoryKind.DOSE -> dose(entry.eventId)?.let { HistoryEditing.dose(it, doseEventIds(), zone) }
                     HistoryKind.MEAL -> meal(entry.eventId)?.let { HistoryEditing.meal(it, mealEventIds(), zone) }
+                    HistoryKind.EXERCISE -> session(entry.eventId)?.let {
+                        org.bolusai.next.ui.ExerciseEditing.edit(it, org.bolusai.next.exercise.ExerciseLogs.eventIds(), zone)
+                    }
                 }
                 repaint()
             },
@@ -1169,6 +1413,7 @@ class MainActivity : ComponentActivity() {
                 val change = when (edit.kind) {
                     HistoryKind.DOSE -> dose(edit.targetId)?.let { HistoryEditing.dose(edit, it, zone) }
                     HistoryKind.MEAL -> meal(edit.targetId)?.let { HistoryEditing.meal(edit, it, zone) }
+                    HistoryKind.EXERCISE -> session(edit.targetId)?.let { org.bolusai.next.ui.ExerciseEditing.read(edit, it, zone) }
                 }
                 when (change) {
                     // The entry is no longer in force (voided or corrected elsewhere): the form closes on the new state.
@@ -1179,6 +1424,7 @@ class MainActivity : ComponentActivity() {
                         change.unitsText, change.takenAtEpochMs, change.note) as? AppendOutcome.Rejected)?.code)
                     is HistoryChange.Meal -> stored((mealLog.log.correctMeal(edit.eventId, checkNotNull(meal(edit.targetId)),
                         change.meal, change.takenAtEpochMs, change.note) as? MealAppendOutcome.Rejected)?.code)
+                    is HistoryChange.Exercise -> stored(exercise.corrected(edit.eventId, checkNotNull(session(edit.targetId)), change))
                 }
             },
             cancel = { history.edit = null; history.rejection = null; repaint() },
@@ -1196,6 +1442,10 @@ class MainActivity : ComponentActivity() {
                         MealLogText.voidQuestion(target, zone) to {
                             (mealLog.log.voidMeal(mealEventIds(), target.eventId) as? MealAppendOutcome.Rejected)?.code
                         }
+                    }
+                    HistoryKind.EXERCISE -> {
+                        val target = session(edit.targetId) ?: return@void stored(null)
+                        org.bolusai.next.ui.ExerciseText.voidQuestion(target, zone) to { exercise.voided(target) }
                     }
                 }
                 android.app.AlertDialog.Builder(this).setMessage(question)
@@ -1216,7 +1466,9 @@ class MainActivity : ComponentActivity() {
                 }
             },
             refresh = ::repaint,
-            sync = { entry, parent ->
+            sync = sync@{ entry, parent ->
+                // ADR 0115: the exercise is never sent anywhere.
+                if (entry.kind == HistoryKind.EXERCISE) return@sync
                 renderEntrySync(entry.eventId, if (entry.kind == HistoryKind.DOSE) org.bolusai.next.ui.ExternalSyncTargets.dose(entry.eventId)
                     else org.bolusai.next.ui.ExternalSyncTargets.meal(entry.eventId, mealLog.state), !entry.voided, parent)
             },
@@ -1250,6 +1502,8 @@ class MainActivity : ComponentActivity() {
                 repaint()
             },
             open = ::open,
+            // ADR 0113
+            rescue = { episode -> startActivity(org.bolusai.next.rescue.RescueActivity.intent(this, episode.id)) },
             openSettings = { settingsSection = SettingsSection.ALERTS; open(Destination.SETTINGS) },
             save = save@{
                 val form = alerts.form ?: return@save
@@ -1264,8 +1518,14 @@ class MainActivity : ComponentActivity() {
                         } else {
                             // ADR 0098: the full-screen switch goes with the same «Guardar», once the alerts are saved.
                             val switched = alerts.fullScreen.save(form.fullScreen, form.insistent)
-                            alerts.rejection = if (switched) null else org.bolusai.next.ui.GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED
-                            alerts.saved = switched
+                            // ADR 0115: and so does the earlier low warning with exercise.
+                            val early = alerts.exerciseLow.set(form.exerciseLow)
+                            alerts.rejection = when {
+                                !switched -> org.bolusai.next.ui.GlucoseAlertEditing.FULL_SCREEN_NOT_SAVED
+                                !early -> org.bolusai.next.ui.GlucoseAlertEditing.EXERCISE_NOT_SAVED
+                                else -> null
+                            }
+                            alerts.saved = switched && early
                             org.bolusai.next.alerts.GlucoseAlerts.schedule(applicationContext, change.preferences.enabled)
                             org.bolusai.next.alerts.GlucoseAlerts.check(applicationContext) {
                                 runOnUiThread {
@@ -1299,8 +1559,17 @@ class MainActivity : ComponentActivity() {
                     .putExtra(Settings.EXTRA_CHANNEL_ID, org.bolusai.next.alerts.HypoFullScreen.channelId(alerts.form?.insistent == true)))
             },
         )
-        if (form) screen.renderForm() else screen.render()
+        if (form) screen.renderForm() else {
+            screen.render()
+            // ADR 0115: an exercise without an end is asked for here; it counts for the low warning until it is ended.
+            if (exercise.state == null) exercise.load()
+            exerciseScreen(::repaint).renderRunning()
+        }
     }
+
+    /** ADR 0115: the exercise log in Historial and in Compañero. Nothing is calculated with it or sent. */
+    private fun exerciseScreen(repaint: () -> Unit) = org.bolusai.next.ui.ExerciseScreen(this,
+        findViewById(R.id.screen_content), exercise, java.time.ZoneId.systemDefault(), clock(), repaint)
 
     /**
      * ADR 0046: Basal notes long-acting doses in the local basal log with one «Guardar», lists them by day and corrects
@@ -1310,7 +1579,22 @@ class MainActivity : ComponentActivity() {
         if (part == BasalPart.HISTORY) {
             renderBasalPart(part)
             renderReminder()
-        } else renderBasalPart(part)
+        } else {
+            // ADR 0124: a saved trip goes before «Anotar basal»; without one, its way in follows the late-dose calculation.
+            val leads = trip.leads(clock())
+            if (part == BasalPart.FORM && leads) renderTrip()
+            renderBasalPart(part)
+            if (part == BasalPart.LATE && !leads) renderTrip()
+        }
+    }
+
+    /** ADR 0124: «Voy a viajar» works out the basal of a trip and shows it; it notes nothing and fills in no form. */
+    private fun renderTrip() {
+        if (basal.state == null) basal.load()
+        if (reminder.state == null) reminder.load()
+        org.bolusai.next.ui.BasalTripCard(this, findViewById(R.id.screen_content), trip, java.time.ZoneId.systemDefault().id,
+            clock(), basal.state, (reminder.state as? org.bolusai.next.basal.ReminderRead.Available)?.time,
+            refresh = { rememberScroll(); render() }, saved = { showSaved("basal:trip") }).render()
     }
 
     private fun renderBasalPart(part: BasalPart) {
@@ -1335,6 +1619,8 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.ui.BasalStatusScreen(this, findViewById(R.id.screen_content), basal, zone, clock(),
                 basalNightsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart },
                 { rememberScroll(); render() },
+                // ADR 0123: the zone of now is noted before the nights are evaluated.
+                { org.bolusai.next.zone.PhoneZones.observe(applicationContext, clock(), zone.id) },
                 // ADR 0096: the suggestion of a basal change follows the switch of Ajustes → Cálculo.
                 org.bolusai.next.basal.BasalAdjustmentInputs.settings(insulinProfile())).render(part)
             return
@@ -1465,6 +1751,7 @@ class MainActivity : ComponentActivity() {
             },
             evaluate = { days ->
                 basal.impact = org.bolusai.next.ui.BasalImpactReader.evaluate(basal.state, days, clock(), zone,
+                    org.bolusai.next.zone.PhoneZones.observe(applicationContext, clock(), zone.id),
                     basalNightsReader ?: { now, window -> readDexcomScreen(applicationContext, now, windowMs = window).chart })
                 repaint()
             },
@@ -1661,11 +1948,18 @@ class MainActivity : ComponentActivity() {
         LocalBackupScreen(this, findViewById(R.id.screen_content), backup.view, java.time.ZoneId.systemDefault(),
             export = {
                 val day = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-                backupExport.launch("bolus-ai-next-copia-.json")
+                backupExport.launch("bolus-ai-next-copia-$day.json")
             },
             choose = { backupChoose.launch(arrayOf("*/*")) },
             restore = backup::restore,
             cancel = backup::cancel,
+        ).render()
+        // ADR 0116: once too; later looks (a reading, a copy that ends) repaint through AutoBackups.changed.
+        if (AutoBackups.view.read == null) AutoBackups.load(this)
+        org.bolusai.next.ui.AutoBackupCard(this, findViewById(R.id.screen_content), AutoBackups.view, java.time.ZoneId.systemDefault(),
+            choose = { autoBackupChoose.launch(org.bolusai.next.ui.AutoBackupText.FILE_NAME) },
+            retry = { AutoBackups.retry(applicationContext) },
+            turnOff = { AutoBackups.turnOff(applicationContext) },
         ).render()
     }
 
@@ -1769,22 +2063,18 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
-    /** ADR 0052: «Suministros» as a form; «Guardar» stores the counts and thresholds that changed, all together. */
+    /**
+     * ADR 0052 and ADR 0118: «Suministros» as a form; «Guardar» stores the counts, thresholds and dates that changed, all
+     * together, and the expiry notices look again. Nothing of this reaches Bolo.
+     */
     private fun renderSupplies() {
         if (supplies.state == null) supplies.load()
         fun repaint() { rememberScroll(); render() }
-        SuppliesScreen(this, findViewById(R.id.screen_content), supplies, noticesAllowed(),
-            save = save@{
-                val state = (supplies.state as? SupplyRead.Available)?.state ?: return@save
-                when (val change = SupplyText.read(supplies.fields.orEmpty(), state)) {
-                    is SupplyChange.Invalid -> { supplies.saved = false; supplies.rejection = change.code }
-                    is SupplyChange.Entries -> {
-                        supplies.saved = supplies.applied(supplies.log.save(state, change.entries) { supplyEventIds() })
-                        if (supplies.saved) supplies.fields = null
-                    }
-                }
-                repaint()
-            },
+        fun today() = java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+        fun lookAgain() { org.bolusai.next.supplies.SupplyExpiryNotices.check(applicationContext); repaint() }
+        SuppliesScreen(this, findViewById(R.id.screen_content), supplies, noticesAllowed(), today(), ::repaint,
+            startNew = { item -> supplies.startNew(item, today()) { supplyEventIds() }; lookAgain() },
+            save = { supplies.save(today()) { supplyEventIds() }; lookAgain() },
             allowNotices = ::allowNotices,
         ).render()
     }
@@ -1854,7 +2144,9 @@ class MainActivity : ComponentActivity() {
             changed = { rememberScroll(); render() },
             segmentMinute = TestCalculation.segmentMinute(profile.gate, clock(), testCalculation.form),
             afterResult = ::renderWithBolus,
-            coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)),
+            coverageLines = MealCoverageText.lines(MealCoverage.state(meals.selection, doseHistory.state)) +
+                listOfNotNull(org.bolusai.plate.PlateRules.plateOf(selectedMealId())?.let { plate.state?.closed?.get(it) }
+                    ?.let { org.bolusai.next.ui.PlateText.dosedBefore(it, clock(), java.time.ZoneId.systemDefault()) }),
             afterTotal = ::renderDoseRegister,
             modes = org.bolusai.next.ui.ModesSection(modes.state, modes.rejection, java.time.ZoneId.systemDefault(),
                 setSick = { on -> switchMode { modes.setSick(on, it) } },
@@ -1868,12 +2160,18 @@ class MainActivity : ComponentActivity() {
             },
             // ADR 0107: a dose noted in the last 90 minutes suggests declaring the addition; nothing is declared here.
             backToForm = ::backToBolusForm,
+            // ADR 0113
+            rescue = { startActivity(org.bolusai.next.rescue.RescueActivity.intent(this, null)) },
             chosenMeal = (meals.selection as? org.bolusai.meals.MealSelection.Reviewed)?.snapshot,
             additionHintMinute = org.bolusai.next.application.MealAdditionHint
                 .doseAt(clock(), doseHistory.state, testCalculation.form)?.let {
                     val local = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
                     local.hour * 60 + local.minute
                 },
+            // ADR 0120: worked out from the settings already in memory; it never enters the request.
+            zoneLine = org.bolusai.next.zone.ZoneText.bolusLine(
+                org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock()), testCalculation.form.mealTimeDeclared),
+            openZone = ::openZoneSetting,
         ).render()
         // Without a result only the cause of a note that was not stored is left to say.
         if (testCalculation.result == null) renderDoseRegister(findViewById(R.id.screen_content))
@@ -2069,6 +2367,7 @@ class MainActivity : ComponentActivity() {
             },
             folds = history.folds,
         ).render()
+        exerciseScreen(::repaint).renderNotes(history.folds)
     }
 
     /**
@@ -2238,9 +2537,20 @@ class MainActivity : ComponentActivity() {
                     if (calculation.modes.alcohol is org.bolusai.engine.candidate.AlcoholMode.On) add(org.bolusai.insulin.DoseMode.ALCOHOL)
                 }
                 val supplement = org.bolusai.next.application.TemporaryModeInputs.supplementText(outcome.sickDay?.supplementUnits)
-                confirmed(DoseHistoryText.noteQuestion(units), coverage,
-                    { doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link, doseModes,
-                        supplement) }) { doseEventId ->
+                fun note(ofPlate: List<String>?) = confirmed(DoseHistoryText.noteQuestion(units) +
+                    if (ofPlate == null) "" else "\n" + org.bolusai.next.ui.PlateText.CLOSES, coverage,
+                    {
+                        // ADR 0121: written first, and it counts only if the ledger has the dose: food with its dose noted
+                        // never stays on the plate, whatever happens between the two.
+                        if (ofPlate != null) plate.open?.let { open -> plate.dosing(it, open.id, ofPlate) }
+                        doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link, doseModes,
+                            supplement)
+                    }) { doseEventId ->
+                    loadPlate()
+                    plate.handed = null
+                    plate.reusedPlateId = null
+                    // The meal of a plate leaves Bolo with its dose; to eat it again it is chosen again in Comidas.
+                    if (org.bolusai.plate.PlateRules.plateOf(selectedMealId()) != null) meals.clearSelection()
                     // ADR 0050 and ADR 0052: the site shown and one needle, as bolus_ai when a bolus is saved.
                     noteSite(InsulinKind.RAPID, SiteText.formChoice(InsulinKind.RAPID, sites.formChoice, sites.state),
                         doseEventId, clock())
@@ -2270,8 +2580,19 @@ class MainActivity : ComponentActivity() {
                     // Inicio, where the dose, its site and the plan of a second dose are. A note that was not stored
                     // (site, needle, meal or plan) keeps Bolo open with its cause, which leaving would erase.
                     if (AfterDose.leavesBolus(doseHistory.rejection, sites.rejection, supplies.rejection,
-                            mealLog.rejection, dualPlans.rejection)) open(Destination.HOME)
+                            mealLog.rejection, dualPlans.rejection, plate.notClosed)) open(Destination.HOME)
                     scrollPositions[Destination.BOLUS.route] = 0
+                }
+                loadPlate()
+                val covering = plate.covering(
+                    selectedMealId().takeIf { testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MEAL_SELECTION },
+                    testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MANUAL)
+                val open = plate.open
+                if (covering != null || open == null || mealNote == null) note(covering) else {
+                    android.app.AlertDialog.Builder(this).setMessage(org.bolusai.next.ui.PlateText.isItThisPlate(open, clock(),
+                        java.time.ZoneId.systemDefault()))
+                        .setNegativeButton(org.bolusai.next.ui.PlateText.NO) { _, _ -> note(null) }
+                        .setPositiveButton(org.bolusai.next.ui.PlateText.YES) { _, _ -> note(open.entryIds) }.show()
                 }
             },
             openHistory = { open(Destination.HISTORY) },
@@ -2405,6 +2726,7 @@ class MainActivity : ComponentActivity() {
     private fun renderPhoto() {
         // ADR 0094: the camera is bound only while it is open on this screen.
         if (photo.cameraOpen) plateCamera.start { code -> photo.cameraFailed(code) }
+        else if (products.scanning) plateCamera.start(products::frame) { code -> products.cameraFailed(code) }
         else if (plateCameraLazy.isInitialized()) plateCamera.stop()
         org.bolusai.next.ui.PhotoEstimateScreen(this, findViewById(R.id.screen_content), photo,
             pick = {
@@ -2414,6 +2736,7 @@ class MainActivity : ComponentActivity() {
                     androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
             },
             openCamera = {
+                products.closeCamera()
                 if (cameraPermitted()) {
                     photo.openCamera()
                     rememberScroll()
@@ -2434,7 +2757,7 @@ class MainActivity : ComponentActivity() {
                 rememberScroll()
                 render()
             },
-            import = { answer, estimate, useInBolus ->
+            import = { answer, estimate ->
                 if (!photo.importing) {
                     photo.importing = true
                     photo.notUsedBusy = false
@@ -2444,18 +2767,25 @@ class MainActivity : ComponentActivity() {
                     }) { outcome ->
                         photo.importing = false
                         photo.imported = outcome
-                        val record = if (useInBolus) outcome.forBolus() else null
-                        when {
-                            // Only from Escanear: a user who already left is not taken to Bolo.
-                            record != null && navigation.current == Destination.SCAN ->
-                                if (meals.select(record)) open(Destination.BOLUS)
-                                else { photo.notUsedBusy = true; rememberScroll(); render() }
-                            navigation.current == Destination.SCAN -> { rememberScroll(); render() }
-                        }
+                        if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
                     }
                     rememberScroll()
                     render()
                 }
+            },
+            addToPlate = { answer, estimate, useInBolus ->
+                val entries = org.bolusai.next.application.PlateFoods.photo(answer.estimateId, answer.atEpochMs, estimate,
+                    photo.sentWeight, answer.note)
+                if (!photo.onPlate && plate.add(entries)) {
+                    photo.onPlate = true
+                    photo.plateNotice = org.bolusai.next.ui.PlateText.added(plate.open)
+                    keepPlateInStep()
+                    if (photo.sentWeight != null) scale.foodAdded()
+                } else if (!photo.onPlate) {
+                    photo.plateNotice = plate.rejection?.let(org.bolusai.next.ui.PlateText::failure)
+                }
+                if (photo.onPlate && plate.open == null) photo.plateNotice = org.bolusai.next.ui.PlateText.EMPTY
+                if (useInBolus && photo.onPlate && plate.open != null) usePlate() else { rememberScroll(); render() }
             },
             openSettings = {
                 settingsSection = SettingsSection.VISION
@@ -2463,7 +2793,47 @@ class MainActivity : ComponentActivity() {
             },
             repaint = { rememberScroll(); render() },
             weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null,
+            alreadyOnPlate = plate.open?.entries?.map { it.name }.orEmpty(),
         ).render()
+        renderProducts()
+    }
+
+    /** ADR 0117: the barcode of a packaged food, after the photo: its portion goes to «Mi plato» or to a draft. */
+    private fun renderProducts() {
+        val weigh = if (scale.state.phase == org.bolusai.scale.ScalePhase.CONNECTED) ({ scale.use() }) else null
+        org.bolusai.next.ui.ProductScanScreen(this, findViewById(R.id.screen_content), products,
+            openCamera = {
+                photo.closeCamera()
+                if (cameraPermitted()) { products.openCamera(); rememberScroll(); render() }
+                else requestPermissions(arrayOf(android.Manifest.permission.CAMERA), REQUEST_BARCODE_CAMERA_PERMISSION)
+            },
+            cameraPreview = if (products.scanning) plateCamera.preview else null,
+            weigh = weigh,
+            add = { portion, useInBolus ->
+                val stored = plate.add(listOf(portion.entry))
+                if (stored) {
+                    keepPlateInStep()
+                    products.done(portion, org.bolusai.next.ui.PlateText.added(plate.open))
+                    // As in Alimentos: a weight left on the scale would be counted again in the next food.
+                    if (portion.entry.amount?.unit == org.bolusai.plate.PlateAmount.GRAMS &&
+                        weigh?.invoke() is org.bolusai.scale.ScaleUse.Grams) scale.foodAdded()
+                } else products.notice = plate.rejection?.let(org.bolusai.next.ui.PlateText::failure)
+                if (stored && useInBolus) usePlate() else { rememberScroll(); render() }
+            },
+            draft = { portion ->
+                products.importing = true
+                meals.importDraft({ _, save ->
+                    org.bolusai.next.application.ProductDraft.save(portion.entry, java.time.ZoneId.systemDefault(), save) ?: ""
+                }) { failure ->
+                    products.importing = false
+                    if (failure.isEmpty()) products.done(portion, org.bolusai.next.ui.ProductScanText.DRAFTED)
+                    else products.notice = "No se ha podido guardar el borrador ($failure)."
+                    if (navigation.current == Destination.SCAN) { rememberScroll(); render() }
+                }
+                rememberScroll()
+                render()
+            },
+            repaint = { rememberScroll(); render() }, zone = java.time.ZoneId.systemDefault()).render()
     }
 
     /** ADR 0092: the screens that show the external writes repaint when a pass or a tap changes them. */
@@ -2525,6 +2895,11 @@ class MainActivity : ComponentActivity() {
             org.bolusai.next.ui.PendingMealsBlock(this, findViewById(R.id.screen_content)).render(
                 org.bolusai.next.application.PendingImportedMeals.of(meals.imported, today, meals.selection, doseHistory.state),
                 enabled = !meals.busy) { record -> if (meals.select(record)) mealUsedInBolus() }
+            loadPlate()
+            val inBolus = plate.covering(selectedMealId(),
+                testCalculation.form.carbsChoice == org.bolusai.next.application.CarbsChoice.MANUAL) != null
+            org.bolusai.next.ui.PlateOffer(this, plate, java.time.ZoneId.systemDefault())
+                .render(findViewById(R.id.screen_content), inBolus, doseSincePlate()) { usePlate() }
         }
         MealSelectionScreen(this, findViewById(R.id.screen_content), meals, testCalculation.folds) { record ->
             val edit = {
@@ -2543,6 +2918,7 @@ class MainActivity : ComponentActivity() {
         // ADR 0084: Bolo repaints by itself only while it is in view.
         if (destination == Destination.BOLUS && resumed) bolusTicker.start() else bolusTicker.stop()
         scaleScreen = null
+        foodsScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
         val canGoBack = navigation.canGoBack || showsBolusResult()
         backCallback.isEnabled = canGoBack
@@ -2586,6 +2962,7 @@ class MainActivity : ComponentActivity() {
             sites.reset()
             supplies.reset()
             reminder.reset()
+            trip.reset()
             morning.reset()
             if (destination == Destination.BASAL) { basal.load(); reminder.load() }
             if (destination == Destination.MORNING) morning.load()
@@ -2601,6 +2978,8 @@ class MainActivity : ComponentActivity() {
             glucoseStats.reset()
             if (destination == Destination.STATISTICS) loadGlucoseStats()
             alerts.reset()
+            exercise.reset()
+            if (showsDoseSummary(destination) || destination == Destination.COMPANION) exercise.load()
         }
         if (destination == Destination.DIAGNOSTICS && dexcomLog.state == null) dexcomLog.load()
         val state = overview.execute()
@@ -2611,7 +2990,8 @@ class MainActivity : ComponentActivity() {
         val charted = destination == Destination.HOME
         val laned = charted
         val chart = if (charted) {
-            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state)
+            GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(), doseHistory.state, mealLog.state,
+                exercise = exercise.state)
         } else if (destination == Destination.BASAL) {
             // bolus_ai's basal chart has the readings only: no doses, meals or target lines (ADR 0046).
             GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault(),
@@ -2796,6 +3176,23 @@ class MainActivity : ComponentActivity() {
             siteLogFactory?.invoke(context) ?: if (InjectionSiteStorageGuard.active) UnavailableSiteLog
             else SqliteInjectionSiteLog(context)
 
+        /** ADR 0117: test seams of the barcode. During instrumentation, without them, nothing is asked and nothing is kept. */
+        var productStoreFactory: ((Context) -> org.bolusai.next.products.ProductStore)? = null
+        var productTransportFactory: (() -> org.bolusai.products.ProductTransport)? = null
+        internal fun productStore(context: Context): org.bolusai.next.products.ProductStore =
+            productStoreFactory?.invoke(context) ?: org.bolusai.next.products.SqliteProductStore(context,
+                if (org.bolusai.next.products.ProductGuard.active) null else org.bolusai.next.products.SqliteProductStore.DATABASE_NAME)
+        internal fun productTransport(context: Context): org.bolusai.products.ProductTransport =
+            productTransportFactory?.invoke() ?: org.bolusai.next.products.ProductHttpTransport(
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
+
+        /** ADR 0121: test seams of «Mi plato». During instrumentation, without one, the plate lives in memory only. */
+        var plateStoreFactory: ((Context) -> org.bolusai.next.plate.ClosablePlateStore)? = null
+        var plateIds: () -> String = { UUID.randomUUID().toString() }
+        internal fun plateStore(context: Context): org.bolusai.next.plate.ClosablePlateStore =
+            plateStoreFactory?.invoke(context) ?: org.bolusai.next.plate.SqlitePlateStore(context,
+                if (org.bolusai.next.plate.PlateStorageGuard.active) null else org.bolusai.next.plate.SqlitePlateStore.DATABASE_NAME)
+
         /** Process-local test seams for the supplies (ADR 0052); production uses the app database. */
         var supplyStoreFactory: ((Context) -> ClosableSupplyStore)? = null
         var supplyEventIds: () -> String = { UUID.randomUUID().toString() }
@@ -2886,6 +3283,7 @@ class MainActivity : ComponentActivity() {
         var scaleRadioFactory: ((Context) -> org.bolusai.next.scale.ScaleRadio)? = null
         private const val REQUEST_SCALE_PERMISSIONS = 71
         private const val REQUEST_CAMERA_PERMISSION = 72
+        private const val REQUEST_BARCODE_CAMERA_PERMISSION = 117
 
         /**
          * During instrumentation a missing synthetic store gives an empty one that forgets, so no test reads or

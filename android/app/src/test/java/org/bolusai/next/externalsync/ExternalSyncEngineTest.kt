@@ -459,18 +459,39 @@ class ExternalSyncEngineTest {
     // Seams that need no network ------------------------------------------------------------------------------------------
 
     @Test
-    fun `the dexcom extras have the contract's names and java types`() {
-        val insulin = DexcomExtras.of(DexcomNote(DexcomContract.ACTION_INSULIN, DexcomContract.FAST_ACTING, 3.25, null, t0, 123))
-        assertEquals(listOf("insulinType", "insulinUnits", "timestamp", "glucose"), insulin.map { it.first })
+    fun `the dexcom extras use only each approved receiver version's glucose type`() {
+        val insulin = DexcomNote(DexcomContract.ACTION_INSULIN, DexcomContract.FAST_ACTING, 3.25, null, t0, 123)
+        val legacy = requireNotNull(DexcomExtras.of(insulin, DexcomExtras.INT_GLUCOSE_VERSION))
+        assertEquals(listOf("insulinType", "insulinUnits", "timestamp", "glucose"), legacy.map { it.first })
         assertEquals(listOf(String::class.javaObjectType, Double::class.javaObjectType, Long::class.javaObjectType,
-            Int::class.javaObjectType), insulin.map { it.second.javaClass })
-        assertEquals(listOf("FAST_ACTING", 3.25, t0, 123), insulin.map { it.second })
-        val carbs = DexcomExtras.of(DexcomNote(DexcomContract.ACTION_MEAL, null, null, 43, t0, 99))
-        assertEquals(listOf("carbs", "timestamp", "glucose"), carbs.map { it.first })
-        assertSame(Int::class.javaObjectType, carbs[0].second.javaClass)
-        // Regression (2026-12-07): a Double glucose reached the Dexcom app as 0 («BAJO»); its receiver reads an Int.
-        assertEquals(listOf<Any>(43, t0, 99), carbs.map { it.second })
-        assertSame(Int::class.javaObjectType, carbs[2].second.javaClass)
+            Int::class.javaObjectType), legacy.map { it.second.javaClass })
+        assertEquals(listOf("FAST_ACTING", 3.25, t0, 123), legacy.map { it.second })
+
+        assertTrue(DexcomExtras.supportsVersion(17825L))
+        assertFalse(DexcomExtras.supportsVersion(17826L))
+        val g7_216 = requireNotNull(DexcomExtras.of(insulin, 17825L))
+        assertEquals(listOf(String::class.javaObjectType, Double::class.javaObjectType, Long::class.javaObjectType,
+            Double::class.javaObjectType), g7_216.map { it.second.javaClass })
+        assertEquals(123.0, g7_216.last().second)
+
+        val basalAtLowerGlucoseLimit = DexcomNote(DexcomContract.ACTION_INSULIN, DexcomContract.LONG_ACTING, 1.0, null, t0, 1)
+        val g7Basal = requireNotNull(DexcomExtras.of(basalAtLowerGlucoseLimit, 17825L))
+        assertEquals(listOf("LONG_ACTING", 1.0, t0, 1.0), g7Basal.map { it.second })
+        assertSame(Double::class.javaObjectType, g7Basal.last().second.javaClass)
+
+        val carbs = DexcomNote(DexcomContract.ACTION_MEAL, null, null, 43, t0, 400)
+        val g7Carbs = requireNotNull(DexcomExtras.of(carbs, 17825L))
+        assertEquals(listOf("carbs", "timestamp", "glucose"), g7Carbs.map { it.first })
+        assertSame(Int::class.javaObjectType, g7Carbs[0].second.javaClass)
+        assertSame(Double::class.javaObjectType, g7Carbs[2].second.javaClass)
+        assertEquals(listOf<Any>(43, t0, 400.0), g7Carbs.map { it.second })
+
+        // The adapter refuses invalid note limits/actions and every unapproved receiver version without emitting.
+        assertNull(DexcomExtras.of(insulin.copy(glucoseMgDl = 0), DexcomExtras.DOUBLE_GLUCOSE_VERSION))
+        assertNull(DexcomExtras.of(insulin.copy(glucoseMgDl = 401), DexcomExtras.DOUBLE_GLUCOSE_VERSION))
+        assertNull(DexcomExtras.of(insulin.copy(action = "unexpected"), DexcomExtras.DOUBLE_GLUCOSE_VERSION))
+        assertNull(DexcomExtras.of(insulin, DexcomExtras.INT_GLUCOSE_VERSION + 1))
+        assertNull(DexcomExtras.of(insulin, DexcomExtras.DOUBLE_GLUCOSE_VERSION + 1))
     }
 
     @Test

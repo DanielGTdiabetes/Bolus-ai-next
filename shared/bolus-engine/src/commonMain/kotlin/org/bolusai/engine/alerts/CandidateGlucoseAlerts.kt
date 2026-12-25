@@ -94,13 +94,24 @@ public sealed interface AlertMeals {
     }
 }
 
-/** Everything one evaluation reads. [nowEpochMs] is injected: the engine has no clock. */
+/**
+ * Everything one evaluation reads. [nowEpochMs] is injected: the engine has no clock.
+ *
+ * [raisedLowAtOrBelowMgDl] is the higher low limit in force at [nowEpochMs] when the user noted exercise and asked to be
+ * warned earlier (ADR 0115). The caller decides it; null, the default, is exactly the rules of ADR 0053.
+ */
 public data class AlertInput(
     public val nowEpochMs: Long,
     public val glucose: AlertGlucose,
     public val iob: AlertIob,
     public val meals: AlertMeals,
-)
+    public val raisedLowAtOrBelowMgDl: Int? = null,
+) {
+    init {
+        require(raisedLowAtOrBelowMgDl == null ||
+            raisedLowAtOrBelowMgDl > CandidateGlucoseAlertRules.LOW_AT_OR_BELOW_MGDL) { "engine.alerts.raised_low_not_above_rule" }
+    }
+}
 
 public enum class AlertKind(public val code: String) {
     HYPO_RISK("hypo_risk"),
@@ -146,6 +157,8 @@ public enum class AlertRoute(public val code: String) {
  */
 public enum class AlertVariant(public val code: String) {
     HYPO_RISK("hypo_risk"),
+    /** Next only (ADR 0115): not yet low by the fixed rules, but at or below [AlertInput.raisedLowAtOrBelowMgDl]. */
+    HYPO_RISK_EXERCISE("hypo_risk.exercise"),
     HYPO_RECOVERY("hypo_recovery"),
     /** Legacy, `iob_u >= 0.5`: do not add another correction now. */
     HIGH_WAIT_ACTIVE_INSULIN("sustained_high.wait_active_insulin"),
@@ -162,7 +175,8 @@ public enum class AlertVariant(public val code: String) {
 
 /**
  * One real-world situation across evaluations: Legacy's `CompanionEpisode`, unique by [fingerprint]. [detail] is the
- * age in whole minutes of a stale reading or the cause of an unavailable source; nothing else.
+ * age in whole minutes of a stale reading, the cause of an unavailable source or the raised low limit in mg/dL of
+ * [AlertVariant.HYPO_RISK_EXERCISE]; nothing else.
  */
 public data class AlertEpisode(
     public val id: String,
@@ -272,7 +286,8 @@ public enum class AlertAction(public val code: String) {
  * - Legacy reads the clock again for every change, so of two episodes of the same severity the one changed last in
  *   the evaluation comes first; Next keeps one instant and an explicit order of change instead, and only then the
  *   fingerprint;
- * - an action on an episode that is no longer active changes nothing (Legacy reopens it as `monitoring`).
+ * - an action on an episode that is no longer active changes nothing (Legacy reopens it as `monitoring`);
+ * - with a raised low limit, and only then, an early warning is added (ADR 0115).
  */
 public object CandidateGlucoseAlerts {
     public fun cycle(
@@ -282,18 +297,44 @@ public object CandidateGlucoseAlerts {
         localSecondOfDay: Int,
         newId: () -> String,
     ): AlertCycle {
+        check(episodes, localSecondOfDay)
+        val now = input.nowEpochMs
+        if (!preferences.enabled) {
+            val rows = episodes.toMutableList()
+            resolveAbsent(rows, emptySet(), now)
+            return AlertCycle(rows.toList(), UNAVAILABLE, null)
+        }
+        val seen = observe(episodes, input, newId)
+        resolveAbsent(seen.rows, seen.observed, now)
+        val due = listActive(seen.rows, now, seen.touched).firstOrNull { isDue(it, preferences, now, localSecondOfDay) }
+        val notified = due?.copy(status = AlertStatus.NOTIFIED, lastNotifiedAtEpochMs = now, updatedAtEpochMs = now)
+        if (notified != null) seen.rows[seen.rows.indexOfFirst { it.id == notified.id }] = notified
+        return AlertCycle(seen.rows.toList(), seen.snapshot, notified)
+    }
+
+    internal fun check(episodes: List<AlertEpisode>, localSecondOfDay: Int) {
         require(localSecondOfDay in 0 until SECONDS_PER_DAY) { "engine.alerts.local_time_out_of_day" }
         require(episodes.map { it.fingerprint }.toSet().size == episodes.size) { "engine.alerts.duplicate_fingerprint" }
         require(episodes.map { it.id }.toSet().size == episodes.size) { "engine.alerts.duplicate_episode_id" }
+    }
+
+    /** What one evaluation observes, before anything is resolved or delivered. [rows] and [touched] are its own copies. */
+    internal class Observation(
+        val rows: MutableList<AlertEpisode>,
+        val observed: Set<String>,
+        val touched: MutableMap<String, Int>,
+        val snapshot: AlertSnapshot,
+    )
+
+    /**
+     * The first half of [cycle]: the rules over the readings, with every observed episode opened or updated. [cycle] is
+     * Legacy's second half; [AlertEvents] has its own (ADR 0122), so both share these rules and these thresholds.
+     */
+    internal fun observe(episodes: List<AlertEpisode>, input: AlertInput, newId: () -> String): Observation {
         val now = input.nowEpochMs
         val rows = episodes.toMutableList()
         val observed = mutableSetOf<String>()
         val touched = mutableMapOf<String, Int>()
-        val unavailable = AlertSnapshot(AlertState.UNAVAILABLE, null, null, null, null, null)
-        if (!preferences.enabled) {
-            resolveAbsent(rows, observed, now)
-            return AlertCycle(rows.toList(), unavailable, null)
-        }
 
         fun upsert(fingerprint: String, kind: AlertKind, severity: AlertSeverity, variant: AlertVariant,
                    route: AlertRoute, detail: String?, expiresAt: Long?) {
@@ -308,7 +349,10 @@ public object CandidateGlucoseAlerts {
                 return
             }
             val row = rows[index]
-            val reopen = row.status == AlertStatus.RESOLVED || row.status == AlertStatus.EXPIRED
+            // ADR 0115: reaching the fixed rules after an early warning is the alert of ADR 0053 and starts as it would
+            // without the early one, whatever was answered to it.
+            val reopen = row.status == AlertStatus.RESOLVED || row.status == AlertStatus.EXPIRED ||
+                (row.variant == AlertVariant.HYPO_RISK_EXERCISE && variant == AlertVariant.HYPO_RISK)
             rows[index] = row.copy(severity = severity, variant = variant, route = route, detail = detail,
                 updatedAtEpochMs = now, expiresAtEpochMs = expiresAt,
                 status = if (reopen) AlertStatus.OPEN else row.status,
@@ -319,7 +363,7 @@ public object CandidateGlucoseAlerts {
                 lastNotifiedAtEpochMs = if (reopen) null else row.lastNotifiedAtEpochMs)
         }
 
-        var snapshot = unavailable
+        var snapshot = UNAVAILABLE
         when (val glucose = input.glucose) {
             is AlertGlucose.Unavailable -> upsert(SOURCE_UNAVAILABLE, AlertKind.DATA_QUALITY, AlertSeverity.INFO,
                 AlertVariant.SOURCE_UNAVAILABLE, AlertRoute.DIAGNOSTICS, glucose.cause, null)
@@ -330,12 +374,7 @@ public object CandidateGlucoseAlerts {
                 }
             }
         }
-        resolveAbsent(rows, observed, now)
-        val visible = listActive(rows, now, touched)
-        val due = visible.firstOrNull { isDue(it, preferences, now, localSecondOfDay) }
-        val notified = due?.copy(status = AlertStatus.NOTIFIED, lastNotifiedAtEpochMs = now, updatedAtEpochMs = now)
-        if (notified != null) rows[rows.indexOfFirst { it.id == notified.id }] = notified
-        return AlertCycle(rows.toList(), snapshot, notified)
+        return Observation(rows, observed, touched, snapshot)
     }
 
     /** The episodes that are still active, most urgent first: what Compañero lists. Applies expiry and snooze end. */
@@ -411,13 +450,22 @@ public object CandidateGlucoseAlerts {
             val sustainedHigh = current >= r.HIGH_AT_OR_ABOVE_MGDL && usable.size >= r.SUSTAINED_MIN_READINGS &&
                 usable.takeLast(r.SUSTAINED_LAST_READINGS).count { it.mgDl >= r.HIGH_AT_OR_ABOVE_MGDL } >=
                 r.SUSTAINED_HIGH_READINGS
+            // ADR 0115: the early warning is only added; every other rule below is evaluated as without it.
+            val raised = input.raisedLowAtOrBelowMgDl
+            val early = !lowRisk && raised != null &&
+                (current <= raised || (priorHypo != null && current < recoveryAtOrAbove(raised)))
+            if (early) {
+                upsert(HYPO_RISK, AlertKind.HYPO_RISK, AlertSeverity.CRITICAL, AlertVariant.HYPO_RISK_EXERCISE,
+                    AlertRoute.FORECAST, raised.toString(), null)
+            }
             when {
                 lowRisk -> {
                     state = AlertState.NEEDS_ATTENTION
                     upsert(HYPO_RISK, AlertKind.HYPO_RISK, AlertSeverity.CRITICAL, AlertVariant.HYPO_RISK,
                         AlertRoute.FORECAST, null, null)
                 }
-                priorHypo != null && current >= r.RECOVERY_AT_OR_ABOVE_MGDL && slope > r.RECOVERY_SLOPE_ABOVE -> {
+                !early && priorHypo != null && current >= recoveryAtOrAbove(raised, priorHypo) &&
+                    slope > r.RECOVERY_SLOPE_ABOVE -> {
                     state = AlertState.WATCHING
                     upsert("${AlertKind.HYPO_RECOVERY.code}:${priorHypo.id}", AlertKind.HYPO_RECOVERY, AlertSeverity.HIGH,
                         AlertVariant.HYPO_RECOVERY, AlertRoute.FORECAST, null, now + r.RECOVERY_EXPIRY_MS)
@@ -445,6 +493,7 @@ public object CandidateGlucoseAlerts {
                         AlertRoute.FORECAST, null, null)
                 }
             }
+            if (early) state = AlertState.NEEDS_ATTENTION
             val meals = input.meals
             if (meals is AlertMeals.Known && current >= r.HIGH_AT_OR_ABOVE_MGDL) {
                 latestMeal(meals.meals)?.let { meal ->
@@ -457,6 +506,18 @@ public object CandidateGlucoseAlerts {
             }
         }
         return AlertSnapshot(state, current, slope, predicted, ageMinutes, latest.measuredAtEpochMs)
+    }
+
+    /**
+     * ADR 0115: where a hypoglycaemia episode counts as recovered. Without a raised limit it is the fixed rule. With one
+     * it keeps the distance the fixed rules have between risk and recovery, so an episode never swings between both; an
+     * early warning keeps the limit it was given with, so a limit that ends is not announced as a recovery.
+     */
+    private fun recoveryAtOrAbove(raised: Int?, prior: AlertEpisode? = null): Int {
+        val r = CandidateGlucoseAlertRules
+        val given = prior?.takeIf { it.variant == AlertVariant.HYPO_RISK_EXERCISE }?.detail?.toIntOrNull()
+        val limit = listOfNotNull(raised, given).maxOrNull() ?: return r.RECOVERY_AT_OR_ABOVE_MGDL
+        return limit + (r.RECOVERY_AT_OR_ABOVE_MGDL - r.LOW_AT_OR_BELOW_MGDL)
     }
 
     /**
@@ -490,7 +551,7 @@ public object CandidateGlucoseAlerts {
      * `list_active_episodes`: expiry, end of snooze, then most urgent and most recently updated first. [touched] is the
      * order in which this evaluation changed episodes (later is more recent); ending a snooze changes it too.
      */
-    private fun listActive(rows: MutableList<AlertEpisode>, now: Long, touched: MutableMap<String, Int>): List<AlertEpisode> {
+    internal fun listActive(rows: MutableList<AlertEpisode>, now: Long, touched: MutableMap<String, Int>): List<AlertEpisode> {
         val visible = mutableListOf<AlertEpisode>()
         for (i in rows.indices) {
             val row = rows[i]
@@ -514,7 +575,7 @@ public object CandidateGlucoseAlerts {
     }
 
     /** `episodes_due_for_notification` for one episode. */
-    private fun isDue(row: AlertEpisode, preferences: AlertPreferences, now: Long, localSecondOfDay: Int): Boolean {
+    internal fun isDue(row: AlertEpisode, preferences: AlertPreferences, now: Long, localSecondOfDay: Int): Boolean {
         if (row.status == AlertStatus.SNOOZED || row.status == AlertStatus.MONITORING) return false
         val critical = row.severity == AlertSeverity.CRITICAL
         if (insideQuietHours(preferences, localSecondOfDay) && !critical) return false
@@ -535,6 +596,7 @@ public object CandidateGlucoseAlerts {
         return if (start < end) localSecondOfDay in start until end else localSecondOfDay >= start || localSecondOfDay < end
     }
 
+    private val UNAVAILABLE = AlertSnapshot(AlertState.UNAVAILABLE, null, null, null, null, null)
     private const val SECONDS_PER_DAY = 86_400
     private const val SOURCE_UNAVAILABLE = "data_quality:source_unavailable"
     private const val STALE_READING = "data_quality:stale_cgm"

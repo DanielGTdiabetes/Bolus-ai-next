@@ -21,7 +21,7 @@ class LocalStatusScreenTest {
         val clinical = LocalStores.all.filter { it.kind == StoreKind.CLINICAL }.map { it.file }
         // Every clinical register of the phone is listed, and none of them can be cleared from Estado.
         assertTrue(clinical.containsAll(listOf("meal-drafts.db", "clinical-profile.db", DexcomStatusSource.STORE.file,
-            "insulin-doses.db", "meal-log.db", "basal-doses.db", "dual-plans.db", "injection-sites.db")))
+            "insulin-doses.db", "meal-log.db", "basal-doses.db", "dual-plans.db", "injection-sites.db", "plate.db", "saved-products.db")))
         assertTrue(clinical.none { it in LocalStores.clearable })
     }
 

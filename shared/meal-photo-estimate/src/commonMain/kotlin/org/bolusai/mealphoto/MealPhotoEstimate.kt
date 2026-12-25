@@ -33,16 +33,26 @@ class PlatePhoto(
     val mediaType: ImageMediaType,
     val weightGrams: Int? = null,
     val note: String? = null,
+    /** ADR 0121: the names of the foods already on the plate in progress, as [onPlate] leaves them; empty without one. */
+    val alreadyOnPlate: List<String> = emptyList(),
 ) {
     init {
         require(weightGrams == null || weightGrams > 0) { "photo.weight.invalid" }
         require(note == null || (note.isNotBlank() && note == note.trim() && note.length <= MAX_NOTE_CHARS)) { "photo.note.invalid" }
     }
 
-    fun weighing(grams: Int?): PlatePhoto = PlatePhoto(bytes, mediaType, grams, note)
+    fun weighing(grams: Int?): PlatePhoto = PlatePhoto(bytes, mediaType, grams, note, alreadyOnPlate)
 
     /** The same photo with the person's note: blank is no note; a note longer than [MAX_NOTE_CHARS] is refused. */
-    fun noting(text: String?): PlatePhoto = PlatePhoto(bytes, mediaType, weightGrams, normalizeNote(text))
+    fun noting(text: String?): PlatePhoto = PlatePhoto(bytes, mediaType, weightGrams, normalizeNote(text), alreadyOnPlate)
+
+    /**
+     * The same photo sent with [names] already on the plate, so they are not estimated again. A name is text of other
+     * sources: it goes on one line, without tags, bounded and once.
+     */
+    fun onPlate(names: List<String>): PlatePhoto = PlatePhoto(bytes, mediaType, weightGrams, note, names
+        .map { name -> name.map { if (it.isISOControl() || it in "<>") ' ' else it }.joinToString("").trim().take(MAX_NAME_CHARS).trim() }
+        .filter { it.isNotEmpty() }.distinct())
 
     // The note is the person's own text: it stays out of logs like the photo.
     override fun toString(): String = "PlatePhoto(${bytes.size} bytes, ${mediaType.mime})"
@@ -50,6 +60,9 @@ class PlatePhoto(
     companion object {
         /** Longest note sent with a photo. Technical (the size of a request), not clinical. */
         const val MAX_NOTE_CHARS = 500
+
+        /** Longest name of a food already on the plate. Technical as well. */
+        const val MAX_NAME_CHARS = 80
 
         /** The note as it is sent: trimmed, and null when nothing is left. */
         fun normalizeNote(text: String?): String? = text?.trim()?.takeIf { it.isNotEmpty() }

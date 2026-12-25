@@ -70,6 +70,18 @@
             android:launchMode="singleInstance"
             android:taskAffinity="" />
         <!--
+            ADR 0113: the form «He tomado hidratos», opened only by Next itself: not exported and without an intent filter.
+            It shows over the lock screen, as the notice it answers, and stores nothing until «Guardar».
+        -->
+        <activity
+            android:name=".rescue.RescueActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            tools:targetApi="o_mr1" />
+        <!--
             ADR 0022 R1 and ADR 0023 I-7: disabled by default; `adb shell run-as org.bolusai.next pm enable`
             turns it on during validation on the Pixel, whose Android build rejects shell-UID component changes.
             ADR 0023, part I, point 1: Android checks the Dexcom permission for senders in another UID.
@@ -133,6 +145,27 @@
         -->
         <receiver
             android:name=".missedbolus.MissedBolusReceiver"
+            android:exported="false" />
+        <!--
+            ADR 0118: the alarm of the expiry notices of Suministros. Only Next's own explicit intent reaches it: not
+            exported, without an intent filter and without a permission.
+        -->
+        <receiver
+            android:name=".supplies.SupplyExpiryReceiver"
+            android:exported="false" />
+        <!--
+            ADR 0116: takes the inexact alarm of the automatic copy. Only Next's own explicit intent reaches it: not
+            exported, without an intent filter and without a permission.
+        -->
+        <receiver
+            android:name=".backup.AutoBackupReceiver"
+            android:exported="false" />
+        <!--
+            ADR 0113: the alarm of the reminder to look at the glucose again after a rescue. Only Next's own explicit
+            intent reaches it: not exported, without an intent filter and without a permission.
+        -->
+        <receiver
+            android:name=".rescue.HypoRescueReceiver"
             android:exported="false" />
         <!--
             ADR 0083: the home-screen widget of the current glucose. Not exported and without a permission: only the

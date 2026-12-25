@@ -47,7 +47,7 @@ class DexcomPermissionGateTest {
         assertEquals("com.dexcom.cgm.EXTERNAL_PERMISSION", DexcomApprovedPermissionSet.PERMISSION)
         assertEquals(listOf("com.dexcom.g7", "org.bolusai.companion", "com.wtachtsugar"),
             DexcomApprovedPermissionSet.members.map { it.packageName })
-        assertEquals(listOf(4537L, null, null), DexcomApprovedPermissionSet.members.map { it.exactVersionCode })
+        assertEquals(listOf(17825L, null, null), DexcomApprovedPermissionSet.members.map { it.exactVersionCode })
     }
 
     @Test fun theExactApprovedSetOpensTheGateWithoutNamingASender() {
@@ -122,19 +122,32 @@ class DexcomPermissionGateTest {
         assertEquals(false, read)
     }
 
-    /** Pixel, 2026-11-15: `producer_version_changed` under the previous version; lifted by the owner on 2026-11-28. */
-    @Test fun aBlockOfASupersededPolicyVersionNoLongerClosesTheGateAndIsKept() {
-        val previous = DexcomApprovedPermissionSet.PREVIOUS_POLICY_VERSIONS
-        assertEquals(listOf("adr0023-i2b-2026-10-12"), previous)
-        assertEquals("adr0023-i2b-2026-11-28", DexcomApprovedPermissionSet.POLICY_VERSION)
-        assertTrue(DexcomApprovedPermissionSet.POLICY_VERSION !in previous)
+    @Test fun restoredHoldersOpenOnlyUnderTheNewPolicyAndAnotherLossBlocksAgain() {
         val blocks = Blocks()
-        blocks.block(previous.single(), GateCause.VERSION_CHANGED, 1L)
+        val previous = DexcomApprovedPermissionSet.PREVIOUS_POLICY_VERSIONS.last()
+        blocks.block(previous, GateCause.HOLDER_SET_CHANGED, 1L)
         val gate = DexcomPermissionGate(blocks)
         assertTrue(gate.check({ snapshot() }) { 2L } is PermissionGate.Open)
-        assertEquals(listOf(previous.single() to GateCause.VERSION_CHANGED), blocks.written)
+        val missingWatch = snapshot(listOf(holder(dexcom, 10481), holder(legacy, 10450), next))
+        assertEquals(PermissionGate.Closed(GateCause.HOLDER_SET_CHANGED), gate.check({ missingWatch }) { 3L })
+        assertEquals(PermissionGate.Closed(GateCause.DURABLE_BLOCK_ACTIVE, GateCause.HOLDER_SET_CHANGED),
+            gate.check({ snapshot() }) { 4L })
+        assertEquals(listOf(previous to GateCause.HOLDER_SET_CHANGED,
+            DexcomApprovedPermissionSet.POLICY_VERSION to GateCause.HOLDER_SET_CHANGED), blocks.written)
+    }
+
+    @Test fun aBlockOfASupersededPolicyVersionNoLongerClosesTheGateAndIsKept() {
+        val previous = DexcomApprovedPermissionSet.PREVIOUS_POLICY_VERSIONS
+        assertEquals(listOf("adr0023-i2b-2026-10-12", "adr0023-i2b-2026-11-28", "adr0023-i2b-2026-12-20"), previous)
+        assertEquals("adr0023-i2b-2026-12-21", DexcomApprovedPermissionSet.POLICY_VERSION)
+        assertTrue(DexcomApprovedPermissionSet.POLICY_VERSION !in previous)
+        val blocks = Blocks()
+        blocks.block(previous[1], GateCause.VERSION_CHANGED, 1L)
+        val gate = DexcomPermissionGate(blocks)
+        assertTrue(gate.check({ snapshot() }) { 2L } is PermissionGate.Open)
+        assertEquals(listOf(previous[1] to GateCause.VERSION_CHANGED), blocks.written)
         // The rule itself is unchanged: another Dexcom version blocks again, now under the current version.
-        val other = snapshot(listOf(holder(dexcom, 10451, version = 4538), holder(legacy, 10450), holder(watch, 10350), next))
+        val other = snapshot(listOf(holder(dexcom, 10451, version = 17826), holder(legacy, 10450), holder(watch, 10350), next))
         assertEquals(PermissionGate.Closed(GateCause.VERSION_CHANGED), gate.check({ other }) { 3L })
         assertEquals(PermissionGate.Closed(GateCause.DURABLE_BLOCK_ACTIVE, GateCause.VERSION_CHANGED), gate.check({ snapshot() }) { 4L })
     }

@@ -111,6 +111,12 @@ internal object AndroidStatusProviders {
                 org.bolusai.next.ui.ExternalSyncText.STATUS_TITLE) {
                 org.bolusai.next.ui.ExternalSyncStatus.items(app, java.time.ZoneId.systemDefault())
             },
+            // ADR 0116: the automatic copy, from its own state; looking makes no copy.
+            FunctionProvider(org.bolusai.next.ui.AutoBackupText.STATUS_ID, StatusGroup.SOURCES,
+                org.bolusai.next.ui.AutoBackupText.TITLE) { now ->
+                listOf(org.bolusai.next.ui.AutoBackupText.status(org.bolusai.next.backup.AutoBackups.read(app), now,
+                    ZoneId.systemDefault()))
+            },
             FunctionProvider(NoticeStatus.SYSTEM_ID, StatusGroup.NOTICES, NoticeStatus.SYSTEM_TITLE) {
                 listOf(NoticeStatus.system(limits()))
             },
@@ -124,6 +130,11 @@ internal object AndroidStatusProviders {
                     }
                 } to (last?.let { NextRun.Alarm(it.atEpochMs + GlucoseAlerts.CHECK_INTERVAL_MS) }
                     ?: NextRun.OnEvent("con cada lectura de Dexcom y al abrir Next"))
+            },
+            // ADR 0115: the low limit in use with noted exercise, or why it is the fixed one.
+            FunctionProvider(org.bolusai.next.exercise.ExerciseLowStatus.ID, StatusGroup.NOTICES,
+                org.bolusai.next.exercise.ExerciseLowStatus.TITLE) { now ->
+                listOf(org.bolusai.next.exercise.ExerciseLowStatus.item(app, probe, now, ZoneId.systemDefault()))
             },
             notice(app, "notice.basal_reminder", "Recordatorio de basal", BasalReminder.CHANNEL,
                 DiagnosticSources.BASAL_REMINDER, true, clock, log, limits) { now, _ ->
@@ -169,12 +180,35 @@ internal object AndroidStatusProviders {
                 NoticeSwitch.On(org.bolusai.next.missedbolus.MissedBolusText.STATUS) to
                     NextRun.OnEvent(org.bolusai.next.missedbolus.MissedBolusText.NEXT_RUN)
             },
+            // ADR 0113: the reminder after a rescue has no switch; it follows a rescue the person notes.
+            notice(app, "notice.hypo_rescue", org.bolusai.next.rescue.RescueText.NOTICE_TITLE,
+                org.bolusai.next.rescue.HypoRescueNotices.CHANNEL, DiagnosticSources.HYPO_RESCUE, true, clock, log,
+                limits) { _, _ ->
+                NoticeSwitch.On(org.bolusai.next.rescue.RescueText.STATUS) to
+                    NextRun.OnEvent(org.bolusai.next.rescue.RescueText.NEXT_RUN)
+            },
             // ADR 0096: the notice of «Estado basal» has no switch; it is always on.
             notice(app, "notice.basal_status", org.bolusai.next.basal.BasalStatusNoticeText.TITLE,
                 org.bolusai.next.basal.BasalStatusNotices.CHANNEL, DiagnosticSources.BASAL_STATUS_NOTICE, true, clock, log,
                 limits) { _, _ ->
                 NoticeSwitch.On(org.bolusai.next.basal.BasalStatusNoticeText.STATUS) to
                     NextRun.OnEvent(org.bolusai.next.basal.BasalStatusNoticeText.NEXT_RUN)
+            },
+            // ADR 0120: the notice of another time zone has no switch; it is always on.
+            notice(app, "notice.time_zone", org.bolusai.next.zone.ZoneText.STATUS_NAME, org.bolusai.next.zone.ZoneNotices.CHANNEL,
+                DiagnosticSources.ZONE_NOTICE, false, clock, log, limits) { _, _ ->
+                NoticeSwitch.On(org.bolusai.next.zone.ZoneText.STATUS) to
+                    NextRun.OnEvent(org.bolusai.next.zone.ZoneText.NEXT_RUN)
+            },
+            // ADR 0116: the notice of days without a good automatic copy.
+            notice(app, "notice.auto_backup", org.bolusai.next.ui.AutoBackupText.NOTICE_TITLE,
+                org.bolusai.next.backup.AutoBackups.CHANNEL, DiagnosticSources.AUTO_BACKUP, true, clock, log, limits) { _, _ ->
+                when (val read = org.bolusai.next.backup.AutoBackups.read(app)) {
+                    is org.bolusai.backup.AutoBackupStateRead.Failed -> NoticeSwitch.Unknown(read.code)
+                    is org.bolusai.backup.AutoBackupStateRead.Loaded ->
+                        if (read.state.active) NoticeSwitch.On(org.bolusai.next.ui.AutoBackupText.STATUS_NOTICE)
+                        else NoticeSwitch.Off(org.bolusai.next.ui.AutoBackupText.STATUS_NOTICE_OFF)
+                } to NextRun.OnEvent(org.bolusai.next.ui.AutoBackupText.NEXT_RUN)
             },
             notice(app, "notice.morning_summary", "Resumen de la noche", MorningSummaryNotices.CHANNEL,
                 DiagnosticSources.MORNING_SUMMARY, true, clock, log, limits) { now, _ ->
@@ -218,6 +252,23 @@ internal object AndroidStatusProviders {
                             ?: NoticeSwitch.Off("Sin umbral de aviso en ningún artículo.")
                     }
                 } to NextRun.OnEvent("al anotar una dosis que gasta una aguja")
+            },
+            // ADR 0118: what expires in Suministros, on while some item has its day.
+            notice(app, "notice.supplies_expiry", org.bolusai.next.ui.SupplyExpiryText.STATUS_TITLE,
+                org.bolusai.next.supplies.SupplyExpiryNotices.CHANNEL, DiagnosticSources.SUPPLIES_EXPIRY, true, clock, log,
+                limits) { now, _ ->
+                var next: NextRun = NextRun.Unknown
+                val switch = gated(probe, LocalStores.SUPPLIES, org.bolusai.next.ui.SupplyExpiryText.STATUS_OFF) {
+                    when (val read = MainActivity.supplyStore(app).use { it.read() }) {
+                        is SupplyRead.Failed -> NoticeSwitch.Unknown(read.code)
+                        is SupplyRead.Available -> org.bolusai.next.ui.SupplyExpiryText.watched(read.state.expiry)?.let { items ->
+                            org.bolusai.next.supplies.SupplyExpirySchedule.of(now, ZoneId.systemDefault(), read.state.expiry)
+                                .nextAlarmMs?.let { next = NextRun.Alarm(it) }
+                            NoticeSwitch.On("para $items")
+                        } ?: NoticeSwitch.Off(org.bolusai.next.ui.SupplyExpiryText.STATUS_OFF)
+                    }
+                }
+                switch to next
             },
             notice(app, "notice.mfp_meal", "Aviso de comida importada", MfpReviewNotifier.CHANNEL,
                 DiagnosticSources.MFP_EXIT, false, clock, log, limits) { _, _ ->

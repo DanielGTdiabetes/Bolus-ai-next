@@ -52,8 +52,12 @@ import org.bolusai.supplies.SupplyRead
  * `BackupRegistryCoverageTest` fails while a database or preferences file of the app is in neither list.
  */
 internal object BackupRegistry {
-    /** A SQLite store: its id in the file, file name, the newest schema this version knows and how its code opens it. */
-    class DatabaseSpec(val id: String, val fileName: String, val schemaVersion: Int, val open: (Context, String) -> Unit)
+    /**
+     * A SQLite store: its id in the file, file name, the newest schema this version knows and how its code opens it.
+     * [selfWritten]: Next fills it on its own just by being opened, so its rows do not make a new phone «with data».
+     */
+    class DatabaseSpec(val id: String, val fileName: String, val schemaVersion: Int, val selfWritten: Boolean = false,
+                       val open: (Context, String) -> Unit)
 
     class PreferencesSpec(val id: String, val fileName: String, val keys: Map<String, String>)
 
@@ -93,6 +97,17 @@ internal object BackupRegistry {
         },
         DatabaseSpec("injection-sites", SqliteInjectionSiteLog.DATABASE_NAME, InjectionSiteSchema.VERSION) { context, name ->
             SqliteInjectionSiteLog(context, name).use { if (it.read() is SiteLogRead.Failed) refuse("injection-sites") }
+        },
+        // ADR 0121: «Mi plato», with what already has its dose, so a restored plate never offers it again.
+        DatabaseSpec("plate", org.bolusai.next.plate.SqlitePlateStore.DATABASE_NAME, org.bolusai.next.plate.PlateSchema.VERSION) { context, name ->
+            org.bolusai.next.plate.SqlitePlateStore(context, name).use {
+                if (it.read() is org.bolusai.plate.PlateRead.Failed) refuse("plate")
+            }
+        },
+        // ADR 0117: the packaged foods already used, with what was corrected from the label.
+        DatabaseSpec("saved-products", org.bolusai.next.products.SqliteProductStore.DATABASE_NAME,
+            org.bolusai.next.products.ProductSchema.VERSION) { context, name ->
+            org.bolusai.next.products.SqliteProductStore(context, name).use { if (it.check() != null) refuse("saved-products") }
         },
         DatabaseSpec("supplies", SqliteSupplyStore.DATABASE_NAME, SupplySchema.VERSION) { context, name ->
             SqliteSupplyStore(context, name).use { if (it.read() is SupplyRead.Failed) refuse("supplies") }
@@ -135,10 +150,19 @@ internal object BackupRegistry {
             }
         },
         // ADR 0086: the meals already reminded or dismissed; a restored phone does not remind them again.
+        // Opening Next notes since when the reminder watches (`reminder_start`). Its other rows are about noted meals, and
+        // a phone with meals is refused by the meal log itself.
         DatabaseSpec("missed-bolus", org.bolusai.next.missedbolus.SqliteMissedBolusStore.DATABASE_NAME,
-            org.bolusai.next.missedbolus.MissedBolusSchema.VERSION) { context, name ->
+            org.bolusai.next.missedbolus.MissedBolusSchema.VERSION, selfWritten = true) { context, name ->
             org.bolusai.next.missedbolus.SqliteMissedBolusStore(context, name).use {
                 if (it.read() is org.bolusai.next.missedbolus.MissedBolusRead.Failed) refuse("missed-bolus")
+            }
+        },
+        // ADR 0113: the rescues already reminded; a restored phone does not remind them again.
+        DatabaseSpec("hypo-rescue", org.bolusai.next.rescue.SqliteHypoRescueStore.DATABASE_NAME,
+            org.bolusai.next.rescue.HypoRescueSchema.VERSION) { context, name ->
+            org.bolusai.next.rescue.SqliteHypoRescueStore(context, name).use {
+                if (it.read() is org.bolusai.next.rescue.HypoRescueRead.Failed) refuse("hypo-rescue")
             }
         },
         // ADR 0092: what was already sent to Dexcom and Nightscout, so a restored phone never sends it again.
@@ -146,6 +170,29 @@ internal object BackupRegistry {
             org.bolusai.next.externalsync.ExternalSyncSchema.VERSION) { context, name ->
             org.bolusai.next.externalsync.SqliteExternalSyncStore(context, name).use {
                 if (it.read() is org.bolusai.next.externalsync.ExternalSyncRead.Failed) refuse("external-sync")
+            }
+        },
+        // ADR 0115: the exercise noted by the user.
+        DatabaseSpec("exercise-log", org.bolusai.next.exercise.SqliteExerciseLog.DATABASE_NAME,
+            org.bolusai.next.exercise.ExerciseLogSchema.VERSION) { context, name ->
+            org.bolusai.next.exercise.SqliteExerciseLog(context, name).use {
+                if (it.read() is org.bolusai.exercise.ExerciseLogRead.Failed) refuse("exercise-log")
+            }
+        },
+        // ADR 0123: the zones the phone has been in, so the nights restored with the readings keep the zone they were
+        // spent in. The restored phone compares it with its own zone at once; its own record, written just by opening
+        // Next, gives way to the one of the copy.
+        DatabaseSpec("phone-zones", org.bolusai.next.zone.SqlitePhoneZoneStore.DATABASE_NAME,
+            org.bolusai.next.zone.PhoneZoneSchema.VERSION, selfWritten = true) { context, name ->
+            org.bolusai.next.zone.SqlitePhoneZoneStore(context, name).use {
+                if (it.read() is org.bolusai.next.zone.PhoneZoneRead.Failed) refuse("phone-zones")
+            }
+        },
+        // ADR 0124: the trip of «Voy a viajar», so a restored phone keeps showing its plan and the reminder its text.
+        DatabaseSpec("basal-trip", org.bolusai.next.basal.SqliteBasalTripStore.DATABASE_NAME,
+            org.bolusai.next.basal.BasalTripSchema.VERSION) { context, name ->
+            org.bolusai.next.basal.SqliteBasalTripStore(context, name).use {
+                if (it.read() is org.bolusai.next.basal.BasalTripRead.Failed) refuse("basal-trip")
             }
         },
     )
@@ -157,6 +204,9 @@ internal object BackupRegistry {
             StoredStatsRange.HIGH to "int", StoredStatsRange.VERY_HIGH to "int")),
         // ADR 0059: «Últimos análisis» of «Comprobar ISF», the last runs kept on this phone as text.
         PreferencesSpec("isf-check", org.bolusai.next.ui.StoredIsfRuns.FILE, mapOf(org.bolusai.next.ui.StoredIsfRuns.KEY to "string")),
+        // ADR 0115: the earlier low warning with exercise, so a restored phone warns as the old one did.
+        PreferencesSpec("exercise-low-alert", org.bolusai.next.exercise.StoredExerciseLowAlertSwitch.FILE,
+            mapOf(org.bolusai.next.exercise.StoredExerciseLowAlertSwitch.KEY to "boolean")),
     )
 
     /**
@@ -185,6 +235,9 @@ internal object BackupRegistry {
             "external writes (ADR 0092): the API secret is encrypted under a key of this phone's Android Keystore that never " +
             "leaves it, and a restored phone starts with every write off until the user turns it on again.",
         LocalBackups.PREFERENCES to "The backup's own record (date of the last copy made, note after a restore).",
+        AutoBackupFolder.NAME to "Private folder of the automatic copy (ADR 0116): the document chosen, how the last " +
+            "copies ended and a copy waiting to be written. The permission on that document belongs to this phone, so a " +
+            "restored phone starts with it off until the user chooses a file again.",
         org.bolusai.next.doses.PreferencesDualReminderRecord.FILE to "Id of the last dual plan whose second-dose notice " +
             "was shown (ADR 0091). A plan is pending for six hours at most: on a restored phone a pending plan is " +
             "reminded once more at worst, and the plans themselves are in dual-plans.db.",
@@ -194,5 +247,8 @@ internal object BackupRegistry {
         org.bolusai.next.alerts.StoredFullScreenAlertSwitch.FILE to "Switch of the full-screen notice of the risk of " +
             "hypoglycaemia (ADR 0098): it depends on what the system of this phone allows, so a restored phone starts " +
             "with it off until the user turns it on again.",
+        org.bolusai.next.zone.PreferencesZoneNoticeRecord.FILE to "Pairs of time zones already notified and the zone last " +
+            "seen in the settings (ADR 0120). The zone itself is in clinical-profile.db; on a restored phone a difference " +
+            "still open is said once more at worst.",
     )
 }
