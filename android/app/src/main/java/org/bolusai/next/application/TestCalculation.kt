@@ -505,6 +505,27 @@ internal object TestCalculation {
     const val MANUAL_GLUCOSE_EXPIRED: String = "glucose.manual.expired"
 
     /**
+     * ADR 0126: the shape of the saved insulin action, for the drawing of Ajustes → Cálculo: what the one IOB engine
+     * says is left of a dose of one unit along its own duration, both from 0 to 1. Nothing is stored and it enters no
+     * calculation. Without a valid action there is no curve.
+     */
+    fun actionCurve(profile: ProfileGateState?): List<Pair<Float, Float>> {
+        val action = insulinAction(profile)
+        val hours = (action as? Input.Provided)?.value?.diaHours?.text?.toDoubleOrNull() ?: return emptyList()
+        val span = (hours * 3_600_000.0).toLong()
+        if (span <= 0) return emptyList()
+        val history = Input.Provided(DoseHistory("action-curve", 0, 2 * span, 0, listOf(InsulinDose("one", span, Quantity("1"), 0))))
+        return (0..ACTION_CURVE_STEPS).map { step ->
+            val at = span + span * step / ACTION_CURVE_STEPS
+            val outcome = CandidateIob.calculate(IobRequest(at, action, history)).outcome as? IobOutcome.Computed ?: return emptyList()
+            step / ACTION_CURVE_STEPS.toFloat() to outcome.units.toFloat()
+        }
+    }
+
+    /** Points of [actionCurve]; drawing only. */
+    private const val ACTION_CURVE_STEPS = 60
+
+    /**
      * ADR 0084: the latest Dexcom reading as Bolo's glucose card says it at an instant: its value, how old it is and
      * whether it is still current (ADR 0023 C5). Null when there is no reading to age (still reading, withheld, none).
      * [trend] is its sensor arrow (ADR 0090), null when the reading carries no direction.

@@ -64,5 +64,5 @@ class RedesignTest {
         assertNull(BolusLayout.glucoseFigure(form.copy(glucoseChoice = GlucoseChoice.MANUAL, glucoseMgDl = " "), 0, null))
     }
 
-    @Test fun withoutAnInsulinActionThereIsNoCurve() = assertTrue(ActionCurve.of(null).isEmpty())
+    @Test fun withoutAnInsulinActionThereIsNoCurve() = assertTrue(TestCalculation.actionCurve(null).isEmpty())
 }

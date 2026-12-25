@@ -1167,7 +1167,7 @@ class MainActivity : ComponentActivity() {
             onDetailsToggled = { profileDetailsOpen = it },
             zoneLine = { org.bolusai.next.zone.ZoneText.line(org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock())) },
             clock = clock,
-            actionCurve = org.bolusai.next.ui.ActionCurve.of(profile.gate),
+            actionCurve = TestCalculation.actionCurve(profile.gate).map { (at, left) -> org.bolusai.next.ui.ChartDot(at, left) },
         ).render()
         if (zoneFieldWanted) scrollToZoneField()
     }
