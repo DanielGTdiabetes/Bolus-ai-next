@@ -68,11 +68,14 @@ internal object LocalStores {
     /** ADR 0092: the outbox of the external writes, what was sent to Dexcom and Nightscout and what waits. */
     val EXTERNAL_SYNC = StoreSpec(org.bolusai.next.externalsync.SqliteExternalSyncStore.DATABASE_NAME,
         "Envíos a Dexcom y Nightscout", org.bolusai.next.externalsync.ExternalSyncSchema.VERSION, StoreKind.SETTINGS)
+    /** ADR 0115: the exercise noted by the user. */
+    val EXERCISE = StoreSpec(org.bolusai.next.exercise.SqliteExerciseLog.DATABASE_NAME, "Registro de ejercicio",
+        org.bolusai.next.exercise.ExerciseLogSchema.VERSION, StoreKind.CLINICAL)
     val TECHNICAL_LOG = StoreSpec(SqliteDiagnosticLog.DATABASE_NAME, "Registro técnico", DiagnosticLogSchema.VERSION,
         StoreKind.TECHNICAL)
 
     val all: List<StoreSpec> get() = listOf(MEAL_DRAFTS, PROFILE, DexcomStatusSource.STORE, DOSES, MEAL_LOG, BASAL, DUAL_PLANS,
-        SITES, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, BASAL_STATUS_NOTICE, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
+        SITES, EXERCISE, SUPPLIES, REMINDER, ALERTS, MORNING, MODES, MISSED_BOLUS, BASAL_STATUS_NOTICE, EXTERNAL_SYNC, FORECAST_SEED, MEAL_PATH_SEED,
         TECHNICAL_LOG)
 
     /** The only store «Borrar registro técnico» may touch. */

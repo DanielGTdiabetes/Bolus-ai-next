@@ -85,6 +85,8 @@ dependencies {
     implementation(project(":shared:missed-bolus"))
     // ADR 0092: the outbox planner and the contracts of the Dexcom notes and Nightscout; the app sends.
     implementation(project(":shared:external-sync"))
+    // ADR 0115: local exercise log; no engine reads it, the app only gives the low limit it raises to the alerts.
+    implementation(project(":shared:exercise-log"))
 
     testImplementation("junit:junit:4.13.2")
     // ADR 0070: real SQLite files in the JVM tests of the backup (round trip, migrations, failures). Tests only.

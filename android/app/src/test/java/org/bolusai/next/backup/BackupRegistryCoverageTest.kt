@@ -34,6 +34,9 @@ class BackupRegistryCoverageTest {
         "org/bolusai/next/alerts/HypoFullScreen.kt" to mapOf("FILE" to org.bolusai.next.alerts.StoredFullScreenAlertSwitch.FILE),
         // ADR 0104: the last choice of the box of the basal form.
         "org/bolusai/next/basal/BasalWakeChoice.kt" to mapOf("FILE" to org.bolusai.next.basal.StoredBasalWakeChoice.FILE),
+        // ADR 0115: the switch of the earlier low warning with exercise.
+        "org/bolusai/next/exercise/ExerciseLowAlert.kt" to
+            mapOf("FILE" to org.bolusai.next.exercise.StoredExerciseLowAlertSwitch.FILE),
         "org/bolusai/next/backup/AndroidSql.kt" to mapOf("name" to null),
         "org/bolusai/next/backup/LocalBackups.kt" to mapOf("prefix + PREFERENCES" to LocalBackups.PREFERENCES),
     )

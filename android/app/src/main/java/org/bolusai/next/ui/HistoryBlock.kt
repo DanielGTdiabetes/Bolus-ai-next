@@ -10,6 +10,8 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import org.bolusai.exercise.ExerciseEvent
+import org.bolusai.exercise.ExerciseLogRead
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.DoseLedgerCodes
 import org.bolusai.insulin.LedgerRead
@@ -45,7 +47,9 @@ internal sealed interface HistoryView {
      * [RecentList.SIZE] newest entries and sends to «Elegir fechas» for the rest (ADR 0081).
      */
     data class Loaded(val since: String, val period: String, val meals: String, val days: List<HistoryDay>,
-                      val shown: Int, val total: Int, val pages: Boolean = false) : HistoryView
+                      val shown: Int, val total: Int, val pages: Boolean = false,
+                      /** ADR 0115: why the exercise is not listed; null when its log was read. */
+                      val exercise: String? = null) : HistoryView
 }
 
 /**
@@ -110,7 +114,7 @@ internal object HistoryText {
         DoseLedgerCodes.OCCURRED_AFTER_NOTE, MealLogCodes.OCCURRED_AFTER_NOTE -> "La hora no puede ser posterior a ahora"
         DoseLedgerCodes.OCCURRED_BEFORE_TRACKING, MealLogCodes.OCCURRED_BEFORE_TRACKING ->
             "La hora es anterior al inicio del registro"
-        else -> "No se ha guardado"
+        else -> ExerciseText.cause(code) ?: "No se ha guardado"
     } + " ($code)."
 
     /** Exact sum of canonical decimal texts, with the Spanish comma. */
@@ -198,13 +202,15 @@ internal object HistoryText {
             .joinToString("") { " · $it" }
 
     fun view(read: LedgerRead?, meals: MealLogRead?, zone: ZoneId, atEpochMs: Long, limit: Int,
-             period: HistoryPeriod = HistoryPeriod.LastWeek): HistoryView = when (read) {
+             period: HistoryPeriod = HistoryPeriod.LastWeek, exercise: ExerciseLogRead? = null): HistoryView = when (read) {
         null -> HistoryView.Unavailable(unavailable("dose_ledger.read_pending"))
         is LedgerRead.Failed -> HistoryView.Unavailable(unavailable(read.code))
         is LedgerRead.Available -> run {
             val mealState = (meals as? MealLogRead.Available)?.state
+            val exerciseState = (exercise as? ExerciseLogRead.Available)?.state
+            val exercised = exerciseState?.let { it.sessions.isNotEmpty() || it.voided.isNotEmpty() } == true
             val since = read.state.trackingSinceEpochMs
-            if (since == null && mealState?.trackingSinceEpochMs == null && meals is MealLogRead.Available) {
+            if (since == null && mealState?.trackingSinceEpochMs == null && meals is MealLogRead.Available && !exercised) {
                 return@run HistoryView.NotStarted
             }
             fun date(epochMs: Long) = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
@@ -217,8 +223,13 @@ internal object HistoryText {
             fun meal(it: MealEvent.Meal, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
                 "Comida · ${MealLogText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,
                 HistoryKind.MEAL)
+            fun exercise(it: ExerciseEvent.Session, voided: Boolean) = Item(it.eventId, it.startedAtEpochMs,
+                "Ejercicio · ${ExerciseText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,
+                HistoryKind.EXERCISE)
             val items = read.state.doses.map { dose(it, false) } + read.state.voided.map { dose(it, true) } +
-                mealState?.meals.orEmpty().map { meal(it, false) } + mealState?.voided.orEmpty().map { meal(it, true) }
+                mealState?.meals.orEmpty().map { meal(it, false) } + mealState?.voided.orEmpty().map { meal(it, true) } +
+                exerciseState?.sessions.orEmpty().map { exercise(it, false) } +
+                exerciseState?.voided.orEmpty().map { exercise(it, true) }
             // ADR 0081: the last seven days add up a week but list only the newest entries, never an endless page;
             // a chosen period is the search: it lists only itself, page by page.
             val all = items.filter { period == HistoryPeriod.LastWeek || range.covers(it.atEpochMs) }
@@ -247,7 +258,8 @@ internal object HistoryText {
             }
             HistoryView.Loaded(since?.let { DoseHistoryText.since(it, zone) } ?: DOSES_NOT_STARTED,
                 since?.let { doseTotal(range, it, read.state.doses, zone) } ?: DOSES_NOT_STARTED,
-                mealTotal(range, meals, zone), days, shown, all.size, pages)
+                mealTotal(range, meals, zone), days, shown, all.size, pages,
+                (exercise as? ExerciseLogRead.Failed)?.let { ExerciseText.unavailable(it.code) })
         }
     }
 }
@@ -322,6 +334,7 @@ internal class HistoryScreen(
         val totals = kit.views.card(content, "history:totals")
         label(view.period, "history:period", 16f, bold = true, parent = totals)
         label(view.meals, "history:meals", 14f, parent = totals)
+        view.exercise?.let { label(it, "history:exercise", 14f, ink = R.color.error_text, parent = totals) }
         label(view.since, "history:since", 12f, ink = R.color.secondary_text, parent = totals)
         if (view.total == 0) label(HistoryText.EMPTY, "history:empty", 13f, ink = R.color.secondary_text)
         view.days.forEachIndexed { index, day ->
@@ -343,10 +356,13 @@ internal class HistoryScreen(
      * small links in one row. The form of the entry being edited follows its card.
      */
     private fun entry(entry: HistoryEntry) {
-        val dose = entry.kind == HistoryKind.DOSE
-        val card = EntryCards.card(context, content, "history:card:${entry.eventId}",
-            if (dose) R.drawable.ic_pen else R.drawable.ic_meal, if (dose) R.color.lane_insulin else R.color.lane_carbs,
-            entry.line, "history:entry:${entry.eventId}", entry.voided)
+        val (icon, tone) = when (entry.kind) {
+            HistoryKind.DOSE -> R.drawable.ic_pen to R.color.lane_insulin
+            HistoryKind.MEAL -> R.drawable.ic_meal to R.color.lane_carbs
+            HistoryKind.EXERCISE -> R.drawable.ic_exercise to R.color.tone_violet
+        }
+        val card = EntryCards.card(context, content, "history:card:${entry.eventId}", icon, tone, entry.line,
+            "history:entry:${entry.eventId}", entry.voided)
         sync?.invoke(entry, card)
         val detail = entry.calculation?.let { calculation ->
             // The stored record of the calculation as it was written (ADR 0028): folded technical detail.
@@ -411,6 +427,15 @@ internal class HistoryScreen(
                     update { it.copy(protein = v) }
                 }
                 kit.field(box, HistoryText.NAME, "history:form:name", edit.name) { v -> update { it.copy(name = v) } }.asText()
+            }
+            HistoryKind.EXERCISE -> {
+                kit.field(box, if (edit.running) ExerciseText.MINUTES_RUNNING else ExerciseText.MINUTES,
+                    "history:form:minutes", edit.minutes) { v -> update { it.copy(minutes = v) } }
+                    .asText(InputType.TYPE_CLASS_NUMBER)
+                ExerciseScreen.intensities(kit, box, "history:form:intensity", edit.intensity) { chosen ->
+                    update { it.copy(intensity = chosen) }
+                    refresh()
+                }
             }
         }
         kit.field(box, HistoryText.WHEN, "history:form:when", edit.whenText) { v -> update { it.copy(whenText = v) } }
