@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR 0126: the two inks of an icon and the ink of its hole; each DuoTone style gives them their colours. -->
+<resources>
+    <attr name="duoLight" format="color" />
+    <attr name="duoDark" format="color" />
+    <attr name="duoHole" format="color" />
+</resources>

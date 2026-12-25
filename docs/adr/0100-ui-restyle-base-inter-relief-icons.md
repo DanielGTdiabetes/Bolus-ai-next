@@ -7,6 +7,7 @@
   plantilla»; de la maqueta eligió «3D, Inter, azul»); Claude lo técnico
 - Evidencia clínica requerida: ninguna. Solo presentación: no cambia el motor, los bloqueos fail-closed, los
   códigos estables, lo que se persiste ni ningún texto
+- Aspecto actualizado por el [ADR 0126](0126-december-redesign.md)
 
 ## Contexto
 

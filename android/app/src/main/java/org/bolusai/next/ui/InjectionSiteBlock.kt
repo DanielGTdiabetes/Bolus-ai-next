@@ -133,7 +133,10 @@ internal object SitePicker {
         // bolus_ai's picture with its points; touching one chooses it, as the buttons below.
         parent.addView(BodyMapView(parent.context, kind, last, next, chosen?.takeIf { it != SiteText.NONE }, choose).apply {
             this.tag = "$tag:picture"
-        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = kit.dp(8)
+            bottomMargin = kit.dp(12)
+        })
         // ADR 0103: the points are chosen on the drawing; as a list only for a screen reader that explores by touch,
         // where a drawn point cannot be found by sight.
         val listed = parent.context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
@@ -211,7 +214,13 @@ internal class BodyMapScreen(
 
     private fun card(kind: InsulinKind, state: SiteLogState) {
         val tag = "bodymap:${kind.code}"
-        val box = kit.card(content, SiteText.title(kind), tag)
+        // ADR 0126: the drawing is the card; its words go over it.
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            this.tag = tag
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = kit.dp(16) })
+        }
+        kit.views.title(box, SiteText.title(kind))
         kit.views.text(box, SiteText.last(kind, state.last(kind), zone), "$tag:last", 15f, true)
         kit.views.text(box, SiteText.next(kind, state.next(kind)), "$tag:next", 15f, false)
         if (model.saved == kind) kit.views.text(box, SiteText.SAVED, "$tag:saved", 14f, false)

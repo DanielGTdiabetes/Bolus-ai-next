@@ -2,8 +2,6 @@ package org.bolusai.next.ui
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.text.Editable
 import android.text.InputType
@@ -26,12 +24,6 @@ internal class FormKit(private val context: Context) {
 
     fun dp(value: Int) = views.dp(value)
     private fun color(id: Int) = context.getColor(id)
-
-    private fun shape(fill: Int, border: Boolean, radius: Int = 12) = GradientDrawable().apply {
-        setColor(color(fill))
-        cornerRadius = dp(radius).toFloat()
-        if (border) setStroke(dp(1), color(R.color.status_border))
-    }
 
     /** A card with its title. */
     fun card(parent: LinearLayout, title: String?, tag: String? = null): LinearLayout =
@@ -97,8 +89,7 @@ internal class FormKit(private val context: Context) {
             minimumHeight = dp(48)
             isClickable = true
             isFocusable = true
-            background = RippleDrawable(PressFeedback.ripple(context), null,
-                shape(R.color.status_background, border = false))
+            background = Surfaces.ripple(context, null, radius = 12f)
             card.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         // In a row the summary sits on the right of the title; it goes under it with large fonts so nothing is cut.
@@ -108,7 +99,7 @@ internal class FormKit(private val context: Context) {
             gravity = Gravity.CENTER_VERTICAL
             header.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        views.title(texts, title, size = if (row) 16f else 17f).apply {
+        views.title(texts, title, size = if (row) 16f else 18f).apply {
             if (inline) layoutParams = LinearLayout.LayoutParams(-2, -2)
         }
         val summaryView = summary?.let {
@@ -121,11 +112,10 @@ internal class FormKit(private val context: Context) {
                 }
             }
         }
-        val arrow = TextView(context).apply {
-            textSize = 18f
-            setTextColor(color(R.color.accent))
+        val arrow = android.widget.ImageView(context).apply {
+            setImageDrawable(requireNotNull(context.getDrawable(R.drawable.ic_chevron)).mutate().apply { setTint(color(R.color.secondary_text)) })
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            header.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
+            header.addView(this, LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginStart = dp(12) })
         }
         val body = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -139,7 +129,7 @@ internal class FormKit(private val context: Context) {
             body.visibility = if (shown) View.VISIBLE else View.GONE
             // The summary repeats what the open body shows; it is only needed while folded.
             summaryView?.visibility = if (shown) View.GONE else View.VISIBLE
-            arrow.text = if (shown) "▾" else "▸"
+            arrow.rotation = if (shown) 90f else 0f
             header.contentDescription = title + ((summaryDescription ?: summary)?.let { ", $it" } ?: "")
             if (Build.VERSION.SDK_INT >= 30) {
                 header.stateDescription = context.getString(if (shown) R.string.fold_open else R.string.fold_closed)
@@ -154,6 +144,95 @@ internal class FormKit(private val context: Context) {
         return body
     }
 
+    /**
+     * ADR 0126: a [fold] whose header is a card among others: [head] draws it, with the figure or the choice of now, and
+     * its body opens under all of them, in [bodies]. Same tags as [fold]. The header says the same open or closed.
+     */
+    fun foldTile(row: LinearLayout, bodies: LinearLayout, cell: LinearLayout.LayoutParams, spoken: String, tag: String,
+                 open: Boolean, toggled: (Boolean) -> Unit, title: String, dashed: Boolean = false,
+                 head: (LinearLayout) -> Unit): LinearLayout {
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            this.tag = "$tag:toggle"
+            isClickable = true
+            isFocusable = true
+            minimumHeight = dp(60)
+            setPadding(dp(16), dp(12), dp(14), dp(12))
+            contentDescription = spoken
+            row.addView(this, cell)
+        }
+        head(header)
+        fun quiet(view: View) {
+            view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (view is android.view.ViewGroup) (0 until view.childCount).forEach { quiet(view.getChildAt(it)) }
+        }
+        (0 until header.childCount).forEach { quiet(header.getChildAt(it)) }
+        val card = views.card(bodies, tag)
+        views.title(card, title, size = 16f)
+        val body = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            this.tag = "$tag:body"
+            card.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
+        fun show(shown: Boolean) {
+            body.visibility = if (shown) View.VISIBLE else View.GONE
+            card.visibility = body.visibility
+            header.background = Surfaces.ripple(context, Surfaces.box(context, R.color.status_background,
+                if (shown) R.color.accent else if (dashed) R.color.notice_border else R.color.status_border,
+                Surfaces.CARD, dashed && !shown), radius = Surfaces.CARD)
+            if (Build.VERSION.SDK_INT >= 30) {
+                header.stateDescription = context.getString(if (shown) R.string.fold_open else R.string.fold_closed)
+            }
+        }
+        show(open)
+        header.setOnClickListener {
+            val shown = body.visibility != View.VISIBLE
+            show(shown)
+            toggled(shown)
+        }
+        return body
+    }
+
+    /** ADR 0126: puts the tile of [icon] before the title of the [fold] tagged [tag]. */
+    fun foldIcon(parent: LinearLayout, tag: String, icon: Int, tone: DuoTone) {
+        val header = parent.findViewWithTag<LinearLayout>("$tag:toggle") ?: return
+        header.addView(DuoIcon.tile(context, icon, tone, 44), 0,
+            LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(14) })
+    }
+
+    /** ADR 0126: a card with one row that opens something: its tile, its name and a chevron. Touched as a whole. */
+    fun opener(parent: LinearLayout, icon: Int, tone: DuoTone, title: String, detail: String?, tag: String, run: () -> Unit): LinearLayout {
+        val card = views.card(parent, tag)
+        val pieces = Pieces(context)
+        pieces.chevron(pieces.row(card, icon, tone, title, detail, 44).apply { setPadding(0, 0, 0, dp(4)) })
+        Pieces.words(card).let { words -> for (i in 0 until words.childCount) (words.getChildAt(i) as? TextView)?.setTextIsSelectable(false) }
+        card.isClickable = true
+        card.isFocusable = true
+        card.contentDescription = listOfNotNull(title, detail).joinToString(", ")
+        card.foreground = Surfaces.ripple(context, null, radius = Surfaces.CARD)
+        card.setOnClickListener { run() }
+        return card
+    }
+
+    /**
+     * ADR 0126: something that is on or off, in its card: tile, name, state and switch. [spoken] says what touching the
+     * switch does. The switch only asks; the screen is painted again with what was stored.
+     */
+    fun switchCard(parent: LinearLayout, icon: Int, tone: DuoTone, title: String, detail: String?, tag: String, on: Boolean,
+                   enabled: Boolean, spoken: String, detailTag: String? = null, set: (Boolean) -> Unit): LinearLayout {
+        val card = views.card(parent)
+        val row = Pieces(context).row(card, icon, tone, title, detail, 48, detailTag = detailTag)
+        row.addView(android.widget.CheckBox(context).apply {
+            this.tag = tag
+            Surfaces.switch(this)
+            isChecked = on
+            contentDescription = spoken
+            views.enable(this, enabled)
+            setOnClickListener { isChecked = on; set(!on) }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(10) })
+        return card
+    }
+
     /** One alternative of a [choices] group. [tag] and the selected state are on the button. */
     class Option(val label: String, val tag: String, val selected: Boolean, val enabled: Boolean = true, val run: () -> Unit)
 
@@ -162,10 +241,13 @@ internal class FormKit(private val context: Context) {
      * than three, when a label is long or with large fonts, so no label is cut.
      */
     fun choices(parent: LinearLayout, options: List<Option>) {
-        val stacked = options.size > 3 || options.any { it.label.length > 16 } || context.resources.configuration.fontScale > 1.3f
+        // ADR 0126: a segmented selector: one container and the chosen alternative filled inside it.
+        val stacked = options.size > 4 || options.any { it.label.length > if (options.size > 3) 8 else 16 } || context.resources.configuration.fontScale > 1.3f
         val row = LinearLayout(context).apply {
             orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = Surfaces.box(context, R.color.field_background, R.color.status_border, 18f)
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(10) })
         }
         options.forEachIndexed { index, option ->
             Button(context).apply {
@@ -179,15 +261,15 @@ internal class FormKit(private val context: Context) {
                 minWidth = 0
                 minimumWidth = 0
                 stateListAnimator = null
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                setTextColor(color(if (option.selected) R.color.accent else R.color.secondary_text))
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                setTextColor(color(if (option.selected) R.color.primary_text else R.color.secondary_text))
                 setTypeface(typeface, if (option.selected) Typeface.BOLD else Typeface.NORMAL)
-                background = RippleDrawable(PressFeedback.ripple(context),
-                    shape(if (option.selected) R.color.accent_surface else R.color.page_background, border = true), null)
+                background = Surfaces.ripple(context,
+                    if (option.selected) Surfaces.box(context, R.color.segment_selected, R.color.button_border, 14f) else null, radius = 14f)
                 views.enable(this, option.enabled)
                 setOnClickListener { option.run() }
-                row.addView(this, if (stacked) LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
-                    else LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(6) })
+                row.addView(this, if (stacked) LinearLayout.LayoutParams(-1, -2).apply { if (index > 0) topMargin = dp(4) }
+                    else LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(4) })
             }
         }
     }
@@ -217,20 +299,15 @@ internal class FormKit(private val context: Context) {
             this.tag = tag
             setText(value)
             contentDescription = hint
-            textSize = 17f
-            setTextColor(color(R.color.primary_text))
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(48)
-            minimumHeight = dp(48)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = shape(R.color.page_background, border = true)
+            Surfaces.field(this)
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
                 override fun afterTextChanged(s: Editable?) { changed(s?.toString().orEmpty()) }
             })
-            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(8) })
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(10) })
         }
     }
 }

@@ -22,8 +22,12 @@ import org.bolusai.next.alerts.GlucoseAlerts
 import org.bolusai.next.application.TemporaryModeInputs
 import org.bolusai.next.externalsync.ExternalSync
 import org.bolusai.next.suggestions.IsfSuggestionNotices
+import org.bolusai.next.ui.AmountStepper
+import org.bolusai.next.ui.DuoIcon
+import org.bolusai.next.ui.DuoTone
 import org.bolusai.next.ui.FormKit
 import org.bolusai.next.ui.PressFeedback
+import org.bolusai.next.ui.ShareArc
 import org.bolusai.next.ui.ThemePreference
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -118,19 +122,45 @@ class RescueActivity : Activity() {
         else window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
     }
 
+    private val countdown = Runnable { if (!isFinishing && !isDestroyed && saved != null) render() }
+
     private fun render() {
+        column.removeCallbacks(countdown)
         column.removeAllViews()
         val kit = FormKit(this)
         val stored = saved
         if (stored != null) {
+            // ADR 0126: what is left of the 15 minutes, kept up to date while the screen is open.
+            val left = org.bolusai.hyporescue.HypoRescueRules.recheckAt(stored.takenAtEpochMs) - MainActivity.clock()
+            val whole = org.bolusai.hyporescue.HypoRescueRules.RECHECK_MINUTES * 60_000L
+            if (left > 0) {
+                column.addView(ShareArc(this, 14f).show(left.toDouble() / whole, R.color.glucose_in,
+                    "${(left + 59_999) / 60_000}", "min", 48f), LinearLayout.LayoutParams(kit.dp(176), kit.dp(176)).apply {
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    topMargin = kit.dp(24)
+                    bottomMargin = kit.dp(24)
+                })
+                column.postDelayed(countdown, 15_000)
+            }
             kit.saved(column, RescueText.SAVED, RescueText.savedLines(stored, MainActivity.clock(), zone,
                 HypoRescueNotices.allowed(this)), TAG, RescueText.CLOSE) { finish() }
         } else {
-            val box = kit.card(column, null, TAG)
-            kit.views.title(box, RescueText.TITLE, "$TAG:title", 22f).apply {
+            val box = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                tag = TAG
+                column.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+            box.addView(DuoIcon.tile(this, R.drawable.ic_meal, DuoTone.RED, 112),
+                LinearLayout.LayoutParams(kit.dp(112), kit.dp(112)).apply {
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL
+                    topMargin = kit.dp(12)
+                    bottomMargin = kit.dp(12)
+                })
+            kit.views.title(box, RescueText.TITLE, "$TAG:title", 24f).apply {
+                gravity = android.view.Gravity.CENTER
                 if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
             }
-            kit.field(box, RescueText.CARBS, "$TAG:carbs", form.carbs) { form = form.copy(carbs = it) }
+            AmountStepper.field(this, box, kit, RescueText.CARBS, "$TAG:carbs", form.carbs, CARBS_STEP, "g") { form = form.copy(carbs = it) }
             kit.field(box, RescueText.WHEN, "$TAG:when", form.whenText) { form = form.copy(whenText = it) }.apply {
                 inputType = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL
             }
@@ -194,6 +224,8 @@ class RescueActivity : Activity() {
     companion object {
         /** Prefix of the stable tags of the form. */
         const val TAG = "rescue"
+        /** Grams that − and + move the typed amount; a step of the control, not a rule. */
+        private const val CARBS_STEP = "5"
         const val EXTRA_EPISODE = "org.bolusai.next.extra.RESCUE_EPISODE"
         private const val EVENT = "rescue.event"
         private const val OPENED = "rescue.opened"

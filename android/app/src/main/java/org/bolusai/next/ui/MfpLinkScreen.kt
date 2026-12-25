@@ -32,6 +32,8 @@ internal object MfpLinkText {
     const val ON = "Enlace encendido. Next solo se conecta a MyFitnessPal cuando abres la página o lees el diario."
     const val ABOUT = "Solo lectura: no escribe en MyFitnessPal ni envía nada a ningún otro servicio. " +
         "La sesión se queda en este móvil. Lo leído pasa a un borrador que revisas antes de usarlo."
+    const val LINK_ON = "Enlace encendido"
+    const val LINK_OFF = "Enlace apagado"
     const val TURN_ON = "Encender el enlace con MyFitnessPal"
     const val TURN_OFF = "Apagar el enlace"
     const val DATE_HINT = "Día del diario (AAAA-MM-DD)"
@@ -152,6 +154,17 @@ internal class MfpLinkScreen(
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
 
+    private val kit = FormKit(context)
+
+    /** Where [label] and [button] add: the screen, or the card being filled. */
+    private var parent: LinearLayout = content
+
+    private fun inCard(tag: String? = null, fill: () -> Unit) {
+        parent = kit.views.card(content, tag)
+        fill()
+        parent = content
+    }
+
     private fun label(text: String, tag: String? = null, size: Float = 15f, bold: Boolean = false,
                       ink: Int = R.color.primary_text) = TextView(context).apply {
         this.text = text
@@ -161,7 +174,7 @@ internal class MfpLinkScreen(
         if (bold) setTypeface(typeface, Typeface.BOLD)
         setTextIsSelectable(true)
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
-        content.addView(this)
+        this@MfpLinkScreen.parent.addView(this)
     }
 
     private fun button(text: String, tag: String, enabled: Boolean = true, run: () -> Unit) = Button(context).apply {
@@ -170,21 +183,19 @@ internal class MfpLinkScreen(
         isAllCaps = false
         isEnabled = enabled
         setOnClickListener { run() }
-        content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        this@MfpLinkScreen.parent.addView(this, LinearLayout.LayoutParams(-1, -2))
         Surfaces.button(this) // ADR 0103
     }
 
     fun render() {
-        label(MfpLinkText.TITLE, size = 20f, bold = true)
-        label(if (model.enabled) MfpLinkText.ON else MfpLinkText.OFF, "mfp:status", bold = true)
-        label(MfpLinkText.ABOUT, "mfp:about", 13f, ink = R.color.secondary_text)
+        kit.switchCard(content, R.drawable.ic_link, DuoTone.TEAL, if (model.enabled) MfpLinkText.LINK_ON else MfpLinkText.LINK_OFF,
+            if (model.enabled) MfpLinkText.ON else MfpLinkText.OFF, "mfp:toggle", model.enabled, !(model.enabled && model.reading),
+            if (model.enabled) MfpLinkText.TURN_OFF else MfpLinkText.TURN_ON, detailTag = "mfp:status") { toggle(it) }
         model.notice?.let { label(MfpLinkText.notice(it), "mfp:notice", ink = R.color.error_text) }
         if (!model.enabled) {
-            button(MfpLinkText.TURN_ON, "mfp:toggle") { toggle(true) }
+            label(MfpLinkText.ABOUT, "mfp:about", 13f, ink = R.color.secondary_text)
             return
         }
-        button(MfpLinkText.TURN_OFF, "mfp:toggle", !model.reading) { toggle(false) }
-        exit()
         label(MfpLinkText.DATE_HINT, size = 13f, ink = R.color.secondary_text)
         EditText(context).apply {
             tag = "mfp:date"
@@ -200,28 +211,32 @@ internal class MfpLinkScreen(
             content.addView(this, LinearLayout.LayoutParams(-1, -2))
             Surfaces.field(this) // ADR 0103
         }
-        button(MfpLinkText.OPEN, "mfp:open", !model.reading, open)
-        button(MfpLinkText.READ, "mfp:read", !model.reading, read)
+        button(MfpLinkText.READ, "mfp:read", !model.reading, read).also { Surfaces.primary(it) }
         if (model.reading) label(MfpLinkText.READING, "mfp:reading")
         model.result?.let(::result)
+        button(MfpLinkText.OPEN, "mfp:open", !model.reading, open)
         web?.let(::attach)
         if (blockedHosts.isNotEmpty()) {
             label(MfpLinkText.blocked(blockedHosts), "mfp:blocked", 12f, ink = R.color.secondary_text)
         }
         if (signedOut) label(MfpLinkText.SIGNED_OUT, "mfp:signed_out")
-        button(MfpLinkText.SIGN_OUT, "mfp:signout", !model.reading, signOut)
+        exit()
+        button(MfpLinkText.SIGN_OUT, "mfp:signout", !model.reading, signOut).also { Surfaces.danger(it) }
+        label(MfpLinkText.ABOUT, "mfp:about", 13f, ink = R.color.secondary_text)
     }
 
     /** ADR 0035: the reading started by leaving the MyFitnessPal app, with its own switch and what it still needs. */
     private fun exit() {
-        label(MfpExitText.TITLE, size = 17f, bold = true)
-        label(if (model.readOnExit) MfpExitText.ON else MfpExitText.OFF, "mfp:exit:status")
+        val card = kit.switchCard(content, R.drawable.ic_bell, DuoTone.AMBER, MfpExitText.TITLE,
+            if (model.readOnExit) MfpExitText.ON else MfpExitText.OFF, "mfp:exit:toggle", model.readOnExit, true,
+            if (model.readOnExit) MfpExitText.TURN_OFF else MfpExitText.TURN_ON, detailTag = "mfp:exit:status") { toggleExit(it) }
+        parent = card
         label(MfpExitText.ABOUT, "mfp:exit:about", 13f, ink = R.color.secondary_text)
-        if (!model.readOnExit) {
-            button(MfpExitText.TURN_ON, "mfp:exit:toggle") { toggleExit(true) }
-            return
-        }
-        button(MfpExitText.TURN_OFF, "mfp:exit:toggle") { toggleExit(false) }
+        if (model.readOnExit) exitState()
+        parent = content
+    }
+
+    private fun exitState() {
         val watching = watchEnabled && watchRunning
         label(MfpExitText.watch(watchEnabled, watchRunning), "mfp:exit:watch",
             ink = if (watching) R.color.primary_text else R.color.error_text)
@@ -247,16 +262,26 @@ internal class MfpLinkScreen(
                     label(MfpLinkText.changed(reading.changed.map { it.text }), "mfp:changed", ink = R.color.error_text)
                 }
                 if (reading.meals.isEmpty() && reading.changed.isEmpty()) label(MfpLinkText.NO_MEALS, "mfp:empty")
-                reading.meals.forEachIndexed { index, meal ->
-                    label(MfpLinkText.meal(meal), "mfp:meal:$index")
-                    model.imports[meal.id]?.let { label(MfpLinkText.outcome(it), "mfp:outcome:$index", bold = true) }
-                    val busy = meal.id in model.importing
-                    button(if (busy) MfpLinkText.IMPORTING else MfpLinkText.IMPORT, "mfp:import:$index", !busy) {
-                        import(meal, view.readAtEpochMs)
-                    }
-                }
+                reading.meals.forEachIndexed { index, meal -> inCard("mfp:card:$index") { meal(index, meal, view.readAtEpochMs) } }
             }
         }
+    }
+
+    private fun meal(index: Int, meal: MfpMeal, readAtEpochMs: Long) {
+        // ADR 0126: the ring of the three amounts next to the text of the reading; without them, the tile of a meal.
+        fun grams(nutrient: MfpNutrient) = (meal.totals[nutrient] as? MfpAmount.Known)?.let { org.bolusai.meals.DraftField.Entered(MfpDraftImport.decimal(it)) }
+            ?: org.bolusai.meals.DraftField.Missing
+        val card = parent
+        val row = kit.views.horizontal(card)
+        val carbs = grams(MfpNutrient.CARBOHYDRATES)
+        row.addView(MealFigures.ring(context, MealFigures.parts(carbs, grams(MfpNutrient.PROTEIN), grams(MfpNutrient.FAT)), carbs),
+            LinearLayout.LayoutParams(dp(60), dp(60)).apply { marginEnd = dp(14) })
+        parent = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; row.addView(this, LinearLayout.LayoutParams(0, -2, 1f)) }
+        label(MfpLinkText.meal(meal), "mfp:meal:$index")
+        parent = card
+        model.imports[meal.id]?.let { label(MfpLinkText.outcome(it), "mfp:outcome:$index", bold = true) }
+        val busy = meal.id in model.importing
+        button(if (busy) MfpLinkText.IMPORTING else MfpLinkText.IMPORT, "mfp:import:$index", !busy) { import(meal, readAtEpochMs) }
     }
 
     /** The session view keeps its page while the screen repaints: it moves between containers, it is not rebuilt. */

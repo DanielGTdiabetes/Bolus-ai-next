@@ -732,6 +732,18 @@ Decisión del propietario: «Quiero aprovechar para cambiar el nombre del menú
 este archivo, los ADR y el código ese nombre designa la misma pestaña. Solo
 cambia la presentación.
 
+### Rediseño de las pantallas — 2026-12-25
+
+Decisión del propietario (ADR 0126): «hemos creado un nuevo diseño de
+pantallas, revísalo y adáptalo a la app, que no perdamos nada y no choque con
+nada». Solo cambia la presentación.
+
+- Un dibujo solo pinta lo que ya calculó el motor o lo que se escribió; la vista
+  no calcula nada clínico. Lo que falta no se dibuja, nunca como `0`.
+- El color nunca va solo y los textos de seguridad siguen completos.
+- Desde 600 dp de ancho, las mismas tarjetas van en dos columnas; desplegar el
+  móvil no crea, quita, borra ni recalcula nada.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

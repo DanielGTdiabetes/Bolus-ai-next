@@ -402,6 +402,8 @@ internal data class ForecastBandPlot(
     val timeTicks: List<ChartTick>,
     val cutHigh: Float?,
     val cutLow: Float?,
+    /** ADR 0126: the glucose and the time the 0..1 of this plot stand for, to draw it after the readings of Inicio. */
+    val frame: PlotFrame? = null,
 )
 
 /**
@@ -608,6 +610,7 @@ internal object ForecastBandBlock {
             },
             cutHigh = if (all.any { it > HIGH }) up(HIGH) else null,
             cutLow = if (all.any { it < LOW }) up(LOW) else null,
+            frame = PlotFrame(bottom, top, start.atEpochMs, points.last().atEpochMs),
         )
     }
 

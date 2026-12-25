@@ -243,7 +243,8 @@ class ClinicalProfileDeviceTest {
                 assertNotNull(viewOrNull(it, "profile:limits:not_in_schema"))
                 // The Autosens switch (ADR 0072) and the box of the rounding by the arrow (ADR 0090) are checkboxes whose
                 // text is their label: both start unchecked.
-                val switches = setOf(ProfileLimit.AUTOSENS_ENABLED, ProfileLimit.TREND_ROUNDING_ENABLED)
+                val switches = setOf(ProfileLimit.AUTOSENS_ENABLED, ProfileLimit.TREND_ROUNDING_ENABLED) +
+                    ProfileLimit.entries.filter { limit -> view(it, "profile:limit:${limit.code}") is android.widget.CheckBox }
                 ProfileLimit.entries.filter { limit -> limit !in switches }
                     .forEach { limit -> assertEquals("", text(it, "profile:limit:${limit.code}")) }
                 switches.forEach { limit ->
@@ -1048,6 +1049,8 @@ class ClinicalProfileDeviceTest {
     }
 
     private fun assertFits(activity: MainActivity, model: ClinicalProfileModel, expectedTag: String) {
+        // ADR 0126: every folded group open, so its fields are measured too.
+        model.openGroups += listOf("nutrition", "stacking", "dual", "pre_bolus", "autosens", "basal_adjustment").map { "profile:$it" }
         fun descendants(root: View): List<View> = listOf(root) + if (root is android.view.ViewGroup)
             (0 until root.childCount).flatMap { descendants(root.getChildAt(it)) } else emptyList()
         // Representative expanded portrait/landscape viewports, not a claim about hardware pixels.

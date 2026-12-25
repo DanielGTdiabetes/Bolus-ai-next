@@ -67,6 +67,8 @@ internal class ReminderModel(val store: BasalReminderStore) : ViewModel() {
     var typed: String? = null
     var rejection: String? = null
     var saved = false
+    /** Whether the card is open; not saved. */
+    var open = false
 
     fun load() {
         state = store.read()
@@ -76,6 +78,7 @@ internal class ReminderModel(val store: BasalReminderStore) : ViewModel() {
         typed = null
         rejection = null
         saved = false
+        open = false
     }
 
     override fun onCleared() = store.close()
@@ -93,8 +96,12 @@ internal class ReminderCard(
     private val kit = FormKit(context)
 
     fun render() {
-        val box = kit.card(content, ReminderText.FORM_TITLE, "reminder:form")
         val read = model.state
+        // ADR 0126: folded, its header says the stored state; it opens when it needs an answer.
+        val unseen = !noticesAllowed && (read as? ReminderRead.Available)?.time != null
+        val box = kit.fold(content, ReminderText.FORM_TITLE, ReminderText.state(read), "reminder:form",
+            model.open || model.rejection != null || model.saved || unseen) { model.open = it }
+        kit.foldIcon(content, "reminder:form", R.drawable.ic_bell, DuoTone.GREEN)
         kit.views.text(box, ReminderText.state(read), "reminder:state", 15f, false,
             if (read is ReminderRead.Available) R.color.primary_text else R.color.error_text)
         model.rejection?.let { kit.views.text(box, ReminderText.rejected(it), "reminder:rejected", 14f, false, R.color.error_text) }

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR 0126: one style per icon tone, applied when the icon is inflated (DuoTone). -->
+<resources>
+    <style name="Duo" />
+    <style name="Duo.Teal">
+        <item name="duoLight">@color/duo_teal_light</item>
+        <item name="duoDark">@color/duo_teal_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+    <style name="Duo.Violet">
+        <item name="duoLight">@color/duo_violet_light</item>
+        <item name="duoDark">@color/duo_violet_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+    <style name="Duo.Amber">
+        <item name="duoLight">@color/duo_amber_light</item>
+        <item name="duoDark">@color/duo_amber_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+    <style name="Duo.Blue">
+        <item name="duoLight">@color/duo_blue_light</item>
+        <item name="duoDark">@color/duo_blue_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+    <style name="Duo.Green">
+        <item name="duoLight">@color/duo_green_light</item>
+        <item name="duoDark">@color/duo_green_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+    <style name="Duo.Red">
+        <item name="duoLight">@color/duo_red_light</item>
+        <item name="duoDark">@color/duo_red_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+    <style name="Duo.Carbs">
+        <item name="duoLight">@color/duo_carbs_light</item>
+        <item name="duoDark">@color/duo_carbs_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+    <style name="Duo.Orange">
+        <item name="duoLight">@color/duo_orange_light</item>
+        <item name="duoDark">@color/duo_orange_dark</item>
+        <item name="duoHole">@color/duo_hole</item>
+    </style>
+</resources>

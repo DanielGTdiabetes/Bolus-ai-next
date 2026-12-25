@@ -169,6 +169,7 @@ internal class ScaleScreen(
     private val ui = kit.views
     private lateinit var status: TextView
     private lateinit var weight: TextView
+    private lateinit var dial: ScaleDial
     private lateinit var detail: TextView
     private lateinit var notice: TextView
     private lateinit var battery: TextView
@@ -178,11 +179,34 @@ internal class ScaleScreen(
     private lateinit var useButton: Button
 
     fun render() {
-        ui.help(content, context.getString(R.string.scale_help), "scale:help")
-        val card = kit.card(content, context.getString(R.string.scale_card), "scale:card")
-        status = ui.text(card, "", "scale:status", 15f, bold = true)
-        weight = ui.text(card, "", "scale:weight", 40f, bold = true)
-        detail = ui.help(card, "", "scale:detail")
+        val card = ui.card(content, "scale:card")
+        val row = if (Pieces(context).stacks) LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        } else ui.horizontal(card)
+        // ADR 0126: the weight in the middle of the dial; the dial only repeats which part of the range it takes.
+        val face = android.widget.FrameLayout(context).apply {
+            row.addView(this, LinearLayout.LayoutParams(ui.dp(136), ui.dp(136)).apply { marginEnd = ui.dp(16) })
+        }
+        dial = ScaleDial(context).also { face.addView(it, android.widget.FrameLayout.LayoutParams(-1, -1)) }
+        weight = TextView(context).apply {
+            tag = "scale:weight"
+            textSize = 26f
+            maxLines = 1
+            gravity = android.view.Gravity.CENTER
+            setTextColor(context.getColor(R.color.primary_text))
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setAutoSizeTextTypeUniformWithConfiguration(14, 28, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            face.addView(this, android.widget.FrameLayout.LayoutParams(ui.dp(88), ui.dp(48), android.view.Gravity.CENTER))
+        }
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            row.addView(this, if (row.orientation == LinearLayout.VERTICAL) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        ui.title(words, context.getString(R.string.scale_card))
+        status = ui.text(words, "", "scale:status", 14f, bold = true)
+        detail = ui.help(words, "", "scale:detail")
         notice = ui.help(card, "", "scale:notice")
         connectButton = ui.secondary(card, "", "scale:connect", true) {
             if (model.state.phase == ScalePhase.IDLE) connect() else model.disconnect()
@@ -195,6 +219,7 @@ internal class ScaleScreen(
             (model.use() as? ScaleUse.Grams)?.let { useWeight(it.grams) } ?: refresh()
         }
         battery = ui.help(card, "", "scale:battery")
+        ui.help(card, context.getString(R.string.scale_help), "scale:help")
         refresh()
     }
 
@@ -206,6 +231,8 @@ internal class ScaleScreen(
         status.text = ScaleText.status(state)
         weight.text = ScaleText.weight(state)
         weight.contentDescription = weight.text
+        val shown = (state.reading as? ScaleReading.Weight)?.takeIf { connected && state.hold == null }
+        dial.show(shown?.let { it.grams.toDouble() / ProzisScale.MAX_GRAMS })
         show(detail, ScaleText.detail(state))
         show(notice, state.notice?.let(ScaleText::cause))
         show(battery, ScaleText.battery(state))

@@ -147,6 +147,7 @@ internal class MealNotesScreen(
             } else {
                 val first = kit.columns(box)
                 kit.field(kit.cell(first), MealLogText.CARBS_HINT, "meals_log:carbs", model.typedCarbs) { model.typedCarbs = it }
+        kit.foldIcon(content, MealLogText.FOLD, R.drawable.ic_meal, DuoTone.CARBS)
                 kit.field(kit.cell(first), MealLogText.FIBER_HINT, "meals_log:fiber", model.typedFiber) { model.typedFiber = it }
                 val second = kit.columns(box)
                 kit.field(kit.cell(second), MealLogText.FAT_HINT, "meals_log:fat", model.typedFat) { model.typedFat = it }

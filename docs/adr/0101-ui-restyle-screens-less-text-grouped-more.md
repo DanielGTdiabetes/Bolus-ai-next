@@ -7,6 +7,7 @@
   queda más limpio todo»; de la alarma: «revísala, que creo que se puede mejorar»); Claude lo técnico
 - Evidencia clínica requerida: ninguna. Solo presentación: no cambia el motor, los bloqueos fail-closed, los
   códigos estables, lo que se persiste, los avisos ni sus causas
+- Aspecto actualizado por el [ADR 0126](0126-december-redesign.md)
 
 ## Contexto
 

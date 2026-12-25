@@ -1,6 +1,7 @@
 package org.bolusai.next.ui
 
 import android.content.Context
+import android.graphics.Typeface
 import android.view.View
 import android.widget.LinearLayout
 import androidx.lifecycle.ViewModel
@@ -138,6 +139,7 @@ internal class EmergencyScreen(
 ) {
     private val kit = FormKit(context)
     private val views = kit.views
+    private val pieces = Pieces(context)
     init { model.dropExpired(now()) }
     /** The texts on screen: the calculation reads these, never settings that changed behind them. */
     private val shown = model.values(proposed).toMutableMap()
@@ -145,7 +147,11 @@ internal class EmergencyScreen(
 
     fun render() {
         views.help(content, context.getString(R.string.manual_detail), "emergency:help")
-        val now = kit.card(content, context.getString(R.string.emergency_now), "emergency:now")
+        val now = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "emergency:now"
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = kit.dp(4); bottomMargin = kit.dp(10) })
+        }
         row(now, EmergencyField.GLUCOSE, EmergencyField.CARBS)
         field(now, EmergencyField.IOB)
         views.help(now, context.getString(R.string.emergency_iob_help))
@@ -178,6 +184,13 @@ internal class EmergencyScreen(
             shown[field] = text
             model.type(field, text, now())
             refresh()
+        }.apply {
+            // ADR 0126: the three figures typed each time are larger than the ones already filled.
+            if (!field.fromSettings) {
+                textSize = 22f
+                setTypeface(typeface, Typeface.BOLD)
+                minimumHeight = kit.dp(60)
+            }
         }
     }
 
@@ -187,27 +200,55 @@ internal class EmergencyScreen(
         result.removeAllViews()
         val at = now()
         val outcome = EmergencyCalculation.evaluate(at, shown, model.glucoseEnteredAtEpochMs)
-        val card = views.card(result, "emergency:total_card")
         val calculated = outcome as? EmergencyOutcome.Calculated
         val total = calculated?.let { EmergencyText.total(it.result) }
+        val guide = EmergencyCalculation.hypoGuide(shown[EmergencyField.GLUCOSE].orEmpty(), outcome is EmergencyOutcome.Incomplete)
+        // ADR 0126: red with a low glucose, amber while there is no total; the words say it in every case.
+        val card = when {
+            guide != null -> pieces.tinted(result, R.color.danger_surface, R.color.danger_border, "emergency:total_card")
+            total == null -> pieces.tinted(result, R.color.non_authoritative_background, R.color.notice_border, "emergency:total_card")
+            else -> pieces.tinted(result, R.color.status_background, R.color.accent, "emergency:total_card")
+        }
         if (calculated != null && total != null) {
-            views.title(card, context.getString(R.string.emergency_total))
-            views.text(card, total, "emergency:total", 34f, bold = true).accessibilityLiveRegion =
-                View.ACCESSIBILITY_LIVE_REGION_POLITE
-            EmergencyText.notices(calculated).forEachIndexed { index, line -> views.notice(card, line, "emergency:notice:$index") }
-            EmergencyText.breakdown(calculated.result).forEach { (name, value) -> views.row(card, name, value) }
+            val head = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+            val figure = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                head.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            views.help(figure, context.getString(R.string.emergency_total))
+            views.text(figure, total, "emergency:total", 34f, bold = true).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                Pieces.figure(this, 60f, 24f)
+            }
+            head.addView(DuoIcon.tile(context, if (guide != null) R.drawable.ic_thermo else R.drawable.ic_calculator,
+                if (guide != null) DuoTone.RED else DuoTone.BLUE, 56), LinearLayout.LayoutParams(kit.dp(56), kit.dp(56)))
+            DoseParts.of(calculated.result)?.takeIf { it.lowered == 0.0 && it.meal + it.correction > 0 }?.let { parts ->
+                pieces.drawing(card, PartsBar(context, 8f).show(listOf(Part(parts.meal, R.color.carbs_fill) to false,
+                    Part(parts.correction, R.color.accent) to false)), 18)
+            }
+            EmergencyText.notices(calculated).forEachIndexed { index, line ->
+                views.text(card, line, "emergency:notice:$index", 16f, bold = true).accessibilityLiveRegion =
+                    View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }
+            EmergencyText.breakdown(calculated.result).forEachIndexed { index, (name, value) ->
+                if (index > 0) views.divider(card)
+                views.row(card, name, value)
+            }
         } else {
             val cause = if (model.expired) EmergencyText.EXPIRED else checkNotNull(EmergencyText.cause(outcome))
-            views.text(card, cause, "emergency:cause")
+            views.text(card, cause, "emergency:cause", 17f, bold = true, ink = R.color.non_authoritative_text)
         }
-        EmergencyCalculation.hypoGuide(shown[EmergencyField.GLUCOSE].orEmpty(), outcome is EmergencyOutcome.Incomplete)
-            ?.let { guide ->
-                BolusSafetyText.hypoGuide(guide).forEachIndexed { index, line ->
-                    val first = guide == HypoGuide.LEVEL_2 && index == 0
-                    views.text(card, line, "emergency:hypo_guide:$index", if (first) 18f else 16f, bold = first)
-                }
-                views.secondary(card, RescueText.TITLE, "emergency:rescue", true, rescue)
+        guide?.let {
+            BolusSafetyText.hypoGuide(it).forEachIndexed { index, line ->
+                val first = it == HypoGuide.LEVEL_2 && index == 0
+                views.text(card, line, "emergency:hypo_guide:$index", if (first) 18f else 16f, bold = first)
             }
+            views.primary(card, RescueText.TITLE, "emergency:rescue", true, rescue)
+        }
         model.glucoseEnteredAtEpochMs?.let {
             result.postDelayed(expiry, (it + TestCalculation.MANUAL_GLUCOSE_MAX_AGE_MS - at + 1).coerceAtLeast(1_000L))
         }

@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ADR 0100: MyFitnessPal, a 24 dp line icon in the style of Material Symbols Rounded; tinted in code. -->
+<!-- ADR 0126: two-tone icon of the December 2026 redesign; its colours come from the tone it is drawn in (DuoIcon). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M10,14a4,4 0,0 0,5.7 0l3,-3a4,4 0,0 0,-5.7 -5.7l-1,1M14,10a4,4 0,0 0,-5.7 0l-3,3a4,4 0,0 0,5.7 5.7l1,-1" />
+        android:strokeColor="?attr/duoLight"
+        android:strokeWidth="3.6"
+        android:pathData="M7,11h6a5,5 0,0 1,5 5v0a5,5 0,0 1,-5 5h-6a5,5 0,0 1,-5 -5v-0a5,5 0,0 1,5 -5Z" />
+    <path
+        android:strokeColor="?attr/duoDark"
+        android:strokeWidth="3.6"
+        android:pathData="M19,11h6a5,5 0,0 1,5 5v0a5,5 0,0 1,-5 5h-6a5,5 0,0 1,-5 -5v-0a5,5 0,0 1,5 -5Z" />
 </vector>

@@ -582,7 +582,7 @@ class MealDraftDeviceTest {
                                     // A text inside a folded section (Bolo, ADR 0041) is not on screen and has no size.
                                     .filter { view -> generateSequence<View>(view) { it.parent as? View }.all { it.isVisible } }.forEach {
                                     assertTrue("No width: ${it.tag}", it.width > 0)
-                                    assertTrue("Clipped text: ${it.tag}", it.layout.height <=
+                                    assertTrue("Clipped text: ${it.tag} «${it.text}» ${it.layout.height} in ${it.height}", it.layout.height <=
                                         it.height - it.compoundPaddingTop - it.compoundPaddingBottom)
                                     for (line in 0 until it.layout.lineCount) assertEquals(0, it.layout.getEllipsisCount(line))
                                 }

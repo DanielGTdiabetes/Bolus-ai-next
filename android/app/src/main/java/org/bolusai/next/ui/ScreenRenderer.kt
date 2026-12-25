@@ -11,6 +11,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.graphics.withTranslation
 import androidx.core.view.isVisible
 import org.bolusai.next.GlucoseStatusMessageKey
 import org.bolusai.next.GlucoseStatusPresenter
@@ -85,14 +86,14 @@ internal class ScreenRenderer(
     private val renderPlate: ((top: Boolean) -> Unit)? = null,
     /** ADR 0125: «Calculadora de emergencia», composed elsewhere. */
     private val renderManual: (() -> Unit)? = null,
+    /** ADR 0126: whether Bolo has a chosen meal, which then opens the screen with its plate. */
+    private val mealChosen: () -> Boolean = { false },
+    /** ADR 0126: turns Bolo to a typed glucose; null when it already is one. */
+    private val typeGlucose: () -> (() -> Unit)? = { null },
 ) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
-    private fun shape(fill: Int, border: Boolean = false) = GradientDrawable().apply {
-        setColor(color(fill))
-        cornerRadius = dp(18).toFloat()
-        if (border) setStroke(dp(1), color(R.color.status_border))
-    }
+    private val pieces = Pieces(context)
 
     private fun text(parent: LinearLayout, label: Int, size: Float = 15f, bold: Boolean = false,
                      ink: Int = R.color.primary_text): TextView = text(parent, context.getString(label), size, bold, ink)
@@ -108,81 +109,45 @@ internal class ScreenRenderer(
         parent.addView(this)
     }
 
-    /** ADR 0058: screen headings carry the accent colour; the groups of «Más» carry their own [tone]. */
-    private fun heading(label: Int, tone: Int = R.color.accent) {
-        text(content, label, 20f, true, tone).apply {
-            if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
-        }
-    }
-
-    /** A group heading of «Más» (ADR 0101): a small spaced label in the group's tone over its card. */
-    private fun groupHeading(label: Int, tone: Int) {
-        text(content, context.getString(label).uppercase(), 12f, true, tone).apply {
-            tag = "menu_group"
-            letterSpacing = 0.08f
-            setPadding(dp(4), dp(10), dp(4), dp(8))
+    /** The title of one part of a screen (ADR 0126). */
+    private fun heading(label: Int) {
+        text(content, label, 18f, true).apply {
+            setPadding(0, dp(8), 0, dp(4))
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
     }
 
     /**
-     * One entry of «Más» (ADR 0101): the icon on a tile of the group's [tone], the name, one line of what is there and
-     * a chevron. The row keeps the `link:` tag, so it is reached and opened as every link.
+     * One entry of «Más» or of Ajustes as a tile (ADR 0126): its icon, its name and one line of what is there. The tag is
+     * the one the entry always had, so it is reached and opened as before.
      */
-    private fun menuRow(parent: LinearLayout, link: MenuLink, tone: Int, divider: Boolean) {
-        if (divider) parent.addView(android.view.View(context).apply {
-            setBackgroundColor(color(R.color.status_border))
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(-1, maxOf(1, dp(1) / 2)).apply { marginStart = dp(66) })
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(64)
-            setPadding(dp(14), dp(10), dp(12), dp(10))
-            tag = "link:${link.destination.route}"
+    private fun tile(row: LinearLayout, first: Boolean, icon: Int, tone: DuoTone, title: Int, detail: Int, tagValue: String,
+                     action: () -> Unit) {
+        val tile = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = tagValue
             isClickable = true
             isFocusable = true
-            background = RippleDrawable(PressFeedback.ripple(context), null, GradientDrawable().apply {
-                setColor(Color.WHITE); cornerRadius = dp(18).toFloat()
-            })
-            contentDescription = context.getString(link.label) + ". " + context.getString(link.detail)
-            setOnClickListener { open(link.destination) }
-            parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+            setPadding(dp(18), dp(18), dp(12), dp(16))
+            background = Surfaces.ripple(context, Surfaces.card(context), radius = Surfaces.CARD)
+            contentDescription = context.getString(title) + ". " + context.getString(detail)
+            setOnClickListener { action() }
+            row.addView(this, pieces.cell(row, first))
         }
-        row.addView(android.widget.ImageView(context).apply {
-            // ADR 0103: a tile filled with the colour of the group, lighter at the top, and the icon in contrast.
-            setImageDrawable(tinted(link.icon, R.color.on_accent, 22))
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
-                androidx.core.graphics.ColorUtils.blendARGB(color(tone), android.graphics.Color.WHITE, 0.18f), color(tone))).apply {
-                cornerRadius = dp(12).toFloat()
-            }
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(14) })
-        val words = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        tile.addView(DuoIcon.tile(context, icon, tone, 56), LinearLayout.LayoutParams(dp(56), dp(56)))
+        // The names of one row line up at the foot of their tiles, whatever they need above.
+        tile.addView(android.widget.Space(context), LinearLayout.LayoutParams(1, dp(14), 1f))
+        listOf(text(tile, title, 16f, true), text(tile, detail, 13f, ink = R.color.secondary_text)).forEach {
+            it.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            (it.layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
         }
-        text(words, link.label, 16f, true).apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0 }
-        text(words, link.detail, 13f, ink = R.color.secondary_text).apply {
-            (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
-        }
-        row.addView(android.widget.ImageView(context).apply {
-            setImageDrawable(tinted(R.drawable.ic_chevron, R.color.secondary_text, 18))
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginStart = dp(8) })
     }
 
     private fun card(parent: LinearLayout = content, fill: Int = R.color.status_background): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(18), dp(18), dp(12))
-            // ADR 0100: the plain card is raised; a tinted one stays flat.
-            if (fill == R.color.status_background) {
-                background = Surfaces.raised(context, dp(18).toFloat())
-                Surfaces.lift(this, Surfaces.Level.CARD)
-            } else background = shape(fill, border = true)
+            setPadding(dp(18), dp(16), dp(18), dp(12))
+            background = Surfaces.box(context, fill, R.color.status_border, Surfaces.CARD)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
             parent.addView(this)
         }
@@ -199,38 +164,53 @@ internal class ScreenRenderer(
             setText(label)
             tag = tagValue
             isAllCaps = false
-            textSize = 15f
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            minHeight = dp(52)
-            minimumHeight = dp(52)
-            setTextColor(color(if (action == null) R.color.secondary_text else R.color.accent))
-            // ADR 0100: a button that leads somewhere is raised; one without an action stays flat and quiet.
-            background = RippleDrawable(PressFeedback.ripple(context),
-                if (action == null) shape(R.color.page_background, true) else Surfaces.raised(context, dp(18).toFloat()),
-                null)
-            if (action != null) Surfaces.lift(this, Surfaces.Level.BUTTON)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
             isEnabled = action != null
+            Surfaces.button(this)
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(dp(18), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
             if (action != null) setOnClickListener { action() }
             parent.addView(this)
         }
 
-    private fun link(destination: Destination, label: Int = destination.title, parent: LinearLayout = content,
-                     icon: Int? = null) {
+    private fun link(destination: Destination, label: Int = destination.title, parent: LinearLayout = content) {
         button(parent, label, "link:${destination.route}") { open(destination) }.apply {
-            if (icon == null) {
-                // ADR 0101: a drawn chevron instead of a «›» typed after the name; the name is all the reader says.
-                setCompoundDrawablesRelative(null, null, tinted(R.drawable.ic_chevron, R.color.secondary_text, 18), null)
-                compoundDrawablePadding = dp(12)
-            } else {
-                // ADR 0101: side by side, a tile: the icon over the name, centred.
-                setCompoundDrawablesRelative(null, tinted(icon, R.color.accent, 26), null, null)
-                compoundDrawablePadding = dp(6)
-                gravity = Gravity.CENTER
-                textAlignment = android.view.View.TEXT_ALIGNMENT_CENTER
-                setPadding(dp(8), dp(14), dp(8), dp(12))
-            }
+            // ADR 0101: a drawn chevron instead of a «›» typed after the name; the name is all the reader says.
+            setCompoundDrawablesRelative(null, null, tinted(R.drawable.ic_chevron, R.color.secondary_text, 18), null)
+            compoundDrawablePadding = dp(12)
+        }
+    }
+
+    /** ADR 0126: where a meal of Bolo comes from: a button with the icon of its screen before the name. */
+    private fun source(row: LinearLayout, destination: Destination, label: Int, icon: Int, tone: DuoTone) {
+        button(row, label, "link:${destination.route}") { open(destination) }.apply {
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setPadding(dp(8), dp(8), dp(4), dp(8))
+            setCompoundDrawablesRelative(DuoIcon.drawable(context, icon, tone, 22), null, null, null)
+            compoundDrawablePadding = dp(4)
+        }
+    }
+
+    /** ADR 0126: a short way to a screen: its icon on a tile over its name. */
+    private fun shortcut(row: LinearLayout, destination: Destination, label: Int, icon: Int, tone: DuoTone) {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            tag = "link:${destination.route}"
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(2), dp(4), dp(2), dp(4))
+            background = Surfaces.ripple(context, null, radius = 18f)
+            contentDescription = context.getString(label)
+            setOnClickListener { open(destination) }
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        box.addView(DuoIcon.tile(context, icon, tone, 64), LinearLayout.LayoutParams(dp(64), dp(64)))
+        text(box, label, 13f, true).apply {
+            gravity = Gravity.CENTER
+            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
         }
     }
 
@@ -253,28 +233,30 @@ internal class ScreenRenderer(
         }
         button(parent, label, "tab:${destination.route}", action).apply {
             val expandedLabels = context.resources.configuration.fontScale > 1.3f
-            layoutParams = if (expandedLabels) LinearLayout.LayoutParams(-2, -1)
+            layoutParams = if (parent.orientation == LinearLayout.VERTICAL) LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) }
+                else if (expandedLabels) LinearLayout.LayoutParams(-2, -1)
                 // «Notificaciones» is the longest label: a wider tab keeps it on one line.
                 else LinearLayout.LayoutParams(0, -1, if (destination == Destination.COMPANION) 1.4f else 1f)
             text = context.getString(label)
             contentDescription = context.getString(label)
             gravity = Gravity.CENTER
-            textSize = 12f
-            val horizontalPadding = if (expandedLabels) dp(16) else dp(2)
+            textSize = 11f
+            val horizontalPadding = if (expandedLabels && parent.orientation == LinearLayout.HORIZONTAL) dp(16) else 0
             setPadding(horizontalPadding, dp(8), horizontalPadding, dp(8))
             minWidth = 0
             minimumWidth = 0
             isSelected = selected
             // ADR 0103 (owner's choice): the icons in green and the open tab, icon and label, in orange, so the colour
             // says where you are; the other labels stay quiet.
-            val ink = color(if (selected) R.color.tab_selected else R.color.secondary_text)
-            setTextColor(ink)
-            // ADR 0100: a vector icon over the label, with a pill behind the icon of the open tab only.
-            setCompoundDrawablesRelativeWithIntrinsicBounds(null,
-                tabIcon(icon, selected, color(if (selected) R.color.tab_selected else R.color.tab_icon)), null, null)
+            setTextColor(color(if (selected) R.color.tab_selected else R.color.secondary_text))
+            setTypeface(Typeface.create(typeface, Typeface.NORMAL))
+            // ADR 0126: the two-ink icon over the label, with a pill behind the icon of the open tab only.
+            setCompoundDrawablesRelativeWithIntrinsicBounds(null, tabIcon(icon, selected), null, null)
             compoundDrawablePadding = dp(4)
-            elevation = 0f
-            background = RippleDrawable(PressFeedback.ripple(context), null, shape(R.color.status_background))
+            minHeight = dp(68)
+            minimumHeight = dp(68)
+            alpha = 1f
+            background = Surfaces.ripple(context, null, radius = 18f)
             if (selected) {
                 setTypeface(typeface, Typeface.BOLD)
                 if (expandedLabels) post {
@@ -284,28 +266,28 @@ internal class ScreenRenderer(
         }
     }
 
-    private fun tabIcon(icon: Int, selected: Boolean, ink: Int): LayerDrawable {
-        val glyph = checkNotNull(context.getDrawable(icon)).mutate().apply { setTint(ink) }
+    private fun tabIcon(icon: Int, selected: Boolean): LayerDrawable {
+        val glyph = DuoIcon.drawable(context, icon, if (selected) DuoTone.ORANGE else DuoTone.GREEN)
         val pill = GradientDrawable().apply {
-            setColor(if (selected) androidx.core.graphics.ColorUtils.setAlphaComponent(color(R.color.tab_selected), 0x2E)
-                else Color.TRANSPARENT)
+            setColor(if (selected) color(R.color.tab_pill) else Color.TRANSPARENT)
             cornerRadius = dp(16).toFloat()
         }
         return LayerDrawable(arrayOf(pill, glyph)).apply {
             setLayerSize(0, dp(58), dp(32))
-            setLayerSize(1, dp(24), dp(24))
+            setLayerSize(1, dp(28), dp(28))
             setLayerGravity(0, Gravity.CENTER)
             setLayerGravity(1, Gravity.CENTER)
         }
     }
 
-    fun render(destination: Destination, state: UnavailableOverview, settings: SettingsSection,
+    fun render(destination: Destination, state: UnavailableOverview, settings: SettingsSection?,
                blocking: BlockingView? = null, dexcomLog: DexcomLogView? = null, dexcomReading: DexcomReadingView? = null,
                glucoseChart: GlucoseChartData? = null, homeSummary: HomeSummary? = null,
                activityLane: ActivityLaneData? = null, forecastBand: ForecastBandData? = null,
                forecastBench: List<String>? = null, rangeRing: RangeRing? = null) {
         check(!state.allowsCalculation && !state.allowsTreatment)
         content.removeAllViews()
+        (content as? ScreenColumns)?.twoColumns = WideScreen.of(context) && destination != Destination.MORE
         when (destination) {
             Destination.HOME -> home(state, dexcomReading, glucoseChart, homeSummary, activityLane, forecastBand, rangeRing)
             Destination.MORE -> menu()
@@ -321,6 +303,7 @@ internal class ScreenRenderer(
                 // ADR 0103: no card repeating the screen's title; the photo starts the screen.
                 renderPhoto?.invoke()
                 // bolus_ai's ScanPage carries the scale itself, between the photo and the plate.
+                content.startRight()
                 renderScale?.invoke() ?: link(Destination.SCALE)
                 renderPlate?.invoke(false) ?: info(R.string.plate_title, R.string.plate_detail)
                 link(Destination.BOLUS)
@@ -335,13 +318,14 @@ internal class ScreenRenderer(
             Destination.FOODS -> renderFoods?.invoke() ?: info(R.string.foods, R.string.foods_detail)
             // ADR 0046: the local basal log and bolus_ai's chart of the last 24 h of readings, without target lines.
             Destination.BASAL -> if (renderBasal != null) {
-                glucose(state, current = dexcomReading?.current)
                 renderBasal.invoke(BasalPart.FORM)
                 // ADR 0054: bolus_ai's late-dose calculation, «Estado basal» and 14-day history.
                 renderBasal.invoke(BasalPart.LATE)
                 // ADR 0049: bolus_ai's «Al Levantarme» and «Impacto cambios».
+                content.startRight()
                 renderBasal.invoke(BasalPart.WAKE)
                 renderBasal.invoke(BasalPart.STATUS)
+                glucose(state, current = dexcomReading?.current)
                 glucoseChart(glucoseChart)
                 renderBasal.invoke(BasalPart.IMPACT)
                 renderBasal.invoke(BasalPart.TIMELINE)
@@ -394,13 +378,14 @@ internal class ScreenRenderer(
             !(destination == Destination.BODY_MAP && renderBodyMap != null) &&
             !(destination == Destination.SUPPLIES && renderSupplies != null) &&
             !(destination == Destination.STATISTICS && renderStatistics != null) &&
-            !(destination == Destination.COMPANION && renderAlerts != null) &&
+            !(destination == Destination.COMPANION && renderAlerts != null) && destination != Destination.MANUAL &&
             !(destination == Destination.MORNING && renderMorning != null) &&
             !(destination == Destination.SCAN && renderPhoto != null) &&
             !(destination == Destination.SCALE && renderScale != null) &&
             // ADR 0077: the MyFitnessPal link works; it is not a pending screen.
             !(destination == Destination.MOBILE_SETTINGS && renderMfp != null) &&
             // Ajustes → Cálculo is a working form (ADR 0034); the line belongs to the sections still without one.
+            !(destination == Destination.SETTINGS && settings == null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ANALYSIS && renderIsfCheck != null) &&
@@ -424,19 +409,19 @@ internal class ScreenRenderer(
      * is none. Without it (Ajustes) it shows the overview status, which never carries a value.
      */
     private fun glucose(state: UnavailableOverview, current: CurrentGlucoseView? = null) {
-        card().also { currentGlucose(it, state, current, 17f, 22f, R.color.primary_text, R.color.error_text,
-            R.color.secondary_text) }
+        card().also { currentGlucose(it, state, current, 15f, 40f) }
     }
 
     private fun currentGlucose(box: LinearLayout, state: UnavailableOverview, current: CurrentGlucoseView?,
-                               titleSize: Float, valueSize: Float, ink: Int, statusInk: Int, detailInk: Int,
-                               arrowInRing: Boolean = false) {
-        text(box, R.string.glucose_current, titleSize, true, ink)
+                               titleSize: Float, figureSize: Float, arrowInRing: Boolean = false) {
+        fun line(value: String, size: Float, bold: Boolean = false, ink: Int = R.color.primary_text) =
+            text(box, value, size, bold, ink).apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(4) }
+        line(context.getString(R.string.glucose_current), titleSize, ink = R.color.secondary_text)
         fun resolve(line: UiText) = context.getString(line.id, *line.args.toTypedArray())
         when {
             current == null -> {
                 val key = GlucoseStatusPresenter.present(state.glucose).messageKey
-                if (showsStatus(key)) text(box, glucoseTitle(key), ink = statusInk).tag = "glucose_status"
+                if (showsStatus(key)) line(context.getString(glucoseTitle(key)), 15f, ink = R.color.error_text).tag = "glucose_status"
             }
             current.value != null -> {
                 // ADR 0080: the value in red out of range and in orange near the limits. ADR 0090: with the sensor
@@ -444,25 +429,21 @@ internal class ScreenRenderer(
                 val value = resolve(current.value)
                 // ADR 0103: on Inicio the arrow sits inside the ring instead (ADR 0106: the ring of the time in range).
                 val shown = if (arrowInRing) value else TrendArrows.withValue(value, current.trend)
-                // On the blue card of Inicio the value takes the pale ink of its ring, which reads on blue.
-                val valueInk = if (arrowInRing) when (current.heading) {
-                    GlucoseHeading.IN_RANGE -> ink
-                    GlucoseHeading.NEAR_LIMIT -> R.color.ring_near
-                    GlucoseHeading.OUT_OF_RANGE -> R.color.ring_out
-                } else current.heading.ink ?: ink
-                text(box, shown, valueSize, true, valueInk).apply {
+                line(shown, 22f, true, current.heading.ink ?: R.color.primary_text).apply {
                     tag = "glucose_value"
                     contentDescription = TrendArrows.described(value, current.trend)
+                    Pieces.figure(this, figureSize, if (figureSize > 60f) 17f else 16f)
                 }
-                text(box, resolve(current.status), 14f, ink = detailInk).tag = "glucose_status"
+                line(resolve(current.status), 14f, ink = R.color.secondary_text).tag = "glucose_status"
             }
             else -> {
-                text(box, R.string.glucose_absent, valueSize, true, ink)
-                text(box, resolve(current.status), 14f, ink = statusInk).tag = "glucose_status"
+                // No number without a current reading: the words and the real cause.
+                line(context.getString(R.string.glucose_absent), 28f, true)
+                line(resolve(current.status), 14f, ink = R.color.error_text).tag = "glucose_status"
             }
         }
-        if (current?.detail != null) text(box, resolve(current.detail), 13f, ink = detailInk).tag = "glucose_detail"
-        else text(box, R.string.glucose_metadata, 13f, ink = detailInk)
+        if (current?.detail != null) line(resolve(current.detail), 13f, ink = R.color.secondary_text).tag = "glucose_detail"
+        else line(context.getString(R.string.glucose_metadata), 13f, ink = R.color.secondary_text)
     }
 
     /**
@@ -485,41 +466,54 @@ internal class ScreenRenderer(
      * Chart of Inicio, under "Glucosa actual": the composed plot of real readings and its lines. The renderer only
      * draws what [GlucoseChartBlock] composed.
      */
-    private fun glucoseChart(chart: GlucoseChartData?) {
+    private fun glucoseChart(chart: GlucoseChartData?, band: ForecastBandData? = null) {
         if (chart == null) return
         fun resolve(line: UiText) = context.getString(line.id, *line.args.toTypedArray())
-        card().also { box ->
-            box.tag = "glucose_chart"
-            text(box, resolve(chart.title), 15f, true)
-            val lines = chart.lines.map(::resolve)
-            chart.plot?.let { plot ->
-                box.addView(GlucoseChartCanvas(context).apply {
-                    // ADR 0080: each reading in red out of range and in orange near the limits; ADR 0103: in green
-                    // between them.
-                    show(plot, color(R.color.glucose_in), color(R.color.status_border), color(R.color.secondary_text),
-                        color(R.color.lane_insulin), color(R.color.lane_carbs), color(R.color.glucose_near),
-                        color(R.color.glucose_out), color(R.color.tone_violet))
-                    tag = "glucose_chart_plot"
-                    contentDescription = lines.joinToString(". ")
-                    layoutParams = LinearLayout.LayoutParams(-1, dp(180)).apply { bottomMargin = dp(8) }
-                })
-            }
-            lines.forEachIndexed { index, line ->
-                text(box, line, 13f, ink = R.color.secondary_text).tag = "glucose_chart_line_$index"
+        val wide = band != null
+        val box = if (wide) LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            // From edge to edge of the page, over its side margins; the lines keep them.
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply {
+                topMargin = dp(8)
+                marginStart = -content.paddingLeft
+                marginEnd = -content.paddingRight
+            })
+        } else card()
+        fun inset(view: TextView) { if (wide) view.setPadding(content.paddingLeft, 0, content.paddingRight, 0) }
+        box.tag = "glucose_chart"
+        // On Inicio the curve needs no title: the figure is right above it and its lines say the hours it covers.
+        if (!wide || chart.plot == null) inset(text(box, resolve(chart.title), 15f, true))
+        val lines = chart.lines.map(::resolve)
+        chart.plot?.let { plot ->
+            box.addView(GlucoseChartCanvas(context).apply {
+                // ADR 0126: on Inicio the band of «Glucosa futura» follows the readings in the same drawing.
+                show(plot, band?.plot)
+                tag = "glucose_chart_plot"
+                contentDescription = (lines + if (showsFuture) band?.lines.orEmpty() else emptyList()).joinToString(". ")
+                layoutParams = LinearLayout.LayoutParams(-1, dp(if (wide) 270 else 200)).apply { bottomMargin = dp(8) }
+            })
+        }
+        lines.forEachIndexed { index, line ->
+            text(box, line, 13f, ink = R.color.secondary_text).apply {
+                tag = "glucose_chart_line_$index"
+                inset(this)
+                (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(4)
             }
         }
     }
 
     /**
-     * The card «Glucosa futura» (ADR 0057): the band of what usually happens as [ForecastBandBlock] composed it, or the
-     * real cause there is none. The renderer draws and labels nothing of its own.
+     * «Glucosa futura» (ADR 0057): the words of the band [ForecastBandBlock] composed, or the real cause there is none.
+     * The band itself is drawn after the readings ([drawn]); without a chart to follow it keeps its own drawing.
      */
-    private fun forecastBand(band: ForecastBandData?) {
+    private fun forecastBand(band: ForecastBandData?, drawn: Boolean) {
         if (band == null) return
-        card().also { box ->
+        LinearLayout(context).also { box ->
+            box.orientation = LinearLayout.VERTICAL
+            content.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(16) })
             box.tag = "forecast_band"
-            text(box, R.string.forecast_band_title, 15f, true)
-            band.plot?.let { plot ->
+            text(box, R.string.forecast_band_title, 15f, true).apply { (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(2) }
+            band.plot?.takeIf { !drawn }?.let { plot ->
                 box.addView(ForecastBandCanvas(context).apply {
                     show(plot, color(R.color.accent), color(R.color.status_border), color(R.color.secondary_text),
                         ForecastBandBlock.CUT_LABEL)
@@ -531,8 +525,10 @@ internal class ScreenRenderer(
             // ADR 0080: the estimate in red when it goes out of range and in orange when it nears the limits.
             band.lines.forEachIndexed { index, line ->
                 val ink = band.heading.ink?.takeIf { index == 0 }
-                text(box, line, if (ink != null) 14f else 13f, ink != null, ink ?: R.color.secondary_text)
-                    .tag = "forecast_band_line_$index"
+                text(box, line, if (ink != null) 14f else 13f, ink != null, ink ?: R.color.secondary_text).apply {
+                    tag = "forecast_band_line_$index"
+                    (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(4)
+                }
             }
         }
     }
@@ -540,9 +536,12 @@ internal class ScreenRenderer(
     /** Diagnóstico (ADR 0057, phase 2): the table of the bench and the state of the seed, as technical lines. */
     private fun forecastBench(lines: List<String>?) {
         if (lines == null) return
-        card().also { box ->
+        // ADR 0126: long and seldom read, so it is folded until it is wanted.
+        val kit = FormKit(context)
+        val folded = kit.fold(content, ForecastBenchBlock.TITLE, null, "forecast_bench:fold", false) { }
+        kit.foldIcon(content, "forecast_bench:fold", R.drawable.ic_chart, DuoTone.VIOLET)
+        folded.also { box ->
             box.tag = "forecast_bench"
-            text(box, ForecastBenchBlock.TITLE, 17f, true)
             lines.forEachIndexed { index, line ->
                 text(box, line, 12f, ink = R.color.secondary_text).apply {
                     tag = "forecast_bench_line_$index"
@@ -588,158 +587,151 @@ internal class ScreenRenderer(
      */
     private fun home(state: UnavailableOverview, reading: DexcomReadingView?, chart: GlucoseChartData?,
                      summary: HomeSummary?, lane: ActivityLaneData?, band: ForecastBandData?, range: RangeRing?) {
-        card().also {
-            it.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(color(R.color.hero_start), color(R.color.hero_end))).apply { cornerRadius = dp(22).toFloat() }
-            Surfaces.lift(it, Surfaces.Level.PRIMARY)
-            // Owner decision 2026-12-05: no link to Predicción here; Inicio draws the same chart, lane and band below.
-            // ADR 0102: the texts on the left and the ring on the right. ADR 0106: the ring is the time in range of
-            // the last 24 h, with its figure in words under it; the arrow of a current reading sits inside it.
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                it.addView(this, LinearLayout.LayoutParams(-1, -2))
+        // ADR 0126: the glucose straight on the page, large, with the ring of the time in range at its side. ADR 0106:
+        // the ring is that of the last 24 h, with its figure in words under it and the arrow of a current reading inside.
+        val top = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            top.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        val shown = range as? RangeRing.Shown
+        val current = reading?.current?.takeIf { it.value != null }
+        currentGlucose(words, state, reading?.current, 15f, 84f, arrowInRing = shown != null && current != null)
+        shown?.let { ring ->
+            // Owner report of 2026-12-12: the ring and its arrow take the colour of the current reading: green, orange
+            // near the limits, red out. Without a current reading there is no colour to take: the ring is the quiet one.
+            val ringInk = when (current?.heading) {
+                GlucoseHeading.IN_RANGE -> R.color.glucose_in
+                GlucoseHeading.NEAR_LIMIT -> R.color.glucose_near
+                GlucoseHeading.OUT_OF_RANGE -> R.color.glucose_out
+                null -> R.color.secondary_text
             }
-            val words = LinearLayout(context).apply {
+            val column = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+                gravity = Gravity.CENTER_HORIZONTAL
+                top.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
             }
-            val shown = range as? RangeRing.Shown
-            val current = reading?.current?.takeIf { it.value != null }
-            currentGlucose(words, state, reading?.current, 15f, 30f, R.color.on_hero, R.color.on_hero, R.color.on_hero,
-                arrowInRing = shown != null && current != null)
-            shown?.let { ring ->
-                val arrow = current?.trend?.let(TrendArrows::glyph)
-                // ADR 0103 and owner report of 2026-12-12 («¿no debería seguir el color verde, naranja o rojo?»): the
-                // ring and its arrow take the colour of the current reading: green, orange near the limits, red out.
-                // Without a current reading there is no colour to take: the ring keeps the ink of the card.
-                val ringInk = when (current?.heading) {
-                    GlucoseHeading.IN_RANGE -> R.color.ring_in
-                    GlucoseHeading.NEAR_LIMIT -> R.color.ring_near
-                    GlucoseHeading.OUT_OF_RANGE -> R.color.ring_out
-                    null -> R.color.on_hero
-                }
-                val column = LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    row.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(12) })
-                }
-                column.addView(ShareRing(context).apply { show(ring.share, color(ringInk), arrow) },
-                    LinearLayout.LayoutParams(dp(64), dp(64)))
-                text(column, ring.caption, 12f, ink = R.color.on_hero).apply {
-                    tag = "range_ring:caption"
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) }
-                }
+            column.addView(ShareRing(context).apply { show(ring.share, color(ringInk), current?.trend) },
+                LinearLayout.LayoutParams(dp(98), dp(98)))
+            text(column, ring.caption, 13f).apply {
+                tag = "range_ring:caption"
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) }
             }
-            // The real cause of a figure that is not there, instead of an empty ring.
-            (range as? RangeRing.Missing)?.let { text(words, it.cause, 12f, ink = R.color.on_hero).tag = "range_ring:missing" }
         }
-        glucoseChart(chart)
-        forecastBand(band)
-        activityLane(lane)
+        // The real cause of a figure that is not there, instead of an empty ring.
+        (range as? RangeRing.Missing)?.let {
+            text(words, it.cause, 13f, ink = R.color.secondary_text).tag = "range_ring:missing"
+        }
+        glucoseChart(chart, band ?: ForecastBandData(null, emptyList()))
+        forecastBand(band, drawn = chart?.plot?.frame != null && band?.plot?.frame != null)
         renderSecondDose?.invoke()
-        val metrics = LinearLayout(context).apply {
-            orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-            content.addView(this)
-        }
+        val metrics = pieces.cells(content)
         val unknown = HomeMetric(context.getString(R.string.unknown))
         listOf(Triple(R.string.iob, summary?.iob ?: unknown, "iob"), Triple(R.string.cob, summary?.cob ?: unknown, "cob"),
             Triple(R.string.last_bolus, summary?.lastBolus ?: HomeMetric(context.getString(R.string.unavailable)),
-                "last_bolus")).forEach { (label, metric, name) ->
+                "last_bolus")).forEachIndexed { index, (label, metric, name) ->
             card(metrics).also {
-                if (metrics.orientation == LinearLayout.HORIZONTAL) {
-                    it.layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
-                        marginEnd = dp(4)
-                        bottomMargin = dp(14)
-                    }
-                    it.setPadding(dp(10), dp(14), dp(6), dp(6))
+                it.layoutParams = pieces.cell(metrics, index == 0, 10)
+                it.gravity = Gravity.CENTER_HORIZONTAL
+                it.setPadding(dp(8), dp(14), dp(8), dp(8))
+                // ADR 0126: each drawing comes from the engine's own figures; without them there is no drawing.
+                val drawing = when (name) {
+                    "iob" -> lane?.plot?.insulin?.takeIf { points -> points.size > 1 }?.let { points -> InsulinLeft(context).show(points) }
+                    "cob" -> (metric.drawing as? HomeMetric.Drawn.Share)?.let { share -> CarbBowl(context).show(share.left) }
+                    else -> (metric.drawing as? HomeMetric.Drawn.Since)?.let { since -> SinceClock(context).show(since.nowMinute, since.elapsed) }
                 }
-                text(it, label, 13f, true)
-                text(it, metric.value, 15f, summary != null,
-                    if (summary != null) R.color.primary_text else R.color.secondary_text).tag = "home:$name"
-                metric.detail?.let { detail -> text(it, detail, 12f, ink = R.color.secondary_text).tag = "home:$name:detail" }
+                it.addView(drawing ?: android.widget.Space(context), LinearLayout.LayoutParams(dp(74), dp(54)).apply { bottomMargin = dp(8) })
+                fun line(value: String, size: Float, bold: Boolean, ink: Int) = text(it, value, size, bold, ink).apply {
+                    gravity = Gravity.CENTER
+                    (layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(2)
+                }
+                val known = summary != null && metric.value != HomeSummaryText.NO_DATA
+                line(metric.value, if (known && metric.value.length < 7) 21f else 16f, summary != null,
+                    if (known) R.color.primary_text else R.color.secondary_text).tag = "home:$name"
+                line(context.getString(label), 13f, false, R.color.secondary_text)
+                metric.detail?.let { detail -> line(detail, 12f, false, R.color.secondary_text).tag = "home:$name:detail" }
             }
         }
-        // Owner report 2026-12-12: the site of the last bolus stays in view after the dose is noted.
-        summary?.lastSite?.let { text(content, it, 14f).tag = "home:last_site" }
         summary?.notes?.forEachIndexed { index, note ->
             text(content, note, 13f, ink = R.color.secondary_text).tag = "home:note:$index"
         }
-        // ADR 0101: the actions speak for themselves, with their icon; no «Acciones rápidas» heading.
-        val actions = listOf(Triple(Destination.FAVORITES, R.string.favorites, R.drawable.ic_star),
-            Triple(Destination.BOLUS, R.string.calculate_link, R.drawable.ic_calculator),
-            Triple(Destination.SCALE, R.string.scale, R.drawable.ic_scale),
-            Triple(Destination.FOODS, R.string.foods_link, R.drawable.ic_book))
-        actions.chunked(2).forEach { pair ->
-            val row = LinearLayout(context).apply { content.addView(this) }
-            pair.forEach { (destination, label, icon) ->
-                link(destination, label, row, icon)
-                (row.getChildAt(row.childCount - 1) as Button).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply {
-                        marginEnd = dp(6)
-                        bottomMargin = dp(8)
-                    }
-                    // ADR 0101: «Calcular» is the one main action of Inicio.
-                    if (destination == Destination.BOLUS) {
-                        background = RippleDrawable(PressFeedback.ripple(context), Surfaces.accent(context, dp(18).toFloat()), null)
-                        Surfaces.lift(this, Surfaces.Level.PRIMARY)
-                        setTextColor(color(R.color.on_accent))
-                        setCompoundDrawablesRelative(null, tinted(icon, R.color.on_accent, 26), null, null)
-                    }
-                }
+        content.startRight()
+        // ADR 0101: «Calcular bolo» is the one main action of Inicio; ADR 0126: the other ways in are tiles under it.
+        button(content, R.string.calculate_link, "link:${Destination.BOLUS.route}") { open(Destination.BOLUS) }.apply {
+            Surfaces.primary(this)
+            textSize = 19f
+            gravity = Gravity.CENTER
+            minHeight = dp(64)
+            (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(6); bottomMargin = dp(18) }
+            // The syringe goes next to the words, not at the edge of the button.
+            text = android.text.SpannableString("\u2002" + context.getString(R.string.calculate_link)).apply {
+                val icon = tinted(R.drawable.ic_syringe, R.color.on_accent, 28)
+                setSpan(CentredIcon(icon, dp(10)), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
+            contentDescription = context.getString(R.string.calculate_link)
+        }
+        val shortcuts = listOf(Shortcut(Destination.FAVORITES, R.string.favorites, R.drawable.ic_star, DuoTone.AMBER),
+            Shortcut(Destination.FOODS, R.string.foods_link, R.drawable.ic_book, DuoTone.TEAL),
+            Shortcut(Destination.SCALE, R.string.scale, R.drawable.ic_scale, DuoTone.BLUE),
+            Shortcut(Destination.HISTORY, R.string.history, R.drawable.ic_clock, DuoTone.VIOLET))
+        shortcuts.chunked(if (pieces.stacks) 2 else 4).forEach { group ->
+            val row = LinearLayout(context).apply {
+                content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+            }
+            group.forEach { shortcut(row, it.destination, it.label, it.icon, it.tone) }
         }
         heading(R.string.recent_activity)
         if (summary == null) info(R.string.history_pending, R.string.history_detail) else card().also { box ->
             if (summary.recent.isEmpty()) {
                 text(box, summary.recentEmpty, 14f, ink = R.color.secondary_text).tag = "home:recent:empty"
             }
-            // ADR 0102: one row per entry: its icon on a tile, the time, and what was noted; the line is read whole.
+            // ADR 0102: one row per entry: its icon on a tile, what was noted and its time; the line is read whole.
             summary.recentRows.forEachIndexed { index, row -> recentRow(box, row, summary.recent[index], index) }
+            // Owner report 2026-12-12: the site of the last bolus stays in view after the dose is noted.
+            summary.lastSite?.let { text(box, it, 13f, ink = R.color.secondary_text).tag = "home:last_site" }
         }
         link(Destination.HISTORY, R.string.view_all)
+        activityLane(lane)
     }
 
+    private class Shortcut(val destination: Destination, val label: Int, val icon: Int, val tone: DuoTone)
+
     private fun recentRow(box: LinearLayout, row: RecentRow, line: String, index: Int) {
-        val dose = row.kind == RecentRow.Kind.DOSE
-        val ink = if (dose) R.color.lane_insulin else R.color.lane_carbs
-        val item = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            contentDescription = line
-            setPadding(0, dp(6), 0, dp(6))
-            box.addView(this, LinearLayout.LayoutParams(-1, -2))
-        }
-        item.addView(android.widget.ImageView(context).apply {
-            setImageDrawable(tinted(if (dose) R.drawable.ic_pen else R.drawable.ic_meal, ink, 20))
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-            background = GradientDrawable().apply {
-                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(color(ink), 0x29))
-                cornerRadius = dp(10).toFloat()
-            }
+        if (index > 0) box.addView(android.view.View(context).apply {
+            setBackgroundColor(color(R.color.status_border))
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(12) })
-        val words = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-            item.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
-        }
-        text(words, row.detail, 15f, true).apply {
-            tag = "home:recent:$index"
-            (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
-        }
-        text(words, row.time, 12f, ink = R.color.secondary_text).apply {
-            (layoutParams as LinearLayout.LayoutParams).bottomMargin = 0
-        }
+        }, LinearLayout.LayoutParams(-1, maxOf(1, dp(1))))
+        val dose = row.kind == RecentRow.Kind.DOSE
+        val item = pieces.row(box, if (dose) R.drawable.ic_pen else R.drawable.ic_meal, if (dose) DuoTone.BLUE else DuoTone.CARBS,
+            row.detail, row.time, titleTag = "home:recent:$index")
+        item.contentDescription = line
+        Pieces.words(item).importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
     private fun menu() {
-        // ADR 0101: no intro text; each group is one raised card of rows.
+        // ADR 0126: each group is a grid of tiles, two to a row; one with large fonts.
+        val perRow = if (WideScreen.of(context)) 4 else 2
         menuSections.forEach { section ->
-            groupHeading(section.title, section.tone)
-            val group = card().apply { setPadding(0, dp(4), 0, dp(4)) }
-            section.links.forEachIndexed { index, link -> menuRow(group, link, section.tone, index > 0) }
+            heading(section.title)
+            section.links.chunked(perRow).forEach { pair ->
+                val row = pieces.cells(content)
+                pair.forEachIndexed { index, link ->
+                    tile(row, index == 0, link.icon, link.tone, link.label, link.detail, "link:${link.destination.route}") { open(link.destination) }
+                }
+                evenOut(row, pair.size, perRow)
+            }
+        }
+    }
+
+    /** A last row with one tile keeps the width of the others. */
+    private fun evenOut(row: LinearLayout, tiles: Int, perRow: Int) {
+        if (row.orientation == LinearLayout.HORIZONTAL) repeat(perRow - tiles) {
+            row.addView(android.widget.Space(context), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(12) })
         }
     }
 
@@ -747,8 +739,9 @@ internal class ScreenRenderer(
         // Owner decision 2026-12-03: Bolo shows its calculation without blocked buttons or a blocked banner.
         // Owner request 2026-12-04: glucose, where a meal comes from, the chosen meal and the calculation right under it;
         // no explanatory text.
-        glucose(state, current = reading?.current)
-        heading(R.string.meal_title)
+        // ADR 0126: the plate of the chosen meal first and the ways to choose one under it. The glucose of now is in the
+        // calculation, in its card; here only when there is none to use, with its cause and the way to type it.
+        if (mealChosen()) renderSelection?.invoke() else heading(R.string.meal_title)
         // Where a meal comes from, side by side; stacked with large fonts so no label is cut.
         val sources = LinearLayout(context).apply {
             orientation = if (context.resources.configuration.fontScale > 1.3f) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -757,17 +750,16 @@ internal class ScreenRenderer(
         listOf(Triple(Destination.MEALS, R.string.manual_drafts_link, R.drawable.ic_meal),
             Triple(Destination.FAVORITES, R.string.favorites, R.drawable.ic_star),
             Triple(Destination.FOODS, R.string.foods_link, R.drawable.ic_book)).forEachIndexed { index, (destination, label, icon) ->
-            link(destination, label, sources, icon)
+            source(sources, destination, label, icon, listOf(DuoTone.CARBS, DuoTone.AMBER, DuoTone.TEAL)[index])
             if (sources.orientation == LinearLayout.HORIZONTAL) {
                 sources.getChildAt(index).apply {
                     layoutParams = LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) marginStart = dp(6) }
                 }
             }
         }
-        // The chosen meal right above the calculation that uses it.
-        if (renderSelection != null) renderSelection.invoke() else {
-            card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
-        }
+        if (!mealChosen()) renderSelection?.invoke() ?: card().also { text(it, R.string.macros_absent, ink = R.color.secondary_text) }
+        content.startRight()
+        if (reading?.current?.value == null) withoutGlucose(state, reading?.current)
         // ADR 0024: the calculation of the single engine, only in Bolo.
         renderTestCalculation?.invoke()
         // ADR 0047: the registers, the limits and the engine identity live in Historial and Diagnóstico. Owner decision
@@ -775,11 +767,26 @@ internal class ScreenRenderer(
         // «Detalles del bloqueo».
     }
 
-    /** One section of Ajustes: its icon over its name, raised, or tinted in its colour while chosen. */
-    private fun settingsTile(row: LinearLayout, section: SettingsSection, chosen: Boolean, gap: Boolean) {
-        val tone = color(section.tone)
-        val radius = dp(16).toFloat()
-        val tile = LinearLayout(context).apply {
+    /** ADR 0126: Bolo without a glucose to use: what happens and why, read whole, and a button to type one. */
+    private fun withoutGlucose(state: UnavailableOverview, current: CurrentGlucoseView?) {
+        val box = pieces.tinted(content, R.color.non_authoritative_background, R.color.notice_border)
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            box.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        row.addView(DuoIcon.tile(context, R.drawable.ic_clock, DuoTone.AMBER, 48),
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(14) })
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        currentGlucose(words, state, current, 14f, 40f)
+        typeGlucose()?.let { type -> button(box, R.string.type_glucose, "glucose:type", type).gravity = Gravity.CENTER }
+    }
+
+    /** One section of Ajustes while another is open: its icon over its name, on its tile while chosen. */
+    private fun settingsTab(row: LinearLayout, section: SettingsSection, chosen: Boolean, first: Boolean) {
+        val tab = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             tag = "settings:${section.name}"
@@ -787,44 +794,51 @@ internal class ScreenRenderer(
             isClickable = true
             isFocusable = true
             contentDescription = context.getString(section.title)
-            setPadding(dp(4), dp(10), dp(4), dp(10))
-            minimumHeight = dp(72)
-            val surface = if (chosen) GradientDrawable().apply {
-                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(tone, 0x29))
-                cornerRadius = radius
-                setStroke(dp(2), tone)
-            } else Surfaces.raised(context, radius)
-            background = RippleDrawable(PressFeedback.ripple(context), surface, null)
-            if (!chosen) Surfaces.lift(this, Surfaces.Level.BUTTON)
+            setPadding(dp(2), dp(10), dp(2), dp(8))
+            minimumHeight = dp(74)
+            background = Surfaces.ripple(context,
+                if (chosen) Surfaces.box(context, R.color.segment_selected, R.color.accent, 18f)
+                else Surfaces.card(context, 18f), radius = 18f)
             setOnClickListener { selectSettings(section) }
-            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f).apply { if (gap) marginStart = dp(8) })
+            row.addView(this, LinearLayout.LayoutParams(0, -1, 1f).apply { if (!first) marginStart = dp(8) })
         }
-        tile.addView(android.widget.ImageView(context).apply {
-            setImageDrawable(tinted(section.icon, section.tone, 22))
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { bottomMargin = dp(6) })
-        tile.addView(TextView(context).apply {
+        tab.addView(DuoIcon.plain(context, section.icon, section.tone),
+            LinearLayout.LayoutParams(dp(26), dp(26)).apply { bottomMargin = dp(6) })
+        tab.addView(TextView(context).apply {
             setText(section.title)
             textSize = 12f
             gravity = Gravity.CENTER
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(if (chosen) tone else color(R.color.primary_text))
-            if (chosen) setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(color(R.color.primary_text))
+            if (chosen) setTypeface(typeface, Typeface.BOLD)
             importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(-2, -2))
     }
 
-    private fun settings(state: UnavailableOverview, selected: SettingsSection) {
-        // ADR 0103: every section in view at once, four to a row, each with its icon and colour; the chosen one is
-        // tinted in its colour. Before, a strip of eight tabs hid half of them off the screen.
-        SettingsSection.entries.chunked(4).forEach { sections ->
+    /**
+     * ADR 0126: Ajustes opens on a grid of its sections, each with one line of what is there. With one open ([selected]),
+     * all of them stay at hand in a small strip over it (ADR 0103), so going from one to another needs no way back.
+     */
+    private fun settings(state: UnavailableOverview, selected: SettingsSection?) {
+        if (selected == null) {
+            SettingsSection.entries.chunked(2).forEach { pair ->
+                val row = pieces.cells(content)
+                pair.forEachIndexed { index, section ->
+                    tile(row, index == 0, section.icon, section.tone, section.title, section.detail, "settings:${section.name}") {
+                        selectSettings(section)
+                    }
+                }
+            }
+            return
+        }
+        SettingsSection.entries.chunked(if (pieces.stacks) 2 else 4).forEach { sections ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
-            sections.forEachIndexed { index, section -> settingsTile(row, section, section == selected, index > 0) }
+            sections.forEachIndexed { index, section -> settingsTab(row, section, section == selected, index == 0) }
         }
+        content.addView(android.widget.Space(context), LinearLayout.LayoutParams(1, dp(8)))
+        content.startRight()
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&
@@ -906,5 +920,17 @@ internal class ScreenRenderer(
         GlucoseStatusMessageKey.PARSE_FAILED -> R.string.glucose_status_parse_failed
         GlucoseStatusMessageKey.PERSISTENCE_FAILED -> R.string.glucose_status_persistence_failed
         GlucoseStatusMessageKey.POLICY_NOT_APPROVED -> R.string.glucose_status_policy_not_approved
+    }
+}
+
+/** An icon that stands in for one character, centred on its line and with [gap] after it. */
+private class CentredIcon(private val icon: android.graphics.drawable.Drawable, private val gap: Int) : android.text.style.ReplacementSpan() {
+    override fun getSize(paint: android.graphics.Paint, text: CharSequence?, start: Int, end: Int,
+                         fm: android.graphics.Paint.FontMetricsInt?): Int = icon.bounds.width() + gap
+
+    override fun draw(canvas: android.graphics.Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int,
+                      bottom: Int, paint: android.graphics.Paint) {
+        val metrics = paint.fontMetrics
+        canvas.withTranslation(x, y + (metrics.ascent + metrics.descent) / 2f - icon.bounds.height() / 2f) { icon.draw(this) }
     }
 }

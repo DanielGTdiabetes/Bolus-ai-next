@@ -43,6 +43,7 @@ internal object GlucoseAlertText {
     const val TITLE = "Avisos de glucosa"
     const val NOT_CONFIGURED = "Sin configurar: elige cómo quieres los avisos en Ajustes → Avisos."
     const val OPEN_SETTINGS = "Ajustes de avisos"
+    const val OPEN_SUPPLIES = "Abrir Suministros"
     const val OFF = "Desactivados"
     const val NONE_ACTIVE = "Sin avisos activos"
     const val NOTICES_BLOCKED = "Android tiene bloqueadas las notificaciones de Next: los avisos solo se ven aquí."
@@ -350,7 +351,14 @@ internal class GlucoseAlertScreen(
     private val openGeneralChannel: () -> Unit = {},
     /** ADR 0113: opens «He tomado hidratos» for an episode of risk of hypoglycaemia; null offers no button. */
     private val rescue: ((AlertEpisode) -> Unit)? = null,
+    /** ADR 0126, owner decision 2026-12-25: the low supplies as Suministros says them, item and text; empty shows none. */
+    private val lowSupplies: List<Pair<String, String>> = emptyList(),
+    /** The recent readings, drawn small in the most recent notice of glucose; null draws none. */
+    private val curve: GlucoseChartPlot? = null,
+    /** The latest glucose in words for the empty state; null when there is none. */
+    private val latest: String? = null,
 ) {
+    private val pieces = Pieces(context)
     private val kit = FormKit(context)
 
     private fun label(text: String, tag: String, parent: LinearLayout, size: Float = 15f, bold: Boolean = false,
@@ -366,14 +374,21 @@ internal class GlucoseAlertScreen(
     }
 
     fun render() {
-        val box = kit.card(content, GlucoseAlertText.TITLE, "alerts:state")
         when (val read = model.read) {
-            null -> label(GlucoseAlertText.unavailable("glucose_alerts.read_pending"), "alerts:state:line", box,
-                ink = R.color.error_text)
-            is GlucoseAlertRead.Failed -> label(GlucoseAlertText.unavailable(read.code), "alerts:state:line", box,
-                ink = R.color.error_text)
-            is GlucoseAlertRead.Available -> state(box, read.data)
+            is GlucoseAlertRead.Available -> state(read.data)
+            else -> label(GlucoseAlertText.unavailable((read as? GlucoseAlertRead.Failed)?.code ?: "glucose_alerts.read_pending"),
+                "alerts:state:line", kit.card(content, GlucoseAlertText.TITLE, "alerts:state"), ink = R.color.error_text)
         }
+        if (!suppliesShown) supplies()
+    }
+
+    /** ADR 0126: few needles or sensors, with the way to Suministros; it goes away when the count does. */
+    private var suppliesShown = false
+    private fun supplies() = lowSupplies.forEach { (key, line) ->
+        val item = kit.card(content, null, "alerts:supply:$key")
+        pieces.row(item, R.drawable.ic_box, DuoTone.BLUE, SupplyText.NOTICE_TITLE, null)
+        label(line, "alerts:supply:$key:message", item)
+        kit.views.secondary(item, GlucoseAlertText.OPEN_SUPPLIES, "alerts:supply:$key:open", true) { open(Destination.SUPPLIES) }
     }
 
     fun renderForm() {
@@ -385,38 +400,81 @@ internal class GlucoseAlertScreen(
         form()
     }
 
-    private fun state(box: LinearLayout, data: GlucoseAlertData) {
+    private fun state(data: GlucoseAlertData) {
         val preferences = data.preferences
-        when {
-            preferences == null -> label(GlucoseAlertText.NOT_CONFIGURED, "alerts:state:line", box)
-            !preferences.enabled -> label(GlucoseAlertText.OFF, "alerts:state:line", box)
-            else -> label("${GlucoseAlertText.ON} · ${GlucoseAlertText.mode(preferences.mode)}", "alerts:state:line", box,
-                bold = true)
-        }
         if (preferences?.enabled != true) {
-            kit.views.inline(box, GlucoseAlertText.OPEN_SETTINGS, "alerts:open_settings", true, openSettings)
+            val box = kit.card(content, GlucoseAlertText.TITLE, "alerts:state")
+            label(if (preferences == null) GlucoseAlertText.NOT_CONFIGURED else GlucoseAlertText.OFF, "alerts:state:line", box)
+            kit.views.secondary(box, GlucoseAlertText.OPEN_SETTINGS, "alerts:open_settings", true, openSettings)
             return
         }
         if (!noticesAllowed) {
+            val box = pieces.tinted(content, R.color.non_authoritative_background, R.color.notice_border)
             label(GlucoseAlertText.NOTICES_BLOCKED, "alerts:notices_blocked", box, ink = R.color.error_text)
             kit.views.secondary(box, GlucoseAlertText.ALLOW_NOTICES, "alerts:allow_notices", true, allowNotices)
         }
         val active = CandidateGlucoseAlerts.active(data.episodes, nowEpochMs)
-        if (active.isEmpty()) label(GlucoseAlertText.NONE_ACTIVE, "alerts:none", box, ink = R.color.secondary_text)
-        for (episode in active) {
-            val item = kit.card(content, null, "alerts:episode:${episode.id}")
-            label(GlucoseAlertText.noticeTitle(episode), "alerts:episode:${episode.id}:title", item, 16f, bold = true)
-            label(GlucoseAlertText.message(episode, null), "alerts:episode:${episode.id}:message", item)
-            label(GlucoseAlertText.since(episode, zone), "alerts:episode:${episode.id}:since", item, 13f,
-                ink = R.color.secondary_text)
-            val (routeLabel, destination) = GlucoseAlertText.route(episode)
-            kit.views.inline(item, routeLabel, "alerts:episode:${episode.id}:open", true) { open(destination) }
-            if (rescue != null && episode.kind == AlertKind.HYPO_RISK) {
-                kit.views.secondary(item, RescueText.TITLE, "alerts:episode:${episode.id}:rescue", true) { rescue(episode) }
-            }
-            for (action in GlucoseAlertText.actions(episode.status)) {
-                kit.views.secondary(item, GlucoseAlertText.action(action), "alerts:episode:${episode.id}:${action.code}",
-                    true) { act(episode, action) }
+        if (active.isEmpty() && lowSupplies.isEmpty()) nothing()
+        else if (active.isEmpty()) label(GlucoseAlertText.NONE_ACTIVE, "alerts:none", content, ink = R.color.secondary_text)
+        active.forEachIndexed { index, episode -> episode(episode, index == 0) }
+        supplies()
+        suppliesShown = true
+        val foot = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "alerts:state"
+            content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        label("${GlucoseAlertText.ON} · ${GlucoseAlertText.mode(preferences.mode)}", "alerts:state:line", foot, 13f,
+            ink = R.color.secondary_text).gravity = android.view.Gravity.CENTER
+        kit.views.inline(foot, GlucoseAlertText.OPEN_SETTINGS, "alerts:open_settings", true, openSettings)
+            .layoutParams = LinearLayout.LayoutParams(-2, -2).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
+    }
+
+    /** No notice at all: a shield, the words and the latest glucose with its age. */
+    private fun nothing() {
+        content.addView(DuoIcon.tile(context, R.drawable.ic_shield, DuoTone.GREEN, 132),
+            LinearLayout.LayoutParams(kit.dp(132), kit.dp(132)).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL
+                topMargin = kit.dp(48)
+                bottomMargin = kit.dp(20)
+            })
+        label(GlucoseAlertText.NONE_ACTIVE, "alerts:none", content, 22f, bold = true).gravity = android.view.Gravity.CENTER
+        latest?.let { label(it, "alerts:latest", content, ink = R.color.secondary_text).gravity = android.view.Gravity.CENTER }
+    }
+
+    private fun episode(episode: AlertEpisode, first: Boolean) {
+        val urgent = episode.severity == AlertSeverity.CRITICAL || episode.severity == AlertSeverity.HIGH
+        val tag = "alerts:episode:${episode.id}"
+        val item = if (urgent) pieces.tinted(content, R.color.danger_surface, R.color.danger_border, tag)
+            else kit.card(content, null, tag)
+        val (icon, tone) = when (episode.kind) {
+            AlertKind.HYPO_RISK, AlertKind.RAPID_DROP -> R.drawable.ic_meal to DuoTone.RED
+            AlertKind.SUSTAINED_HIGH -> R.drawable.ic_thermo to DuoTone.RED
+            AlertKind.HYPO_RECOVERY -> R.drawable.ic_pulse to DuoTone.TEAL
+            AlertKind.RAPID_RISE, AlertKind.POSTMEAL_HIGH -> R.drawable.ic_pulse to DuoTone.AMBER
+            AlertKind.DATA_QUALITY -> R.drawable.ic_clock to DuoTone.AMBER
+        }
+        pieces.row(item, icon, tone, GlucoseAlertText.title(episode.variant), GlucoseAlertText.since(episode, zone),
+            titleTag = "$tag:title", detailTag = "$tag:since")
+        label(GlucoseAlertText.message(episode, null), "$tag:message", item)
+        if (first && episode.kind != AlertKind.DATA_QUALITY) curve?.let { plot ->
+            pieces.drawing(item, GlucoseChartCanvas(context).apply {
+                show(plot)
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, 130)
+        }
+        val (routeLabel, destination) = GlucoseAlertText.route(episode)
+        if (rescue != null && episode.kind == AlertKind.HYPO_RISK) {
+            kit.views.primary(item, RescueText.TITLE, "$tag:rescue", true) { rescue(episode) }
+        }
+        kit.views.secondary(item, routeLabel, "$tag:open", true) { open(destination) }
+        val answers = pieces.cells(item)
+        GlucoseAlertText.actions(episode.status).forEachIndexed { index, action ->
+            kit.views.secondary(answers, GlucoseAlertText.action(action), "$tag:${action.code}", true) { act(episode, action) }.apply {
+                // Three side by side: small enough for «Entendido» to stay in one line on a narrow phone.
+                textSize = 13f
+                setPadding(kit.dp(4), paddingTop, kit.dp(4), paddingBottom)
+                layoutParams = pieces.cell(answers, index == 0, 8)
             }
         }
     }
@@ -431,23 +489,7 @@ internal class GlucoseAlertScreen(
             model.form = model.form?.let(change)
             if (repaint) { model.saved = false; refresh() }
         }
-        if (form.fullScreen) {
-            kit.views.title(box, "Hipoglucemia")
-            kit.choices(box, listOf(
-                FormKit.Option("Alarma insistente", "alerts:alarm", form.insistent) {
-                    update({ it.copy(insistent = true) }, true)
-                },
-                FormKit.Option("Aviso normal", "alerts:normal", !form.insistent) {
-                    update({ it.copy(insistent = false) }, true)
-                },
-            ))
-            kit.views.help(box, "La alarma pide a Android repetir el tono y la vibración hasta responder. " +
-                "Comprueba el volumen de alarmas y No molestar en el nuevo canal. Guarda antes de probar.")
-            kit.views.secondary(box, "Probar en 10 segundos", "alerts:trial", true) {
-                org.bolusai.next.alerts.HypoTrial.arm(context.applicationContext, form.insistent)
-            }
-        }
-        label(GlucoseAlertText.ENABLED, "alerts:form:enabled:label", box, 13f, ink = R.color.secondary_text)
+        pieces.row(box, R.drawable.ic_bell, DuoTone.AMBER, GlucoseAlertText.ENABLED, null, 48, titleTag = "alerts:form:enabled:label")
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:enabled:on", form.enabled == true) {
                 update({ it.copy(enabled = true) }, true)
@@ -462,17 +504,24 @@ internal class GlucoseAlertScreen(
                 update({ it.copy(mode = mode) }, true)
             }
         })
+        // ADR 0126: the rest as a strip of the day; two hours that cannot be read draw nothing.
+        val strip = RestStrip(context).show(form.quietStart, form.quietEnd)
+        box.addView(strip, LinearLayout.LayoutParams(-1, kit.dp(38)).apply { topMargin = kit.dp(6); bottomMargin = kit.dp(4) })
+        val hours = kit.columns(box)
         val time = InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
-        kit.field(box, GlucoseAlertText.QUIET_START, "alerts:form:quiet_start", form.quietStart) { v ->
+        kit.field(kit.cell(hours), GlucoseAlertText.QUIET_START, "alerts:form:quiet_start", form.quietStart) { v ->
             update({ it.copy(quietStart = v) }, false)
+            model.form?.let { strip.show(it.quietStart, it.quietEnd) }
         }.inputType = time
-        kit.field(box, GlucoseAlertText.QUIET_END, "alerts:form:quiet_end", form.quietEnd) { v ->
+        kit.field(kit.cell(hours), GlucoseAlertText.QUIET_END, "alerts:form:quiet_end", form.quietEnd) { v ->
             update({ it.copy(quietEnd = v) }, false)
+            model.form?.let { strip.show(it.quietStart, it.quietEnd) }
         }.inputType = time
-        kit.field(box, GlucoseAlertText.REPEAT_CRITICAL, "alerts:form:repeat_critical", form.repeatCritical) { v ->
+        val repeats = kit.columns(box)
+        kit.field(kit.cell(repeats), GlucoseAlertText.REPEAT_CRITICAL, "alerts:form:repeat_critical", form.repeatCritical) { v ->
             update({ it.copy(repeatCritical = v) }, false)
         }.inputType = InputType.TYPE_CLASS_NUMBER
-        kit.field(box, GlucoseAlertText.REPEAT_HIGH, "alerts:form:repeat_high", form.repeatHigh) { v ->
+        kit.field(kit.cell(repeats), GlucoseAlertText.REPEAT_HIGH, "alerts:form:repeat_high", form.repeatHigh) { v ->
             update({ it.copy(repeatHigh = v) }, false)
         }.inputType = InputType.TYPE_CLASS_NUMBER
         kit.views.title(box, "Sonido y vibración")
@@ -497,7 +546,8 @@ internal class GlucoseAlertScreen(
     /** ADR 0115: the earlier low warning with noted exercise, part of the same form and of its one «Guardar». */
     private fun exerciseLow(box: LinearLayout, form: GlucoseAlertForm,
                             update: ((GlucoseAlertForm) -> GlucoseAlertForm, Boolean) -> Unit) {
-        label(ExerciseText.LOW_ALERT, "alerts:form:exercise_low:label", box, 13f, ink = R.color.secondary_text)
+        kit.views.divider(box)
+        pieces.row(box, R.drawable.ic_exercise, DuoTone.GREEN, ExerciseText.LOW_ALERT, null, 48, titleTag = "alerts:form:exercise_low:label")
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:exercise_low:on", form.exerciseLow) {
                 update({ it.copy(exerciseLow = true) }, true)
@@ -515,7 +565,8 @@ internal class GlucoseAlertScreen(
      */
     private fun fullScreen(box: LinearLayout, form: GlucoseAlertForm,
                            update: ((GlucoseAlertForm) -> GlucoseAlertForm, Boolean) -> Unit) {
-        label(GlucoseAlertText.FULL_SCREEN, "alerts:form:full_screen:label", box, 13f, ink = R.color.secondary_text)
+        kit.views.divider(box)
+        pieces.row(box, R.drawable.ic_thermo, DuoTone.RED, GlucoseAlertText.FULL_SCREEN, null, 48, titleTag = "alerts:form:full_screen:label")
         kit.choices(box, listOf(
             FormKit.Option(GlucoseAlertText.ON, "alerts:form:full_screen:on", form.fullScreen) {
                 update({ it.copy(fullScreen = true) }, true)
@@ -526,6 +577,19 @@ internal class GlucoseAlertScreen(
         ))
         kit.views.help(box, GlucoseAlertText.FULL_SCREEN_HELP, "alerts:form:full_screen:help")
         if (!form.fullScreen) return
+        kit.choices(box, listOf(
+            FormKit.Option("Alarma insistente", "alerts:alarm", form.insistent) {
+                update({ it.copy(insistent = true) }, true)
+            },
+            FormKit.Option("Aviso normal", "alerts:normal", !form.insistent) {
+                update({ it.copy(insistent = false) }, true)
+            },
+        ))
+        kit.views.help(box, "La alarma pide a Android repetir el tono y la vibración hasta responder. " +
+            "Comprueba el volumen de alarmas y No molestar en el nuevo canal. Guarda antes de probar.")
+        kit.views.secondary(box, "Probar en 10 segundos", "alerts:trial", true) {
+            org.bolusai.next.alerts.HypoTrial.arm(context.applicationContext, form.insistent)
+        }
         val access = fullScreenAccess()
         val channel = context.getSystemService(android.app.NotificationManager::class.java)
             .getNotificationChannel(HypoFullScreen.channelId(form.insistent))

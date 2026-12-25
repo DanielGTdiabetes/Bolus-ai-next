@@ -794,6 +794,8 @@ class ClinicalProfileConfirmationUiDeviceTest {
     // Layouts.
 
     private fun assertFits(activity: MainActivity, model: ClinicalProfileModel, expectedTag: String) {
+        // ADR 0126: every folded group open, so its fields are measured too.
+        model.openGroups += listOf("nutrition", "stacking", "dual", "pre_bolus", "autosens", "basal_adjustment").map { "profile:$it" }
         for ((widthDp, heightDp) in listOf(840 to 900, 900 to 840, 411 to 914)) {
             for (scale in listOf(1f, 1.8f)) for (night in listOf(false, true)) {
                 val configuration = android.content.res.Configuration(activity.resources.configuration).apply {

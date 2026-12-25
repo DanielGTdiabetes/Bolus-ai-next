@@ -16,8 +16,6 @@
     <color name="non_authoritative_text">#FFD995</color>
     <color name="accent">#7AA7FF</color>
     <color name="accent_surface">#273752</color>
-    <color name="hero_start">#17365D</color>
-    <color name="hero_end">#204D74</color>
     <color name="on_hero">#FFFFFF</color>
     <color name="lane_insulin">#6EA8FF</color>
     <color name="lane_carbs">#F5A524</color>
@@ -25,18 +23,58 @@
     <color name="on_accent">#0B1424</color>
     <color name="tone_teal">#5EEAD4</color>
     <color name="tone_violet">#C4B5FD</color>
-    <color name="tone_amber">#FCD34D</color>
     <!-- ADR 0098: the full screen of the risk of hypoglycaemia is the same red in both themes. -->
     <color name="hypo_alert_bright">#C62828</color>
     <color name="hypo_alert_dark">#7F1010</color>
-    <!-- ADR 0100: the relief. The top of the gradient of a raised card and of the accent button. -->
-    <color name="surface_top">#252E3B</color>
-    <color name="accent_top">#8EB4FF</color>
-    <!-- ADR 0103: the ring of Inicio on the blue card, as in the light theme. -->
-    <color name="ring_in">#4ADE80</color>
-    <color name="ring_near">#FDBA74</color>
-    <color name="ring_out">#FCA5A5</color>
-    <!-- ADR 0103: the icons of the bottom bar in green and the open one in orange (owner's choice). -->
-    <color name="tab_icon">#4ADE80</color>
+    <!-- ADR 0103: the label of the open tab in orange (owner's choice); the others stay quiet. -->
     <color name="tab_selected">#FDBA74</color>
+    <!-- ADR 0126: the surfaces of the redesign. -->
+    <color name="carbs_fill">#F5A524</color>
+    <color name="carbs_text">#FFC45E</color>
+    <color name="button_surface">#1B2638</color>
+    <color name="button_border">#3A4C68</color>
+    <color name="danger_surface">#3D2027</color>
+    <color name="danger_border">#6B2F38</color>
+    <color name="danger_text">#FFB4B4</color>
+    <color name="notice_border">#6B5220</color>
+    <color name="field_background">#101826</color>
+    <color name="ok_background">#12261F</color>
+    <color name="ok_border">#22543F</color>
+    <color name="ok_text">#C9F5DA</color>
+    <color name="segment_selected">#2A3C5C</color>
+    <color name="ring_track">#25344C</color>
+    <color name="switch_off">#33455E</color>
+    <color name="switch_on">#4ADE80</color>
+    <color name="switch_knob">#062312</color>
+    <color name="switch_knob_off">#A3B1C6</color>
+    <color name="tab_pill">#3A3330</color>
+    <!-- ADR 0126: the two inks and the tile of each icon tone, and the hole of the icons. -->
+    <color name="duo_teal_light">#5EEAD4</color>
+    <color name="duo_teal_dark">#1C9A87</color>
+    <color name="tile_teal">#143338</color>
+    <color name="duo_violet_light">#C4B5FD</color>
+    <color name="duo_violet_dark">#8668E0</color>
+    <color name="tile_violet">#2A2747</color>
+    <color name="duo_amber_light">#FCD34D</color>
+    <color name="duo_amber_dark">#D18B12</color>
+    <color name="tile_amber">#3A2E17</color>
+    <color name="duo_blue_light">#A9C6FF</color>
+    <color name="duo_blue_dark">#4B7FE6</color>
+    <color name="tile_blue">#1E2E4E</color>
+    <color name="duo_green_light">#86F5AE</color>
+    <color name="duo_green_dark">#22A55A</color>
+    <color name="tile_green">#16352A</color>
+    <color name="duo_red_light">#FCA5A5</color>
+    <color name="duo_red_dark">#DC4B4B</color>
+    <color name="tile_red">#3D2027</color>
+    <color name="duo_carbs_light">#FFCB73</color>
+    <color name="duo_carbs_dark">#E08D0C</color>
+    <color name="tile_carbs">#3A2A14</color>
+    <color name="duo_orange_light">#FFD3A3</color>
+    <color name="duo_orange_dark">#E8893A</color>
+    <color name="duo_hole">#0D1A24</color>
+    <color name="sensor">#E6ECF5</color>
+    <color name="notice_fill">#F6A823</color>
+    <!-- Corners of the viewfinder, over a photograph in both themes. -->
+    <color name="viewfinder">#FFFFFF</color>
 </resources>

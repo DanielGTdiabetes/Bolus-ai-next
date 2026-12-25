@@ -1,15 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ADR 0115: exercise in Historial, a 24 dp line icon in the style of Material Symbols Rounded; tinted in code. -->
+<!-- ADR 0126: two-tone icon of the December 2026 redesign; its colours come from the tone it is drawn in (DuoIcon). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
-    android:viewportWidth="24"
-    android:viewportHeight="24">
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="1.9"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:pathData="M7,6v12M3.5,9v6M17,6v12M20.5,9v6M7,12h10" />
+        android:fillColor="?attr/duoDark"
+        android:pathData="M4,12h0a2,2 0,0 1,2 2v4a2,2 0,0 1,-2 2h-0a2,2 0,0 1,-2 -2v-4a2,2 0,0 1,2 -2Z" />
+    <path
+        android:fillColor="?attr/duoLight"
+        android:pathData="M9.5,8h0a2.5,2.5 0,0 1,2.5 2.5v11a2.5,2.5 0,0 1,-2.5 2.5h-0a2.5,2.5 0,0 1,-2.5 -2.5v-11a2.5,2.5 0,0 1,2.5 -2.5Z" />
+    <path
+        android:fillColor="?attr/duoDark"
+        android:pathData="M12,14.3h8v3.4h-8Z" />
+    <path
+        android:fillColor="?attr/duoLight"
+        android:pathData="M22.5,8h0a2.5,2.5 0,0 1,2.5 2.5v11a2.5,2.5 0,0 1,-2.5 2.5h-0a2.5,2.5 0,0 1,-2.5 -2.5v-11a2.5,2.5 0,0 1,2.5 -2.5Z" />
+    <path
+        android:fillColor="?attr/duoDark"
+        android:pathData="M28,12h0a2,2 0,0 1,2 2v4a2,2 0,0 1,-2 2h-0a2,2 0,0 1,-2 -2v-4a2,2 0,0 1,2 -2Z" />
 </vector>

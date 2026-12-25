@@ -27,6 +27,7 @@ import org.bolusai.next.R
 import org.bolusai.next.rescue.RescueActivity
 import org.bolusai.next.rescue.RescueText
 import org.bolusai.next.ui.GlucoseAlertText
+import org.bolusai.next.ui.Pieces
 import org.bolusai.next.ui.TrendArrows
 import org.bolusai.next.ui.UiText
 import org.bolusai.next.widget.GlucoseWidget
@@ -159,12 +160,13 @@ class HypoAlertActivity : Activity() {
         isAllCaps = false
         textSize = if (main) 22f else 18f
         setTypeface(typeface, Typeface.BOLD)
-        minHeight = dp(64)
-        minimumHeight = dp(64)
+        minHeight = dp(if (main) 76 else 64)
+        minimumHeight = dp(if (main) 76 else 64)
         stateListAnimator = null
         setTextColor(getColor(if (main) R.color.hypo_alert_dark else R.color.on_hero))
+        // ADR 0126: over both reds of the blink the dark fill keeps the white words readable.
         background = RippleDrawable(ColorStateList.valueOf(getColor(if (main) R.color.hypo_alert_bright else R.color.on_hero))
-            .withAlpha(0x40), surface(if (main) getColor(R.color.on_hero) else Color.TRANSPARENT, 32, stroke = !main), null)
+            .withAlpha(0x40), surface(getColor(if (main) R.color.on_hero else R.color.hypo_alert_dark), 24, stroke = !main), null)
         setOnClickListener { run() }
         parent.addView(this, LinearLayout.LayoutParams(if (wide) -1 else 0, -2, if (wide) 0f else 1f))
     }
@@ -199,22 +201,18 @@ class HypoAlertActivity : Activity() {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(24), dp(32), dp(24), dp(24))
         }
-        val translucent = Color.argb(0x29, 255, 255, 255)
         column.addView(ImageView(this).apply {
             setImageDrawable(requireNotNull(getDrawable(R.drawable.ic_warning)).mutate().apply { setTint(getColor(R.color.on_hero)) })
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(18), dp(16), dp(18), dp(20))
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(translucent) }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(88), dp(88)).apply { bottomMargin = dp(20) })
+        }, LinearLayout.LayoutParams(dp(96), dp(96)).apply { bottomMargin = dp(12) })
         line(column, intent.getStringExtra(EXTRA_TITLE).orEmpty(), TAG_TITLE, 28f, bold = true, bottom = 20).apply {
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
         val reading = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(20), dp(18), dp(20), dp(8))
-            background = surface(translucent, 28)
+            setPadding(0, dp(4), 0, dp(4))
             column.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(20) })
         }
         glucoseValue = line(reading, "", TAG_GLUCOSE, 64f, bold = true, bottom = 4).apply {
@@ -282,6 +280,7 @@ class HypoAlertActivity : Activity() {
         if (value != null) {
             val number = text(value)
             glucoseValue.text = TrendArrows.withValue(number, view.trend)
+            Pieces.figure(glucoseValue, 112f, 72f, R.color.on_hero)
             glucoseValue.contentDescription = TrendArrows.described(number, view.trend)
             glucoseValue.visibility = View.VISIBLE
         } else {

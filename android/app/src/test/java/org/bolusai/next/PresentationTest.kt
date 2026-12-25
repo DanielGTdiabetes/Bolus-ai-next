@@ -18,14 +18,15 @@ class PresentationTest {
         val listed = menuSections.flatMap { section -> section.links.map { it.destination } }
         assertEquals("an entry is listed twice", listed.distinct(), listed)
         // Tabs, and what Inicio, Escanear and Bolo already link to. Compañero links nothing (owner decision 2026-12-05).
+        // ADR 0126: the design of December 2026 lists Historial here too; the rest stay where they were.
         val elsewhere = Destination.primary + listOf(Destination.SCALE, Destination.FOODS, Destination.FAVORITES,
-            Destination.HISTORY, Destination.MEALS)
+            Destination.MEALS)
         assertTrue("duplicated in «Más»: ${listed.filter { it in elsewhere }}", listed.none { it in elsewhere })
         assertEquals(setOf(Destination.MOBILE_SETTINGS, Destination.DIAGNOSTICS,
             Destination.BODY_MAP, Destination.SETTINGS, Destination.BASAL,
             Destination.SUPPLIES, Destination.PROFILE, Destination.STATUS, Destination.MANUAL,
             // ADR 0060: «Estadísticas» has no other entry.
-            Destination.STATISTICS,
+            Destination.STATISTICS, Destination.HISTORY,
             // ADR 0061: «Resumen de la noche», out of Compañero by the owner decision of 2026-12-05.
             Destination.MORNING), listed.toSet())
         // Basal and Suministros sit with Ajustes, in the configuration group.
@@ -67,9 +68,13 @@ class PresentationTest {
     @Test fun accentsKeepWcagAaContrastInLightAndDark() {
         val pairs = listOf("on_accent" to "accent", "accent" to "page_background", "accent" to "status_background",
             "accent" to "accent_surface", "secondary_text" to "status_background", "tone_teal" to "page_background",
-            "tone_violet" to "page_background", "tone_amber" to "page_background",
-            // ADR 0100: the tops of the gradients of a raised card and of the accent button.
-            "on_accent" to "accent_top", "secondary_text" to "surface_top", "accent" to "surface_top",
+            "tone_violet" to "page_background",
+            // ADR 0126: every text of the redesign on the surface it is written on.
+            "primary_text" to "button_surface", "primary_text" to "segment_selected", "accent" to "button_surface",
+            "primary_text" to "field_background", "secondary_text" to "field_background", "danger_text" to "danger_surface",
+            "primary_text" to "danger_surface", "ok_text" to "ok_background", "ok_text" to "status_background",
+            "carbs_text" to "status_background", "carbs_text" to "page_background", "glucose_near" to "page_background",
+            "glucose_in" to "page_background", "glucose_out" to "page_background",
             // ADR 0098: the white text of the full screen on both reds of its blink, and its buttons.
             "on_hero" to "hypo_alert_bright", "on_hero" to "hypo_alert_dark", "hypo_alert_dark" to "on_hero",
             // ADR 0103: the green of the readings in range on the chart card.

@@ -5,8 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -23,24 +21,16 @@ internal class ProfileViews(private val context: Context) {
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private fun color(id: Int) = context.getColor(id)
 
-    private fun shape(fill: Int, border: Boolean, radius: Int = 18) = GradientDrawable().apply {
-        setColor(color(fill))
-        cornerRadius = dp(radius).toFloat()
-        if (border) setStroke(dp(1), color(R.color.status_border))
-    }
-
     /** A rounded surface that groups one topic. */
     fun card(parent: LinearLayout, tag: String? = null, fill: Int = R.color.status_background): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             this.tag = tag
-            setPadding(dp(16), dp(14), dp(16), dp(10))
-            if (fill == R.color.status_background) {
-                // ADR 0100: the plain card is raised; a tinted one stays flat.
-                background = Surfaces.raised(context, dp(18).toFloat())
-                Surfaces.lift(this, Surfaces.Level.CARD)
-            } else background = shape(fill, border = false)
-            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+            setPadding(dp(18), dp(16), dp(18), dp(12))
+            // ADR 0126: flat cards with a hairline; a tinted one takes the border of the accent.
+            background = if (fill == R.color.status_background) Surfaces.card(context)
+                else Surfaces.box(context, fill, R.color.button_border, Surfaces.CARD)
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         }
 
     fun text(parent: LinearLayout, value: String, tag: String? = null, size: Float = 15f, bold: Boolean = false,
@@ -57,10 +47,24 @@ internal class ProfileViews(private val context: Context) {
         parent.addView(this, LinearLayout.LayoutParams(-1, -2))
     }
 
-    fun title(parent: LinearLayout, value: String, tag: String? = null, size: Float = 17f): TextView =
+    fun title(parent: LinearLayout, value: String, tag: String? = null, size: Float = 18f): TextView =
         text(parent, value, tag, size, bold = true).apply {
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
+
+    /**
+     * ADR 0126: a line «Nombre: valor» with its name quiet and its value bold. The text is the same; one without a value,
+     * or with a cause in place of it, is left as it is.
+     */
+    fun named(view: TextView): TextView = view.apply {
+        val line = text.toString()
+        val cut = line.indexOf(": ")
+        if (cut <= 0 || cut + 2 >= line.length || !(line[cut + 2].isDigit())) return@apply
+        text = android.text.SpannableString(line).apply {
+            setSpan(android.text.style.ForegroundColorSpan(color(R.color.secondary_text)), 0, cut + 1, 0)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), cut + 2, line.length, 0)
+        }
+    }
 
     /** Secondary explanation: small and quiet, never a coloured box. */
     fun help(parent: LinearLayout, value: String, tag: String? = null): TextView =
@@ -71,8 +75,8 @@ internal class ProfileViews(private val context: Context) {
         setPadding(dp(14), dp(12), dp(14), dp(12))
         setTextColor(color(R.color.non_authoritative_text))
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        background = shape(R.color.non_authoritative_background, border = false, radius = 14)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) }
+        background = Surfaces.box(context, R.color.non_authoritative_background, R.color.notice_border, 18f)
+        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) }
     }
 
     /**
@@ -108,33 +112,27 @@ internal class ProfileViews(private val context: Context) {
             LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(4); bottomMargin = dp(4) })
     }
 
-    private fun button(parent: LinearLayout, value: String, tag: String, enabled: Boolean, fill: Int?, ink: Int,
+    private enum class Kind { PRIMARY, SECONDARY, DANGER, INLINE }
+
+    private fun button(parent: LinearLayout, value: String, tag: String, enabled: Boolean, kind: Kind,
                        run: () -> Unit) = Button(context).apply {
         text = value
         this.tag = tag
         isAllCaps = false
-        textSize = 15f
-        minHeight = dp(52)
-        minimumHeight = dp(52)
-        stateListAnimator = null
-        setPadding(dp(16), dp(10), dp(16), dp(10))
-        setTextColor(color(ink))
-        // ADR 0100: the accent button and the plain one are raised; the inline one stays flat.
-        val surface = when (fill) {
-            null -> null
-            R.color.accent -> Surfaces.accent(context, dp(14).toFloat())
-            R.color.status_background -> Surfaces.raised(context, dp(14).toFloat())
-            else -> shape(fill, border = false, radius = 14)
-        }
-        background = RippleDrawable(PressFeedback.ripple(context, filled = fill == R.color.accent), surface,
-            if (fill == null) shape(R.color.status_background, false, 14) else null)
-        when (fill) {
-            R.color.accent -> Surfaces.lift(this, Surfaces.Level.PRIMARY)
-            R.color.status_background -> Surfaces.lift(this, Surfaces.Level.BUTTON)
+        isEnabled = enabled
+        // ADR 0126: one filled action per screen; the rest on their own surface, and the inline one without any.
+        when (kind) {
+            Kind.PRIMARY -> Surfaces.primary(this)
+            Kind.SECONDARY -> Surfaces.button(this)
+            Kind.DANGER -> Surfaces.danger(this)
+            Kind.INLINE -> Surfaces.button(this).apply {
+                setTextColor(color(R.color.accent))
+                background = Surfaces.ripple(context, null, radius = 14f)
+            }
         }
         enable(this, enabled)
         setOnClickListener { run() }
-        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
     }
 
     /** Enables or disables a button and dims it, since the custom backgrounds have no disabled state of their own. */
@@ -145,21 +143,23 @@ internal class ProfileViews(private val context: Context) {
 
     /** The one main action of a screen. */
     fun primary(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
-        button(parent, value, tag, enabled, R.color.accent, R.color.on_accent, run).apply {
-            setTypeface(typeface, Typeface.BOLD)
-        }
+        button(parent, value, tag, enabled, Kind.PRIMARY, run)
 
     fun secondary(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
-        button(parent, value, tag, enabled, R.color.status_background, R.color.accent, run)
+        button(parent, value, tag, enabled, Kind.SECONDARY, run)
+
+    /** ADR 0126: an action that voids or deletes, in red. */
+    fun danger(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
+        button(parent, value, tag, enabled, Kind.DANGER, run)
 
     /** Small action inside a card, such as «Cambiar inicio» on a segment. */
     fun inline(parent: LinearLayout, value: String, tag: String, enabled: Boolean, run: () -> Unit): Button =
-        button(parent, value, tag, enabled, null, R.color.accent, run).apply {
+        button(parent, value, tag, enabled, Kind.INLINE, run).apply {
             minHeight = dp(48)
             minimumHeight = dp(48)
             // No leading inset: the text lines up with the segment row above it.
-            setPadding(0, dp(6), dp(16), dp(6))
-            layoutParams = LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) }
+            setPadding(0, dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(-2, -2)
         }
 
     fun horizontal(parent: LinearLayout): LinearLayout = LinearLayout(context).apply {
@@ -170,8 +170,10 @@ internal class ProfileViews(private val context: Context) {
 }
 
 /**
- * The 24 hours of one parameter as a bar: one block per segment, proportional to its length, with its value when it
- * fits and the hours 0, 6, 12, 18 and 24 underneath. Drawing only; the rows below the bar carry every value as text.
+ * The 24 hours of one parameter as columns (ADR 0126): one per segment, as wide as its hours and as high as its value
+ * against the highest one, with the value over it when it fits and the start of each segment underneath. The segment of
+ * now is drawn at full strength. A segment without a value is an outline with a dash. Drawing only; the rows below
+ * carry every value as text.
  */
 internal class DayBarView(context: Context) : View(context) {
     /** [label] is the value as shown in the rows; null when not configured. */
@@ -182,52 +184,66 @@ internal class DayBarView(context: Context) : View(context) {
             field = value
             invalidate()
         }
+    /** The colour of the parameter. */
+    var tone: Int = R.color.accent
+    /** The minute of the day in the zone of the settings, or null when it is not known: every segment is drawn alike. */
+    var nowMinute: Int? = null
 
     private val density = resources.displayMetrics.density
-    private val barHeight = 34 * density
-    private val gap = 2 * density
+    private val scale = resources.configuration.fontScale.coerceAtMost(1.3f) * density
+    private val gap = 3 * density
+    private val barHeight = 64 * density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * density }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 13 * resources.configuration.fontScale.coerceAtMost(1.3f) * density
+        textSize = 14 * scale
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
     private val hours = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = 11 * resources.configuration.fontScale.coerceAtMost(1.3f) * density
+        textSize = 12 * scale
         color = context.getColor(R.color.secondary_text)
     }
     private val box = RectF()
 
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val height = barHeight + gap * 3 + hours.textSize + 4 * density
+        val height = ink.textSize * 1.5f + barHeight + hours.textSize * 1.7f
         setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), height.toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
         val width = width.toFloat()
-        val configured = context.getColor(R.color.accent_surface)
-        val missing = context.getColor(R.color.non_authoritative_background)
+        val top = ink.textSize * 1.5f
+        val bottom = top + barHeight
+        val values = segments.map { it.label?.toDoubleOrNull()?.takeIf { value -> value.isFinite() && value > 0 } }
+        val highest = values.filterNotNull().maxOrNull()
+        var written = -1f
         segments.forEachIndexed { index, block ->
             val left = width * block.startMinute / DAY + if (index == 0) 0f else gap / 2
             val right = width * block.endMinute / DAY - if (index == segments.lastIndex) 0f else gap / 2
-            box.set(left, 0f, right, barHeight)
-            fill.color = if (block.label == null) missing else configured
-            canvas.drawRoundRect(box, 6 * density, 6 * density, fill)
-            val text = block.label ?: "—"
-            ink.color = context.getColor(if (block.label == null) R.color.non_authoritative_text else R.color.primary_text)
-            if (ink.measureText(text) + 6 * density <= right - left) {
-                canvas.drawText(text, (left + right) / 2, barHeight / 2 - (ink.ascent() + ink.descent()) / 2, ink)
+            val value = values[index]
+            val high = if (value == null || highest == null) barHeight * 0.4f else barHeight * (value / highest).toFloat().coerceAtLeast(0.12f)
+            box.set(left, bottom - high, right, bottom)
+            if (block.label == null) {
+                outline.color = context.getColor(R.color.non_authoritative_text)
+                box.inset(density, density)
+                canvas.drawRoundRect(box, 8 * density, 8 * density, outline)
+            } else {
+                val now = nowMinute?.let { it >= block.startMinute && it < block.endMinute } ?: true
+                fill.color = context.getColor(tone)
+                fill.alpha = if (now) 255 else 130
+                canvas.drawRoundRect(box, 8 * density, 8 * density, fill)
             }
-        }
-        val baseline = barHeight + gap * 2 - hours.ascent()
-        listOf(0, 6, 12, 18, 24).forEach { hour ->
-            val label = "$hour"
-            val x = (width * hour / 24f - hours.measureText(label) / 2).coerceIn(0f, width - hours.measureText(label))
-            canvas.drawText(label, x, baseline, hours)
+            val text = block.label?.replace('.', ',') ?: "—"
+            ink.color = context.getColor(if (block.label == null) R.color.non_authoritative_text else R.color.primary_text)
+            if (ink.measureText(text) <= right - left) canvas.drawText(text, (left + right) / 2, bottom - high - 5 * density, ink)
+            val hour = org.bolusai.profile.ProfileTimes.format(block.startMinute)
+            val at = left.coerceAtMost(width - hours.measureText(hour))
+            // A start that would run into the one before it is left to the rows.
+            if (at > written) {
+                canvas.drawText(hour, at, bottom + hours.textSize * 1.3f, hours)
+                written = at + hours.measureText(hour) + 6 * density
+            }
         }
     }
 

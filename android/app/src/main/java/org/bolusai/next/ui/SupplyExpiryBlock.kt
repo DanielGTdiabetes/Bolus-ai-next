@@ -225,6 +225,26 @@ internal class SupplyExpiryForm(
             SupplyExpiryText.status(state, item, today), tag, item in model.openItems) { open ->
             if (open) model.openItems += item else model.openItems -= item
         }
+        val (icon, tone) = when (item) {
+            ExpiryItem.RAPID_PEN_1, ExpiryItem.RAPID_PEN_2 -> R.drawable.ic_pen to DuoTone.BLUE
+            ExpiryItem.BASAL_PEN -> R.drawable.ic_pen to DuoTone.GREEN
+            ExpiryItem.GLUCAGON -> R.drawable.ic_box to DuoTone.RED
+            ExpiryItem.KETONE_STRIPS -> R.drawable.ic_thermo to DuoTone.VIOLET
+        }
+        kit.foldIcon(card, tag, icon, tone)
+        // ADR 0126: what is left of the days an opened insulin lasts; the days themselves are in the header.
+        val declared = state.of(item)
+        val left = state.daysLeft(item, today.toString())
+        val lasts = declared.lastsDays
+        if (item.kind == ExpiryKind.OPENED && left != null && lasts != null && lasts > 0) {
+            val holder = body.parent as LinearLayout
+            holder.addView(LevelBar(context).show(left.toDouble() / lasts, if (due) R.color.glucose_out
+                else if (declared.noticeDays?.let { left <= it } == true) R.color.glucose_near else R.color.glucose_in),
+                holder.indexOfChild(body), LinearLayout.LayoutParams(-1, kit.dp(8)).apply {
+                    marginStart = kit.dp(58)
+                    bottomMargin = kit.dp(8)
+                })
+        }
         if (due) card.findViewWithTag<TextView>("$tag:summary")?.setTextColor(context.getColor(R.color.error_text))
         kit.views.text(body, SupplyExpiryText.detail(state, item, today), "$tag:status", 14f, false,
             if (due) R.color.error_text else R.color.secondary_text)

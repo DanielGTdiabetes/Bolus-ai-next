@@ -5,10 +5,15 @@ import android.graphics.Typeface
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.core.view.children
+import androidx.core.view.isEmpty
+import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import android.widget.TextView
 import androidx.lifecycle.ViewModel
@@ -502,7 +507,10 @@ internal class TestCalculationScreen(
     private val openZone: () -> Unit = {},
     /** ADR 0113: opens «He tomado hidratos» from the low-glucose guide; null offers no button. */
     private val rescue: (() -> Unit)? = null,
+    /** ADR 0126: the engine's own curve of the insulin still acting, for the drawing of the IOB card; empty draws none. */
+    private val insulinLeft: List<ChartDot> = emptyList(),
 ) {
+    private val pieces = Pieces(context)
     private val kit = FormKit(context)
     private fun s(id: Int) = context.getString(id)
 
@@ -528,8 +536,40 @@ internal class TestCalculationScreen(
 
     private lateinit var inputs: LinearLayout
 
-    private fun fold(title: String, summary: String?, tag: String, default: Boolean, spoken: String? = null): LinearLayout =
-        kit.foldRow(inputs, title, summary, spoken, tag, model.folds[tag] ?: default) { model.folds[tag] = it }
+    private fun fold(title: String, summary: String?, tag: String, default: Boolean): LinearLayout =
+        kit.foldRow(inputs, title, summary, null, tag, model.folds[tag] ?: default) { model.folds[tag] = it }
+
+    /** ADR 0126: two inputs side by side as cards, and under them the body of the one that is open. */
+    private inner class Tiles {
+        private val row = pieces.cells(inputs)
+        private val bodies = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            inputs.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+
+        fun tile(title: String, spoken: String, tag: String, default: Boolean, dashed: Boolean = false,
+                 head: (LinearLayout) -> Unit): LinearLayout =
+            kit.foldTile(row, bodies, pieces.cell(row, row.isEmpty()), "$title, $spoken", tag,
+                model.folds[tag] ?: default, { model.folds[tag] = it }, title, dashed, head)
+
+        /** A small card: the icon, the name of the input and what is chosen now. */
+        fun choice(title: String, summary: String, icon: Int, tone: DuoTone, tag: String, default: Boolean): LinearLayout =
+            tile(title, summary, tag, default) { header ->
+                val line = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    header.addView(this, LinearLayout.LayoutParams(-1, -1))
+                }
+                line.addView(DuoIcon.plain(context, icon, tone),
+                    LinearLayout.LayoutParams(kit.dp(26), kit.dp(26)).apply { marginEnd = kit.dp(12) })
+                val words = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    line.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                kit.views.help(words, title).setPadding(0, 0, 0, 0)
+                kit.views.text(words, summary, "$tag:summary", 15f, bold = true).setPadding(0, 0, 0, 0)
+            }
+    }
 
     /**
      * The calculation form as folding cards, one per input, each with what is chosen now in its header, and the
@@ -538,24 +578,32 @@ internal class TestCalculationScreen(
      * tests know, and a folded card keeps its fields.
      */
     fun render() {
-        kit.views.title(content, s(R.string.test_calc_title), size = 20f)
         val form = model.form
-        val result = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        // Every input of the calculation as one row of a single card; only what needs typing starts open.
-        inputs = kit.group(content, "test_calc:inputs")
-
-        val meal = fold(s(R.string.test_calc_carbs_source), BolusLayout.carbsSummary(form), BolusLayout.CARBS,
-            BolusLayout.carbsOpen(form))
-        kit.choices(meal, listOf(
-            option(s(R.string.test_calc_carbs_manual), "test_calc:carbs:manual", form.carbsChoice == CarbsChoice.MANUAL) {
-                model.form.copy(carbsChoice = CarbsChoice.MANUAL)
-            },
+        // ADR 0126: on an open foldable the result has its own two columns: the dose and its warnings, then the amount.
+        val result = ScreenColumns(context).apply {
+            orientation = LinearLayout.VERTICAL
+            clipChildren = false
+            twoColumns = model.result != null && WideScreen.of(context)
+        }
+        // ADR 0126: the inputs of the calculation, each in its card; only what needs typing starts open.
+        val all = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "test_calc:inputs"
+            content.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        kit.choices(all, listOf(
             option(s(R.string.test_calc_carbs_meal), "test_calc:carbs:meal", form.carbsChoice == CarbsChoice.MEAL_SELECTION,
                 mealAvailable || form.carbsChoice == CarbsChoice.MEAL_SELECTION) {
                 model.form.copy(carbsChoice = CarbsChoice.MEAL_SELECTION)
             },
+            option(s(R.string.test_calc_carbs_manual), "test_calc:carbs:manual", form.carbsChoice == CarbsChoice.MANUAL) {
+                model.form.copy(carbsChoice = CarbsChoice.MANUAL)
+            },
             option(s(R.string.test_calc_carbs_correction), "test_calc:carbs:correction",
                 form.carbsChoice == CarbsChoice.CORRECTION) { model.form.copy(carbsChoice = CarbsChoice.CORRECTION) }))
+        inputs = kit.group(all, "test_calc:meal_inputs")
+        val meal = fold(s(R.string.test_calc_carbs_source), BolusLayout.carbsSummary(form), BolusLayout.CARBS,
+            BolusLayout.carbsOpen(form))
         if (form.carbsChoice == CarbsChoice.CORRECTION) {
             kit.views.help(meal, s(R.string.test_calc_correction_help), "test_calc:correction_help")
         }
@@ -586,9 +634,20 @@ internal class TestCalculationScreen(
         }
 
         val glucoseAt = now()
-        // ADR 0090: the Dexcom value with its arrow, said in words to a screen reader.
-        val glucose = fold(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummary(form, glucoseAt, dexcomAge(glucoseAt)),
-            BolusLayout.GLUCOSE, BolusLayout.glucoseOpen(form), BolusLayout.glucoseSummaryDescription(form, dexcomAge(glucoseAt)))
+        val age = dexcomAge(glucoseAt)
+        inputs = all
+        val measures = Tiles()
+        val summary = BolusLayout.glucoseSummary(form, glucoseAt, age)
+        // ADR 0126: the figure the calculation will use, large; none without one it can use. ADR 0090: its arrow in words.
+        val figure = BolusLayout.glucoseFigure(form, glucoseAt, age)
+        val glucose = measures.tile(s(R.string.test_calc_glucose_source), BolusLayout.glucoseSummaryDescription(form, age) ?: summary,
+            BolusLayout.GLUCOSE, BolusLayout.glucoseOpen(form), dashed = figure == null) { header ->
+            kit.views.help(header, s(R.string.test_calc_glucose_source))
+            val value = kit.views.text(header, figure ?: context.getString(R.string.no_figure), null, 24f, bold = true,
+                ink = if (figure == null) R.color.non_authoritative_text else R.color.primary_text)
+            if (figure != null) Pieces.figure(value, 40f, 22f)
+            kit.views.help(header, BolusLayout.glucoseFoot(form, glucoseAt, age), "${BolusLayout.GLUCOSE}:summary")
+        }
         kit.choices(glucose, listOf(
             option(s(R.string.test_calc_glucose_manual), "test_calc:glucose:manual", form.glucoseChoice == GlucoseChoice.MANUAL) {
                 model.form.copy(glucoseChoice = GlucoseChoice.MANUAL)
@@ -605,30 +664,12 @@ internal class TestCalculationScreen(
             BolusLayout.glucoseExpiredHelp(form, now())?.let { kit.views.help(glucose, it, "test_calc:glucose_expired") }
         }
 
-        renderIob(form, result)
-
-        val exercise = fold("Ejercicio", BolusLayout.exerciseSummary(form), BolusLayout.EXERCISE,
-            BolusLayout.exerciseOpen(form))
-        kit.choices(exercise, listOf(
-            option("Sin ejercicio", "test_calc:exercise:none", !form.exercisePlanned) { model.form.copy(exercisePlanned = false) },
-            option("Previsto", "test_calc:exercise:planned", form.exercisePlanned) { model.form.copy(exercisePlanned = true) }))
-        if (form.exercisePlanned) {
-            field(exercise, R.string.test_calc_exercise_minutes, "test_calc:exercise:minutes", form.exerciseMinutes, result) {
-                model.form.copy(exerciseMinutes = it)
-            }
-            kit.choices(exercise, listOf(ExerciseIntensity.LOW to "Baja", ExerciseIntensity.MODERATE to "Moderada",
-                ExerciseIntensity.HIGH to "Alta").map { (intensity, name) ->
-                option(name, "test_calc:exercise:${intensity.code}", form.exerciseIntensity == intensity) {
-                    model.form.copy(exerciseIntensity = intensity)
-                }
-            })
-        }
-
-        modes?.let { renderModes(it, form, result) }
+        renderIob(form, result, measures)
+        val plans = Tiles()
 
         // ADR 0066: the hour the meal is for chooses the segments, as the meal slot of bolus_ai's form. The header and
         // the line under it name the ratio segment in use, so a calculation made before its hour is seen at once.
-        val mealTime = fold(BolusLayout.MEAL_TIME_TITLE, BolusLayout.mealTimeSummary(form), BolusLayout.MEAL_TIME,
+        val mealTime = plans.choice(BolusLayout.MEAL_TIME_TITLE, BolusLayout.mealTimeSummary(form), R.drawable.ic_clock, DuoTone.BLUE, BolusLayout.MEAL_TIME,
             BolusLayout.mealTimeOpen(form))
         kit.choices(mealTime, listOf(
             option(BolusLayout.MEAL_TIME_NOW, "test_calc:meal_time:now", !form.mealTimeDeclared) {
@@ -651,12 +692,32 @@ internal class TestCalculationScreen(
             kit.views.help(mealTime, BolusLayout.ratioSegmentLine(
                 org.bolusai.next.application.TestCalculation.ratioSegment(profile, segmentMinute)), "test_calc:meal_time:segment")
         }
+        val exercise = plans.choice("Ejercicio", BolusLayout.exerciseSummary(form), R.drawable.ic_exercise, DuoTone.GREEN, BolusLayout.EXERCISE,
+            BolusLayout.exerciseOpen(form))
+        kit.choices(exercise, listOf(
+            option("Sin ejercicio", "test_calc:exercise:none", !form.exercisePlanned) { model.form.copy(exercisePlanned = false) },
+            option("Previsto", "test_calc:exercise:planned", form.exercisePlanned) { model.form.copy(exercisePlanned = true) }))
+        if (form.exercisePlanned) {
+            field(exercise, R.string.test_calc_exercise_minutes, "test_calc:exercise:minutes", form.exerciseMinutes, result) {
+                model.form.copy(exerciseMinutes = it)
+            }
+            kit.choices(exercise, listOf(ExerciseIntensity.LOW to "Baja", ExerciseIntensity.MODERATE to "Moderada",
+                ExerciseIntensity.HIGH to "Alta").map { (intensity, name) ->
+                option(name, "test_calc:exercise:${intensity.code}", form.exerciseIntensity == intensity) {
+                    model.form.copy(exerciseIntensity = intensity)
+                }
+            })
+        }
+
         // ADR 0120: under the row of the hour and not inside it, so it is seen with the row folded.
         zoneLine?.let { kit.views.inline(inputs, it, "test_calc:zone_difference", true) { openZone() } }
 
+        val ways = Tiles()
+        modes?.let { renderModes(it, form, result, ways) }
+
         // ADR 0038: delivery is a declaration of the user; what Bolo preselects is shown as the selected choice.
-        val deliveryCard = fold(DualText.CHOICE_TITLE, if (dual) DualText.CHOICE_DUAL else DualText.CHOICE_SINGLE,
-            BolusLayout.DELIVERY, false)
+        val deliveryCard = ways.choice(DualText.CHOICE_TITLE, if (dual) DualText.CHOICE_DUAL else DualText.CHOICE_SINGLE,
+            R.drawable.ic_pen, DuoTone.BLUE, BolusLayout.DELIVERY, false)
         kit.choices(deliveryCard, listOf(
             option(DualText.CHOICE_SINGLE, "test_calc:dual:off", !dual) { model.form.copy(dual = false) },
             option(DualText.CHOICE_DUAL, "test_calc:dual:on", dual) { model.form.copy(dual = true) }))
@@ -694,21 +755,45 @@ internal class TestCalculationScreen(
         val form = model.form
         val at = now()
         val age = dexcomAge(at)
-        val card = kit.group(result, "test_calc:used")
+        val box = kit.views.card(result, "test_calc:used")
+        // The way back sits beside the two lines, so the dose and its button stay near the top.
+        val row = LinearLayout(context).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
+        val card = if (pieces.stacks) box else LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also {
+            box.addView(row, LinearLayout.LayoutParams(-1, -2))
+            row.addView(it, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         label(card, BolusLayout.usedCarbs(form, chosenMeal), "test_calc:used:carbs", 14f)
         label(card, "Glucosa: " + BolusLayout.glucoseSummary(form, at, age), "test_calc:used:glucose", 14f).apply {
             BolusLayout.glucoseSummaryDescription(form, age)?.let { contentDescription = "Glucosa: $it" }
         }
-        kit.views.inline(card, BolusLayout.CHANGE, "test_calc:change", true) { backToForm() }
+        kit.views.inline(if (pieces.stacks) box else row, BolusLayout.CHANGE, "test_calc:change", true) { backToForm() }
     }
 
     /**
      * ADR 0088: the IOB card. With the dose ledger computing the IOB there is nothing to type; without it, the real
      * cause and the fallback field. Blank stays unknown and blocks; nothing is assumed.
      */
-    private fun renderIob(form: TestCalculationForm, result: LinearLayout) {
-        val iob = fold("Insulina activa (IOB)", BolusLayout.iobSummary(iobSource, form), BolusLayout.IOB,
-            BolusLayout.iobOpen(iobSource))
+    private fun renderIob(form: TestCalculationForm, result: LinearLayout, measures: Tiles) {
+        val summary = BolusLayout.iobSummary(iobSource, form)
+        val ledger = iobSource as? FallbackIob.Source.Ledger
+        val iob = measures.tile("Insulina activa (IOB)", summary, BolusLayout.IOB, BolusLayout.iobOpen(iobSource),
+            dashed = ledger == null && form.iobUnits.isBlank()) { header ->
+            kit.views.help(header, "IOB")
+            val figure = ledger?.let { TestCalculationText.units(it.units) } ?: form.iobUnits.trim().ifEmpty { null }
+            val line = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                header.addView(this, LinearLayout.LayoutParams(-1, -2))
+            }
+            val value = kit.views.text(line, figure?.let { "$it U" } ?: context.getString(R.string.no_figure), null, 24f, bold = true,
+                ink = if (figure == null) R.color.non_authoritative_text else R.color.primary_text)
+            value.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            // Three decimals need room: the figure shrinks before its card cuts it.
+            if (figure != null) Pieces.figure(value, if (figure.length > 4) 28f else 40f, 16f)
+            if (ledger != null && insulinLeft.size > 1) line.addView(InsulinLeft(context).show(insulinLeft),
+                LinearLayout.LayoutParams(kit.dp(44), kit.dp(30)))
+            kit.views.help(header, summary.substringBefore(" · "), "${BolusLayout.IOB}:summary")
+        }
         when (val source = iobSource) {
             is FallbackIob.Source.Ledger -> kit.views.help(iob, EntryCheckText.IOB_LEDGER_HELP, "test_calc:iob:ledger")
             is FallbackIob.Source.Unavailable -> {
@@ -743,10 +828,11 @@ internal class TestCalculationScreen(
      * one that could not be stored is shown right under them. With sick mode on, the ketone field and the advice; with
      * alcohol mode on, until when and its advice. Advice never changes a dose.
      */
-    private fun renderModes(section: ModesSection, form: TestCalculationForm, result: LinearLayout) {
+    private fun renderModes(section: ModesSection, form: TestCalculationForm, result: LinearLayout, ways: Tiles) {
         val now = now()
         val state = org.bolusai.next.application.TemporaryModeInputs.state(section.state)
-        val card = fold(TemporaryModeText.TITLE, TemporaryModeText.summary(section.state, now, section.zone), BolusLayout.MODES,
+        val card = ways.choice(TemporaryModeText.TITLE, TemporaryModeText.summary(section.state, now, section.zone), R.drawable.ic_thermo,
+            DuoTone.AMBER, BolusLayout.MODES,
             state?.sickOn == true || state?.alcoholOnAt(now) == true || section.state is org.bolusai.next.application.TemporaryModeRead.Failed)
         val sickOn = state?.sickOn == true
         val alcoholOn = state?.alcoholOnAt(now) == true
@@ -820,12 +906,71 @@ internal class TestCalculationScreen(
         }
     }
 
+    /**
+     * The total, its warnings and the button that notes it are seen together from the top (ADR 0108). The pen is an
+     * ornament: when it would push the button out of view it is not drawn, before the first frame.
+     */
+    private fun yieldToButton(parent: LinearLayout, pen: View) {
+        parent.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                parent.viewTreeObserver.removeOnPreDrawListener(this)
+                val scroll = generateSequence<View>(parent) { it.parent as? View }.firstOrNull { it is ScrollView } ?: return true
+                val button = parent.findViewWithTag<View>("doses:register_total") ?: return true
+                fun top(view: View) = IntArray(2).also(view::getLocationInWindow)[1]
+                if (top(button) + button.height - top(scroll) + scroll.scrollY <= scroll.height) return true
+                pen.isGone = true
+                return false
+            }
+        })
+    }
+
+    /**
+     * ADR 0126: what the total is made of, the meal in amber and the correction in blue, with the engine's own amounts
+     * ([DoseParts]). When rounding, exercise or a limit moved the total, a line says it, so the parts never look like it.
+     */
+    private fun renderOrigin(card: LinearLayout, result: CandidateResult) {
+        val parts = DoseParts.of(result) ?: return
+        // One part alone needs no bar: its line says it all.
+        if (parts.lowered == 0.0 && parts.meal > 0 && parts.correction > 0) pieces.drawing(card, PartsBar(context).show(listOf(Part(parts.meal, R.color.carbs_fill) to false,
+            Part(parts.correction, R.color.accent) to false)), 34, 6)
+        val names = pieces.cells(card)
+        parts.lines().forEachIndexed { index, (text, ink) ->
+            label(names, text, "test_calc:part:$index", 15f, true, ink).apply {
+                if (names.orientation == LinearLayout.HORIZONTAL) layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+                if (index > 0 && names.orientation == LinearLayout.HORIZONTAL) gravity = android.view.Gravity.END
+            }
+        }
+    }
+
     private fun renderResult(parent: LinearLayout, result: CandidateResult) {
-        val card = kit.views.card(parent, "test_calc:card:result", R.color.accent_surface)
-        label(card, when (val total = result.total) {
-            is StepOutcome.Computed -> context.getString(R.string.test_calc_total, TestCalculationText.units(total.units))
-            is StepOutcome.Blocked -> s(R.string.test_calc_total_blocked)
-        }, "test_calc:total", 24f, true)
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "test_calc:card:result"
+            clipChildren = false
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = kit.dp(12) })
+        }
+        val computed = result.total as? StepOutcome.Computed
+        if (computed == null) card.addView(MissingFigure(context),
+            LinearLayout.LayoutParams(-1, kit.dp(150)).apply { topMargin = kit.dp(8); bottomMargin = kit.dp(12) })
+        // ADR 0126: the dose large, on the pen it is dialled on; blocked, the words and no figure.
+        val dual = delivery as? org.bolusai.next.application.BolusDelivery.Dual
+        label(card, if (computed != null) context.getString(R.string.test_calc_total, TestCalculationText.units(computed.units))
+            else s(R.string.test_calc_total_blocked), "test_calc:total", 26f, true).apply {
+            gravity = android.view.Gravity.CENTER
+            if (computed != null) {
+                contentDescription = context.getString(R.string.test_calc_total_spoken, TestCalculationText.units(computed.units))
+                includeFontPadding = false
+                Pieces.figure(this, 72f, 30f)
+            }
+        }
+        if (computed != null) {
+            yieldToButton(parent, pieces.pen(card, TestCalculationText.units(dual?.nowUnits ?: computed.units), basal = false, tight = true))
+            dual?.let {
+                val bar = PartsBar(context).show(listOf(Part(it.nowUnits, R.color.accent) to false, Part(it.laterUnits, R.color.accent) to true))
+                pieces.drawing(card, bar, 34, 6)
+            }
+            renderOrigin(card, result)
+        }
         // ADR 0066: a dose computed for a declared hour says so, under the total.
         if (model.form.mealTimeDeclared) (model.request?.localMinuteOfDay as? Input.Provided)?.value?.let {
             label(card, BolusLayout.declaredTimeLine(it), "test_calc:meal_time:used", 14f)
@@ -863,12 +1008,16 @@ internal class TestCalculationScreen(
             label(card, line, "test_calc:declared:$index", 14f, ink = R.color.secondary_text)
         }
         val pending = model.pendingQuestion()
+        parent.startRight()
         if (pending is EntryChecks.Question.Dose) renderQuestion(parent, pending) else afterTotal?.invoke(parent)
 
         // ADR 0108: how the total came out, under the button that notes the dose, so total, warnings and button are seen
         // together; nothing that warns about the dose is here.
         val origin = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         parent.addView(origin, LinearLayout.LayoutParams(-1, -2))
+        if (computed != null) DoseParts.of(result)?.notes(computed.units)?.forEachIndexed { index, line ->
+            label(origin, line, "test_calc:part:note:$index", 14f, ink = R.color.secondary_text)
+        }
         // ADR 0074: with Autosens on, the ratio it applied and why, or the real cause that left it at 1.
         model.autosens?.let { run ->
             AutosensText.bolusLines(run, result).forEachIndexed { index, line ->

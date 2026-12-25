@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ADR 0126: two-tone icon of the December 2026 redesign; its colours come from the tone it is drawn in (DuoIcon). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <group android:rotation="45" android:pivotX="16" android:pivotY="16">
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="2.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M11.5 0.5 H20.5 M16 0.5 V7 M9 7.5 H23" />
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="2.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M13.3,7.5h5.4a1.8,1.8 0,0 1,1.8 1.8v10.9a1.8,1.8 0,0 1,-1.8 1.8h-5.4a1.8,1.8 0,0 1,-1.8 -1.8v-10.9a1.8,1.8 0,0 1,1.8 -1.8Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M12 14 H20 V21 H12 Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="2.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M14 22.5 H18 V25 H14 Z" />
+        <path
+            android:strokeColor="#FF000000"
+            android:strokeWidth="1.8"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:pathData="M16 25 V33" />
+    </group>
+</vector>

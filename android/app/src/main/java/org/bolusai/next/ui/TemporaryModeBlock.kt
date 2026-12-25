@@ -235,25 +235,50 @@ internal class ProfileModesScreen(
         val state = TemporaryModeInputs.state(section.state)
         val sickOn = state?.sickOn == true
         val alcoholOn = state?.alcoholOnAt(now) == true
-        val card = kit.card(content, TemporaryModeText.TITLE, "profile_modes")
-        ModeToggles.render(kit, card, "profile_modes", state != null, sickOn, alcoholOn, { section.setSick(it) },
-            { section.setAlcohol(it) })
+        val sick = card(kit, TemporaryModeText.SICK_ON, "sick", org.bolusai.next.R.drawable.ic_thermo, DuoTone.RED, state != null, sickOn,
+            "Modo enfermo desde ${state?.sickSinceEpochMs?.let { TemporaryModeText.dayTime(it, section.zone) }}", "since", section.setSick)
+        if (sickOn) {
+            kit.views.help(sick, PROFILE_KETONES, "profile_modes:ketones")
+            kit.views.text(sick, TemporaryModeText.SICK_ADVICE.joinToString("\n") { "• $it" }, "profile_modes:sick:advice", 15f)
+                .setLineSpacing(kit.dp(4).toFloat(), 1f)
+        }
+        val alcohol = card(kit, TemporaryModeText.ALCOHOL_ON, "alcohol", org.bolusai.next.R.drawable.ic_glass, DuoTone.AMBER, state != null,
+            alcoholOn, "Modo alcohol hasta ${state?.alcoholUntilEpochMs?.let { TemporaryModeText.dayTime(it, section.zone) }}", "until",
+            section.setAlcohol)
+        if (alcoholOn) {
+            kit.views.text(alcohol, TemporaryModeText.ALCOHOL_ADVICE.joinToString("\n") { "• $it" }, "profile_modes:alcohol:advice", 15f)
+                .setLineSpacing(kit.dp(4).toFloat(), 1f)
+        }
         val problem = section.rejection ?: TemporaryModeInputs.unknownCause(section.state)
         if (problem != null) {
-            kit.views.text(card, TemporaryModeText.cause(problem) ?: problem, "profile_modes:error", 14f, false,
+            kit.views.text(content, TemporaryModeText.cause(problem) ?: problem, "profile_modes:error", 14f, false,
                 org.bolusai.next.R.color.error_text)
         }
-        if (sickOn) {
-            kit.views.text(card, "Modo enfermo desde ${TemporaryModeText.dayTime(state!!.sickSinceEpochMs!!, section.zone)}",
-                "profile_modes:sick:since", 14f, false, org.bolusai.next.R.color.secondary_text)
-            kit.views.help(card, PROFILE_KETONES, "profile_modes:ketones")
-            kit.views.help(card, TemporaryModeText.SICK_ADVICE.joinToString("\n") { "• $it" }, "profile_modes:sick:advice")
-        }
-        if (alcoholOn) {
-            kit.views.text(card, "Modo alcohol hasta ${TemporaryModeText.dayTime(state!!.alcoholUntilEpochMs!!, section.zone)}",
-                "profile_modes:alcohol:until", 14f, false, org.bolusai.next.R.color.secondary_text)
-            kit.views.help(card, TemporaryModeText.ALCOHOL_ADVICE.joinToString("\n") { "• $it" }, "profile_modes:alcohol:advice")
-        }
+    }
+
+    /**
+     * ADR 0126: one mode in its card, tinted while it is on, with the switch of [ModeToggles]: the same tags and the same
+     * words for a screen reader. Without a known state the switch does not answer and the cause goes under the cards.
+     */
+    private fun card(kit: FormKit, title: String, key: String, icon: Int, tone: DuoTone, known: Boolean, on: Boolean, detail: String,
+                     detailKey: String, set: (Boolean) -> Unit): android.widget.LinearLayout {
+        val pieces = Pieces(context)
+        val fill = if (tone == DuoTone.RED) org.bolusai.next.R.color.danger_surface else org.bolusai.next.R.color.tile_amber
+        val border = if (tone == DuoTone.RED) org.bolusai.next.R.color.danger_border else org.bolusai.next.R.color.notice_border
+        val card = if (on) pieces.tinted(content, fill, border) else kit.card(content, null)
+        val row = pieces.row(card, icon, tone, title, if (on) detail else if (known) "Desactivado" else null, 56,
+            detailTag = "profile_modes:$key:$detailKey".takeIf { on })
+        row.addView(android.widget.CheckBox(context).apply {
+            tag = "profile_modes:$key:${if (on) "off" else "on"}"
+            Surfaces.switch(this)
+            isChecked = on
+            isSelected = on
+            isEnabled = known
+            alpha = if (known) 1f else 0.5f
+            contentDescription = "$title, ${if (on) "activado" else "desactivado"}"
+            setOnClickListener { set(!on) }
+        }, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginStart = kit.dp(10) })
+        return card
     }
 
     companion object {

@@ -2,9 +2,6 @@ package org.bolusai.next.ui
 
 import android.app.AlertDialog
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.text.InputType
 import android.view.View
 import android.widget.Button
@@ -41,9 +38,10 @@ internal class MealDraftScreen(
     }
 
     private fun list(kind: MealKind) {
-        ui.title(content, s(if (kind == MealKind.DISH) R.string.dish_library else R.string.draft_library), "meal:title", 20f)
-        ui.primary(content, s(if (kind == MealKind.DISH) R.string.new_dish else R.string.new_draft), "meal:new",
-            !model.busy) { replaceEditor { model.new(kind) } }
+        val create = {
+            ui.secondary(content, s(if (kind == MealKind.DISH) R.string.new_dish else R.string.new_draft), "meal:new",
+                !model.busy) { replaceEditor { model.new(kind) } }
+        }
         model.load(kind)
         when (val result = model.lists[kind]) {
             null -> ui.text(content, s(R.string.draft_loading), "meal:loading")
@@ -57,6 +55,7 @@ internal class MealDraftScreen(
                     model.shownResults[kind] ?: MealListing.PAGE))
             }
         }
+        create()
     }
 
     /**
@@ -66,6 +65,7 @@ internal class MealDraftScreen(
     private fun listed(kind: MealKind, view: MealListView) {
         if (view.total > RecentList.SIZE || view.searched) search(kind, view)
         view.query?.takeIf { view.matching == 0 }?.let { ui.help(content, s(R.string.meal_search_none, it), "meal:search:none") }
+        if (view.records.any { MealFigures.parts(it.content.carbs, it.content.protein, it.content.fat).isNotEmpty() }) MealFigures.legend(content)
         view.records.forEach { card(it) }
         val query = view.query
         when {
@@ -95,18 +95,25 @@ internal class MealDraftScreen(
     private fun card(record: MealRecord) {
         val card = ui.card(content, "meal:edit:${record.id}")
         val name = record.content.name.editText().ifBlank { s(R.string.draft_unnamed) }
-        ui.title(card, name, "meal:card:name:${record.id}")
-        ui.help(card, s(R.string.meal_card_summary, shown(record.content.carbs), shown(record.content.fat),
+        val row = ui.horizontal(card)
+        row.addView(MealFigures.ring(context, MealFigures.parts(record.content.carbs, record.content.protein, record.content.fat),
+            record.content.carbs), LinearLayout.LayoutParams(dp(60), dp(60)).apply { marginEnd = dp(14) })
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        Pieces(context).chevron(row)
+        ui.title(words, name, "meal:card:name:${record.id}", 16f)
+        ui.help(words, s(R.string.meal_card_summary, shown(record.content.carbs), shown(record.content.fat),
             shown(record.content.protein), shown(record.content.fiber)), "meal:card:summary:${record.id}")
         if (record.content.hasMissingCaptureFields) {
-            ui.text(card, s(R.string.meal_card_incomplete), "meal:card:incomplete:${record.id}", 14f,
+            ui.text(words, s(R.string.meal_card_incomplete), "meal:card:incomplete:${record.id}", 13f, bold = true,
                 ink = R.color.non_authoritative_text)
         }
         card.isClickable = true
         card.isFocusable = true
         card.contentDescription = s(R.string.meal_card_open, name)
-        card.foreground = RippleDrawable(PressFeedback.ripple(context), null,
-            GradientDrawable().apply { setColor(context.getColor(R.color.status_background)); cornerRadius = dp(18).toFloat() })
+        card.foreground = Surfaces.ripple(context, null, radius = Surfaces.CARD)
         card.setOnClickListener { if (!model.busy) replaceEditor { model.edit(record) } }
         ui.inline(card, s(R.string.meal_use_in_bolus), "meal:select:${record.id}", !model.busy) {
             replaceEditor { model.closeEditor(); model.select(record); openBolus() }
@@ -126,17 +133,33 @@ internal class MealDraftScreen(
     }
 
     private fun form(record: MealRecord) {
-        ui.title(content, s(if (record.kind == MealKind.DISH) R.string.dish_editor else R.string.draft_editor),
-            "meal:title", 20f)
         val top = ui.card(content, "meal:state")
-        val status = ui.text(top, statusText(), "meal:status", 16f, bold = true).apply {
+        val head = ui.horizontal(top)
+        val ringBox = android.widget.FrameLayout(context).apply {
+            head.addView(this, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(16) })
+        }
+        val headWords = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            head.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        ui.title(headWords, s(if (record.kind == MealKind.DISH) R.string.dish_editor else R.string.draft_editor), "meal:title", 20f)
+        val status = ui.text(headWords, statusText(), "meal:status", 15f, bold = true).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
+        fun ring(content: MealContent) {
+            val parts = MealFigures.parts(content.carbs, content.protein, content.fat)
+            ringBox.removeAllViews()
+            val side = dp(if (parts.sumOf { it.size } > 0.0) 104 else 56)
+            // The unit only when the meal says that its amounts are totals in grams.
+            ringBox.addView(MealFigures.ring(context, parts, content.carbs, s(R.string.ring_grams).takeIf { content.basis == NutritionBasis.TOTAL_GRAMS }),
+                android.widget.FrameLayout.LayoutParams(side, side))
+        }
+        ring(record.content)
         val saves = mutableListOf<Button>()
         val discards = mutableListOf<Button>()
         fun saveAndDiscard(parent: LinearLayout, suffix: String) {
             saves += ui.primary(parent, s(R.string.draft_save), "meal:save$suffix", model.canSave) { model.save() }
-            discards += ui.secondary(parent, s(R.string.draft_discard), "meal:discard$suffix", !model.busy) {
+            discards += ui.danger(parent, s(R.string.draft_discard), "meal:discard$suffix", !model.busy) {
                 AlertDialog.Builder(context).setMessage(R.string.draft_discard_question)
                     .setNegativeButton(R.string.draft_keep, null)
                     .setPositiveButton(R.string.draft_discard) { _, _ -> model.discard() }.show()
@@ -158,8 +181,13 @@ internal class MealDraftScreen(
         val tags = listOf("name", "carbs", "fat", "protein", "fiber", "notes")
         // ADR 0043: in a meal made of foods the four totals are their sum, shown and not typed.
         val summed = if (foods != null) setOf("carbs", "fat", "protein", "fiber") else emptySet()
+        val kit = FormKit(context)
+        lateinit var columns: LinearLayout
         labels.forEachIndexed { index, resource ->
-            val caption = ui.text(fieldsCard, s(resource), size = 14f, ink = R.color.secondary_text)
+            // ADR 0126: the four amounts two by two, the name and the notes over the whole width.
+            if (index == 1 || index == 3) columns = kit.columns(fieldsCard)
+            val cell = if (index in 1..4) kit.cell(columns) else fieldsCard
+            val caption = ui.text(cell, s(resource), size = 14f, ink = R.color.secondary_text)
             val input = EditText(context).apply {
                 id = View.generateViewId()
                 tag = "meal:${tags[index]}"
@@ -174,22 +202,20 @@ internal class MealDraftScreen(
                 setHintTextColor(context.getColor(R.color.secondary_text))
                 minHeight = dp(52)
                 isEnabled = !model.busy && tags[index] !in summed
-                fieldsCard.addView(this, LinearLayout.LayoutParams(-1, -2))
+                cell.addView(this, LinearLayout.LayoutParams(-1, -2))
                 Surfaces.field(this) // ADR 0103
             }
             caption.labelFor = input.id
-            if (tags[index] in summed) ui.help(fieldsCard, s(R.string.meal_food_sum), "meal:${tags[index]}:sum")
             fields.add(input)
         }
+        if (summed.isNotEmpty()) ui.help(fieldsCard, s(R.string.meal_food_sum), "meal:sum")
         val basis = CheckBox(context).apply {
             setText(R.string.draft_basis)
             tag = "meal:basis"
             isChecked = record.content.basis == NutritionBasis.TOTAL_GRAMS
             isEnabled = !model.busy
-            minHeight = dp(48)
-            setTextColor(context.getColor(R.color.primary_text))
-            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
             fieldsCard.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.switch(this)
         }
         ui.help(fieldsCard, s(R.string.draft_field_help), "meal:help")
 
@@ -209,6 +235,8 @@ internal class MealDraftScreen(
         fun refresh() {
             status.text = statusText()
             saves.forEach { ui.enable(it, model.canSave) }
+            // The one at the top is a shortcut while there is something to save; the one of the form is always there.
+            saves.first().isVisible = model.canSave
             discards.forEach { it.isVisible = model.dirty && !model.busy }
             select.isVisible = model.saved
             copy?.isVisible = model.saved
@@ -219,6 +247,7 @@ internal class MealDraftScreen(
                 if (basis.isChecked) NutritionBasis.TOTAL_GRAMS else NutritionBasis.UNSPECIFIED)
             // The foods are the form's, not text: a meal made of them keeps them and their sums.
             model.update(model.editor?.content?.foods?.let { MealFoods.withFoods(typed, it) } ?: typed)
+            model.editor?.let { ring(it.content) }
             refresh()
         }
         fields.forEach { it.doAfterTextChanged { changed() } }

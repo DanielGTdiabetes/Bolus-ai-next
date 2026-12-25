@@ -333,7 +333,9 @@ internal class ProductScanScreen(
     private val ui = kit.views
 
     fun render() {
-        val card = kit.card(parent, ProductScanText.TITLE, "product")
+        val card = ui.card(parent, "product")
+        val opener = Pieces(context).row(card, R.drawable.ic_box, DuoTone.VIOLET, ProductScanText.TITLE, null, 48)
+        opener.setPadding(0, 0, 0, kit.dp(10))
         if (model.scanning && cameraPreview != null) {
             (cameraPreview.parent as? ViewGroup)?.removeView(cameraPreview)
             ui.help(card, ProductScanText.AIM, "product:aim")
@@ -397,9 +399,10 @@ internal class ProductScanScreen(
         }
         model.formError?.let { ui.text(card, it, "product:error", ink = R.color.error_text) }
         ui.primary(card, ProductScanText.ADD, "product:add", !model.importing) { portion { add(it, false) } }
-        ui.secondary(card, ProductScanText.USE, "product:use_in_bolus", !model.importing) { portion { add(it, true) } }
-        ui.secondary(card, ProductScanText.DRAFT, "product:draft", !model.importing) { portion(draft) }
-        ui.secondary(card, ProductScanText.DISCARD, "product:discard", !model.importing) { model.clear(); repaint() }
+        val others = kit.columns(card)
+        ui.secondary(kit.cell(others), ProductScanText.USE, "product:use_in_bolus", !model.importing) { portion { add(it, true) } }
+        ui.secondary(kit.cell(others), ProductScanText.DRAFT, "product:draft", !model.importing) { portion(draft) }
+        ui.danger(card, ProductScanText.DISCARD, "product:discard", !model.importing) { model.clear(); repaint() }
         if (form.source == ProductSource.OPEN_FOOD_FACTS) ui.help(card, ProductScanText.SOURCE, "product:source")
     }
 

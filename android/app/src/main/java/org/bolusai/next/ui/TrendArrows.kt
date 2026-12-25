@@ -1,5 +1,6 @@
 package org.bolusai.next.ui
 
+import androidx.core.graphics.withTranslation
 import org.bolusai.engine.candidate.Input
 import org.bolusai.engine.candidate.SensorTrend
 import org.bolusai.engine.candidate.SensorTrends
@@ -38,4 +39,30 @@ internal object TrendArrows {
     fun withValue(valueText: String, trend: SensorTrend?): String = if (trend == null) valueText else "$valueText ${glyph(trend)}"
 
     fun described(valueText: String, trend: SensorTrend?): String = if (trend == null) valueText else "$valueText, ${words(trend)}"
+
+    /**
+     * ADR 0126: the same arrow as [glyph], drawn [size] long around ([cx], [cy]) in the colour of [paint]; a fast one is
+     * drawn twice, as its glyph. The words of [described] go with the value next to it.
+     */
+    fun draw(canvas: android.graphics.Canvas, trend: SensorTrend, cx: Float, cy: Float, size: Float, paint: android.graphics.Paint) {
+        val degrees = when (trend) {
+            SensorTrend.DOUBLE_UP, SensorTrend.SINGLE_UP -> -90f
+            SensorTrend.FORTY_FIVE_UP -> -45f
+            SensorTrend.FLAT -> 0f
+            SensorTrend.FORTY_FIVE_DOWN -> 45f
+            SensorTrend.SINGLE_DOWN, SensorTrend.DOUBLE_DOWN -> 90f
+        }
+        paint.strokeWidth = size * 0.17f
+        val half = size / 2f
+        val head = size * 0.34f
+        val offsets = if (trend == SensorTrend.DOUBLE_UP || trend == SensorTrend.DOUBLE_DOWN) listOf(-0.42f, 0.42f) else listOf(0f)
+        offsets.forEach { side ->
+            canvas.withTranslation(cx + side * size, cy) {
+                rotate(degrees)
+                drawLine(-half, 0f, half, 0f, paint)
+                drawLine(half, 0f, half - head, -head, paint)
+                drawLine(half, 0f, half - head, head, paint)
+            }
+        }
+    }
 }

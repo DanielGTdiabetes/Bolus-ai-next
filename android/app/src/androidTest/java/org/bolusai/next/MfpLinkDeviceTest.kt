@@ -107,7 +107,7 @@ class MfpLinkDeviceTest {
             openLinkScreen(scenario)
             scenario.onActivity { activity ->
                 assertEquals(MfpLinkText.OFF, text(activity, "mfp:status"))
-                assertEquals(MfpLinkText.TURN_ON, text(activity, "mfp:toggle"))
+                assertEquals(MfpLinkText.TURN_ON, view(activity, "mfp:toggle").contentDescription)
                 listOf("mfp:web", "mfp:read", "mfp:open", "mfp:date", "mfp:signout").forEach {
                     assertNull(it, viewOrNull(activity, it))
                 }
@@ -186,7 +186,7 @@ class MfpLinkDeviceTest {
             await(scenario, "mfp:exit:toggle")
             scenario.onActivity { activity ->
                 assertEquals(MfpExitText.OFF, text(activity, "mfp:exit:status"))
-                assertEquals(MfpExitText.TURN_ON, text(activity, "mfp:exit:toggle"))
+                assertEquals(MfpExitText.TURN_ON, view(activity, "mfp:exit:toggle").contentDescription)
                 listOf("mfp:exit:watch", "mfp:exit:notices", "mfp:exit:last").forEach {
                     assertNull(it, viewOrNull(activity, it))
                 }

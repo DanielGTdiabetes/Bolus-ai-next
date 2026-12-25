@@ -275,14 +275,64 @@ internal class MorningSummaryScreen(
     private val noticesAllowed: Boolean,
     private val save: () -> Unit,
     private val allowNotices: () -> Unit,
+    /** ADR 0126: the readings of the night shown; null draws none. */
+    private val curve: GlucoseChartPlot? = null,
 ) {
     private val kit = FormKit(context)
+    private val pieces = Pieces(context)
+
+    /**
+     * ADR 0126: the night, its curve and its three figures. A figure without a declared rule, or a night without
+     * readings, has no number: a dash, and the line under it says the cause.
+     */
+    private fun head() {
+        val night = view.night as? MorningNight.Summarized
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = kit.dp(8) })
+        }
+        val words = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        kit.views.text(words, MorningSummaryText.lines(view, zone).first(), "morning:line:0", 15f, ink = R.color.secondary_text)
+        night?.hypoEvents?.let {
+            kit.views.text(words, when (it) { 0 -> "Sin hipos"; 1 -> "1 hipo"; else -> "$it hipos" }, "morning:headline", 34f, bold = true)
+        }
+        row.addView(DuoIcon.plain(context, R.drawable.ic_moon, DuoTone.VIOLET),
+            LinearLayout.LayoutParams(kit.dp(84), kit.dp(84)).apply { marginStart = kit.dp(12) })
+        curve?.let { plot ->
+            content.addView(GlucoseChartCanvas(context).apply {
+                show(plot)
+                tag = "morning:curve"
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, LinearLayout.LayoutParams(-1, kit.dp(210)).apply {
+                marginStart = -content.paddingLeft
+                marginEnd = -content.paddingRight
+                bottomMargin = kit.dp(12)
+            })
+        }
+        if (night == null) return
+        val cells = pieces.cells(content)
+        listOf(Triple(night.hypoEvents?.toString(), "hipos", "hypos"), Triple(night.hyperEvents?.toString(), "hipers", "hypers"),
+            Triple(night.minMgDl.toString(), "mínima", "min")).forEachIndexed { index, (value, name, key) ->
+            val cell = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(kit.dp(8), kit.dp(10), kit.dp(8), kit.dp(8))
+                background = Surfaces.card(context)
+                cells.addView(this, pieces.cell(cells, index == 0))
+            }
+            pieces.stat(cell, value ?: "—", name, valueTag = "morning:stat:$key")
+        }
+    }
 
     fun render() {
-        val box = kit.card(content, MorningSummaryText.TITLE, "morning:summary")
+        head()
+        val box = kit.card(content, null, "morning:summary")
         MorningSummaryText.lines(view, zone).forEachIndexed { index, line ->
-            kit.views.text(box, line, "morning:line:$index", if (index == 0) 16f else 14f, index == 0,
-                if (view.night is MorningNight.Unread && index == 1) R.color.error_text else R.color.primary_text)
+            if (index > 0) kit.views.named(kit.views.text(box, line, "morning:line:$index", 15f, false,
+                if (view.night is MorningNight.Unread && index == 1) R.color.error_text else R.color.primary_text))
         }
         kit.views.help(box, MorningSummaryText.RULES, "morning:rules")
 
@@ -292,6 +342,7 @@ internal class MorningSummaryScreen(
         val unseen = !noticesAllowed && (read as? MorningSummaryRead.Available)?.time != null
         val form = kit.fold(content, MorningSummaryText.FORM_TITLE, MorningSummaryText.state(read), "morning:form",
             model.formOpen || model.rejection != null || model.saved || unseen) { model.formOpen = it }
+        kit.foldIcon(content, "morning:form", R.drawable.ic_bell, DuoTone.VIOLET)
         kit.views.text(form, MorningSummaryText.state(read), "morning:state", 15f, false,
             if (read is MorningSummaryRead.Available) R.color.primary_text else R.color.error_text)
         model.rejection?.let {

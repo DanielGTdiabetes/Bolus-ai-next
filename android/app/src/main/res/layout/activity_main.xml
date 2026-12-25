@@ -6,20 +6,22 @@
     android:fitsSystemWindows="true"
     android:orientation="vertical">
     <LinearLayout
+        android:id="@+id/screen_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:paddingHorizontal="16dp"
+        android:paddingHorizontal="12dp"
         android:paddingVertical="8dp">
         <Button
             android:id="@+id/back_button"
             android:layout_width="48dp"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/back"
             android:text="@string/back_symbol"
             android:textColor="@color/primary_text"
-            android:textSize="24sp" />
+            android:textSize="28sp" />
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -31,7 +33,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/primary_text"
-                android:textSize="26sp"
+                android:textSize="24sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
@@ -41,10 +43,12 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:fillViewport="true">
-        <LinearLayout
+        <org.bolusai.next.ui.ScreenColumns
             android:id="@+id/screen_content"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipChildren="false"
+            android:clipToPadding="false"
             android:orientation="vertical"
             android:padding="20dp" />
     </ScrollView>
@@ -58,6 +62,6 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:paddingVertical="6dp" />
+            android:paddingVertical="7dp" />
     </HorizontalScrollView>
 </LinearLayout>

@@ -233,7 +233,7 @@ internal class IsfSuggestionScreen(
             card.lines.forEachIndexed { index, line -> kit.views.text(body, line, "$tag:line:$index", 14f) }
             card.notice?.let { kit.views.text(body, it, "$tag:notice", ink = R.color.error_text) }
             kit.views.primary(body, card.acceptLabel, "$tag:accept", true) { accept(card.id) }
-            kit.views.secondary(body, IsfSuggestionText.DISCARD, "$tag:discard", true) { discard(card.id) }
+            kit.views.danger(body, IsfSuggestionText.DISCARD, "$tag:discard", true) { discard(card.id) }
         }
         if (view.resolved.isNotEmpty()) {
             val folded = kit.fold(content, view.resolvedTitle, null, "isf_suggestions:resolved", state.resolvedOpen) {

@@ -287,6 +287,8 @@ internal class HistoryScreen(
     private val refresh: () -> Unit,
     /** ADR 0092: where an entry went (Dexcom, Nightscout), drawn under it; nothing without external writes. */
     private val sync: ((HistoryEntry, LinearLayout) -> Unit)? = null,
+    /** ADR 0126: the readings of today with what was noted on them; null draws nothing. */
+    private val today: GlucoseChartData? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -337,11 +339,18 @@ internal class HistoryScreen(
         view.exercise?.let { label(it, "history:exercise", 14f, ink = R.color.error_text, parent = totals) }
         label(view.since, "history:since", 12f, ink = R.color.secondary_text, parent = totals)
         if (view.total == 0) label(HistoryText.EMPTY, "history:empty", 13f, ink = R.color.secondary_text)
+        if (view.days.isNotEmpty()) curve()
+        content.startRight()
         view.days.forEachIndexed { index, day ->
-            label(day.header, "history:day:$index", 14f, bold = true, ink = R.color.secondary_text).apply {
+            label(day.header, "history:day:$index", 15f, bold = true).apply {
                 (layoutParams as LinearLayout.LayoutParams).apply { topMargin = dp(10); bottomMargin = dp(8) }
             }
-            day.entries.forEach { entry -> entry(entry) }
+            // ADR 0126: the entries of a day in one card, with a line between them.
+            val card = kit.group(content, "history:day_card:$index")
+            day.entries.forEachIndexed { place, entry ->
+                if (place > 0) kit.views.divider(card)
+                entry(entry, card)
+            }
         }
         if (view.shown < view.total) {
             label(HistoryText.page(view.shown, view.total), "history:page", 13f, ink = R.color.secondary_text)
@@ -351,17 +360,33 @@ internal class HistoryScreen(
         }
     }
 
+    /** The curve of today over its entries, from edge to edge; the finger reads each reading, as on Inicio. */
+    private fun curve() {
+        val plot = today?.plot ?: return
+        val lines = today.lines.map { context.getString(it.id, *it.args.toTypedArray()) }
+        content.addView(GlucoseChartCanvas(context).apply {
+            show(plot)
+            tag = "history:curve"
+            contentDescription = lines.joinToString(". ")
+        }, LinearLayout.LayoutParams(-1, dp(210)).apply {
+            topMargin = dp(6)
+            marginStart = -content.paddingLeft
+            marginEnd = -content.paddingRight
+        })
+        lines.firstOrNull()?.let { label(it, "history:curve:line", 13f, ink = R.color.secondary_text) }
+    }
+
     /**
-     * ADR 0103: one card per entry: its icon (pen or cutlery), the line as noted, where it was sent, and the actions as
+     * ADR 0103: one row per entry: its icon (pen or cutlery), the line as noted, where it was sent, and the actions as
      * small links in one row. The form of the entry being edited follows its card.
      */
-    private fun entry(entry: HistoryEntry) {
+    private fun entry(entry: HistoryEntry, day: LinearLayout) {
         val (icon, tone) = when (entry.kind) {
-            HistoryKind.DOSE -> R.drawable.ic_pen to R.color.lane_insulin
-            HistoryKind.MEAL -> R.drawable.ic_meal to R.color.lane_carbs
-            HistoryKind.EXERCISE -> R.drawable.ic_exercise to R.color.tone_violet
+            HistoryKind.DOSE -> R.drawable.ic_pen to DuoTone.BLUE
+            HistoryKind.MEAL -> R.drawable.ic_meal to DuoTone.CARBS
+            HistoryKind.EXERCISE -> R.drawable.ic_exercise to DuoTone.GREEN
         }
-        val card = EntryCards.card(context, content, "history:card:${entry.eventId}", icon, tone, entry.line,
+        val card = EntryCards.card(context, day, "history:card:${entry.eventId}", icon, tone, entry.line,
             "history:entry:${entry.eventId}", entry.voided)
         sync?.invoke(entry, card)
         val detail = entry.calculation?.let { calculation ->
@@ -383,19 +408,14 @@ internal class HistoryScreen(
                 }
             }
         }
-        editing?.let(::form)
+        editing?.let { form(it, card) }
     }
 
-    /** «Últimos 7 días» or two dates, as in bolus_ai; the chosen one is the primary button. */
+    /** «Últimos 7 días» or two dates, as in bolus_ai. */
     private fun periodChooser() {
-        val row = kit.views.horizontal(content)
         val week = model.period == HistoryPeriod.LastWeek && !model.choosingDates
-        val left = kit.cell(row)
-        val right = kit.cell(row)
-        if (week) kit.views.primary(left, HistoryText.LAST_WEEK, "history:period:week", true, lastWeek)
-        else kit.views.secondary(left, HistoryText.LAST_WEEK, "history:period:week", true, lastWeek)
-        if (week) kit.views.secondary(right, HistoryText.CHOOSE_DATES, "history:period:dates", true, chooseDates)
-        else kit.views.primary(right, HistoryText.CHOOSE_DATES, "history:period:dates", true, chooseDates)
+        kit.choices(content, listOf(FormKit.Option(HistoryText.LAST_WEEK, "history:period:week", week, run = lastWeek),
+            FormKit.Option(HistoryText.CHOOSE_DATES, "history:period:dates", !week, run = chooseDates)))
         if (!model.choosingDates) return
         val dates = kit.columns(content)
         val from = kit.cell(dates)
@@ -410,8 +430,12 @@ internal class HistoryScreen(
     }
 
     /** The form of the entry being edited (ADR 0045): tap, change, one «Guardar», as every form of Next. */
-    private fun form(edit: HistoryEdit) {
-        val box = kit.card(content, null, "history:form")
+    private fun form(edit: HistoryEdit, parent: LinearLayout) {
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "history:form"
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
         kit.views.help(box, HistoryText.EDIT_HELP, "history:form:help")
         model.rejection?.let { label(HistoryText.rejected(it), "history:form:rejected", ink = R.color.error_text, parent = box) }
         fun update(change: (HistoryEdit) -> HistoryEdit) { model.edit = model.edit?.let(change) }
@@ -445,7 +469,7 @@ internal class HistoryScreen(
         kit.views.primary(box, HistoryText.SAVE, "history:form:save", true, save)
         if (edit.kind == HistoryKind.MEAL) kit.views.secondary(box, HistoryText.TO_DISH, "history:form:dish", true, toDish)
         kit.views.secondary(box, HistoryText.CANCEL, "history:form:cancel", true, cancel)
-        kit.views.secondary(box, HistoryText.VOID, "history:form:void", true, void)
+        kit.views.danger(box, HistoryText.VOID, "history:form:void", true, void)
     }
 
     private val day = DateTimeFormatter.ofPattern("dd/MM/uuuu")
@@ -475,33 +499,30 @@ internal class HistoryScreen(
 }
 
 /**
- * ADR 0103: the card of one noted entry, shared by Historial and the history of Basal: an icon tile in the colour of
+ * ADR 0103 and ADR 0126: the row of one noted entry, shared by Historial and the history of Basal: an icon tile in the colour of
  * what was noted, the line as noted (dimmed when voided) and, below, whatever the screen adds. Presentation only.
  */
 internal object EntryCards {
     private fun dp(context: Context, value: Int) = (value * context.resources.displayMetrics.density).toInt()
 
-    fun card(context: Context, parent: LinearLayout, tag: String, icon: Int, tone: Int, line: String, lineTag: String,
+    fun card(context: Context, parent: LinearLayout, tag: String, icon: Int, tone: DuoTone, line: String, lineTag: String,
              voided: Boolean): LinearLayout {
-        val card = ProfileViews(context).card(parent, tag)
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            this.tag = tag
+            setPadding(0, dp(context, 8), 0, dp(context, 8))
+            parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            card.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(context, 4) })
+            this.tag = ROW
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
-        val ink = context.getColor(tone)
-        row.addView(android.widget.ImageView(context).apply {
-            setImageDrawable(context.getDrawable(icon)?.mutate()?.apply { setTint(ink) })
-            scaleType = android.widget.ImageView.ScaleType.CENTER
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(ink, 0x29))
-                cornerRadius = dp(context, 10).toFloat()
-            }
-            alpha = if (voided) 0.5f else 1f
-            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(context, 36), dp(context, 36)).apply { marginEnd = dp(context, 12) })
+        row.addView(DuoIcon.tile(context, icon, tone, 48).apply { alpha = if (voided) 0.5f else 1f },
+            LinearLayout.LayoutParams(dp(context, 48), dp(context, 48)).apply { marginEnd = dp(context, 14) })
         row.addView(TextView(context).apply {
-            text = line
+            text = amountInBold(line)
             this.tag = lineTag
             textSize = 15f
             setTextColor(context.getColor(if (voided) R.color.secondary_text else R.color.primary_text))
@@ -510,10 +531,24 @@ internal object EntryCards {
         return card
     }
 
-    /** The row of small links of an entry («Editar», «Cálculo»), lined up with the text of the card. */
+    /** The noted amount («4,5 U», «45 g HC», «30 min») stands out in the line; the text is the same. */
+    private fun amountInBold(line: String): CharSequence {
+        val amount = AMOUNT.find(line)?.groups?.get(1) ?: return line
+        return android.text.SpannableString(line).apply {
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), amount.range.first, amount.range.last + 1, 0)
+        }
+    }
+
+    private val AMOUNT = Regex("(?:^| · )([0-9]+(?:,[0-9]+)? (?:U|g HC|min))(?= |$)")
+    private const val ROW = "entry:row"
+
+    /** The small links of an entry («Editar», «Cálculo»), at the end of its row; under it with large fonts. */
     fun actions(context: Context, card: LinearLayout): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        orientation = LinearLayout.VERTICAL
+        gravity = android.view.Gravity.CENTER
+        val large = context.resources.configuration.fontScale > 1.3f
+        (if (large) card else card.findViewWithTag(ROW)).addView(this, LinearLayout.LayoutParams(-2, -2).apply {
+            marginStart = dp(context, 10)
+        })
     }
 }

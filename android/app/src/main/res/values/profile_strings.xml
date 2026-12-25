@@ -168,4 +168,10 @@
     <string name="profile_form_saved_in_use">Guardado y en uso.</string>
     <string name="profile_form_use_failed">Guardado, pero no se pudo poner en uso · %1$s. Pulsa «Guardar» para reintentarlo.</string>
     <string name="profile_form_use_undetermined">No se sabe todavía si los datos quedaron en uso · %1$s. Reintenta la lectura antes de volver a guardar.</string>
+    <string name="profile_action_curve_drawing">Insulina que queda por actuar desde que se pone, con los ajustes guardados.</string>
+    <plurals name="status_right">
+        <item quantity="one">%1$d correcto</item>
+        <item quantity="many">%1$d correctos</item>
+        <item quantity="other">%1$d correctos</item>
+    </plurals>
 </resources>

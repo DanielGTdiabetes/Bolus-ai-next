@@ -15,6 +15,7 @@
   candidato (ADR 0026/0028) y el COB candidato (ADR 0037), con su validación
   pendiente. El carril es informativo: no entra en ninguna dosis
 - Amplía: ADR 0036 (Inicio) y ADR 0037 (COB)
+- Aspecto actualizado por el [ADR 0126](0126-december-redesign.md)
 
 ## Contexto
 

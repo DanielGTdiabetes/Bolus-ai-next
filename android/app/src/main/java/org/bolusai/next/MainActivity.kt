@@ -250,7 +250,8 @@ class MainActivity : ComponentActivity() {
      * A touch of the user ends it. Technical display time, not clinical.
      */
     private var focusCalculationUntil = 0L
-    private var settingsSection = SettingsSection.NIGHTSCOUT
+    /** ADR 0126: the open section of Ajustes, or null while it shows the grid of its sections. */
+    private var settingsSection: SettingsSection? = null
     /** ADR 0058: the theme being edited in Ajustes → Apariencia before «Guardar»; null shows the saved one. */
     private var themeDraft: ThemeChoice? = null
     /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis; the result lives while the activity does. */
@@ -423,7 +424,6 @@ class MainActivity : ComponentActivity() {
         LocalBackups.recoverApp(applicationContext)
         navigation = AppNavigation(savedInstanceState?.getStringArrayList("routes").orEmpty())
         settingsSection = SettingsSection.entries.find { it.name == savedInstanceState?.getString("settings") }
-            ?: SettingsSection.NIGHTSCOUT
         savedInstanceState?.getBundle("scrolls")?.let { bundle ->
             bundle.keySet().forEach { scrollPositions[it] = bundle.getInt(it) }
         }
@@ -680,7 +680,19 @@ class MainActivity : ComponentActivity() {
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
             renderScale = ::renderScale, renderNightscout = ::renderNightscout, renderDexcomWrites = ::renderDexcomWrites,
-            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate, renderManual = ::renderManual)
+            renderExternalDiagnostics = ::renderExternalDiagnostics, renderPlate = ::renderScanPlate, renderManual = ::renderManual,
+            mealChosen = { meals.selection is org.bolusai.meals.MealSelection.Reviewed },
+            typeGlucose = {
+                if (testCalculation.form.glucoseChoice == org.bolusai.next.application.GlucoseChoice.MANUAL) null else {
+                    {
+                        testCalculation.update(testCalculation.form.copy(
+                            glucoseChoice = org.bolusai.next.application.GlucoseChoice.MANUAL))
+                        testCalculation.folds[org.bolusai.next.ui.BolusLayout.GLUCOSE] = true
+                        rememberScroll()
+                        render()
+                    }
+                }
+            })
         meals.changed = { keepPlateInStep(); render() }
         // Keep the reading position while the profile section rebuilds after a model change.
         // Bolo and Diagnóstico repaint too, so a finished read replaces the pending one in their details (B7).
@@ -940,7 +952,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         rememberScroll()
         outState.putStringArrayList("routes", ArrayList(navigation.save()))
-        outState.putString("settings", settingsSection.name)
+        outState.putString("settings", settingsSection?.name)
         outState.putBundle("scrolls", Bundle().apply {
             scrollPositions.forEach { (route, position) -> putInt(route, position) }
         })
@@ -1033,7 +1045,8 @@ class MainActivity : ComponentActivity() {
 
     private fun plateScreen(tag: String, useTag: String) = org.bolusai.next.ui.PlateScreen(this, plate, tag, useTag,
         java.time.ZoneId.systemDefault(), doseSincePlate(), use = { usePlate() },
-        changed = { keepPlateInStep(); rememberScroll(); render() }, repaint = { rememberScroll(); render() })
+        changed = { keepPlateInStep(); rememberScroll(); render() }, repaint = { rememberScroll(); render() },
+        picture = tag == "plate")
 
     private fun renderScanPlate(top: Boolean) {
         if (top) loadPlate()
@@ -1153,6 +1166,8 @@ class MainActivity : ComponentActivity() {
         ClinicalProfileScreen(this, findViewById(R.id.screen_content), profile, zone, profileDetailsOpen,
             onDetailsToggled = { profileDetailsOpen = it },
             zoneLine = { org.bolusai.next.zone.ZoneText.line(org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock())) },
+            clock = clock,
+            actionCurve = TestCalculation.actionCurve(profile.gate).map { (at, left) -> org.bolusai.next.ui.ChartDot(at, left) },
         ).render()
         if (zoneFieldWanted) scrollToZoneField()
     }
@@ -1354,6 +1369,20 @@ class MainActivity : ComponentActivity() {
      * corrected from its form with one «Guardar» (a new event that replaces it; the replaced one stays stored), voided
      * after an explicit confirmation, and a meal can become a new dish of Mis platos. Nothing is sent anywhere.
      */
+    /** ADR 0126: the readings since midnight for the curve of Historial, read once per entry into the screen. */
+    private var todayReadings: org.bolusai.dexcomg7.GlucoseChartPresentation? = null
+
+    private fun todayChart(zone: java.time.ZoneId): org.bolusai.next.ui.GlucoseChartData? {
+        val now = clock()
+        val midnight = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+        // Just after midnight there is no day to draw yet.
+        if (now - midnight < 60 * 60_000L) return null
+        val read = todayReadings ?: (glucoseStatsReader?.invoke(now, now - midnight)
+            ?: readDexcomScreen(applicationContext, now, windowMs = now - midnight).chart).also { todayReadings = it }
+        return GlucoseChartBlock.view(read, zone, doseHistory.state, mealLog.state, windowMs = now - midnight,
+            exercise = exercise.state)
+    }
+
     private fun renderHistory() {
         val zone = java.time.ZoneId.systemDefault()
         val doses = (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state
@@ -1373,7 +1402,7 @@ class MainActivity : ComponentActivity() {
         renderLogNotes()
         HistoryScreen(this, findViewById(R.id.screen_content),
             HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period, exercise.state),
-            history, zone,
+            history, zone, today = todayChart(zone),
             more = { history.shown += HistoryText.PAGE; repaint() },
             lastWeek = {
                 history.period = HistoryPeriod.LastWeek
@@ -1508,6 +1537,22 @@ class MainActivity : ComponentActivity() {
             open = ::open,
             // ADR 0113
             rescue = { episode -> startActivity(org.bolusai.next.rescue.RescueActivity.intent(this, episode.id)) },
+            // ADR 0126, owner decision 2026-12-25: few needles or sensors are said here too, as Suministros says them.
+            lowSupplies = if (form) emptyList() else {
+                if (supplies.state == null) supplies.load()
+                (supplies.state as? org.bolusai.supplies.SupplyRead.Available)?.state?.let { stock ->
+                    SupplyItem.entries.filter { stock.stock(it).low }.mapNotNull { item ->
+                        stock.stock(item).quantity?.let { item.key to org.bolusai.next.ui.SupplyText.notice(item, it) }
+                    }
+                }.orEmpty()
+            },
+            curve = if (form) null else GlucoseChartBlock.view(dexcomReading.chart, java.time.ZoneId.systemDefault())?.plot,
+            latest = if (form) null else DexcomReadingBlock.view(dexcomReading.state, java.time.ZoneId.systemDefault(), clock())
+                .current.let { now ->
+                    fun words(text: org.bolusai.next.ui.UiText) = getString(text.id, *text.args.toTypedArray())
+                    listOfNotNull(now.value?.let { org.bolusai.next.ui.TrendArrows.withValue(words(it), now.trend) },
+                        now.detail?.let(::words) ?: words(now.status)).joinToString("\n")
+                },
             openSettings = { settingsSection = SettingsSection.ALERTS; open(Destination.SETTINGS) },
             save = save@{
                 val form = alerts.form ?: return@save
@@ -1580,16 +1625,13 @@ class MainActivity : ComponentActivity() {
      * or voids one from its form (a new event; the old one stays stored). Nothing is calculated, synchronised or sent.
      */
     private fun renderBasal(part: BasalPart) {
-        if (part == BasalPart.HISTORY) {
-            renderBasalPart(part)
-            renderReminder()
-        } else {
-            // ADR 0124: a saved trip goes before «Anotar basal»; without one, its way in follows the late-dose calculation.
-            val leads = trip.leads(clock())
-            if (part == BasalPart.FORM && leads) renderTrip()
-            renderBasalPart(part)
-            if (part == BasalPart.LATE && !leads) renderTrip()
-        }
+        // ADR 0124: a saved trip goes before «Anotar basal»; without one, its way in follows the late-dose calculation.
+        val leads = trip.leads(clock())
+        if (part == BasalPart.FORM && leads) renderTrip()
+        renderBasalPart(part)
+        // ADR 0126: the reminder goes under the form it is about.
+        if (part == BasalPart.FORM) renderReminder()
+        if (part == BasalPart.LATE && !leads) renderTrip()
     }
 
     /** ADR 0124: «Voy a viajar» works out the basal of a trip and shows it; it notes nothing and fills in no form. */
@@ -1837,6 +1879,22 @@ class MainActivity : ComponentActivity() {
      * notice, with one «Guardar». The summary is read on entering the screen and again when another night has ended.
      * Nothing is sent and no action of treatment is offered.
      */
+    /** ADR 0126: the curve of the night the summary is about, read once per night shown. */
+    private var nightReadings: Pair<String, org.bolusai.next.ui.GlucoseChartPlot?>? = null
+
+    private fun nightChart(night: org.bolusai.basal.MorningNight, now: Long, zone: java.time.ZoneId): org.bolusai.next.ui.GlucoseChartPlot? {
+        if (night !is org.bolusai.basal.MorningNight.Summarized) return null
+        nightReadings?.takeIf { it.first == night.date }?.let { return it.second }
+        val window = now - night.fromEpochMs
+        val series = (morningReadingsReader?.invoke(now, window) ?: readDexcomScreen(applicationContext, now, windowMs = window).chart)
+            as? org.bolusai.dexcomg7.GlucoseChartPresentation.Series
+        val plot = series?.copy(toEpochMs = night.toEpochMs, points = series.points.filter { it.measuredAtEpochMs < night.toEpochMs },
+            gaps = series.gaps.filter { it.toEpochMs <= night.toEpochMs })
+            ?.let { GlucoseChartBlock.view(it, zone, windowMs = night.toEpochMs - night.fromEpochMs)?.plot }
+        nightReadings = night.date to plot
+        return plot
+    }
+
     private fun renderMorning() {
         if (morning.state == null) morning.load()
         fun repaint() { rememberScroll(); render() }
@@ -1849,6 +1907,7 @@ class MainActivity : ComponentActivity() {
                 (morning.state as? MorningSummaryRead.Available)?.thresholds ?: MorningThresholds.NONE)
                 .also { morning.view = it }
         MorningSummaryScreen(this, findViewById(R.id.screen_content), morning, view, zone, noticesAllowed(),
+            curve = nightChart(view.night, now, zone),
             save = {
                 when (val change = MorningSummaryText.read(morning.typed ?: MorningSummaryForm())) {
                     is MorningSummaryChange.Invalid -> { morning.saved = false; morning.rejection = change.code }
@@ -2158,6 +2217,7 @@ class MainActivity : ComponentActivity() {
             dexcomAge = { TestCalculation.dexcomGlucoseAge(dexcomReading.state, it) },
             iobSource = org.bolusai.next.application.FallbackIob.source(clock(), profile.gate, doseHistory.state),
             // ADR 0087: read again at every repaint, Bolo's tick included, so the warnings are those of the instant.
+            insulinLeft = activityLane().plot?.insulin.orEmpty(),
             safety = { at ->
                 org.bolusai.next.application.BolusSafetyInputs.evaluate(at, bolusSafetyChart(at), testCalculation.request,
                     testCalculation.result)
@@ -2529,6 +2589,9 @@ class MainActivity : ComponentActivity() {
             .joinToString("\n").ifEmpty { null }
         DoseRegisterScreen(this, parent, doseHistory, total, totalNote,
             amountKey = "${testCalculation.calculatedAtEpochMs}:$total",
+            // ADR 0126: − and + move the amount by the rounding step of the settings; without one there are no buttons.
+            step = ((TestCalculation.profile(profile.gate) as? org.bolusai.engine.candidate.Input.Provided)?.value?.roundStep
+                as? org.bolusai.engine.candidate.Input.Provided)?.value?.text,
             registerTotal = register@{ typed ->
                 val calculated = checkNotNull(total)
                 // ADR 0064: the amount given is noted; the calculated one is kept apart in the same record.
@@ -2938,13 +3001,21 @@ class MainActivity : ComponentActivity() {
         scaleScreen = null
         foodsScreen = null
         if (destination != Destination.SETTINGS) profileDetailsOpen = false
+        // ADR 0126: out of Ajustes the next visit starts at its grid; a screen opened from a section comes back to it.
+        if (Destination.SETTINGS.route !in navigation.save()) settingsSection = null
         val canGoBack = navigation.canGoBack || showsBolusResult()
         backCallback.isEnabled = canGoBack
         findViewById<TextView>(R.id.screen_title).apply {
-            setText(if (showsBolusResult()) R.string.test_calc_result_title else destination.title)
+            setText(when {
+                showsBolusResult() -> R.string.test_calc_result_title
+                destination == Destination.SETTINGS -> settingsSection?.title ?: destination.title
+                else -> destination.title
+            })
             tag = destination.route
             if (Build.VERSION.SDK_INT >= 28) isAccessibilityHeading = true
         }
+        // ADR 0126: Inicio starts with the glucose itself; its name is in the bar.
+        findViewById<View>(R.id.screen_header).visibility = if (destination == Destination.HOME) View.GONE else View.VISIBLE
         findViewById<Button>(R.id.back_button).visibility = if (canGoBack) View.VISIBLE else View.GONE
         if (destination != Destination.MOBILE_SETTINGS && (mfpSession != null || mfp.result != null || mfp.reading)) {
             // ADR 0032: leaving the screen ends the session view and forgets what was read; the cookies stay.
@@ -2975,6 +3046,7 @@ class MainActivity : ComponentActivity() {
                 loadDualPlans()
             }
             history.reset()
+            todayReadings = null
             meals.resetSearch()
             basal.reset()
             sites.reset()
@@ -2989,7 +3061,7 @@ class MainActivity : ComponentActivity() {
                 destination == Destination.HOME) {
                 sites.load()
             }
-            if (destination == Destination.SUPPLIES) supplies.load()
+            if (destination == Destination.SUPPLIES || destination == Destination.COMPANION) supplies.load()
             // ADR 0065: each entry into Estado looks again, read-only.
             if (destination == Destination.STATUS) status.load()
             // ADR 0060: each entry into «Estadísticas» reads the readings and the limits afresh, for 24 h.

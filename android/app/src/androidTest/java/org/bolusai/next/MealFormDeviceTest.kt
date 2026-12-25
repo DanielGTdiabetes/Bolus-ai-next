@@ -186,8 +186,9 @@ class MealFormDeviceTest {
                 val carbs = view(activity, "meal:carbs") as EditText
                 assertEquals("22.1", carbs.text.toString())
                 assertFalse(carbs.isEnabled)
-                assertEquals(s(R.string.meal_food_row_quantity, "Pan", "1 rebanada", "12.5 g"),
-                    (view(activity, "meal:food:0") as TextView).text.toString())
+                // ADR 0126: the food is a row; a screen reader hears its name, its quantity and its carbohydrates.
+                assertEquals(listOf(s(R.string.meal_food_open, "Pan"), "1 rebanada", s(R.string.meal_food_spoken, "12.5 g"))
+                    .joinToString(", "), view(activity, "meal:food:0").contentDescription)
                 assertTrue(view(activity, "meal:food:0").performClick())
             }
             val remove = s(R.string.meal_food_remove)
@@ -452,7 +453,7 @@ class MealFormDeviceTest {
                 assertNotNull(expectedTag, panel.findViewWithTag<View>(expectedTag))
                 descendants(shell).filterIsInstance<TextView>().filter { it.isVisible }.forEach {
                     assertTrue("No width: ${it.tag}", it.width > 0)
-                    assertTrue("Clipped text: ${it.tag}", it.layout.height <=
+                    assertTrue("Clipped text: ${it.tag} «${it.text}» ${it.layout.height} in ${it.height}", it.layout.height <=
                         it.height - it.compoundPaddingTop - it.compoundPaddingBottom)
                     for (line in 0 until it.layout.lineCount) assertEquals(0, it.layout.getEllipsisCount(line))
                 }

@@ -3,7 +3,6 @@ package org.bolusai.next.ui
 import android.app.AlertDialog
 import android.app.TimePickerDialog
 import android.content.Context
-import android.content.res.ColorStateList
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -37,6 +36,9 @@ internal class ClinicalProfileScreen(
     private val onDetailsToggled: (Boolean) -> Unit = {},
     /** ADR 0120: the line that says the phone is in another zone than the saved one, or null. Read at every refresh. */
     private val zoneLine: () -> String? = { null },
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** ADR 0126: the insulin left after a dose with the saved action, from the engine; empty draws no curve. */
+    private val actionCurve: List<ChartDot> = emptyList(),
 ) {
     private val ui = ProfileViews(context)
     private fun dp(value: Int) = ui.dp(value)
@@ -175,7 +177,7 @@ internal class ClinicalProfileScreen(
         val discards = mutableListOf<Button>()
         fun actions(parent: LinearLayout, suffix: String) {
             saves += ui.primary(parent, s(R.string.profile_form_save), "profile:save$suffix", false) { model.saveAndUse() }
-            discards += ui.secondary(parent, s(R.string.profile_form_discard), "profile:discard$suffix", true) {
+            discards += ui.danger(parent, s(R.string.profile_form_discard), "profile:discard$suffix", true) {
                 AlertDialog.Builder(context).setMessage(R.string.profile_discard_question)
                     .setNegativeButton(R.string.draft_keep, null)
                     .setPositiveButton(R.string.draft_discard) { _, _ -> model.closeEditor() }.show()
@@ -277,9 +279,20 @@ internal class ClinicalProfileScreen(
         is Setting.Declared -> unit.value.code
     }
 
-    private fun dayBar(parent: LinearLayout, segments: List<TimeSegment>): DayBarView = DayBarView(context).apply {
+    private fun dayBar(parent: LinearLayout, segments: List<TimeSegment>, parameter: ProfileParameter): DayBarView = DayBarView(context).apply {
+        tone = when (parameter) {
+            ProfileParameter.CARB_RATIO -> R.color.carbs_fill
+            ProfileParameter.INSULIN_SENSITIVITY -> R.color.accent
+            ProfileParameter.GLUCOSE_TARGET -> R.color.ok_text
+        }
+        nowMinute = nowMinute()
         this.segments = blocks(segments)
         parent.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) })
+    }
+
+    /** The minute of the day in the zone the form declares; null without a zone the phone knows. */
+    private fun nowMinute(): Int? = (model.editor?.content?.timeZone as? Setting.Declared)?.value?.id?.let { id ->
+        runCatching { java.time.Instant.ofEpochMilli(clock()).atZone(java.time.ZoneId.of(id)).toLocalTime().toSecondOfDay() / 60 }.getOrNull()
     }
 
     private fun blocks(segments: List<TimeSegment>) = segments.map {
@@ -299,9 +312,7 @@ internal class ClinicalProfileScreen(
                 id = View.generateViewId()
                 tag = "profile:unit:$key"
                 text = unitText(unit)
-                minHeight = dp(48)
-                setTextColor(context.getColor(R.color.primary_text))
-                buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+                Surfaces.radio(this)
                 isEnabled = !model.busy
                 isChecked = editor.content.glucoseUnit == unit
             })
@@ -349,7 +360,7 @@ internal class ClinicalProfileScreen(
         val unitMissing = parameter.glucoseDependent && editor.content.glucoseUnit !is Setting.Declared
         val locked = editor.scheduleLocked(parameter)
         if (unitMissing) ui.help(card, s(R.string.profile_unit_required), "profile:unit_required:${parameter.code}")
-        dayBar(card, schedule.segments)
+        dayBar(card, schedule.segments, parameter)
         if (!schedule.canSplit) {
             ui.help(card, s(R.string.profile_segment_limit, ProfileTimes.MAX_SEGMENTS_FOR_SPLIT,
                 ProfileFailure.SEGMENT_LIMIT_REACHED.code), "profile:segment_limit:${parameter.code}")
@@ -492,7 +503,7 @@ internal class ClinicalProfileScreen(
             result = ui.text(box, "", "profile:panel:result", 14f)
         }
         result.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        bar = dayBar(box, schedule.segments).also {
+        bar = dayBar(box, schedule.segments, schedule.parameter).also {
             box.removeView(it)
             box.addView(it, box.indexOfChild(result), it.layoutParams)
         }
@@ -543,15 +554,12 @@ internal class ClinicalProfileScreen(
         CheckBox(context).apply {
             tag = "profile:limit:${ProfileLimit.TREND_ROUNDING_ENABLED.code}"
             text = s(R.string.profile_trend_rounding_enabled)
-            textSize = 15f
-            minHeight = dp(48)
-            setTextColor(context.getColor(R.color.primary_text))
-            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
             isEnabled = !model.busy
             isChecked = TrendRoundingForm.isOn(editor.content)
             // Attached after the initial state so rendering never declares anything.
             setOnCheckedChangeListener { _, checked -> model.setTrendRoundingEnabled(checked) }
             card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.switch(this)
         }
         ui.help(card, s(R.string.profile_trend_rounding_help), "profile:trend_rounding:help")
         model.error(switchKey)?.let {
@@ -570,6 +578,10 @@ internal class ClinicalProfileScreen(
         if (editor.start.insulinCurve == null) {
             ui.notice(card, s(R.string.profile_action_not_in_schema_notice), "profile:action:not_in_schema")
         }
+        if (actionCurve.size > 1) {
+            card.addView(InsulinLeft(context).show(actionCurve), LinearLayout.LayoutParams(-1, dp(96)).apply { topMargin = dp(4) })
+            ui.help(card, s(R.string.profile_action_curve_drawing), "profile:action:drawing")
+        }
         ui.text(card, s(R.string.profile_action_curve_label), size = 14f, ink = R.color.secondary_text)
         val options = listOf<Pair<Setting<InsulinCurveCode>, String>>(Setting.NotConfigured to "none") +
             InsulinCurveCode.entries.map { Setting.Declared(it) to it.code }
@@ -581,9 +593,7 @@ internal class ClinicalProfileScreen(
                 id = View.generateViewId()
                 tag = "profile:curve:$key"
                 text = curveSettingText(curve)
-                minHeight = dp(48)
-                setTextColor(context.getColor(R.color.primary_text))
-                buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+                Surfaces.radio(this)
                 isEnabled = !model.busy
                 isChecked = current == curve
             })
@@ -610,7 +620,8 @@ internal class ClinicalProfileScreen(
      */
     private fun nutritionRules(editor: ProfileEditor, refresh: () -> Unit) {
         val card = groupCard(R.string.profile_nutrition_title, "profile:nutrition", R.string.profile_nutrition_explanation,
-            "profile:nutrition:explanation")
+            "profile:nutrition:explanation",
+            R.drawable.ic_meal to DuoTone.AMBER, ProfileFieldGroup.NUTRITION_RULES)
         if (editor.start.limit(ProfileLimit.FIBER_FACTOR) == null) {
             ui.notice(card, s(R.string.profile_nutrition_not_in_schema_notice), "profile:nutrition:not_in_schema")
         }
@@ -628,15 +639,12 @@ internal class ClinicalProfileScreen(
         CheckBox(context).apply {
             tag = "profile:limit:${ProfileLimit.CARB_CURVE_ENABLED.code}"
             text = s(R.string.profile_carb_curve_enabled)
-            textSize = 15f
-            minHeight = dp(48)
-            setTextColor(context.getColor(R.color.primary_text))
-            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
             isEnabled = !model.busy
             isChecked = CarbCurveForm.isOn(editor.content)
             // Attached after the initial state so rendering never declares anything.
             setOnCheckedChangeListener { _, checked -> model.setCarbCurveEnabled(checked) }
             card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.switch(this)
         }
         ui.help(card, s(R.string.profile_carb_curve_help), "profile:carb_curve:help")
         model.error(key)?.let {
@@ -665,9 +673,7 @@ internal class ClinicalProfileScreen(
                         WarsawStrategyCode.NORMAL -> R.string.profile_warsaw_strategy_normal
                     })
                 }
-                minHeight = dp(48)
-                setTextColor(context.getColor(R.color.primary_text))
-                buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
+                Surfaces.radio(this)
                 isEnabled = !model.busy
                 isChecked = current == strategy
             })
@@ -690,7 +696,8 @@ internal class ClinicalProfileScreen(
      */
     private fun stackingSafety(editor: ProfileEditor, refresh: () -> Unit) {
         val card = groupCard(R.string.profile_stacking_title, "profile:stacking", R.string.profile_stacking_explanation,
-            "profile:stacking:explanation")
+            "profile:stacking:explanation",
+            R.drawable.ic_shield to DuoTone.GREEN, ProfileFieldGroup.STACKING_SAFETY)
         if (editor.start.limit(ProfileLimit.MAX_IOB) == null) {
             ui.notice(card, s(R.string.profile_stacking_not_in_schema_notice), "profile:stacking:not_in_schema")
         }
@@ -703,7 +710,8 @@ internal class ClinicalProfileScreen(
      */
     private fun dualDelivery(editor: ProfileEditor, refresh: () -> Unit) {
         val card = groupCard(R.string.profile_dual_title, "profile:dual", R.string.profile_dual_explanation,
-            "profile:dual:explanation")
+            "profile:dual:explanation",
+            R.drawable.ic_pen to DuoTone.BLUE, ProfileFieldGroup.DUAL_DELIVERY, ProfileFieldGroup.DUAL_AUTO)
         if (editor.start.limit(ProfileLimit.DUAL_PERCENT_NOW) == null) {
             ui.notice(card, s(R.string.profile_dual_not_in_schema_notice), "profile:dual:not_in_schema")
         }
@@ -720,15 +728,12 @@ internal class ClinicalProfileScreen(
         CheckBox(context).apply {
             tag = "profile:dual_auto"
             text = s(R.string.profile_dual_auto_enabled)
-            textSize = 15f
-            minHeight = dp(48)
-            setTextColor(context.getColor(R.color.primary_text))
-            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
             isEnabled = !model.busy
             isChecked = DualAutoForm.isOn(editor.content)
             // Attached after the initial state so rendering never types anything.
             setOnCheckedChangeListener { _, checked -> model.setDualAutoEnabled(checked) }
             card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.switch(this)
         }
         ui.help(card, s(R.string.profile_dual_auto_help), "profile:dual_auto:help")
         limitFields(card, ProfileFieldGroup.DUAL_AUTO, refresh)
@@ -741,7 +746,8 @@ internal class ClinicalProfileScreen(
      */
     private fun preBolusWait(editor: ProfileEditor, refresh: () -> Unit) {
         val card = groupCard(R.string.profile_pre_bolus_title, "profile:pre_bolus", R.string.profile_pre_bolus_explanation,
-            "profile:pre_bolus:explanation")
+            "profile:pre_bolus:explanation",
+            R.drawable.ic_clock to DuoTone.BLUE, ProfileFieldGroup.PRE_BOLUS_WAIT)
         if (editor.start.limit(ProfileLimit.PRE_BOLUS_WAIT) == null) {
             ui.notice(card, s(R.string.profile_pre_bolus_not_in_schema_notice), "profile:pre_bolus:not_in_schema")
         }
@@ -756,7 +762,8 @@ internal class ClinicalProfileScreen(
      */
     private fun autosens(editor: ProfileEditor, refresh: () -> Unit) {
         val card = groupCard(R.string.profile_autosens_title, "profile:autosens", R.string.profile_autosens_explanation,
-            "profile:autosens:explanation")
+            "profile:autosens:explanation",
+            R.drawable.ic_chart to DuoTone.VIOLET, ProfileFieldGroup.AUTOSENS)
         if (editor.start.limit(ProfileLimit.AUTOSENS_ENABLED) == null) {
             ui.notice(card, s(R.string.profile_autosens_not_in_schema_notice), "profile:autosens:not_in_schema")
         }
@@ -764,15 +771,12 @@ internal class ClinicalProfileScreen(
         CheckBox(context).apply {
             tag = "profile:limit:${ProfileLimit.AUTOSENS_ENABLED.code}"
             text = s(R.string.profile_autosens_enabled)
-            textSize = 15f
-            minHeight = dp(48)
-            setTextColor(context.getColor(R.color.primary_text))
-            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
             isEnabled = !model.busy
             isChecked = AutosensForm.isOn(editor.content)
             // Attached after the initial state so rendering never declares anything.
             setOnCheckedChangeListener { _, checked -> model.setAutosensEnabled(checked) }
             card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.switch(this)
         }
         if (editor.content.limit(ProfileLimit.AUTOSENS_ENABLED) !is ProfileValue.Entered) {
             ui.help(card, s(R.string.profile_autosens_switch_unset), "profile:autosens:switch_unset")
@@ -792,31 +796,44 @@ internal class ClinicalProfileScreen(
      */
     private fun basalAdjustment(editor: ProfileEditor) {
         val card = groupCard(R.string.profile_basal_adjustment_title, "profile:basal_adjustment",
-            R.string.profile_basal_adjustment_help, "profile:basal_adjustment:help")
+            R.string.profile_basal_adjustment_help, "profile:basal_adjustment:help",
+            R.drawable.ic_moon to DuoTone.GREEN)
         val key = ClinicalProfileModel.limitKey(ProfileLimit.BASAL_ADJUSTMENT_ENABLED)
         CheckBox(context).apply {
             tag = "profile:limit:${ProfileLimit.BASAL_ADJUSTMENT_ENABLED.code}"
             text = s(R.string.profile_basal_adjustment_enabled)
-            textSize = 15f
-            minHeight = dp(48)
-            setTextColor(context.getColor(R.color.primary_text))
-            buttonTintList = ColorStateList.valueOf(context.getColor(R.color.accent))
             isEnabled = !model.busy
             isChecked = BasalAdjustmentForm.isOn(editor.content)
             // Attached after the initial state so rendering never declares anything.
             setOnCheckedChangeListener { _, checked -> model.setBasalAdjustmentEnabled(checked) }
             card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            Surfaces.switch(this)
         }
         model.error(key)?.let {
             ui.notice(card, previewText(ProfileEditorField.Limit(ProfileLimit.BASAL_ADJUSTMENT_ENABLED)), "profile:preview:$key")
         }
     }
 
-    private fun groupCard(title: Int, tag: String, help: Int, helpTag: String): LinearLayout {
-        val card = ui.card(content, "$tag:card")
-        ui.title(card, s(title), tag)
-        ui.help(card, s(help), helpTag)
-        return card
+    /**
+     * One group of settings. ADR 0126: the ones that are looked at now and then are folded under their icon; a group with
+     * a value that is not valid is always open, so the cause that stops «Guardar» is in view.
+     */
+    private fun groupCard(title: Int, tag: String, help: Int, helpTag: String, icon: Pair<Int, DuoTone>? = null,
+                          vararg groups: ProfileFieldGroup): LinearLayout {
+        if (icon == null) {
+            val card = ui.card(content, "$tag:card")
+            ui.title(card, s(title), tag)
+            ui.help(card, s(help), helpTag)
+            return card
+        }
+        val wrong = groups.any { group -> ProfileLimit.of(group).any { model.error(ClinicalProfileModel.limitKey(it)) != null } }
+        val kit = FormKit(context)
+        val body = kit.fold(content, s(title), null, tag, wrong || tag in model.openGroups) {
+            if (it) model.openGroups += tag else model.openGroups -= tag
+        }
+        kit.foldIcon(content, tag, icon.first, icon.second)
+        ui.help(body, s(help), helpTag)
+        return body
     }
 
     private fun limitFields(card: LinearLayout, group: ProfileFieldGroup, refresh: () -> Unit) =

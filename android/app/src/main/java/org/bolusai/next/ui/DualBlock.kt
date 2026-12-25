@@ -117,11 +117,28 @@ internal class SecondDoseScreen(
         kit.views.text(box, text, tag, size, bold, ink)
 
     fun render() {
-        box = kit.views.card(content, "dual:card", R.color.accent_surface)
-        kit.views.title(box, DualText.PANEL_TITLE, "dual:title")
+        val card = Pieces(context).tinted(content, R.color.status_background, R.color.accent, "dual:card")
+        // ADR 0126: what is left of the wait as an arc at the side of the words; once it is time, a full one in amber.
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+        }
+        val remaining = plan.dueAtEpochMs - atEpochMs
+        val whole = plan.opened.afterMinutes * 60_000L
+        row.addView(ShareArc(context).show(if (remaining > 0) (remaining.toDouble() / whole).coerceIn(0.0, 1.0) else 1.0,
+            if (remaining > 0) R.color.accent else R.color.glucose_near,
+            if (remaining > 0) "${(remaining + 59_999) / 60_000}" else "Ya", if (remaining > 0) "min" else null),
+            LinearLayout.LayoutParams(kit.dp(88), kit.dp(88)).apply { marginEnd = kit.dp(16) })
+        box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        kit.views.title(box, DualText.PANEL_TITLE, "dual:title", 16f)
+        label(DualText.planned(plan), "dual:planned", 20f, true)
+        label(DualText.timing(plan, atEpochMs), "dual:timing", ink = if (remaining > 0) R.color.primary_text else R.color.glucose_near)
+        box = card
         rejection?.let { label(DualText.rejection(it), "dual:rejected", ink = R.color.error_text) }
-        label(DualText.timing(plan, atEpochMs), "dual:timing", 17f, true)
-        label(DualText.planned(plan), "dual:planned")
         label(DualText.origin(plan, zone), "dual:origin", 13f, ink = R.color.secondary_text)
         // ADR 0064: what is really given of the second part, prefilled with the planned amount.
         var amount = typed ?: plan.opened.laterUnitsText
@@ -134,6 +151,6 @@ internal class SecondDoseScreen(
         button = kit.views.primary(box, DualText.give(GivenDose.shown(amount)), "dual:give", true) { give(amount) }
         // ADR 0091: no «Recalcular en Bolo». A new calculation would not know the first part as part of this bolus,
         // and no rule to work the second part out again from current values is approved; the amount is editable above.
-        kit.views.secondary(box, DualText.CANCEL, "dual:cancel", true, cancel)
+        kit.views.danger(box, DualText.CANCEL, "dual:cancel", true, cancel)
     }
 }

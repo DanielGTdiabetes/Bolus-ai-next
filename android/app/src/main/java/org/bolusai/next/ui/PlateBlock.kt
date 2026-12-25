@@ -19,6 +19,7 @@ import org.bolusai.plate.PlateAppend
 import org.bolusai.plate.PlateCodes
 import org.bolusai.plate.PlateEntry
 import org.bolusai.plate.PlateEvent
+import org.bolusai.plate.PlateOrigin
 import org.bolusai.plate.PlateRead
 import org.bolusai.plate.PlateRules
 import org.bolusai.plate.PlateState
@@ -251,6 +252,8 @@ internal class PlateScreen(
     /** The plate changed: Bolo follows it and the screen is painted again. */
     private val changed: () -> Unit,
     private val repaint: () -> Unit,
+    /** With the drawn plate over the card, where the plate is what the screen is about. */
+    private val picture: Boolean = false,
 ) {
     private val kit = FormKit(context)
     private val ui = kit.views
@@ -259,6 +262,8 @@ internal class PlateScreen(
         val plate = model.open
         if (plate == null && !whenEmpty && model.readFailure == null && model.rejection == null) return
         val now = model.now()
+        val totals = plate?.let { PlateTotals.of(it.entries) }
+        if (picture && plate != null && totals != null) picture(parent, plate, totals)
         val card = kit.card(parent, PlateText.TITLE, tag)
         if (plate == null) {
             if (model.readFailure == null) ui.help(card, PlateText.EMPTY, "$tag:empty")
@@ -266,10 +271,10 @@ internal class PlateScreen(
             if (model.readFailure == null) hand(card)
             return
         }
-        val totals = PlateTotals.of(plate.entries)
+        checkNotNull(totals)
         ui.help(card, PlateText.started(plate, now, zone), "$tag:started")
         ui.text(card, totals.carbs.total?.let { context.getString(R.string.foods_plate_total, it) }
-            ?: PlateText.total("Hidratos", totals.carbs), "$tag:total", 20f, bold = true)
+            ?: PlateText.total("Hidratos", totals.carbs), "$tag:total", 20f, bold = true, ink = R.color.carbs_text)
         PlateText.others(totals).forEach { (name, line) -> ui.help(card, line, "$tag:total:$name") }
         doseSince?.let { ui.notice(card, PlateText.doseSince(it, now, zone), "$tag:dose_since") }
         ui.primary(card, if (model.using) PlateText.USING else PlateText.USE, useTag, !model.using, use)
@@ -285,11 +290,21 @@ internal class PlateScreen(
             if (open || index == plate.entries.lastIndex) entry(card, index, entry, now)
         }
         hand(card)
-        ui.secondary(card, PlateText.EMPTY_IT, "$tag:clear", !model.using) {
+        ui.danger(card, PlateText.EMPTY_IT, "$tag:clear", !model.using) {
             android.app.AlertDialog.Builder(context).setMessage(PlateText.EMPTY_QUESTION)
                 .setNegativeButton(PlateText.CANCEL, null)
                 .setPositiveButton(PlateText.EMPTY_IT) { _, _ -> model.empty(); changed() }.show()
         }
+    }
+
+    /** ADR 0126: the plate with its ring in Escanear. Without the three amounts of every food there is no ring to draw. */
+    private fun picture(parent: LinearLayout, plate: OpenPlate, totals: PlateTotals) {
+        val amounts = listOf(totals.carbs, totals.protein, totals.fat).map { it.total?.toDoubleOrNull() }
+        val parts = if (amounts.any { it == null }) emptyList() else
+            listOf(R.color.carbs_fill, R.color.tone_teal, R.color.tone_violet).mapIndexed { index, ink -> Part(amounts[index]!!, ink) }
+        parent.addView(PlatePicture(context).show(parts, PlateText.count(plate.entries.size),
+            totals.carbs.total?.let { "${PlateText.comma(it)} g" } ?: "sin dato", context.getString(R.string.plate_carbs)),
+            LinearLayout.LayoutParams(-1, -2).apply { marginStart = -parent.paddingLeft; marginEnd = -parent.paddingRight })
     }
 
     private fun messages(card: LinearLayout) {
@@ -302,12 +317,14 @@ internal class PlateScreen(
 
     private fun entry(card: LinearLayout, index: Int, entry: PlateEntry, now: Long) {
         ui.divider(card)
-        val line = ui.horizontal(card)
-        val words = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            line.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+        val (icon, tone) = when (entry.origin) {
+            PlateOrigin.PHOTO -> R.drawable.ic_camera to DuoTone.VIOLET
+            PlateOrigin.BARCODE -> R.drawable.ic_box to DuoTone.BLUE
+            PlateOrigin.CATALOG -> R.drawable.ic_book to DuoTone.TEAL
+            PlateOrigin.HAND -> R.drawable.ic_meal to DuoTone.AMBER
         }
-        ui.text(words, PlateText.entry(entry, now, zone), "$tag:item:$index")
+        val line = Pieces(context).row(card, icon, tone, PlateText.entry(entry, now, zone), null, 40, titleTag = "$tag:item:$index")
+        val words = Pieces.words(line)
         ui.help(words, PlateText.nutrients(entry.food), "$tag:item:$index:nutrients")
         if (entry.amount != null) {
             words.isClickable = true

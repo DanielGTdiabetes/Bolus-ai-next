@@ -63,6 +63,8 @@ internal class ClinicalProfileModel(
     /** Open panel (add a segment, move its start or remove it). Saved with the activity state (ADR 0013, section 10). */
     var panel: SegmentPanel? = null
         private set
+    /** The groups of the form that are open; it only decides what is drawn. */
+    val openGroups = mutableSetOf<String>()
     var panelText = ""
         private set
     /** Last rejected editing operation, for example a stale interval. Cleared by the next successful edit. */

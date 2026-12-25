@@ -263,15 +263,41 @@ private class SyncViews(private val context: Context) {
         Surfaces.button(this) // ADR 0103
     }
 
-    fun check(parent: LinearLayout, text: String, tag: String, checked: Boolean, enabled: Boolean = true,
-              changed: (Boolean) -> Unit) = CheckBox(context).apply {
-        this.text = text
-        this.tag = tag
-        isChecked = checked
-        isEnabled = enabled
-        setTextColor(context.getColor(R.color.primary_text))
-        setOnCheckedChangeListener { _, value -> changed(value) }
-        parent.addView(this, LinearLayout.LayoutParams(-1, -2))
+    /** ADR 0126: one switch in its card, with its icon; [since] is the line under it. The same control as before. */
+    fun check(parent: LinearLayout, icon: Int, tone: DuoTone, text: String, tag: String, checked: Boolean, enabled: Boolean = true,
+              since: Pair<String, String>? = null, changed: (Boolean) -> Unit) {
+        val kit = ProfileViews(context)
+        val card = kit.card(parent)
+        val row = kit.horizontal(card)
+        row.addView(DuoIcon.tile(context, icon, tone, 48).apply { if (!enabled) alpha = 0.5f },
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(14) })
+        val box = CheckBox(context).apply {
+            this.text = text
+            this.tag = tag
+            Surfaces.switch(this)
+            textSize = 16f
+            setTypeface(typeface, Typeface.BOLD)
+            isChecked = checked
+            kit.enable(this, enabled)
+            setOnCheckedChangeListener { _, value -> changed(value) }
+        }
+        row.addView(box, LinearLayout.LayoutParams(0, -2, 1f))
+        since?.let { (line, lineTag) -> label(card, line, lineTag, 13f, ink = R.color.secondary_text) }
+    }
+
+    /** A state with its icon, in the colour of what it says. */
+    fun state(parent: LinearLayout, text: String, tag: String, good: Boolean) {
+        val pieces = Pieces(context)
+        val card = pieces.tinted(parent, if (good) R.color.ok_background else R.color.danger_surface,
+            if (good) R.color.ok_border else R.color.danger_border)
+        val row = ProfileViews(context).horizontal(card)
+        val mark = if (good) DuoIcon.plain(context, R.drawable.ic_shield, DuoTone.GREEN) else android.widget.ImageView(context).apply {
+            setImageDrawable(requireNotNull(context.getDrawable(R.drawable.ic_warning)).mutate().apply { setTint(context.getColor(R.color.danger_text)) })
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        row.addView(mark,
+            LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(12) })
+        label(row, text, tag, 15f, ink = if (good) R.color.ok_text else R.color.danger_text).layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
     }
 
     /** A text field; a [secret] one shows dots, is never autofilled or kept by the system, and is never prefilled. */
@@ -310,7 +336,6 @@ internal class NightscoutSettingsScreen(
     private val views = SyncViews(context)
 
     fun render() {
-        views.label(content, ExternalSyncText.NS_TITLE, size = 18f, bold = true)
         views.label(content, ExternalSyncText.NS_ABOUT, "nightscout:about", 13f, ink = R.color.secondary_text)
         model.settingsFailure?.let { views.label(content, ExternalSyncText.notice(it), "nightscout:failure", ink = R.color.error_text) }
         model.openForms()
@@ -341,26 +366,21 @@ internal class NightscoutSettingsScreen(
             views.button(content, if (form.removeSecret) ExternalSyncText.KEEP_SECRET else ExternalSyncText.REMOVE_SECRET,
                 "nightscout:remove_secret") {
                 model.nightscout = model.nightscout?.copy(removeSecret = !form.removeSecret); model.saved = false; repaint()
-            }
+            }.also { if (!form.removeSecret) Surfaces.danger(it) }
         }
-        views.check(content, ExternalSyncText.TREATMENTS, "nightscout:treatments", form.treatments) {
+        views.check(content, R.drawable.ic_meal, DuoTone.AMBER, ExternalSyncText.TREATMENTS, "nightscout:treatments", form.treatments,
+            since = ExternalSyncText.since(stored.settings.nightscoutTreatments, zone)?.let { it to "nightscout:treatments_since" }) {
             model.nightscout = model.nightscout?.copy(treatments = it); model.saved = false
         }
-        ExternalSyncText.since(stored.settings.nightscoutTreatments, zone)?.let {
-            views.label(content, it, "nightscout:treatments_since", 12f, ink = R.color.secondary_text)
-        }
-        views.check(content, ExternalSyncText.GLUCOSE, "nightscout:glucose", form.glucose) {
+        views.check(content, R.drawable.ic_pulse, DuoTone.TEAL, ExternalSyncText.GLUCOSE, "nightscout:glucose", form.glucose,
+            since = ExternalSyncText.since(stored.settings.nightscoutGlucose, zone)?.let { it to "nightscout:glucose_since" }) {
             model.nightscout = model.nightscout?.copy(glucose = it); model.saved = false
         }
-        ExternalSyncText.since(stored.settings.nightscoutGlucose, zone)?.let {
-            views.label(content, it, "nightscout:glucose_since", 12f, ink = R.color.secondary_text)
-        }
         if (model.saved) views.label(content, ExternalSyncText.SAVED, "nightscout:saved")
-        views.button(content, ExternalSyncText.SAVE, "nightscout:save", run = save)
+        views.button(content, ExternalSyncText.SAVE, "nightscout:save", run = save).also { Surfaces.primary(it) }
         views.button(content, if (model.checking) ExternalSyncText.TESTING else ExternalSyncText.TEST, "nightscout:test",
             !model.checking, test)
-        model.check?.let { views.label(content, ExternalSyncText.check(it), "nightscout:check",
-            ink = if (it == ConnectionCheck.Reachable) R.color.primary_text else R.color.error_text) }
+        model.check?.let { views.state(content, ExternalSyncText.check(it), "nightscout:check", it == ConnectionCheck.Reachable) }
     }
 }
 
@@ -379,29 +399,28 @@ internal class DexcomWritesScreen(
         views.label(content, ExternalSyncText.DEXCOM_TITLE, size = 18f, bold = true)
         views.label(content, ExternalSyncText.DEXCOM_ABOUT, "dexcom_writes:about", 13f, ink = R.color.secondary_text)
         model.settingsFailure?.let { views.label(content, ExternalSyncText.notice(it), "dexcom_writes:failure", ink = R.color.error_text) }
-        views.label(content, ExternalSyncText.receiver(model.dexcomAvailable), "dexcom_writes:receiver",
-            ink = if (model.dexcomAvailable == false) R.color.error_text else R.color.primary_text)
+        val receiver = ExternalSyncText.receiver(model.dexcomAvailable)
+        model.dexcomAvailable?.let { views.state(content, receiver, "dexcom_writes:receiver", it) }
+            ?: views.label(content, receiver, "dexcom_writes:receiver")
         model.openForms()
         val stored = model.stored ?: return
         val form = model.dexcom ?: return
         model.notice?.let { views.label(content, ExternalSyncText.notice(it), "dexcom_writes:notice", ink = R.color.error_text) }
-        views.check(content, ExternalSyncText.DEXCOM, "dexcom_writes:on", form.dexcom) {
+        views.check(content, R.drawable.ic_pulse, DuoTone.TEAL, ExternalSyncText.DEXCOM, "dexcom_writes:on", form.dexcom,
+            since = ExternalSyncText.since(stored.settings.dexcom, zone)?.let { it to "dexcom_writes:since" }) {
             model.dexcom = model.dexcom?.copy(dexcom = it); model.saved = false; repaint()
         }
-        ExternalSyncText.since(stored.settings.dexcom, zone)?.let {
-            views.label(content, it, "dexcom_writes:since", 12f, ink = R.color.secondary_text)
-        }
-        views.check(content, ExternalSyncText.RAPID, "dexcom_writes:rapid", form.rapid, form.dexcom) {
+        views.check(content, R.drawable.ic_pen, DuoTone.BLUE, ExternalSyncText.RAPID, "dexcom_writes:rapid", form.rapid, form.dexcom) {
             model.dexcom = model.dexcom?.copy(rapid = it); model.saved = false
         }
-        views.check(content, ExternalSyncText.BASAL, "dexcom_writes:basal", form.basal, form.dexcom) {
+        views.check(content, R.drawable.ic_pen, DuoTone.GREEN, ExternalSyncText.BASAL, "dexcom_writes:basal", form.basal, form.dexcom) {
             model.dexcom = model.dexcom?.copy(basal = it); model.saved = false
         }
-        views.check(content, ExternalSyncText.CARBS, "dexcom_writes:carbs", form.carbs, form.dexcom) {
+        views.check(content, R.drawable.ic_meal, DuoTone.AMBER, ExternalSyncText.CARBS, "dexcom_writes:carbs", form.carbs, form.dexcom) {
             model.dexcom = model.dexcom?.copy(carbs = it); model.saved = false
         }
         if (model.saved) views.label(content, ExternalSyncText.SAVED, "dexcom_writes:saved")
-        views.button(content, ExternalSyncText.SAVE, "dexcom_writes:save", run = save)
+        views.button(content, ExternalSyncText.SAVE, "dexcom_writes:save", run = save).also { Surfaces.primary(it) }
     }
 }
 
@@ -447,7 +466,8 @@ internal object ExternalSyncDiagnostics {
 
     fun render(context: Context, parent: LinearLayout, model: ExternalSyncModel, zone: ZoneId) {
         val views = SyncViews(context)
-        views.label(parent, ExternalSyncText.STATUS_TITLE, "diagnostics:external_sync:title", 17f, true)
-        views.label(parent, lines(model, zone).joinToString("\n"), "diagnostics:external_sync", 12f, ink = R.color.secondary_text)
+        val card = ProfileViews(context).card(parent)
+        views.label(card, ExternalSyncText.STATUS_TITLE, "diagnostics:external_sync:title", 17f, true)
+        views.label(card, lines(model, zone).joinToString("\n"), "diagnostics:external_sync", 12f, ink = R.color.secondary_text)
     }
 }

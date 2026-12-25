@@ -9,7 +9,7 @@
     <string name="bolus">Bolo</string>
     <string name="bolus_title">Calcular Bolo</string>
     <string name="more">Más</string>
-    <string name="basal">Asistente basal</string>
+    <string name="basal">Basal</string>
     <string name="foods">Base de alimentos</string>
     <string name="favorites">Mis platos</string>
     <string name="history">Historial</string>
@@ -17,7 +17,7 @@
     <string name="profile">Mi perfil</string>
     <string name="supplies">Suministros</string>
     <string name="status">Estado del sistema</string>
-    <string name="settings">Ajustes de Bolus AI</string>
+    <string name="settings">Ajustes</string>
     <string name="manual">Calculadora de emergencia</string>
     <string name="scale">Báscula</string>
     <string name="nightscout">Nightscout</string>
@@ -29,6 +29,7 @@
     <string name="morning_summary_detail">Resumen de la noche no disponible en esta vista.</string>
     <string name="screen_pending">Función local pendiente</string>
     <string name="glucose_current">Glucosa actual</string>
+    <string name="type_glucose">Escribir glucosa</string>
     <string name="glucose_absent">Sin lectura</string>
     <string name="glucose_metadata">Origen: Dexcom local\nHora y antigüedad: no disponibles</string>
     <string name="glucose_current_source">Dexcom local · vigente hasta 10 min tras la medida</string>
@@ -37,7 +38,7 @@
     <string name="last_bolus">Último bolo</string>
     <string name="unknown">Desconocido</string>
     <string name="unavailable">No disponible</string>
-    <string name="calculate_link">Calcular</string>
+    <string name="calculate_link">Calcular bolo</string>
     <string name="foods_link">Alimentos</string>
     <string name="recent_activity">Actividad reciente</string>
     <string name="history_pending">Historial local pendiente</string>
@@ -108,8 +109,16 @@
     <string name="menu_detail_supplies">Agujas, sensores y caducidades</string>
     <string name="menu_detail_profile">Modo enfermo y modo alcohol</string>
     <string name="menu_detail_status">Estado de cada parte del móvil</string>
+    <string name="menu_detail_history">Dosis, comidas y ejercicio</string>
+    <string name="settings_detail_calculation">Ratio, ISF y objetivo</string>
+    <string name="settings_detail_alerts">Glucosa y recordatorios</string>
+    <string name="settings_detail_dexcom">Lectura y notas de dosis</string>
+    <string name="settings_detail_nightscout">Conexión y envíos</string>
+    <string name="settings_detail_vision">Fotos del plato</string>
+    <string name="settings_detail_analysis">Comprobar el ISF</string>
+    <string name="settings_detail_data">Copias de seguridad</string>
+    <string name="settings_detail_appearance">Sistema, claro u oscuro</string>
     <string name="menu_detail_manual">Un bolo con datos escritos a mano</string>
-    <string name="emergency_now">Datos de ahora</string>
     <string name="emergency_iob_help">Escribe 0 solo si sabes que no te queda insulina rápida activa.</string>
     <string name="emergency_settings">Ratios y límites</string>
     <string name="emergency_total">Bolo total</string>

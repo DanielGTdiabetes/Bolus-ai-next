@@ -15,7 +15,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.graphics.createBitmap
-import androidx.core.view.isNotEmpty
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -82,8 +82,9 @@ class NavigationDeviceTest {
                     override fun onPreDraw(): Boolean {
                         drawnFrames++
                         // The test result container intentionally has no children or height before a calculation.
+                        // Neither does the place of the folded sections of Bolo, whose children are gone (ADR 0126).
                         // Empty structural containers are not visible controls; all actual controls still need layout.
-                        val unstable = views(root).filter { it.isShown && (it !is ViewGroup || it.isNotEmpty()) }.filter {
+                        val unstable = views(root).filter { it.isShown && (it !is ViewGroup || it.children.any(View::isShown)) }.filter {
                             !it.isLaidOut || it.isLayoutRequested || it.width <= 0 || it.height <= 0
                         }
                         unstableControls = unstable.map { "${it.javaClass.simpleName}:${it.tag}:${it.width}x${it.height}:requested=${it.isLayoutRequested}" }

@@ -58,13 +58,12 @@ class DarkThemeDeviceTest {
             R.color.accent to R.color.page_background,
             R.color.accent to R.color.status_background,
             R.color.accent to R.color.accent_surface,
-            R.color.on_hero to R.color.hero_start,
-            R.color.on_hero to R.color.hero_end,
             // ADR 0058: primary buttons and the group tones of «Más».
             R.color.on_accent to R.color.accent,
             R.color.tone_teal to R.color.page_background,
             R.color.tone_violet to R.color.page_background,
-            R.color.tone_amber to R.color.page_background,
+            R.color.danger_text to R.color.danger_surface,
+            R.color.ok_text to R.color.ok_background,
         )
         for (night in listOf(false, true)) {
             val context = themed(instrumentation.targetContext, night)
@@ -170,7 +169,8 @@ class DarkThemeDeviceTest {
                             descendants(shell).filterIsInstance<TextView>()
                                     // A text inside a folded section (Bolo, ADR 0041) is not on screen and has no size.
                                     .filter { view -> generateSequence<View>(view) { it.parent as? View }.all { it.isVisible } }.forEach {
-                                assertTrue("Clipped text in $destination, night=$night", it.layout.height <=
+                                assertTrue("Clipped text in $destination, night=$night, width=$widthDp, scale=$scale: ${it.tag} «${it.text}» " +
+                                    "${it.layout.height} in ${it.height} - ${it.compoundPaddingTop} - ${it.compoundPaddingBottom}", it.layout.height <=
                                     it.height - it.compoundPaddingTop - it.compoundPaddingBottom)
                                 for (line in 0 until it.layout.lineCount) assertEquals(0, it.layout.getEllipsisCount(line))
                             }
