@@ -167,8 +167,8 @@ class LocalBackupStoresTest {
                 "VALUES ('ep-b', 'fp-b', 'low', 'critical', 'open', 'v', 'r', 1000, 1000, 'rules-1')",
             "INSERT INTO alert_episodes (id, fingerprint, kind, severity, status, variant, route, detail, opened_at_ms, updated_at_ms, " +
                 "resolved_at_ms, rule_set) VALUES ('ep-a', 'fp-a', 'high', 'high', 'resolved', 'v', 'r', 'x', 2000, 3000, 3000, 'rules-1')",
-            "INSERT INTO hypo_follow_up (id, episode_id, opened_at_ms, latest_at_ms, latest_mg_dl, answered_at_ms, answered_mg_dl, " +
-                "level2_at_ms, rule_set) VALUES (1, 'ep-b', 1000, 900, 66, 900, 66, NULL, 'rules-2')",
+            "INSERT INTO alert_low_event VALUES (1, 900, 66, NULL, NULL, 'snooze', 1000, 'low', 900, 66, 1000, 66, 0, NULL, 'rules-2')",
+            "INSERT INTO alert_high_event VALUES (1, 900, 'dismiss', 800, 700, NULL, 'rules-2')",
         ),
     )
 
@@ -389,7 +389,9 @@ class LocalBackupStoresTest {
         assertEquals(listOf<BackupValue>(BackupValue.Integer(0), BackupValue.Integer(0)), after.map { it.last() })
         val (alertsVersion, alerts) = dump(File(target, "glucose-alerts.db"))
         assertEquals(2, alertsVersion)
-        assertEquals(emptyList<List<BackupValue>>(), alerts.getValue("hypo_follow_up"))
+        // ADR 0122: nothing answered is remembered, so a low still there sounds.
+        assertEquals(emptyList<List<BackupValue>>(), alerts.getValue("alert_low_event"))
+        assertEquals(emptyList<List<BackupValue>>(), alerts.getValue("alert_high_event"))
         assertEquals(dump(File(source, "glucose-alerts.db")).second.getValue("alert_episodes"), alerts.getValue("alert_episodes"))
     }
 

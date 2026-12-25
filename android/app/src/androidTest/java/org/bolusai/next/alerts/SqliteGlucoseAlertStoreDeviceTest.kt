@@ -4,6 +4,8 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertEventState
 import org.bolusai.engine.alerts.AlertGlucose
 import org.bolusai.engine.alerts.AlertInput
 import org.bolusai.engine.alerts.AlertIob
@@ -13,7 +15,11 @@ import org.bolusai.engine.alerts.AlertPreferences
 import org.bolusai.engine.alerts.AlertReading
 import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
 import org.bolusai.engine.alerts.CandidateGlucoseAlerts
-import org.bolusai.engine.alerts.HypoFollowUp
+import org.bolusai.engine.alerts.HighAnswer
+import org.bolusai.engine.alerts.HighEvent
+import org.bolusai.engine.alerts.LowAnswer
+import org.bolusai.engine.alerts.LowEvent
+import org.bolusai.engine.alerts.LowLevel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -87,8 +93,8 @@ class SqliteGlucoseAlertStoreDeviceTest {
         store().use { s -> assertEquals(GlucoseAlertRead.Failed(GlucoseAlertCodes.UNSUPPORTED_SCHEMA), s.read()) }
     }
 
-    /** ADR 0114: a v1 file gains the empty table; its preferences and episodes are read as they were. */
-    @Test fun aVersionOneFileIsUpgradedInPlaceAndTheFollowUpSurvivesReopening() {
+    /** ADR 0122: a v1 file gains the two empty tables; its preferences and episodes are read as they were. */
+    @Test fun aVersionOneFileIsUpgradedInPlaceAndTheAnswersSurviveReopening() {
         raw().use { db ->
             GlucoseAlertSchema.V1.forEach(db::execSQL)
             db.execSQL("INSERT INTO alert_preferences VALUES (1, 1, 'active', 1350, 405, 15, 60)")
@@ -97,30 +103,47 @@ class SqliteGlucoseAlertStoreDeviceTest {
                 "'critical', 'monitoring', 'hypo_risk', 'forecast', 1000, 2000, 1000, 2000, '${CandidateGlucoseAlertRules.ID}')")
             db.version = 1
         }
-        val followUp = HypoFollowUp("e1", 1_000, AlertReading(3_000, 61), AlertReading(1_900, 66), 3_000)
+        val full = AlertEventState(
+            LowEvent(AlertReading(3_000, 61), LowAnswer(AlertAction.DISMISS, 2_000, LowLevel.LOW, AlertReading(1_900, 66),
+                2_500, 67, recovered = true, steadySinceEpochMs = 2_900), 2_100, LowLevel.EARLY),
+            HighEvent(3_000, HighAnswer(AlertAction.SNOOZE, 2_000), 1_000, 2_900))
+        val sparse = AlertEventState(LowEvent(null, LowAnswer(AlertAction.SNOOZE, 2_000, LowLevel.RAPID_DROP, null, 2_000, null)))
         store().use { s ->
             val before = data(s)
             assertEquals(preferences, before.preferences)
             assertEquals(listOf("e1"), before.episodes.map { it.id })
-            assertNull(before.hypoFollowUp)
-            s.update { it.copy(hypoFollowUp = followUp) }
+            assertEquals(AlertEventState(), before.events)
+            s.update { it.copy(events = full) }
         }
         store().use { s ->
-            assertEquals(followUp, data(s).hypoFollowUp)
-            s.update { it.copy(hypoFollowUp = HypoFollowUp("e1", 1_000, null, null, null)) }
-            assertEquals(HypoFollowUp("e1", 1_000, null, null, null), data(s).hypoFollowUp)
-            s.update { it.copy(hypoFollowUp = null) }
-            assertNull(data(s).hypoFollowUp)
+            assertEquals(full, data(s).events)
+            s.update { it.copy(events = sparse) }
+            assertEquals(sparse, data(s).events)
+            s.update { it.copy(events = AlertEventState()) }
+            assertEquals(AlertEventState(), data(s).events)
         }
         raw().use { db ->
             assertEquals(2, db.version)
             try {
-                db.execSQL("INSERT INTO hypo_follow_up (id, episode_id, opened_at_ms, latest_at_ms, rule_set) " +
-                    "VALUES (1, 'e1', 1, 1, 'x')")
+                db.execSQL("UPDATE alert_low_event SET latest_at_ms = 1")
                 fail("a reading without its value was stored")
             } catch (_: android.database.SQLException) {
             }
         }
+    }
+
+    /** ADR 0122: a silence that cannot be read is no silence, and the rest of the store is still read. */
+    @Test fun anAnswerOfAnotherRuleSetIsForgottenAndTheEpisodesAreStillRead() {
+        store().use { s -> s.update { it.copy(preferences = preferences) } }
+        val after = cycleOnce()
+        store().use { s -> s.update { it.copy(events = AlertEventState(
+            LowEvent(answer = LowAnswer(AlertAction.SNOOZE, 2_000, LowLevel.LOW, null, 2_000, null)),
+            HighEvent(answer = HighAnswer(AlertAction.SNOOZE, 2_000)))) } }
+        raw().use { db ->
+            db.execSQL("UPDATE alert_low_event SET rule_set = 'other'")
+            db.execSQL("UPDATE alert_high_event SET rule_set = 'other'")
+        }
+        store().use { s -> assertEquals(after.copy(events = AlertEventState()), data(s)) }
     }
 
     @Test fun anAlteredVersionOneFileIsNotUpgraded() {

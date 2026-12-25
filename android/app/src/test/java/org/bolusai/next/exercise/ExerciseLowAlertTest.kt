@@ -108,6 +108,7 @@ class ExerciseLowAlertTest {
             AlertReading(now - minute, mgDl()))), AlertIob.Known(0.0), AlertMeals.Known(emptyList()), raised) },
             object : AlertNotices {
                 override fun show(episode: AlertEpisode, iob: AlertIob) { shown += episode }
+                override fun showSilently(episode: AlertEpisode, iob: AlertIob) = Unit
                 override fun keepOnly(keep: Set<String>) = Unit
                 override fun withdraw(episodeId: String) = Unit
             }, { ZoneOffset.UTC }) { "e${++id}" }

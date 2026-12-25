@@ -7,7 +7,10 @@ import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.database.sqlite.SQLiteOpenHelper
+import org.bolusai.engine.alerts.AlertAction
 import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertEventRules
+import org.bolusai.engine.alerts.AlertEventState
 import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertMode
 import org.bolusai.engine.alerts.AlertPreferences
@@ -17,19 +20,21 @@ import org.bolusai.engine.alerts.AlertSeverity
 import org.bolusai.engine.alerts.AlertStatus
 import org.bolusai.engine.alerts.AlertVariant
 import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
-import org.bolusai.engine.alerts.HypoFollowUp
-import org.bolusai.engine.alerts.HypoRealertRules
+import org.bolusai.engine.alerts.HighAnswer
+import org.bolusai.engine.alerts.HighEvent
+import org.bolusai.engine.alerts.LowAnswer
+import org.bolusai.engine.alerts.LowEvent
+import org.bolusai.engine.alerts.LowLevel
 import java.io.Closeable
 
 /**
  * What `glucose-alerts.db` holds (ADR 0053): the preferences the user saved, or null while none were saved (there is
- * no default), the current row of every episode and, while a risk of hypoglycaemia is open, what the repeat of an
- * answered notice remembers of it (ADR 0114).
+ * no default), the current row of every episode and what the answers silence of the current low and high (ADR 0122).
  */
 internal data class GlucoseAlertData(
     val preferences: AlertPreferences?,
     val episodes: List<AlertEpisode>,
-    val hypoFollowUp: HypoFollowUp? = null,
+    val events: AlertEventState = AlertEventState(),
 )
 
 internal sealed interface GlucoseAlertRead {
@@ -87,7 +92,7 @@ internal object UnavailableGlucoseAlertStore : GlucoseAlertStore {
 
 /**
  * Schema text of `glucose-alerts.db`, frozen: SQLite keeps it in `sqlite_master.sql`. v1 is ADR 0053; v2 adds one table
- * for the repeat of an answered risk of hypoglycaemia (ADR 0114) and touches no row of v1.
+ * for each event, low and high (ADR 0122), and touches no row of v1.
  */
 internal object GlucoseAlertSchema {
     const val VERSION = 2
@@ -127,21 +132,42 @@ internal object GlucoseAlertSchema {
         """.trimIndent(),
     )
 
-    /** ADR 0114: at most one row, that of the open episode, with the two readings the rule compares. */
+    /** ADR 0122: at most one row each, what the last answer silences and the readings it is compared with. */
     val V2_ADDED: List<String> = listOf(
         """
-        CREATE TABLE hypo_follow_up (
+        CREATE TABLE alert_low_event (
             id INTEGER PRIMARY KEY CHECK (id = 1),
-            episode_id TEXT NOT NULL CHECK (length(episode_id) > 0),
-            opened_at_ms INTEGER NOT NULL,
             latest_at_ms INTEGER,
             latest_mg_dl INTEGER,
-            answered_at_ms INTEGER,
-            answered_mg_dl INTEGER,
             level2_at_ms INTEGER,
+            sounded TEXT CHECK (sounded IN ('rapid_drop', 'early', 'low')),
+            answer TEXT CHECK (answer IN ('acknowledge', 'snooze', 'dismiss')),
+            answered_at_ms INTEGER,
+            level TEXT CHECK (level IN ('rapid_drop', 'early', 'low')),
+            seen_at_ms INTEGER,
+            seen_mg_dl INTEGER,
+            check_at_ms INTEGER,
+            check_mg_dl INTEGER,
+            recovered INTEGER NOT NULL CHECK (recovered IN (0, 1)),
+            steady_since_ms INTEGER,
             rule_set TEXT NOT NULL CHECK (length(rule_set) > 0),
             CHECK ((latest_at_ms IS NULL) = (latest_mg_dl IS NULL)),
-            CHECK ((answered_at_ms IS NULL) = (answered_mg_dl IS NULL))
+            CHECK ((seen_at_ms IS NULL) = (seen_mg_dl IS NULL)),
+            CHECK ((answer IS NULL) = (answered_at_ms IS NULL)),
+            CHECK ((answer IS NULL) = (level IS NULL)),
+            CHECK ((answer IS NULL) = (check_at_ms IS NULL))
+        )
+        """.trimIndent(),
+        """
+        CREATE TABLE alert_high_event (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            latest_at_ms INTEGER,
+            answer TEXT CHECK (answer IN ('acknowledge', 'snooze', 'dismiss')),
+            answered_at_ms INTEGER,
+            notified_at_ms INTEGER,
+            below_since_ms INTEGER,
+            rule_set TEXT NOT NULL CHECK (length(rule_set) > 0),
+            CHECK ((answer IS NULL) = (answered_at_ms IS NULL))
         )
         """.trimIndent(),
     )
@@ -168,8 +194,8 @@ internal object GlucoseAlertSchema {
  * Device adapter of the alerts (ADR 0053). Unlike the clinical logs this is the mutable state of a notifier, as
  * Legacy's `companion_episodes` and `companion_preferences`: one row of preferences and the current row of every
  * episode, replaced in one exclusive transaction with `synchronous=FULL`. It holds no dose or meal, and of the readings
- * only the two the repeat of an open episode compares (ADR 0114); no calculation reads it. A row of another rule set, or
- * one that does not decode, makes the whole store unreadable.
+ * only those an answer is compared with (ADR 0122); no calculation reads it. An episode of another rule set, or one that
+ * does not decode, makes the whole store unreadable; an event that does not decode is forgotten, which sounds.
  */
 internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABASE_NAME) : GlucoseAlertStore {
     private class UnsupportedSchema : RuntimeException()
@@ -190,7 +216,7 @@ internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABAS
             GlucoseAlertSchema.V2_ADDED.forEach(db::execSQL)
         }
 
-        /** v1 to v2 (ADR 0114) only adds the empty table; SQLiteOpenHelper runs it in one transaction. */
+        /** v1 to v2 (ADR 0122) only adds the empty tables; SQLiteOpenHelper runs it in one transaction. */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion != 1 || newVersion != 2 || !GlucoseAlertSchema.matchesV1(db)) throw UnsupportedSchema()
             GlucoseAlertSchema.V2_ADDED.forEach(db::execSQL)
@@ -242,11 +268,12 @@ internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABAS
             "rule_set FROM alert_episodes ORDER BY rowid", null).use {
             while (it.moveToNext()) episodes += decodeEpisode(it)
         }
-        val followUp = db.rawQuery("SELECT episode_id, opened_at_ms, latest_at_ms, latest_mg_dl, answered_at_ms, " +
-            "answered_mg_dl, level2_at_ms, rule_set FROM hypo_follow_up WHERE id = 1", null).use {
-            if (!it.moveToFirst()) null else decodeFollowUp(it)
-        }
-        return GlucoseAlertData(preferences, episodes, followUp)
+        val low = db.rawQuery("SELECT latest_at_ms, latest_mg_dl, level2_at_ms, sounded, answer, answered_at_ms, level, " +
+            "seen_at_ms, seen_mg_dl, check_at_ms, check_mg_dl, recovered, steady_since_ms, rule_set FROM alert_low_event " +
+            "WHERE id = 1", null).use { if (it.moveToFirst()) decodeLow(it) else null }
+        val high = db.rawQuery("SELECT latest_at_ms, answer, answered_at_ms, notified_at_ms, below_since_ms, rule_set " +
+            "FROM alert_high_event WHERE id = 1", null).use { if (it.moveToFirst()) decodeHigh(it) else null }
+        return GlucoseAlertData(preferences, episodes, AlertEventState(low ?: LowEvent(), high ?: HighEvent()))
     }
 
     private fun write(db: SQLiteDatabase, before: GlucoseAlertData, after: GlucoseAlertData) {
@@ -270,34 +297,70 @@ internal class SqliteGlucoseAlertStore(context: Context, name: String? = DATABAS
             if (previous[episode.id] == episode) continue
             db.insertWithOnConflict("alert_episodes", null, episodeRow(episode), SQLiteDatabase.CONFLICT_REPLACE)
         }
-        if (after.hypoFollowUp != before.hypoFollowUp) {
-            val followUp = after.hypoFollowUp
-            if (followUp == null) db.delete("hypo_follow_up", null, null)
-            else db.insertWithOnConflict("hypo_follow_up", null, followUpRow(followUp), SQLiteDatabase.CONFLICT_REPLACE)
+        if (after.events.low != before.events.low) {
+            db.insertWithOnConflict("alert_low_event", null, lowRow(after.events.low), SQLiteDatabase.CONFLICT_REPLACE)
+        }
+        if (after.events.high != before.events.high) {
+            db.insertWithOnConflict("alert_high_event", null, highRow(after.events.high), SQLiteDatabase.CONFLICT_REPLACE)
         }
     }
 
-    private fun followUpRow(f: HypoFollowUp) = ContentValues().apply {
+    private fun lowRow(low: LowEvent) = ContentValues().apply {
         put("id", 1)
-        put("episode_id", f.episodeId)
-        put("opened_at_ms", f.openedAtEpochMs)
-        put("latest_at_ms", f.latest?.measuredAtEpochMs)
-        put("latest_mg_dl", f.latest?.mgDl)
-        put("answered_at_ms", f.answered?.measuredAtEpochMs)
-        put("answered_mg_dl", f.answered?.mgDl)
-        put("level2_at_ms", f.level2AtEpochMs)
-        put("rule_set", HypoRealertRules.ID)
+        put("latest_at_ms", low.latest?.measuredAtEpochMs)
+        put("latest_mg_dl", low.latest?.mgDl)
+        put("level2_at_ms", low.level2AtEpochMs)
+        put("sounded", low.sounded?.code)
+        put("answer", low.answer?.action?.code)
+        put("answered_at_ms", low.answer?.atEpochMs)
+        put("level", low.answer?.level?.code)
+        put("seen_at_ms", low.answer?.seen?.measuredAtEpochMs)
+        put("seen_mg_dl", low.answer?.seen?.mgDl)
+        put("check_at_ms", low.answer?.checkAtEpochMs)
+        put("check_mg_dl", low.answer?.checkMgDl)
+        put("recovered", if (low.answer?.recovered == true) 1 else 0)
+        put("steady_since_ms", low.answer?.steadySinceEpochMs)
+        put("rule_set", AlertEventRules.ID)
     }
 
-    private fun decodeFollowUp(c: Cursor): HypoFollowUp {
-        if (c.getString(7) != HypoRealertRules.ID) throw CorruptRow()
-        fun reading(at: Int): AlertReading? = if (c.isNull(at)) null else AlertReading(c.getLong(at), c.getInt(at + 1))
+    private fun highRow(high: HighEvent) = ContentValues().apply {
+        put("id", 1)
+        put("latest_at_ms", high.latestAtEpochMs)
+        put("answer", high.answer?.action?.code)
+        put("answered_at_ms", high.answer?.atEpochMs)
+        put("notified_at_ms", high.notifiedAtEpochMs)
+        put("below_since_ms", high.belowSinceEpochMs)
+        put("rule_set", AlertEventRules.ID)
+    }
+
+    /** Null, nothing answered, when the row is not one of these rules: a silence that cannot be read is no silence. */
+    private fun decodeLow(c: Cursor): LowEvent? {
+        if (c.getString(13) != AlertEventRules.ID) return null
+        fun long(i: Int): Long? = if (c.isNull(i)) null else c.getLong(i)
+        fun reading(i: Int): AlertReading? = if (c.isNull(i)) null else AlertReading(c.getLong(i), c.getInt(i + 1))
+        fun level(i: Int): LowLevel? = if (c.isNull(i)) null else LowLevel.entries.single { it.code == c.getString(i) }
         return try {
-            HypoFollowUp(c.getString(0), c.getLong(1), reading(2), reading(4), if (c.isNull(6)) null else c.getLong(6))
+            val answer = if (c.isNull(4)) null else LowAnswer(action(c.getString(4)), c.getLong(5), requireNotNull(level(6)),
+                reading(7), c.getLong(9), if (c.isNull(10)) null else c.getInt(10), c.getInt(11) == 1, long(12))
+            LowEvent(reading(0), answer, long(2), level(3))
         } catch (_: IllegalArgumentException) {
-            throw CorruptRow()
+            null
+        } catch (_: NoSuchElementException) {
+            null
         }
     }
+
+    private fun decodeHigh(c: Cursor): HighEvent? {
+        if (c.getString(5) != AlertEventRules.ID) return null
+        fun long(i: Int): Long? = if (c.isNull(i)) null else c.getLong(i)
+        return try {
+            HighEvent(long(0), if (c.isNull(1)) null else HighAnswer(action(c.getString(1)), c.getLong(2)), long(3), long(4))
+        } catch (_: NoSuchElementException) {
+            null
+        }
+    }
+
+    private fun action(code: String): AlertAction = AlertAction.entries.single { it.code == code }
 
     private fun episodeRow(e: AlertEpisode) = ContentValues().apply {
         put("id", e.id)

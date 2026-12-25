@@ -478,8 +478,8 @@ try {
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\iob\CandidateIob.kt"; Rules = "CandidateIobRules" },
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\cob\CandidateCob.kt"; Rules = "CandidateCobRules" },
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\alerts\CandidateGlucoseAlerts.kt"; Rules = "CandidateGlucoseAlertRules" },
-            # ADR 0114: when an answered risk of hypoglycaemia notifies again is a candidate rule too.
-            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\alerts\HypoRealert.kt"; Rules = "HypoRealertRules" },
+            # ADR 0122: what an answered notice silences, and until when, is a candidate rule too.
+            @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\alerts\AlertEvents.kt"; Rules = "AlertEventRules" },
             # ADR 0057: the band and the bench are informative and enter no dose.
             @{ Path = "shared\bolus-engine\src\commonMain\kotlin\org\bolusai\engine\forecast\GlucoseOutcomes.kt"; Rules = "GlucoseOutcomeRules" },
             # ADR 0063: the formula candidates are measured, never drawn, and enter no dose.
@@ -803,6 +803,13 @@ try {
     }
     if (-not (Select-String -LiteralPath (Join-Path $repositoryRoot "android\app\src\androidTest\java\org\bolusai\next\ProfileIsolationTestRunner.kt") -SimpleMatch -Quiet -Pattern "GlucoseAlertStorageGuard.activateForInstrumentation()")) {
         throw "The instrumentation runner must activate the glucose alerts barrier (ADR 0053)"
+    }
+    # ADR 0122: an answer belongs to the event. The app evaluates and answers only through AlertEvents, so no path can
+    # sound inside a pause or keep an answer that the rules no longer hold.
+    $alertBypass = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android\app\src\main") -Recurse -File -Filter "*.kt" |
+        Select-String -Pattern 'CandidateGlucoseAlerts\.(cycle|act)\b' -List)
+    if ($alertBypass.Count -gt 0) {
+        throw "The app must evaluate and answer the glucose alerts through AlertEvents (ADR 0122): $($alertBypass.Path -join ', ')"
     }
     # ADR 0065: «Estado» and its export stay on the phone, the export is written only through the document picker and
     # the technical log is closed to instrumentation. The shared status module depends on nothing.

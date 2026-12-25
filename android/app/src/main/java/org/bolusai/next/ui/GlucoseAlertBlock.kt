@@ -7,7 +7,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.ViewModel
 import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertAgainReason
 import org.bolusai.engine.alerts.AlertEpisode
+import org.bolusai.engine.alerts.AlertEventRules
 import org.bolusai.engine.alerts.AlertIob
 import org.bolusai.engine.alerts.AlertKind
 import org.bolusai.engine.alerts.AlertMode
@@ -17,8 +19,6 @@ import org.bolusai.engine.alerts.AlertSeverity
 import org.bolusai.engine.alerts.AlertStatus
 import org.bolusai.engine.alerts.AlertVariant
 import org.bolusai.engine.alerts.CandidateGlucoseAlerts
-import org.bolusai.engine.alerts.HypoRealertReason
-import org.bolusai.engine.alerts.HypoRealertRules
 import org.bolusai.next.R
 import org.bolusai.next.alerts.GlucoseAlertData
 import org.bolusai.next.alerts.GlucoseAlertRead
@@ -108,11 +108,13 @@ internal object GlucoseAlertText {
     fun noticeActions(rescue: Boolean): List<AlertAction> =
         if (rescue) listOf(AlertAction.ACKNOWLEDGE, AlertAction.SNOOZE) else AlertAction.entries
 
-    /** ADR 0114: why an answered risk of hypoglycaemia notifies again; it goes before the text of the notice. */
-    fun again(reason: HypoRealertReason): String = when (reason) {
-        HypoRealertReason.BELOW_LEVEL_2 -> "La glucosa está por debajo de ${HypoRealertRules.LEVEL_2_BELOW_MGDL} mg/dL."
-        HypoRealertReason.STILL_LOW -> "Han pasado ${HypoRealertRules.RECHECK_MINUTES} minutos y la glucosa sigue por " +
-            "debajo de ${HypoRealertRules.STILL_LOW_BELOW_MGDL} mg/dL, sin subir."
+    /** ADR 0114 and 0122: why an answered risk of hypoglycaemia notifies again; it goes before the text of the notice. */
+    fun again(reason: AlertAgainReason): String = when (reason) {
+        AlertAgainReason.BELOW_LEVEL_2 -> "La glucosa está por debajo de ${AlertEventRules.LEVEL_2_BELOW_MGDL} mg/dL."
+        AlertAgainReason.STILL_LOW -> "Han pasado ${AlertEventRules.RECHECK_MINUTES} minutos y la glucosa sigue por " +
+            "debajo de ${AlertEventRules.STILL_LOW_BELOW_MGDL} mg/dL, sin subir."
+        AlertAgainReason.FELL_AGAIN -> "Habías remontado y la glucosa vuelve a estar por debajo de " +
+            "${AlertEventRules.STILL_LOW_BELOW_MGDL} mg/dL."
     }
 
     /**

@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import org.bolusai.dexcomg7.GlucoseChartPresentation
 import org.bolusai.engine.alerts.AlertAction
+import org.bolusai.engine.alerts.AlertAgainReason
 import org.bolusai.engine.alerts.AlertEpisode
 import org.bolusai.engine.alerts.AlertGlucose
 import org.bolusai.engine.alerts.AlertInput
@@ -19,7 +20,6 @@ import org.bolusai.engine.alerts.AlertMeal
 import org.bolusai.engine.alerts.AlertMeals
 import org.bolusai.engine.alerts.AlertReading
 import org.bolusai.engine.alerts.CandidateGlucoseAlertRules
-import org.bolusai.engine.alerts.HypoRealertReason
 import org.bolusai.meallog.MealLogRead
 import org.bolusai.next.MainActivity
 import org.bolusai.next.R
@@ -116,10 +116,13 @@ internal class AndroidAlertNotices(
     override fun show(episode: AlertEpisode, iob: AlertIob) = show(episode, GlucoseAlertText.message(episode, iob))
 
     /** ADR 0114: the same notice, normal or full screen, with why it is back before its text. */
-    override fun showAgain(episode: AlertEpisode, iob: AlertIob, reason: HypoRealertReason) =
+    override fun showAgain(episode: AlertEpisode, iob: AlertIob, reason: AlertAgainReason) =
         show(episode, GlucoseAlertText.again(reason) + " " + GlucoseAlertText.message(episode, iob))
 
-    private fun show(episode: AlertEpisode, text: String) {
+    override fun showSilently(episode: AlertEpisode, iob: AlertIob) =
+        show(episode, GlucoseAlertText.message(episode, iob), silent = true)
+
+    private fun show(episode: AlertEpisode, text: String, silent: Boolean = false) {
         if (GlucoseAlertStorageGuard.active || !manager.areNotificationsEnabled()) return
         // ADR 0098: only the risk of hypoglycaemia with the switch on changes how the notice looks; with it off or for
         // any other episode the notice is the one of ADR 0053, on the same channel, unchanged.
@@ -145,6 +148,8 @@ internal class AndroidAlertNotices(
             .setContentIntent(PendingIntent.getActivity(context, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setAutoCancel(true)
+        // ADR 0122: Android mutes a member of a group whose alerts belong to its summary; the channel stays the user's.
+        if (silent) builder.setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
         if (full) {
             if (loud) builder.setAutoCancel(false).setOngoing(true)
                 .setContentIntent(HypoAlertActivity.pendingIntent(context, episode.id, title, text))
@@ -178,6 +183,7 @@ internal class AndroidAlertNotices(
 
     companion object {
         const val NOTICE_ID = 49
+        const val SILENT_GROUP = "glucose-alerts-silent"
         private val CHANNELS = setOf(GlucoseAlerts.CHANNEL, HypoFullScreen.CHANNEL, HypoFullScreen.ALARM)
     }
 }
@@ -203,6 +209,9 @@ internal object GlucoseAlerts {
      */
     const val CHECK_INTERVAL_MS = 300_000L
 
+    /** ADR 0122: one for the process, because Compañero answers outside [worker]. */
+    private val turn = AlertTurn()
+
     private val worker = Executors.newSingleThreadExecutor()
 
     /** Process-local test seam for the store of Compañero; production uses the app database. */
@@ -224,7 +233,7 @@ internal object GlucoseAlerts {
     fun service(context: Context): GlucoseAlertService {
         val app = context.applicationContext
         return GlucoseAlertService({ store(app) }, { now -> GlucoseAlertInputs.read(app, now) },
-            AndroidAlertNotices(app) { fullScreenSwitch(app).enabled }, ZoneId::systemDefault) { UUID.randomUUID().toString() }
+            AndroidAlertNotices(app) { fullScreenSwitch(app).enabled }, ZoneId::systemDefault, turn) { UUID.randomUUID().toString() }
     }
 
     /** One evaluation off the caller's thread, then the alarm. Never during instrumentation; never throws. */
@@ -234,7 +243,7 @@ internal object GlucoseAlerts {
         worker.execute {
             try {
                 val service = service(app)
-                service.evaluate(System.currentTimeMillis())
+                service.evaluate(System::currentTimeMillis)
                 val enabled = service.enabled()
                 schedule(app, enabled)
                 // ADR 0065: «Estado» shows when the alerts last ran.
@@ -251,7 +260,7 @@ internal object GlucoseAlerts {
     /**
      * A button of a notice, off the caller's thread. Never during instrumentation; never throws. The receiver has
      * already taken the notice away ([withdraw]); if the store cannot keep the answer, the technical log says so and
-     * the episode stays as stored, so the next evaluation decides on it as before.
+     * the answer waits in memory for the next change that is stored (ADR 0122).
      */
     fun act(context: Context, episodeId: String, action: AlertAction, done: () -> Unit) {
         if (GlucoseAlertStorageGuard.active) { done(); return }
