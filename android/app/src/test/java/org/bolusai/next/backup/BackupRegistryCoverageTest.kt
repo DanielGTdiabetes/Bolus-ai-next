@@ -25,6 +25,8 @@ class BackupRegistryCoverageTest {
     private val namedByConstant: Map<String, Map<String, String?>> = mapOf(
         "org/bolusai/next/ui/AppearanceBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.ThemePreference.FILE),
         "org/bolusai/next/stats/GlucoseStatsRange.kt" to mapOf("FILE" to org.bolusai.next.stats.StoredStatsRange.FILE),
+        "org/bolusai/next/mealreview/MealReviewLimitsStore.kt" to
+            mapOf("FILE" to org.bolusai.next.mealreview.StoredReviewLimits.FILE),
         "org/bolusai/next/ui/IsfCheckBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.StoredIsfRuns.FILE),
         "org/bolusai/next/mealphoto/KeystorePhotoSettingsStore.kt" to
             mapOf("FILE" to org.bolusai.next.mealphoto.KeystorePhotoSettingsStore.FILE),

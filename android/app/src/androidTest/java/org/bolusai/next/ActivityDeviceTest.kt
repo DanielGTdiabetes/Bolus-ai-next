@@ -170,6 +170,16 @@ class ActivityDeviceTest {
                 assertFalse(requireNotNull(view(activity, "doses:card:body")).isVisible)
                 assertNull(view(activity, "doses:void:d1"))
             }
+            // ADR 0128: «Cómo fue» only for a meal in force with its bolus, folded until asked for.
+            scenario.onActivity { activity ->
+                assertNull(view(activity, "history:review_toggle:m2"))
+                assertFalse(requireNotNull(view(activity, "history:review:m1")).isVisible)
+            }
+            click(scenario, "history:review_toggle:m1")
+            scenario.onActivity { activity ->
+                assertTrue(requireNotNull(view(activity, "history:review:m1")).isVisible)
+                assertTrue(requireNotNull(text(activity, "history:review:m1:pending")).startsWith("Todavía en marcha"))
+            }
             click(scenario, "history:calc_toggle:d2")
             scenario.onActivity { activity ->
                 assertTrue(requireNotNull(view(activity, "history:calc:d2")).isVisible)

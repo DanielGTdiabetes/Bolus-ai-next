@@ -349,6 +349,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var supplies: SupplyModel
     /** ADR 0060: «Estadísticas»: the period, the readings read for it and the form of the limits; reset on leaving. */
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
+    /** ADR 0128: the limits of «Cómo fue» and their form. */
+    private lateinit var reviewLimits: org.bolusai.next.ui.ReviewLimitsModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
     /** ADR 0124: the trip of «Voy a viajar» and its form. */
@@ -635,6 +637,7 @@ class MainActivity : ComponentActivity() {
         backup.restored = { runOnUiThread(::restartAfterRestore) }
         AutoBackups.changed = backup.changed
         glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
+        reviewLimits = org.bolusai.next.ui.ReviewLimitsModel(reviewLimitsStore(applicationContext))
         photo = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -1383,6 +1386,31 @@ class MainActivity : ComponentActivity() {
             exercise = exercise.state)
     }
 
+    /** ADR 0128: the readings of each review opened in Historial, read once per entry into the screen. */
+    private val reviewReadings = mutableMapOf<String, org.bolusai.dexcomg7.GlucoseChartPresentation>()
+
+    /** ADR 0128: «Cómo fue» of a meal with its bolus: the readings are read when it is opened, never before. */
+    private fun mealReview(eventId: String, zone: java.time.ZoneId): (() -> org.bolusai.next.ui.MealReviewView)? {
+        val meal = (mealLog.state as? org.bolusai.meallog.MealLogRead.Available)?.state?.meals
+            ?.firstOrNull { it.eventId == eventId } ?: return null
+        org.bolusai.next.application.MealReviewInputs.bolus(meal, doseHistory.state) ?: return null
+        return {
+            val inputs = org.bolusai.next.application.MealReviewInputs
+            val now = clock()
+            val end = minOf(now, inputs.closesAt(meal))
+            // Readings of a meal still under way are read again: kept, they would be short once its five hours are over.
+            val chart = reviewReadings[eventId] ?: (mealReviewReader?.invoke(end, inputs.WINDOW_MS)
+                ?: readDexcomScreen(applicationContext, end, windowMs = inputs.WINDOW_MS).chart)
+                .also { if (end < now) reviewReadings[eventId] = it }
+            val run = inputs.run(meal, now, doseHistory.state, mealLog.state,
+                org.bolusai.next.exercise.ExerciseDuringMeal.of(exercise.state, meal.takenAtEpochMs, inputs.closesAt(meal)),
+                dualPlans.state, reviewLimits.store.read(), chart)
+            org.bolusai.next.ui.MealReviewText.view(run, zone,
+                GlucoseChartBlock.view(chart, zone, doseHistory.state, mealLog.state, windowMs = inputs.WINDOW_MS,
+                    exercise = exercise.state))
+        }
+    }
+
     private fun renderHistory() {
         val zone = java.time.ZoneId.systemDefault()
         val doses = (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)?.state
@@ -1505,6 +1533,7 @@ class MainActivity : ComponentActivity() {
                 renderEntrySync(entry.eventId, if (entry.kind == HistoryKind.DOSE) org.bolusai.next.ui.ExternalSyncTargets.dose(entry.eventId)
                     else org.bolusai.next.ui.ExternalSyncTargets.meal(entry.eventId, mealLog.state), !entry.voided, parent)
             },
+            review = { entry -> if (entry.kind == HistoryKind.MEAL && !entry.voided) mealReview(entry.eventId, zone) else null },
         ).render()
     }
 
@@ -2048,6 +2077,11 @@ class MainActivity : ComponentActivity() {
         fun repaint() { rememberScroll(); render() }
         // The read-only profile read of Inicio (ADR 0036): by the time «Ejecutar análisis» is pressed it has answered.
         insulinProfile()
+        // ADR 0128: first and folded, so the lists of the analysis below never bury it.
+        org.bolusai.next.ui.ReviewLimitsScreen(this, findViewById(R.id.screen_content), reviewLimits) {
+            reviewLimits.save()
+            repaint()
+        }.render()
         val runs = isfRunStore(applicationContext)
         // Days and hours are shown where the profile's schedules are written; the phone's zone only without one.
         val zone = (org.bolusai.next.application.IsfCheckInputs.zone(profile.gate)
@@ -3047,6 +3081,8 @@ class MainActivity : ComponentActivity() {
             }
             history.reset()
             todayReadings = null
+            reviewReadings.clear()
+            reviewLimits.reset()
             meals.resetSearch()
             basal.reset()
             sites.reset()
@@ -3301,6 +3337,16 @@ class MainActivity : ComponentActivity() {
             statsRangeFactory?.invoke(context) ?: if (org.bolusai.next.stats.StatsRangeGuard.active) {
                 org.bolusai.next.stats.VolatileStatsRange()
             } else org.bolusai.next.stats.StoredStatsRange(context)
+
+        /** Process-local test seams of «Cómo fue» (ADR 0128): the readings (end, window) and the limits. */
+        var mealReviewReader: ((Long, Long) -> GlucoseChartPresentation)? = null
+        var reviewLimitsFactory: ((Context) -> org.bolusai.next.mealreview.ReviewLimitsStore)? = null
+
+        /** The stored limits; during instrumentation a missing synthetic store forgets, so no test reads the app's own. */
+        internal fun reviewLimitsStore(context: Context): org.bolusai.next.mealreview.ReviewLimitsStore =
+            reviewLimitsFactory?.invoke(context) ?: if (org.bolusai.next.mealreview.ReviewLimitsGuard.active) {
+                org.bolusai.next.mealreview.VolatileReviewLimits()
+            } else org.bolusai.next.mealreview.StoredReviewLimits(context)
 
         /** Process-local test seam for the basal reminder settings (ADR 0051); production uses the app database. */
         var reminderStoreFactory: ((Context) -> BasalReminderStore)? = null

@@ -179,6 +179,7 @@ internal object LocalBackupText {
         "isf-check" to "Últimos análisis de ISF",
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",
+        "meal-review" to "Límites de «Cómo fue»",
         AutoBackupText.STORE_ID to AutoBackupText.TITLE,
     )
 

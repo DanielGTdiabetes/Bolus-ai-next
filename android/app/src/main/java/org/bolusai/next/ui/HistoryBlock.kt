@@ -10,6 +10,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.isVisible
+import androidx.core.view.isEmpty
 import org.bolusai.exercise.ExerciseEvent
 import org.bolusai.exercise.ExerciseLogRead
 import org.bolusai.insulin.DoseEvent
@@ -289,6 +290,8 @@ internal class HistoryScreen(
     private val sync: ((HistoryEntry, LinearLayout) -> Unit)? = null,
     /** ADR 0126: the readings of today with what was noted on them; null draws nothing. */
     private val today: GlucoseChartData? = null,
+    /** ADR 0128: «Cómo fue» of a meal with its bolus, composed when it is opened; null for an entry without one. */
+    private val review: ((HistoryEntry) -> (() -> MealReviewView)?)? = null,
 ) {
     private val kit = FormKit(context)
 
@@ -396,7 +399,20 @@ internal class HistoryScreen(
             }
         }
         val editing = model.edit?.takeIf { it.targetId == entry.eventId }
-        if (detail != null || (entry.editable && editing == null)) {
+        val compose = review?.invoke(entry)
+        val reviewed = compose?.let { LinearLayout(context) }?.apply {
+            orientation = LinearLayout.VERTICAL
+            tag = "history:review:${entry.eventId}"
+            card.addView(this, LinearLayout.LayoutParams(-1, -2))
+            isVisible = entry.eventId in model.reviews
+        }
+        fun fill() {
+            if (reviewed != null && compose != null && reviewed.isEmpty()) {
+                MealReviewViews(context).show(reviewed, entry.eventId, compose())
+            }
+        }
+        if (entry.eventId in model.reviews) fill()
+        if (detail != null || reviewed != null || (entry.editable && editing == null)) {
             val actions = EntryCards.actions(context, card)
             if (entry.editable && editing == null) {
                 kit.views.inline(actions, HistoryText.EDIT, "history:edit:${entry.eventId}", true) { edit(entry) }
@@ -405,6 +421,13 @@ internal class HistoryScreen(
                 kit.views.inline(actions, HistoryText.CALCULATION, "history:calc_toggle:${entry.eventId}", true) {
                     it.isVisible = !it.isVisible
                     if (it.isVisible) model.open += entry.eventId else model.open -= entry.eventId
+                }
+            }
+            reviewed?.let {
+                kit.views.inline(actions, MealReviewText.OPEN, "history:review_toggle:${entry.eventId}", true) {
+                    fill()
+                    it.isVisible = !it.isVisible
+                    if (it.isVisible) model.reviews += entry.eventId else model.reviews -= entry.eventId
                 }
             }
         }
