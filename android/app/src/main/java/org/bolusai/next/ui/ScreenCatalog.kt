@@ -77,4 +77,6 @@ internal enum class SettingsSection(val title: Int, val icon: Int, val tone: Duo
     DATA(R.string.data, R.drawable.ic_box, DuoTone.AMBER, R.string.settings_detail_data),
     /** ADR 0058: «Sistema / Claro / Oscuro», a plain form with one «Guardar». */
     APPEARANCE(R.string.appearance, R.drawable.ic_sun, DuoTone.AMBER, R.string.settings_detail_appearance),
+    /** ADR 0132: the glucose as the wallpaper of the lock screen. */
+    LOCK_SCREEN(R.string.lock_screen, R.drawable.ic_moon, DuoTone.VIOLET, R.string.settings_detail_lock_screen),
 }

@@ -254,6 +254,8 @@ class MainActivity : ComponentActivity() {
     private var settingsSection: SettingsSection? = null
     /** ADR 0058: the theme being edited in Ajustes → Apariencia before «Guardar»; null shows the saved one. */
     private var themeDraft: ThemeChoice? = null
+    /** ADR 0132: the choices being edited in Ajustes → Bloqueo before «Guardar»; null shows the saved ones. */
+    private var lockScreenDraft: org.bolusai.next.lockscreen.LockScreenChoice? = null
     /** ADR 0059: «Comprobar ISF» of Ajustes → Análisis; the result lives while the activity does. */
     private val isfCheck = org.bolusai.next.ui.IsfCheckState()
     /** ADR 0073: «Sugerencias de ISF» below it; the outcome of the last action lives while the activity does. */
@@ -678,9 +680,9 @@ class MainActivity : ComponentActivity() {
             scalePhase = phase
         }
         renderer = ScreenRenderer(this, findViewById(R.id.screen_content), ::open,
-            { settingsSection = it; profileDetailsOpen = false; themeDraft = null; photo.closeForm(); render() }, ::renderMeals, ::renderSelection, ::renderProfile,
+            { settingsSection = it; profileDetailsOpen = false; themeDraft = null; lockScreenDraft = null; photo.closeForm(); render() }, ::renderMeals, ::renderSelection, ::renderProfile,
             ::renderTestCalculation, ::renderMfp, ::renderHistory, { renderModesStatus(); renderSecondDose() }, ::renderFoods, ::renderBasal,
-            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance,
+            ::renderCalculationDiagnostics, ::renderBodyMap, ::renderSupplies, { renderAlerts(form = false) }, ::renderAppearance, renderLockScreen = ::renderLockScreen,
             renderStatistics = ::renderStatistics, renderMorning = ::renderMorning, renderAlertSettings = { renderAlerts(form = true) },
             renderPhoto = ::renderPhoto, renderPhotoSettings = ::renderPhotoSettings,
             renderProfileModes = ::renderProfileModes, renderStatus = ::renderStatus, renderIsfCheck = ::renderIsfCheck, renderData = ::renderData,
@@ -874,6 +876,8 @@ class MainActivity : ComponentActivity() {
         if (navigation.current == Destination.SUPPLIES) { supplies.load(); render() }
         // ADR 0065: permissions and system settings may have changed while Next was away.
         if (navigation.current == Destination.STATUS) status.load()
+        // ADR 0132: back from the system's own screen, the wallpaper may be on or off now.
+        if (navigation.current == Destination.SETTINGS && settingsSection == SettingsSection.LOCK_SCREEN) { rememberScroll(); render() }
         if (navigation.current == Destination.MORNING) { morning.load(); morning.view = null; render() }
         // ADR 0098: the full-screen permission and the channel may have changed in the system settings.
         if (navigation.current == Destination.SETTINGS && settingsSection == SettingsSection.ALERTS) { rememberScroll(); render() }
@@ -2045,6 +2049,30 @@ class MainActivity : ComponentActivity() {
                 if (ThemePreference.save(this, choice)) {
                     themeDraft = null
                     recreate()
+                }
+            },
+        ).render()
+    }
+
+    /** ADR 0132: Ajustes → Bloqueo; the wallpaper itself is put, and taken away, in the system's own screen. */
+    private fun renderLockScreen() {
+        val saved = org.bolusai.next.lockscreen.StoredLockScreenChoice.read(this)
+        org.bolusai.next.ui.LockScreenScreen(this, findViewById(R.id.screen_content), saved, lockScreenDraft ?: saved,
+            on = org.bolusai.next.lockscreen.LockScreenWallpaper.isOn(this),
+            edit = { lockScreenDraft = it; rememberScroll(); render() },
+            save = { choice ->
+                if (org.bolusai.next.lockscreen.StoredLockScreenChoice.save(this, choice)) {
+                    lockScreenDraft = null
+                    org.bolusai.next.lockscreen.LockScreenGlucose.refresh()
+                }
+                rememberScroll()
+                render()
+            },
+            openChooser = {
+                try {
+                    startActivity(org.bolusai.next.lockscreen.LockScreenWallpaper.chooser(this))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    android.widget.Toast.makeText(this, R.string.lock_screen_no_chooser, android.widget.Toast.LENGTH_LONG).show()
                 }
             },
         ).render()

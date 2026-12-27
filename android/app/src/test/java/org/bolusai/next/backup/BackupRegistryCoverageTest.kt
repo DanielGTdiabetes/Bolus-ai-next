@@ -24,6 +24,8 @@ class BackupRegistryCoverageTest {
     /** Preferences named by a constant, resolved per file; the backup's own adapter passes any name through. */
     private val namedByConstant: Map<String, Map<String, String?>> = mapOf(
         "org/bolusai/next/ui/AppearanceBlock.kt" to mapOf("FILE" to org.bolusai.next.ui.ThemePreference.FILE),
+        "org/bolusai/next/lockscreen/LockScreenSettings.kt" to
+            mapOf("FILE" to org.bolusai.next.lockscreen.StoredLockScreenChoice.FILE),
         "org/bolusai/next/stats/GlucoseStatsRange.kt" to mapOf("FILE" to org.bolusai.next.stats.StoredStatsRange.FILE),
         "org/bolusai/next/mealreview/MealReviewLimitsStore.kt" to
             mapOf("FILE" to org.bolusai.next.mealreview.StoredReviewLimits.FILE),
