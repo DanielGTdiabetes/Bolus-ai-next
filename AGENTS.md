@@ -820,6 +820,19 @@ editable en Ajustes; Fiasp sigue igual».
 - La regla es candidata (`usableForTreatment = false`); no concede autoridad de
   tratamiento.
 
+### Años de datos en el móvil — 2026-12-27
+
+Decisión del propietario (ADR 0131): «Pruebo con 5 años inventados, optimizo lo
+lento y muestro el tamaño; no borro nada».
+
+- Ningún registro se borra ni se resume solo; hacerlo exige otra decisión suya,
+  con lo que se borra y lo que se conserva a la vista.
+- `DoseLedger.read()` no trae los textos de los cálculos: quien los necesite usa
+  `calculation(id)`. Un texto no leído nunca cuenta como vacío.
+- «Espacio en el teléfono» (Ajustes → Datos) solo mide.
+- No cambian el motor, las huellas ni la auditoría; no concede autoridad de
+  tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

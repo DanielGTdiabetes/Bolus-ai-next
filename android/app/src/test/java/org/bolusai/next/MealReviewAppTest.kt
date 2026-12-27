@@ -74,7 +74,8 @@ class MealReviewAppTest {
                     exercise: ExerciseLogRead? = noExercise, now: Long = at(300),
                     limits: ReviewLimitsRead = ReviewLimitsRead.Read(MealReviewLimits.APPROVED)) =
         MealReviewInputs.run(lunch, now, doses, meals,
-            ExerciseDuringMeal.of(exercise, lunch.takenAtEpochMs, MealReviewInputs.closesAt(lunch, meals)), plans, limits, readings)
+            ExerciseDuringMeal.of(exercise, lunch.takenAtEpochMs, MealReviewInputs.closesAt(lunch, meals)), plans, limits, readings) { id ->
+            (doses as LedgerRead.Available).state.doses.first { it.eventId == id }.calculation?.requestText }
 
     private fun view(run: MealReviewInputs.Run) = MealReviewText.view(run, zone, null)
     /** Each row as it reads, and what was left unchecked. */

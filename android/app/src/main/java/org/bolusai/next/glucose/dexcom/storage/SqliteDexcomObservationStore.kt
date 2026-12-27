@@ -172,7 +172,7 @@ internal class SqliteDexcomObservationStore(
                 if (c.moveToFirst()) decodeMessage(c) else null
             }
             // Whole-log selection (ADR 0023, 2026-11-28): the stored readings measured last, whichever message stored them.
-            val readings = readReadings(db, "producer_timestamp = (SELECT MAX(producer_timestamp) FROM dexcom_readings)", null)
+            val readings = readReadings(db, LATEST, null)
             val sources = readings.map { it.messageId }.distinct()
             val messages = if (sources.isEmpty()) emptyList() else readMessages(db,
                 "message_id IN (${sources.joinToString(",") { "?" }})", sources.toTypedArray())
@@ -191,7 +191,7 @@ internal class SqliteDexcomObservationStore(
         val db = helper.readableDatabase
         var result: ObservationWindowRead = ObservationWindowRead.Failed(ObservationFailure.READ_FAILED)
         db.transaction {
-            val readings = readReadings(db, "producer_timestamp BETWEEN ? AND ?",
+            val readings = readReadings(db, "transmitter_sha256 IN $TRANSMITTERS AND producer_timestamp BETWEEN ? AND ?",
                 arrayOf(fromSeconds.toString(), toSeconds.toString()))
             val receptions = readings.map { it.messageId }.distinct().chunked(MAX_SQL_ARGUMENTS).flatMap { ids ->
                 db.query("dexcom_messages", arrayOf("message_id", "received_at_ms"),
@@ -346,6 +346,17 @@ internal class SqliteDexcomObservationStore(
         }
         db.insertOrThrow("dexcom_readings", null, values)
     }
+
+    /**
+     * ADR 0131: the readings are indexed by transmitter and measurement time, and a transmitter lasts about ten days. The
+     * few transmitters are found by stepping through that index, and each one gives its part of the window, or its last
+     * reading, through it: the time no longer grows with the log and the stored schema stays the same.
+     */
+    private val TRANSMITTERS = "(WITH RECURSIVE t(id) AS (SELECT MIN(transmitter_sha256) FROM dexcom_readings UNION ALL " +
+        "SELECT (SELECT MIN(n.transmitter_sha256) FROM dexcom_readings n WHERE n.transmitter_sha256 > t.id) FROM t " +
+        "WHERE t.id IS NOT NULL) SELECT id FROM t WHERE id IS NOT NULL)"
+    private val LATEST = "transmitter_sha256 IN $TRANSMITTERS AND producer_timestamp = (SELECT MAX((SELECT " +
+        "MAX(l.producer_timestamp) FROM dexcom_readings l WHERE l.transmitter_sha256 = s.id)) FROM $TRANSMITTERS s)"
 
     private fun readMessages(db: SQLiteDatabase, where: String?, args: Array<String>?): List<StoredMessage> =
         db.query("dexcom_messages", null, where, args, null, null, "seq").use { cursor ->

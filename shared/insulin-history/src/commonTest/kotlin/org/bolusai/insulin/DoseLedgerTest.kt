@@ -2,6 +2,7 @@ package org.bolusai.insulin
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -290,5 +291,17 @@ class DoseLedgerTest {
         assertEquals(AppendOutcome.Appended, log.correctDose("c2", corrected, "4", 1_000, null, RapidInsulin.FIASP))
         assertEquals(RapidInsulin.FIASP, state().doses.single { it.eventId == "c2" }.insulin)
         assertEquals(listOf("fiasp", "novorapid"), RapidInsulin.entries.map { it.code })
+    }
+
+    /** ADR 0131: a record read without its texts says so, fails loudly when asked for them and is never stored. */
+    @Test
+    fun aRecordReadWithoutItsTextsIsNeverStoredNorTakenForAnEmptyOne() {
+        val unread = CalculationRecord.unread("a".repeat(64))
+        assertEquals(false, unread.hasTexts)
+        assertFailsWith<IllegalStateException> { unread.resultText }
+        val ledger = InMemoryDoseLedger()
+        ledger.append(DoseEvent.TrackingStarted("t", 1, "test"))
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.INVALID_CALCULATION_RECORD),
+            ledger.append(DoseEvent.Dose("d", 2, "test", "1", DoseOrigin.TEST_CALCULATION, unread)))
     }
 }

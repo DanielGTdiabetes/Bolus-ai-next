@@ -23,7 +23,7 @@ public sealed interface Input<out T> {
  * fingerprint; [value] is the IEEE double the candidate rules operate on, as Legacy does.
  */
 public class Quantity(public val text: String) {
-    init { require(PATTERN.matches(text)) { "engine.quantity.not_canonical" } }
+    init { require(isCanonical(text)) { "engine.quantity.not_canonical" } }
 
     public val value: Double get() = text.toDouble()
 
@@ -32,9 +32,14 @@ public class Quantity(public val text: String) {
     override fun toString(): String = text
 
     public companion object {
-        private val PATTERN = Regex("^(0|[1-9][0-9]{0,5})(\\.[0-9]{0,2}[1-9])?$")
-
-        public fun isCanonical(text: String): Boolean = PATTERN.matches(text)
+        /** `(0|[1-9][0-9]{0,5})(\.[0-9]{0,2}[1-9])?`, read by hand: a long log makes thousands of these (ADR 0131). */
+        public fun isCanonical(text: String): Boolean {
+            val dot = text.indexOf('.')
+            val whole = if (dot < 0) text.length else dot
+            if (whole !in 1..6 || (whole > 1 && text[0] == '0')) return false
+            if (dot >= 0 && (text.length - dot - 1 !in 1..3 || text.last() == '0')) return false
+            return text.indices.all { it == dot || text[it] in '0'..'9' }
+        }
     }
 }
 

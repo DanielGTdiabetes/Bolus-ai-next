@@ -58,7 +58,12 @@ class SqliteDoseLedgerDeviceTest {
         ledger().use { l ->
             val state = state(l)
             assertEquals(1_000L, state.trackingSinceEpochMs)
-            assertEquals(listOf(DoseEvent.Dose("d1", 2_000, "test/synthetic", "2.5", DoseOrigin.TEST_CALCULATION, sha)),
+            // ADR 0131: the read keeps the fingerprint alone; the whole record is read on its own.
+            assertEquals(sha, l.calculation("d1"))
+            assertEquals(null, l.calculation("d2"))
+            assertEquals(null, l.calculation("none"))
+            assertTrue(l.textsWithinBounds())
+            assertEquals(listOf(DoseEvent.Dose("d1", 2_000, "test/synthetic", "2.5", DoseOrigin.TEST_CALCULATION, CalculationRecord.unread(sha.inputSha256))),
                 state.doses)
             assertEquals(listOf("d2"), state.voided.map { it.eventId })
         }
@@ -293,7 +298,9 @@ class SqliteDoseLedgerDeviceTest {
         ledger().use { l ->
             val corrected = state(l).doses.single()
             assertEquals(1_200L, corrected.takenAtEpochMs)
-            assertEquals(sha, corrected.calculation)
+            // The correction was noted from the dose as read, without its texts, and keeps them (ADR 0131).
+            assertEquals(CalculationRecord.unread(sha.inputSha256), corrected.calculation)
+            assertEquals(sha, l.calculation(corrected.eventId))
             assertEquals(DoseOrigin.TEST_CALCULATION, corrected.origin)
         }
         raw().use { db ->

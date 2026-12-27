@@ -298,4 +298,14 @@ class CandidateEngineTest {
         assertEquals("248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
             EngineSha256.hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".encodeToByteArray()))
     }
+
+    /** ADR 0131: the check read by hand accepts exactly what the pattern does. */
+    @Test
+    fun theCanonicalFormIsThatOfItsPattern() {
+        val pattern = Regex("^(0|[1-9][0-9]{0,5})(\\.[0-9]{0,2}[1-9])?$")
+        var texts = listOf("")
+        repeat(7) { texts = texts + texts.filter { t -> t.length == it }.flatMap { t -> listOf("0", "1", ".", "x").map { c -> t + c } } }
+        val long = listOf("999999", "1000000", "123456.789", "1234567.1", "1.2345", "12.340", "1\n", "\n1", "\u0661", "-1", "1,5", " 1")
+        (texts + long).forEach { assertEquals(pattern.matches(it), Quantity.isCanonical(it), it) }
+    }
 }

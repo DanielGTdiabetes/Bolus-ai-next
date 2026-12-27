@@ -264,8 +264,8 @@ class ActivitySummaryTest {
         val calculated = view.days[1].entries.single()
         assertEquals("08:30 · 1 U · calculada", calculated.line)
         // The stored record is shown as it was written; nothing is parsed or recomputed.
-        assertEquals(record.resultText, calculated.calculation)
-        assertNull(view.days[0].entries[1].calculation)
+        assertTrue(calculated.calculated)
+        assertFalse(view.days[0].entries[1].calculated)
         assertEquals(4, view.total)
         assertEquals(4, view.shown)
 

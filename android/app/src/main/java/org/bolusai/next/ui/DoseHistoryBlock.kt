@@ -39,6 +39,9 @@ internal class DoseHistoryModel(
      * from what it proposes.
      */
     var given: Pair<String, String>? = null
+    /** ADR 0131: the whole record of the calculation of one dose, read when it is opened. */
+    fun calculation(eventId: String) = ledger.calculation(eventId)
+
     fun load() {
         state = log.read()
         loaded()

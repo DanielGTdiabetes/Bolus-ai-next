@@ -325,6 +325,24 @@ class SqliteDexcomObservationStoreDeviceTest {
         }
     }
 
+    /** ADR 0131: the readings are looked for transmitter by transmitter; a change of sensor overlaps two of them. */
+    @Test fun severalTransmittersReadAsTheReference() {
+        store().use { s ->
+            fun of(transmitter: String, index: Int, at: Long, value: Int = 120) =
+                ObservedDexcomG7Reading(index, value, at, "SYNTHETIC_TREND", transmitter, 5)
+            s.record(observed(of("SYNTH-B", 0, 300), of("SYNTH-B", 1, 900), at = 901_000))
+            s.record(observed(of("SYNTH-A", 0, 100), of("SYNTH-A", 1, 600), at = 902_000))
+            s.record(observed(of("SYNTH-C", 0, 600, 140), of("SYNTH-C", 1, 900, 150), at = 903_000))
+            val read = loaded(s)
+            for ((from, to) in listOf(0L to 5_000L, 100L to 300L, 600L to 600L, 301L to 599L, 900L to 900L)) {
+                assertEquals(ObservationWindowRead.Loaded(ObservationWindow.of(read, from, to)), s.window(from, to))
+            }
+            val latest = (s.latest() as ObservationLatestRead.Loaded).latest
+            assertEquals(ObservationLatest.of(read), latest)
+            assertEquals(listOf(120, 150), latest.readings.map { it.producerGlucoseValue })
+        }
+    }
+
     @Test fun theWindowOfAnEmptyV1LogIsEmptyWithoutMigrationAndACorruptRowFailsClosed() {
         writeV1(rows = false)
         store().use { s ->

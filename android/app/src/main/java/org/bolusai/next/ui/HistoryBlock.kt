@@ -31,7 +31,8 @@ internal data class HistoryEntry(
     val eventId: String,
     val line: String,
     val voided: Boolean,
-    val calculation: String?,
+    /** Whether it came from a calculation, whose stored record is read when it is opened (ADR 0131). */
+    val calculated: Boolean,
     val kind: HistoryKind = HistoryKind.DOSE,
     /** An entry in force can be edited and voided from Historial (ADR 0045); a voided one is only listed. */
     val editable: Boolean = false,
@@ -71,6 +72,9 @@ internal object HistoryText {
     const val MORE = "Ver más antiguas"
     const val FIND_OTHERS = "Para ver otras, elige fechas."
     const val CALCULATION = "Cálculo"
+    /** ADR 0131: the record is read when it is opened, and that read may fail. */
+    const val CALCULATION_UNREADABLE = "No se puede leer el cálculo guardado"
+    private const val DAY_MS = 86_400_000L
     const val VOIDED = "anulada"
     const val CORRECTED = "corregida"
     const val LAST_WEEK = "Últimos 7 días"
@@ -195,8 +199,9 @@ internal object HistoryText {
         }
     }
 
-    private class Item(val eventId: String, val atEpochMs: Long, val text: String, val voided: Boolean,
-                       val calculation: String?, val kind: HistoryKind)
+    /** [text] is composed only for the entries of the page: a long log lists few of them. */
+    private class Item(val eventId: String, val atEpochMs: Long, val voided: Boolean, val calculated: Boolean,
+                       val kind: HistoryKind, val text: () -> String)
 
     private fun marks(replaces: String?, note: String?, voided: Boolean) =
         listOfNotNull(replaces?.let { CORRECTED }, note?.let { "«$it»" }, if (voided) VOIDED else null)
@@ -217,17 +222,20 @@ internal object HistoryText {
             fun date(epochMs: Long) = Instant.ofEpochMilli(epochMs).atZone(zone).toLocalDate()
             val today = date(atEpochMs)
             val range = range(period, atEpochMs, zone)
-            fun dose(it: DoseEvent.Dose, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
+            fun dose(it: DoseEvent.Dose, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs, voided, it.calculation != null,
+                HistoryKind.DOSE) {
                 "${DoseHistoryText.units(it.unitsText)} U · " +
                     InsulinChoice.apart(it.insulinUsed)?.let { name -> "$name · " }.orEmpty() + DoseHistoryText.origin(it.origin) +
                     DoseHistoryText.givenApart(it).orEmpty().let { apart -> if (apart.isEmpty()) "" else " · $apart" } +
-                    marks(it.replacesEventId, it.note, voided), voided, it.calculation?.resultText, HistoryKind.DOSE)
-            fun meal(it: MealEvent.Meal, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
-                "${MealLogText.kind(it)} · ${MealLogText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,
-                HistoryKind.MEAL)
-            fun exercise(it: ExerciseEvent.Session, voided: Boolean) = Item(it.eventId, it.startedAtEpochMs,
-                "Ejercicio · ${ExerciseText.content(it)}" + marks(it.replacesEventId, it.note, voided), voided, null,
-                HistoryKind.EXERCISE)
+                    marks(it.replacesEventId, it.note, voided)
+            }
+            fun meal(it: MealEvent.Meal, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs, voided, false, HistoryKind.MEAL) {
+                "${MealLogText.kind(it)} · ${MealLogText.content(it)}" + marks(it.replacesEventId, it.note, voided)
+            }
+            fun exercise(it: ExerciseEvent.Session, voided: Boolean) = Item(it.eventId, it.startedAtEpochMs, voided, false,
+                HistoryKind.EXERCISE) {
+                "Ejercicio · ${ExerciseText.content(it)}" + marks(it.replacesEventId, it.note, voided)
+            }
             val items = read.state.doses.map { dose(it, false) } + read.state.voided.map { dose(it, true) } +
                 mealState?.meals.orEmpty().map { meal(it, false) } + mealState?.voided.orEmpty().map { meal(it, true) } +
                 exerciseState?.sessions.orEmpty().map { exercise(it, false) } +
@@ -239,8 +247,11 @@ internal object HistoryText {
             val pages = period is HistoryPeriod.Dates
             val shown = minOf(if (pages) limit else minOf(limit, RecentList.SIZE), all.size)
             // Day totals count every active dose and meal of the day, also those beyond the page.
-            val activeDoses = read.state.doses.groupBy { date(it.takenAtEpochMs) }
-            val activeMeals = mealState?.meals.orEmpty().groupBy { date(it.takenAtEpochMs) }
+            val page = all.take(shown)
+            // Only the days of the page are added up: from the day before its oldest entry, whatever the zone.
+            val oldest = page.minOfOrNull { it.atEpochMs }?.minus(2 * DAY_MS) ?: Long.MAX_VALUE
+            val activeDoses = read.state.doses.filter { it.takenAtEpochMs >= oldest }.groupBy { date(it.takenAtEpochMs) }
+            val activeMeals = mealState?.meals.orEmpty().filter { it.takenAtEpochMs >= oldest }.groupBy { date(it.takenAtEpochMs) }
             // A day the dose log did not cover has no dose total: never "0 dosis", which would claim none were taken.
             fun doses(date: LocalDate): String {
                 val start = date.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -250,12 +261,12 @@ internal object HistoryText {
                 val partial = if (since > start) " desde las ${CLOCK.format(Instant.ofEpochMilli(since).atZone(zone))}" else ""
                 return "${counted.size} dosis · ${total(counted)} U$partial"
             }
-            val days = all.take(shown).groupBy { date(it.atEpochMs) }.map { (date, entries) ->
+            val days = page.groupBy { date(it.atEpochMs) }.map { (date, entries) ->
                 val eaten = activeMeals[date]
                 HistoryDay("${day(date, today)} · ${doses(date)}" +
                     (eaten?.let { " · ${carbs(it)} g HC" } ?: ""), entries.map { item ->
-                    HistoryEntry(item.eventId, "${CLOCK.format(Instant.ofEpochMilli(item.atEpochMs).atZone(zone))} · ${item.text}",
-                        item.voided, item.calculation, item.kind, !item.voided)
+                    HistoryEntry(item.eventId, "${CLOCK.format(Instant.ofEpochMilli(item.atEpochMs).atZone(zone))} · ${item.text()}",
+                        item.voided, item.calculated, item.kind, !item.voided)
                 })
             }
             HistoryView.Loaded(since?.let { DoseHistoryText.since(it, zone) } ?: DOSES_NOT_STARTED,
@@ -293,6 +304,8 @@ internal class HistoryScreen(
     private val today: GlucoseChartData? = null,
     /** ADR 0128: «Cómo fue» of a meal with its bolus, composed when it is opened; null for an entry without one. */
     private val review: ((HistoryEntry) -> (() -> MealReviewView)?)? = null,
+    /** ADR 0131: the stored record of the calculation of a dose, read when it is opened. */
+    private val calculation: (String) -> String? = { null },
 ) {
     private val kit = FormKit(context)
 
@@ -393,9 +406,10 @@ internal class HistoryScreen(
         val card = EntryCards.card(context, day, "history:card:${entry.eventId}", icon, tone, entry.line,
             "history:entry:${entry.eventId}", entry.voided)
         sync?.invoke(entry, card)
-        val detail = entry.calculation?.let { calculation ->
+        fun record() = calculation(entry.eventId) ?: HistoryText.CALCULATION_UNREADABLE
+        val detail = if (!entry.calculated) null else {
             // The stored record of the calculation as it was written (ADR 0028): folded technical detail.
-            label(calculation, "history:calc:${entry.eventId}", 12f, ink = R.color.secondary_text, parent = card).apply {
+            label(if (entry.eventId in model.open) record() else "", "history:calc:${entry.eventId}", 12f, ink = R.color.secondary_text, parent = card).apply {
                 isVisible = entry.eventId in model.open
             }
         }
@@ -420,6 +434,7 @@ internal class HistoryScreen(
             }
             detail?.let {
                 kit.views.inline(actions, HistoryText.CALCULATION, "history:calc_toggle:${entry.eventId}", true) {
+                    if (!it.isVisible) it.text = record()
                     it.isVisible = !it.isVisible
                     if (it.isVisible) model.open += entry.eventId else model.open -= entry.eventId
                 }
