@@ -152,12 +152,16 @@ internal object HomeSummaryText {
     fun elapsed(minutes: Int): String =
         if (minutes < 60) "hace $minutes min" else "hace ${minutes / 60} h ${minutes % 60} min"
 
+    const val OWN_PEAK = "«Pico con NovoRapid» tiene que ser mayor que 0 y menor que la mitad de la DIA; cámbialo en Ajustes → Cálculo"
+
     /** The cause in plain words. Codes without their own sentence are shown as they are, never hidden. */
     fun cause(code: String, doses: LedgerRead?): String = when {
         doses is LedgerRead.Failed && "history" in code -> "registro de dosis no disponible (${doses.code})"
         code == "profile.read.pending" || code.endsWith("read_pending") -> "leyendo los datos"
         code.endsWith("tracking_not_started") -> "registro de dosis sin empezar; se empieza en Historial"
         code == "profile.missing" -> "faltan los ajustes de cálculo"
+        // ADR 0130: only the peak of NovoRapid is wrong, so the text names its field.
+        code == "iob.action.own_peak_incompatible" -> OWN_PEAK
         code.startsWith("profile.") || code.startsWith("iob.action.") ->
             "revisa la acción de la insulina en Ajustes → Cálculo ($code)"
         code.endsWith("in_the_future") || code == "iob.history.future_dose" ->

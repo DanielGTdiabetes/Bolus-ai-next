@@ -227,7 +227,7 @@ internal object OutcomeInputs {
      * the two local logs, as the IOB and the COB of Inicio get them. Nothing is filled in.
      */
     fun formula(profile: ProfileGateState?, atEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?): FormulaInputs =
-        FormulaInputs(TestCalculation.insulinAction(profile), TestCalculation.doseHistory(atEpochMs, doses),
+        FormulaInputs(TestCalculation.insulinAction(profile), TestCalculation.doseHistory(atEpochMs, doses, TestCalculation.novoRapidPeak(profile)),
             MealActivity.carbHistory(atEpochMs, meals), TestCalculation.profile(profile)) { TestCalculation.localMinute(profile, it) }
 
     /**

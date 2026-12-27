@@ -47,6 +47,7 @@ enum class ProfileParameter(val code: String, val glucoseDependent: Boolean) {
 enum class ProfileFieldGroup {
     CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY, PRE_BOLUS_WAIT, AUTOSENS,
     DUAL_AUTO, TREND_ROUNDING, CARB_CURVE, BASAL_ADJUSTMENT, PRE_BOLUS_NOVORAPID,
+    INSULIN_PEAK_NOVORAPID,
 }
 
 /**
@@ -130,6 +131,7 @@ enum class ProfileLimit(
     CARB_CURVE_ENABLED("carb_curve_enabled", "0/1", ProfileFieldGroup.CARB_CURVE, true),
     BASAL_ADJUSTMENT_ENABLED("basal_adjustment_enabled", "0/1", ProfileFieldGroup.BASAL_ADJUSTMENT, true),
     PRE_BOLUS_WAIT_NOVORAPID("pre_bolus_wait_novorapid", "min", ProfileFieldGroup.PRE_BOLUS_NOVORAPID, true),
+    INSULIN_PEAK_NOVORAPID("insulin_peak_novorapid", "min", ProfileFieldGroup.INSULIN_PEAK_NOVORAPID, true),
     ;
 
     /** Unit label; a [glucoseDependent] field takes the version's own unit and has none while it is not declared. */
@@ -192,9 +194,10 @@ enum class WarsawStrategyCode(val code: String) {
  * Schema 12 (ADR 0095) adds the switch of the carb curve; schemas 1 to 11 keep it unknown. Schema 13 (ADR 0096) adds
  * the switch of the basal adjustment suggestion; schemas 1 to 12 keep it unknown. Schema 14 (ADR 0129) adds the wait with
  * NovoRapid, next to the one of schema 8, which is the wait with Fiasp; schemas 1 to 13 keep it unknown.
+ * Schema 15 (ADR 0130) adds the peak of the doses of NovoRapid; schemas 1 to 14 keep it unknown.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 14
+    const val CURRENT_SCHEMA = 15
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
@@ -210,6 +213,7 @@ object ProfileCatalog {
     private val limits12 = limits11 + ProfileLimit.of(ProfileFieldGroup.CARB_CURVE)
     private val limits13 = limits12 + ProfileLimit.of(ProfileFieldGroup.BASAL_ADJUSTMENT)
     private val limits14 = limits13 + ProfileLimit.of(ProfileFieldGroup.PRE_BOLUS_NOVORAPID)
+    private val limits15 = limits14 + ProfileLimit.of(ProfileFieldGroup.INSULIN_PEAK_NOVORAPID)
 
     fun parameters(schemaVersion: Int): List<ProfileParameter>? = if (schemaVersion in 1..CURRENT_SCHEMA) schema1 else null
 
@@ -227,6 +231,7 @@ object ProfileCatalog {
         12 -> limits12
         13 -> limits13
         14 -> limits14
+        15 -> limits15
         else -> null
     }
 

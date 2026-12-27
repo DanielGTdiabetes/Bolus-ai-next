@@ -227,4 +227,16 @@ class IsfCheckTest {
         assertEquals(now, result.calculatedAtEpochMs)
         assertEquals(listOf(7, 14, 30), IsfCheckRules.WINDOW_DAYS)
     }
+
+    /** ADR 0130: the insulin on board of an earlier dose with its own peak is that of an action with that peak. */
+    @Test
+    fun anEarlierDoseWithItsOwnPeakCountsWithIt() {
+        val at = now - 48 * hour
+        fun run(ownPeak: Int?, peak: Int) = request(listOf(dose("c", at, 1.0), dose("before", at - 3 * hour, 1.0).copy(ownPeakMinutes = ownPeak)),
+            fall(at, 200, 150), action = Input.Provided(action(peak = Input.Provided(peak))))
+        val own = computed(run(75, 50)).events.single { it.id == "c" }
+        assertEquals(computed(run(null, 75)).events.single { it.id == "c" }, own)
+        assertTrue(own.iobAtStartU > computed(run(null, 50)).events.single { it.id == "c" }.iobAtStartU)
+        assertEquals(IsfCheckOutcome.Blocked(listOf("iob.action.own_peak_incompatible")), IsfCheck.run(run(0, 50)).outcome)
+    }
 }

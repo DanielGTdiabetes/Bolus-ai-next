@@ -313,4 +313,43 @@ class CandidateIobTest {
         assertFailsWith<IllegalArgumentException> { InsulinAction(0, FINGERPRINT, true, InsulinCurve.WALSH, Quantity("4"), Input.Provided(75)) }
         assertFailsWith<IllegalArgumentException> { InsulinAction(1, "x", true, InsulinCurve.WALSH, Quantity("4"), Input.Provided(75)) }
     }
+
+    // ADR 0130: a dose of another rapid insulin carries its own peak.
+
+    @Test
+    fun aDoseWithItsOwnPeakActsByTheExponentialModelAndTheRestAsTheActionSays() {
+        val a = action(InsulinCurve.WALSH, "5", Input.Provided(60))
+        val usual = dose("fiasp", 150, "6")
+        val other = dose("novorapid", 150, "6").copy(ownPeakMinutes = 75)
+        fun units(action: InsulinAction, vararg doses: InsulinDose) =
+            (calculate(Input.Provided(action), Input.Provided(history(doses.toList()))).outcome as IobOutcome.Computed).units
+        val alone = units(a, usual)
+        val own = units(a, other)
+        assertEquals(units(action(InsulinCurve.WALSH, "5", Input.Provided(75)), usual).toRawBits(), own.toRawBits())
+        assertTrue(own > alone)
+        assertEquals(alone + own, units(a, usual, other), 1e-12)
+        // The own peak acts the same whatever curve the action declares for the other doses.
+        for (curve in InsulinCurve.entries) {
+            assertEquals(own.toRawBits(), units(action(curve, "5", Input.Provided(60)), other).toRawBits(), curve.code)
+        }
+    }
+
+    @Test
+    fun aHistoryWithoutOwnPeaksKeepsItsTextByteForByte() {
+        val request = IobRequest(NOW, Input.Provided(action()), Input.Provided(history(listOf(dose("a", 60, "3")))))
+        assertTrue("\ndose.0=a:${NOW - HOUR}:3:ext_min=0\n" in IobCodec.encode(request))
+        val own = IobRequest(NOW, Input.Provided(action()), Input.Provided(history(listOf(dose("a", 60, "3").copy(ownPeakMinutes = 75)))))
+        assertTrue("\ndose.0=a:${NOW - HOUR}:3:ext_min=0:own_peak_min=75\n" in IobCodec.encode(own))
+        assertNotEquals(CandidateIob.calculate(request).inputFingerprintSha256, CandidateIob.calculate(own).inputFingerprintSha256)
+    }
+
+    @Test
+    fun anOwnPeakWithoutACurveBlocksWhileTheDoseActs() {
+        fun result(minutesBefore: Long, peak: Int) = calculate(Input.Provided(action()),
+            Input.Provided(history(listOf(dose("a", minutesBefore, "3").copy(ownPeakMinutes = peak)))))
+        for (peak in listOf(-5, 0, 120, 240, 400)) {
+            assertEquals(listOf(InsulinCurves.OWN_PEAK_INCOMPATIBLE), causes(result(60, peak)), "$peak")
+            assertEquals(0.0, (result(300, peak).outcome as IobOutcome.Computed).units, "$peak")
+        }
+    }
 }

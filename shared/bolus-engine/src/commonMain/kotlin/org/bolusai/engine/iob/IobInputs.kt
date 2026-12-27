@@ -48,12 +48,16 @@ public data class InsulinAction(
  * One rapid-acting bolus as recorded by the history producer. Basal or long-acting insulin never enters this list: the
  * producer separates it by type, not by text as Legacy does. [extendedMinutes] is the delivery duration of an
  * extended (square-wave) bolus; `0` is an ordinary bolus, a recorded fact rather than an absent value.
+ *
+ * [ownPeakMinutes] (ADR 0130) is set only for a dose of another rapid insulin than the one the action describes: it acts
+ * by the exponential model ([InsulinCurve.WALSH]) with this peak and the DIA of the action. Null is the action itself.
  */
 public data class InsulinDose(
     public val id: String,
     public val administeredAtEpochMs: Long,
     public val units: Quantity,
     public val extendedMinutes: Int,
+    public val ownPeakMinutes: Int? = null,
 ) {
     init {
         require(id.isNotBlank() && '\n' !in id && ':' !in id) { "engine.iob.invalid_dose_id" }

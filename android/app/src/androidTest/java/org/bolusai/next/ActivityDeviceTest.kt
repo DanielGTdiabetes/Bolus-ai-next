@@ -249,9 +249,10 @@ class ActivityDeviceTest {
                 assertEquals("12", (view(activity, "meal:fat") as android.widget.EditText).text.toString())
                 assertEquals("", (view(activity, "meal:protein") as android.widget.EditText).text.toString())
             }
-            // The IOB of Inicio is the engine's from the corrected dose: 1 U three hours ago leaves 0.25 U.
+            // The IOB of Inicio is the engine's from the corrected dose: 1 U of NovoRapid three hours ago, by its own
+            // exponential curve with peak 75 min (ADR 0130), leaves 0.08 U; the linear one of Ajustes would leave 0.25 U.
             click(scenario, "tab:/")
-            await(scenario, "IOB after the correction") { text(it, "home:iob") == "0,25 U" }
+            await(scenario, "IOB after the correction") { text(it, "home:iob") == "0,081 U" }
         }
     }
 

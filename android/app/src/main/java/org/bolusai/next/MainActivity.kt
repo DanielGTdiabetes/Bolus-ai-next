@@ -1309,7 +1309,8 @@ class MainActivity : ComponentActivity() {
     private fun renderWithBolus(parent: LinearLayout) {
         val request = testCalculation.request ?: return
         val delivery = delivery() ?: return
-        renderer.activityLane(WhatIfText.withBolus(hypotheticalLane(WhatIfText.fromBolus(request, delivery), profile.gate),
+        renderer.activityLane(WhatIfText.withBolus(hypotheticalLane(WhatIfText.fromBolus(request, delivery,
+            TestCalculation.ownPeak(insulinInUse.inUse(), TestCalculation.novoRapidPeak(profile.gate))), profile.gate),
             delivery, doseHistory.state, mealLog.state, java.time.ZoneId.systemDefault()), "with_bolus", parent)
     }
 

@@ -162,9 +162,13 @@ internal object CalculationAudit {
                     line("iob.effective_action_min", o.effectiveActionMinutes)
                     line("iob.required_coverage_from_ms", o.requiredCoverageFromEpochMs)
                     line("iob.doses_in_history", o.contributions.size)
+                    val ownPeaks = (iobRequest.history as? Input.Provided)?.value?.doses.orEmpty()
+                        .mapNotNull { dose -> dose.ownPeakMinutes?.let { dose.id to it } }.toMap()
                     // Doses with nothing left are in the ledger itself; only those that counted are repeated here.
                     o.contributions.filter { it.remainingUnits > 0.0 }.forEach {
-                        line("iob.dose.${it.doseId}", "units:${it.units};elapsed_min:${it.elapsedMinutes};remaining:${it.remainingUnits}")
+                        line("iob.dose.${it.doseId}", "units:${it.units};elapsed_min:${it.elapsedMinutes};remaining:${it.remainingUnits}" +
+                            // ADR 0130: only a dose of the other rapid insulin has its own peak.
+                            (ownPeaks[it.doseId]?.let { peak -> ";own_peak_min:$peak" } ?: ""))
                     }
                 }
             }

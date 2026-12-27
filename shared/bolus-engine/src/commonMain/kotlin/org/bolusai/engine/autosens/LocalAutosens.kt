@@ -109,6 +109,8 @@ public data class AutosensTreatment(
     public val insulinU: Double?,
     public val carbsG: Double?,
     public val notes: String?,
+    /** ADR 0130: as `InsulinDose.ownPeakMinutes`; null acts as the action of the request. */
+    public val ownPeakMinutes: Int? = null,
 )
 
 /**
@@ -189,6 +191,9 @@ public object LocalAutosens {
         if (treatments != null && treatments.any { t ->
                 listOfNotNull(t.insulinU, t.carbsG).any { !it.isFinite() || it < 0 }
             }) causes += AutosensCauses.TREATMENT_INVALID
+        if (treatments != null && action != null && treatments.any { t ->
+                t.ownPeakMinutes != null && !InsulinCurves.ownPeakValid(t.ownPeakMinutes, action.first)
+            }) causes += InsulinCurves.OWN_PEAK_INCOMPATIBLE
         val outcome = if (causes.isNotEmpty()) LocalAutosensOutcome.Unavailable(causes.distinct())
         else compute(request.nowEpochMs, readings!!, treatments!!, request.action.let { (it as Input.Provided).value },
             action!!, isf!!, icr!!, absorption!!, bounds!!)
@@ -209,7 +214,8 @@ public object LocalAutosens {
         line("treatments", inputText(request.treatments) { list ->
             list.joinToString(",") {
                 "${AutosensCodec.text(it.id)}/${it.atEpochMs}/${it.insulinU?.let(AutosensCodec::double) ?: "~"}/" +
-                    "${it.carbsG?.let(AutosensCodec::double) ?: "~"}/${AutosensCodec.text(it.notes)}"
+                    "${it.carbsG?.let(AutosensCodec::double) ?: "~"}/${AutosensCodec.text(it.notes)}" +
+                    (it.ownPeakMinutes?.let { peak -> "/own_peak=$peak" } ?: "")
             }
         })
         line("action", inputText(request.action, ::actionText))
@@ -273,7 +279,7 @@ public object LocalAutosens {
                 val notes = (tr.notes ?: "").lowercase()
                 val insulin = tr.insulinU ?: 0.0
                 if (insulin > 0 && LocalAutosensRules.BASAL_WORDS.none { it in notes }) {
-                    insulinRate += InsulinCurves.activity(insulinAction.curve, ageMin, duration, peak) * insulin
+                    insulinRate += InsulinCurves.activity(insulinAction.curve, ageMin, duration, peak, tr.ownPeakMinutes) * insulin
                 }
                 val carbs = tr.carbsG ?: 0.0
                 if (carbs > 0) {

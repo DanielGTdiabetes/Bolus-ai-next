@@ -144,15 +144,15 @@ class IsfCheckScreenTest {
     }
 
     @Test fun dosesAndMealsAreReadAsLegacyReadsTreatments() {
-        assertEquals(Input.Unavailable("isf_check.doses.read_pending"), IsfCheckInputs.treatments(null, meals.read(), madrid))
-        assertEquals(Input.Unavailable("isf_check.meals.read_pending"), IsfCheckInputs.treatments(doses.read(), null, madrid))
+        assertEquals(Input.Unavailable("isf_check.doses.read_pending"), IsfCheckInputs.treatments(null, meals.read(), madrid, 75))
+        assertEquals(Input.Unavailable("isf_check.meals.read_pending"), IsfCheckInputs.treatments(doses.read(), null, madrid, 75))
         assertEquals(Input.Unavailable("isf_check.doses.unreadable"),
-            IsfCheckInputs.treatments(LedgerRead.Failed("dose_ledger.read_failed"), meals.read(), madrid))
+            IsfCheckInputs.treatments(LedgerRead.Failed("dose_ledger.read_failed"), meals.read(), madrid, 75))
         assertEquals(Input.Unavailable("isf_check.meals.unreadable"),
-            IsfCheckInputs.treatments(doses.read(), MealLogRead.Failed("meal_log.read_failed"), madrid))
-        assertEquals(Input.Unavailable("isf_check.doses.tracking_not_started"), IsfCheckInputs.treatments(doses.read(), meals.read(), madrid))
+            IsfCheckInputs.treatments(doses.read(), MealLogRead.Failed("meal_log.read_failed"), madrid, 75))
+        assertEquals(Input.Unavailable("isf_check.doses.tracking_not_started"), IsfCheckInputs.treatments(doses.read(), meals.read(), madrid, 75))
         doses.startTracking("start")
-        assertEquals(Input.Unavailable("isf_check.meals.tracking_not_started"), IsfCheckInputs.treatments(doses.read(), meals.read(), madrid))
+        assertEquals(Input.Unavailable("isf_check.meals.tracking_not_started"), IsfCheckInputs.treatments(doses.read(), meals.read(), madrid, 75))
         meals.startTracking("start")
 
         dose("correction", at(3, 8), "2")
@@ -166,7 +166,7 @@ class IsfCheckScreenTest {
         meals.noteMeal("to_void", MealNote("99"))
         meals.voidMeal("void", "to_void")
 
-        val treatments = (IsfCheckInputs.treatments(doses.read(), meals.read(), madrid) as Input.Provided).value
+        val treatments = (IsfCheckInputs.treatments(doses.read(), meals.read(), madrid, 75) as Input.Provided).value
         assertEquals(listOf("meal:snack", "meal_bolus", "correction"), treatments.map { it.id })
         assertEquals(listOf(null, 5.0, 2.0), treatments.map { it.insulinU })
         assertEquals(listOf(15.0, 55.5, null), treatments.map { it.carbsG })
@@ -181,7 +181,7 @@ class IsfCheckScreenTest {
         val original = (meals.read() as MealLogRead.Available).state.meals.single()
         clock = at(2, 15)
         meals.correctMeal("lunch_moved", original, MealNote("40"), at(2, 12), null)
-        val treatments = (IsfCheckInputs.treatments(doses.read(), meals.read(), madrid) as Input.Provided).value
+        val treatments = (IsfCheckInputs.treatments(doses.read(), meals.read(), madrid, 75) as Input.Provided).value
         assertEquals(listOf("bolus" to 40.0, "meal:lunch_moved" to 40.0), treatments.map { it.id to it.carbsG })
         assertEquals(listOf(at(2, 14), at(2, 12)), treatments.map { it.atEpochMs })
     }

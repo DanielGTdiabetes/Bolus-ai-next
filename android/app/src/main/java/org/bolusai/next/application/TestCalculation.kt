@@ -327,7 +327,7 @@ internal object TestCalculation {
      * dose names the insulin action used (ADR 0034, «Copias antiguas de los ajustes»).
      */
     fun iobRequest(atEpochMs: Long, profile: ProfileGateState?, doses: LedgerRead?): IobRequest =
-        IobRequest(atEpochMs, insulinAction(profile), doseHistory(atEpochMs, doses))
+        IobRequest(atEpochMs, insulinAction(profile), doseHistory(atEpochMs, doses, novoRapidPeak(profile)))
 
     fun iob(request: IobRequest): IobResult = CandidateIob.calculate(request)
 
@@ -354,6 +354,27 @@ internal object TestCalculation {
             is Setting.Declared -> WarsawStrategy.entries.firstOrNull { it.code == declared.value.code }
                 ?.let { Input.Provided(it) } ?: Input.Unavailable("profile.warsaw_strategy.unrecognized")
         }
+    }
+
+    /**
+     * ADR 0130, owner decision of 2026-12-27 («Sí, pico de 75 min»): the peak of a dose of NovoRapid while none is saved in
+     * Ajustes → Cálculo. The figure the owner approved for this rule, not a default for any other value.
+     */
+    const val NOVORAPID_PEAK_MINUTES: Int = 75
+
+    /** The peak saved for NovoRapid or, while empty, the approved one. One that cannot be read is 0, which the engine blocks. */
+    fun novoRapidPeak(state: ProfileGateState?): Int {
+        val content = (state as? ProfileGateState.Evaluated)?.latest?.content ?: return NOVORAPID_PEAK_MINUTES
+        return when (val saved = limit(content, ProfileLimit.INSULIN_PEAK_NOVORAPID)) {
+            is Input.Unavailable -> NOVORAPID_PEAK_MINUTES
+            is Input.Provided -> saved.value.text.toIntOrNull() ?: 0
+        }
+    }
+
+    /** The own peak of a dose of [insulin] for the engine: none for Fiasp, which acts as Ajustes says. */
+    fun ownPeak(insulin: org.bolusai.insulin.RapidInsulin, novoRapidPeak: Int): Int? = when (insulin) {
+        org.bolusai.insulin.RapidInsulin.FIASP -> null
+        org.bolusai.insulin.RapidInsulin.NOVORAPID -> novoRapidPeak
     }
 
     /** DIA, curve and peak of the latest profile version (ADR 0027), copied without defaults. */
@@ -386,15 +407,16 @@ internal object TestCalculation {
     /**
      * The local ledger as the history the engine checks. It vouches from the instant the user started it until now and
      * records ordinary boluses only, so the declared maximum extended duration is 0. A ledger that is unread, failed or
-     * not started is unavailable, never an empty history.
+     * not started is unavailable, never an empty history. ADR 0130: a dose of NovoRapid carries [novoRapidPeak].
      */
-    fun doseHistory(atEpochMs: Long, doses: LedgerRead?): Input<DoseHistory> = when (doses) {
+    fun doseHistory(atEpochMs: Long, doses: LedgerRead?, novoRapidPeak: Int): Input<DoseHistory> = when (doses) {
         null -> Input.Unavailable("iob.history.read_pending")
         is LedgerRead.Failed -> Input.Unavailable("iob.history.unreadable")
         is LedgerRead.Available -> when (val since = doses.state.trackingSinceEpochMs) {
             null -> Input.Unavailable("iob.history.tracking_not_started")
             else -> Input.Provided(DoseHistory(DOSE_LEDGER_SOURCE, since, atEpochMs, maxExtendedMinutes = 0,
-                doses = doses.state.doses.map { InsulinDose(it.eventId, it.takenAtEpochMs, Quantity(it.unitsText), 0) }))
+                doses = doses.state.doses.map { InsulinDose(it.eventId, it.takenAtEpochMs, Quantity(it.unitsText), 0,
+                    ownPeak(it.insulinUsed, novoRapidPeak)) }))
         }
     }
 

@@ -23,7 +23,7 @@ class ProfileDualDeliveryTest {
 
     @Test fun newProfilesStartWithNothingDeclaredAndEarlierSchemasKeepThemUnknown() {
         val empty = ProfileContent.empty()
-        assertEquals(14, empty.schemaVersion)
+        assertEquals(15, empty.schemaVersion)
         assertEquals(ProfileCatalog.CURRENT_SCHEMA, empty.schemaVersion)
         // Legacy would read these as off, 70 % and 120 minutes; here they are not configured.
         fields.forEach { assertEquals(ProfileValue.NotConfigured, empty.limit(it), it.code) }

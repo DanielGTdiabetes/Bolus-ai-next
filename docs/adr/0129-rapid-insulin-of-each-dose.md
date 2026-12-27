@@ -30,14 +30,14 @@ que no se podían comparar ni tener en cuenta más adelante.
    suya, «sin configurar». «Poner 5 min y 15 min» escribe las que estén vacías con los valores de `bolus_ai`
    (`SettingsPage.jsx`, `main` `e48c4ab896751091f323379b17c6211aff793487`) y solo se guardan con «Guardar». La glucosa mínima
    y la antigüedad de la lectura siguen siendo comunes. Guardar otra insulina descarta el resultado que hubiera en Bolo.
-5. **Qué no cambia.** IOB, bolo, su huella y los envíos a Dexcom y Nightscout no leen el dato; en la auditoría solo cambia el
+5. **Qué no cambia** (el IOB y el bolo, hasta el ADR 0130). IOB, bolo, su huella y los envíos a Dexcom y Nightscout no leen el dato; en la auditoría solo cambia el
    resultado de la espera. Repetir un anotado con
    la misma clave y otra insulina es un conflicto, no un reintento.
 
 ## Límites declarados
 
-- El IOB de una dosis de NovoRapid se calcula con la acción guardada en Ajustes, la misma que para Fiasp. Una acción
-  propia cambiaría dosis: antes hay que enseñar las cifras y que el propietario decida.
+- El IOB de una dosis de NovoRapid se calculaba con la acción guardada en Ajustes, la misma que para Fiasp. Desde el
+  ADR 0130 tiene su propio pico.
 - Una versión anterior de Next no abre un registro de la versión 5 ni unos ajustes con la espera de NovoRapid.
 
 ## En la misma entrega
