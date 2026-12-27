@@ -290,6 +290,11 @@ class NavigationDeviceTest {
                         assertFalse(generic)
                         assertTrue(root.findViewWithTag<View>("appearance:${org.bolusai.next.ui.ThemePreference.read(activity).name}").isSelected)
                         assertFalse(root.findViewWithTag<View>("appearance:save").isEnabled)
+                    } else if (section == SettingsSection.LOCK_SCREEN) {
+                        // ADR 0132: the form of the lock screen works; «Guardar» waits for a change.
+                        assertFalse(generic)
+                        assertNotNull(root.findViewWithTag<View>("lock_screen:put"))
+                        assertFalse(root.findViewWithTag<View>("lock_screen:save").isEnabled)
                     } else if (section == SettingsSection.ANALYSIS) {
                         // ADR 0059: «Comprobar ISF» works there; nothing is run until its button is pressed.
                         assertFalse(generic)

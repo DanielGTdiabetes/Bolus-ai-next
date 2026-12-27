@@ -199,6 +199,9 @@ internal object BackupRegistry {
 
     val preferences: List<PreferencesSpec> = listOf(
         PreferencesSpec("appearance", ThemePreference.FILE, mapOf(ThemePreference.KEY to "string")),
+        // ADR 0132: what the wallpaper of the lock screen shows; the wallpaper itself is put again by the user.
+        PreferencesSpec("lock-screen", org.bolusai.next.lockscreen.StoredLockScreenChoice.FILE,
+            org.bolusai.next.lockscreen.StoredLockScreenChoice.run { mapOf(HIDE_NUMBER to "boolean", SHOW_INSULIN to "boolean") }),
         // ADR 0060: the limits of «Estadísticas» declared by the user, as typed in mg/dL.
         PreferencesSpec("glucose-stats", StoredStatsRange.FILE, mapOf(StoredStatsRange.LOW to "int",
             StoredStatsRange.HIGH to "int", StoredStatsRange.VERY_HIGH to "int")),

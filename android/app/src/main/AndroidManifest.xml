@@ -39,6 +39,8 @@
          Android 14 and later the user can withdraw it; the notice then stays a heads-up notification. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- ADR 0132: the glucose on the lock screen is optional, so a phone without live wallpapers can still install Next. -->
+    <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
@@ -200,6 +202,23 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/mfp_exit_watch_service" />
+        </service>
+        <!--
+            ADR 0132: the glucose as the wallpaper of the lock screen. Only the system can bind to it, and it shows only
+            after the user chooses it in the system's own screen. It reads the local stores read-only and draws; it never
+            writes, calculates a dose or uses the network.
+        -->
+        <service
+            android:name=".lockscreen.GlucoseWallpaperService"
+            android:exported="true"
+            android:label="@string/lock_screen_wallpaper"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/glucose_wallpaper" />
         </service>
     </application>
 </manifest>

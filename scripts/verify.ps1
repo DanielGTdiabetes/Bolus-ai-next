@@ -160,8 +160,22 @@ try {
             }
         }
         if ($cameraHolders.Count -gt 1) { throw "CameraX's metadata holder must be declared once (ADR 0094): $manifest" }
+        # ADR 0132: the wallpaper of the lock screen, which only the system can bind to and only the user can put.
+        $wallpapers = @($serviceXml.SelectNodes("//service") |
+            Where-Object { $_.GetAttribute("name", $serviceNs) -ceq "org.bolusai.next.lockscreen.GlucoseWallpaperService" })
+        $wallpaperActions = @(if ($wallpapers.Count -eq 1) { $wallpapers[0].SelectNodes("intent-filter/*") | ForEach-Object { $_.GetAttribute("name", $serviceNs) } })
+        $wallpaperMeta = @(if ($wallpapers.Count -eq 1) { $wallpapers[0].SelectNodes("meta-data") })
+        if ($wallpapers.Count -ne 1 -or
+                $wallpapers[0].GetAttribute("permission", $serviceNs) -cne "android.permission.BIND_WALLPAPER" -or
+                ($wallpaperActions -join ",") -cne "android.service.wallpaper.WallpaperService" -or
+                $wallpaperMeta.Count -ne 1 -or
+                $wallpaperMeta[0].GetAttribute("name", $serviceNs) -cne "android.service.wallpaper" -or
+                $wallpaperMeta[0].GetAttribute("resource", $serviceNs) -cne "@xml/glucose_wallpaper") {
+            throw "The lock screen wallpaper must be declared once and bindable by the system alone (ADR 0132): $manifest"
+        }
         $services = @($serviceXml.SelectNodes("//service") |
-            Where-Object { $_.GetAttribute("name", $serviceNs) -cne "androidx.camera.core.impl.MetadataHolderService" })
+            Where-Object { $_.GetAttribute("name", $serviceNs) -cne "androidx.camera.core.impl.MetadataHolderService" -and
+                $_.GetAttribute("name", $serviceNs) -cne "org.bolusai.next.lockscreen.GlucoseWallpaperService" })
         $service = if ($services.Count -eq 1) { $services[0] } else { $null }
         $serviceActions = @(if ($null -ne $service) { $service.SelectNodes("intent-filter/*") | ForEach-Object { $_.GetAttribute("name", $serviceNs) } })
         $serviceMeta = @(if ($null -ne $service) { $service.SelectNodes("meta-data") })
@@ -172,7 +186,7 @@ try {
                 $serviceMeta.Count -ne 1 -or
                 $serviceMeta[0].GetAttribute("name", $serviceNs) -cne "android.accessibilityservice" -or
                 $serviceMeta[0].GetAttribute("resource", $serviceNs) -cne "@xml/mfp_exit_watch_service") {
-            throw "The only service must be the MyFitnessPal exit watch, bindable by the system alone (ADR 0035): $manifest"
+            throw "The only other service must be the MyFitnessPal exit watch, bindable by the system alone (ADR 0035): $manifest"
         }
     }
     $exitWatchFiles = @(Get-ChildItem -LiteralPath (Join-Path $repositoryRoot "android") -Recurse -File -Filter "mfp_exit_watch_service.xml" |
@@ -415,6 +429,13 @@ try {
         "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidget.kt",
         "android\app\src\main\java\org\bolusai\next\widget\GlucoseWidgetBlock.kt",
         "android\app\src\test\java\org\bolusai\next\widget\GlucoseWidgetBlockTest.kt",
+        # ADR 0132: the lock screen wallpaper draws the presentation Inicio reads; its tests use synthetic readings only.
+        "android\app\src\main\java\org\bolusai\next\lockscreen\LockScreenGlucose.kt",
+        "android\app\src\main\java\org\bolusai\next\lockscreen\LockView.kt",
+        "android\app\src\main\java\org\bolusai\next\lockscreen\PushAnimation.kt",
+        "android\app\src\main\java\org\bolusai\next\lockscreen\LockPainter.kt",
+        "android\app\src\test\java\org\bolusai\next\lockscreen\LockViewTest.kt",
+        "android\app\src\test\java\org\bolusai\next\lockscreen\PushAnimationTest.kt",
         # ADR 0090: the arrow of the presented reading on Inicio, Bolo and the widget; its test uses synthetic readings only.
         "android\app\src\test\java\org\bolusai\next\TrendRoundingAppTest.kt",
         # ADR 0092: the external writes read the stored readings, read-only, for the glucose of a Dexcom note and the

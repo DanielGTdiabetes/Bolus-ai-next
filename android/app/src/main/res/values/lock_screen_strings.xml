@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ADR 0132: the glucose on the lock screen. -->
+    <string name="lock_screen">Bloqueo</string>
+    <string name="settings_detail_lock_screen">Tu glucosa al encender la pantalla</string>
+    <string name="lock_screen_title">Glucosa en la pantalla de bloqueo</string>
+    <string name="lock_screen_help">Un fondo negro con tu glucosa y las últimas 3 horas. Se ve al encender la pantalla, sin desbloquear; con la pantalla oscura no sale nada.</string>
+    <string name="lock_screen_number">Mostrar el número</string>
+    <string name="lock_screen_insulin">Mostrar la insulina activa</string>
+    <string name="lock_screen_insulin_help">Es la misma de Inicio. Si no se puede calcular, no aparece. Al ocultar el número se oculta también.</string>
+    <string name="lock_screen_yes">Sí</string>
+    <string name="lock_screen_no">No</string>
+    <string name="lock_screen_save">Guardar</string>
+    <string name="lock_screen_put">Poner en la pantalla de bloqueo</string>
+    <string name="lock_screen_on">Puesto ahora</string>
+    <string name="lock_screen_off">Sin poner. Al confirmar, elige solo «Pantalla de bloqueo»</string>
+    <string name="lock_screen_no_chooser">Este móvil no deja elegir el fondo desde aquí</string>
+    <string name="lock_screen_wallpaper">Glucosa en el bloqueo</string>
+    <string name="lock_screen_wallpaper_detail">Tu glucosa y las últimas 3 horas</string>
+</resources>

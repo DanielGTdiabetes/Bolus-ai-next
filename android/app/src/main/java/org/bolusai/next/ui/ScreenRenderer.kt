@@ -57,6 +57,8 @@ internal class ScreenRenderer(
     private val renderAlerts: (() -> Unit)? = null,
     /** ADR 0058: the theme form of Ajustes → Apariencia, composed elsewhere. */
     private val renderAppearance: (() -> Unit)? = null,
+    /** ADR 0132: the form of Ajustes → Bloqueo, composed elsewhere. */
+    private val renderLockScreen: (() -> Unit)? = null,
     /** ADR 0065: the local status of «Estado» with its export, composed elsewhere. */
     private val renderStatus: (() -> Unit)? = null,
 
@@ -388,6 +390,7 @@ internal class ScreenRenderer(
             !(destination == Destination.SETTINGS && settings == null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.CALCULATION && renderProfile != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.APPEARANCE && renderAppearance != null) &&
+            !(destination == Destination.SETTINGS && settings == SettingsSection.LOCK_SCREEN && renderLockScreen != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ANALYSIS && renderIsfCheck != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.ALERTS && renderAlertSettings != null) &&
             !(destination == Destination.SETTINGS && settings == SettingsSection.VISION && renderPhotoSettings != null) &&
@@ -729,9 +732,9 @@ internal class ScreenRenderer(
     }
 
     /** A last row with one tile keeps the width of the others. */
-    private fun evenOut(row: LinearLayout, tiles: Int, perRow: Int) {
+    private fun evenOut(row: LinearLayout, tiles: Int, perRow: Int, gap: Int = 12) {
         if (row.orientation == LinearLayout.HORIZONTAL) repeat(perRow - tiles) {
-            row.addView(android.widget.Space(context), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(12) })
+            row.addView(android.widget.Space(context), LinearLayout.LayoutParams(0, -1, 1f).apply { marginStart = dp(gap) })
         }
     }
 
@@ -827,21 +830,25 @@ internal class ScreenRenderer(
                         selectSettings(section)
                     }
                 }
+                evenOut(row, pair.size, 2)
             }
             return
         }
-        SettingsSection.entries.chunked(if (pieces.stacks) 2 else 4).forEach { sections ->
+        val perRow = if (pieces.stacks) 2 else 4
+        SettingsSection.entries.chunked(perRow).forEach { sections ->
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 content.addView(this, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
             }
             sections.forEachIndexed { index, section -> settingsTab(row, section, section == selected, index == 0) }
+            evenOut(row, sections.size, perRow, 8)
         }
         content.addView(android.widget.Space(context), LinearLayout.LayoutParams(1, dp(8)))
         content.startRight()
         // The clinical profile is editable and saved; the generic "not available yet" line belongs to the other sections.
         if ((selected != SettingsSection.CALCULATION || renderProfile == null) &&
             (selected != SettingsSection.APPEARANCE || renderAppearance == null) &&
+            (selected != SettingsSection.LOCK_SCREEN || renderLockScreen == null) &&
             (selected != SettingsSection.ANALYSIS || renderIsfCheck == null) &&
             (selected != SettingsSection.ALERTS || renderAlertSettings == null) &&
             (selected != SettingsSection.VISION || renderPhotoSettings == null) &&
@@ -874,6 +881,7 @@ internal class ScreenRenderer(
             }
             SettingsSection.VISION -> renderPhotoSettings?.invoke() ?: info(selected.title, R.string.external_detail)
             SettingsSection.APPEARANCE -> renderAppearance?.invoke() ?: info(R.string.appearance, R.string.appearance_detail)
+            SettingsSection.LOCK_SCREEN -> renderLockScreen?.invoke() ?: info(R.string.lock_screen_title, R.string.lock_screen_help)
             SettingsSection.ALERTS -> renderAlertSettings?.invoke() ?: info(R.string.alerts_title, R.string.alerts_detail)
         }
     }
