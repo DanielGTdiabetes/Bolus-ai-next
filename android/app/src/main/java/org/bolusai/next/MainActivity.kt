@@ -1423,7 +1423,7 @@ class MainActivity : ComponentActivity() {
                 .also { if (end < now) reviewReadings[key] = it }
             val run = inputs.run(meal, now, doseHistory.state, mealLog.state,
                 org.bolusai.next.exercise.ExerciseDuringMeal.of(exercise.state, meal.takenAtEpochMs, closes),
-                dualPlans.state, reviewLimits.store.read(), chart)
+                dualPlans.state, reviewLimits.store.read(), chart) { doseHistory.calculation(it)?.requestText }
             org.bolusai.next.ui.MealReviewText.view(run, zone,
                 GlucoseChartBlock.view(chart, zone, doseHistory.state, mealLog.state, windowMs = window,
                     exercise = exercise.state))
@@ -1450,6 +1450,7 @@ class MainActivity : ComponentActivity() {
         HistoryScreen(this, findViewById(R.id.screen_content),
             HistoryText.view(doseHistory.state, mealLog.state, zone, clock(), history.shown, history.period, exercise.state),
             history, zone, today = todayChart(zone),
+            calculation = { doseHistory.calculation(it)?.resultText },
             more = { history.shown += HistoryText.PAGE; repaint() },
             lastWeek = {
                 history.period = HistoryPeriod.LastWeek
@@ -2078,6 +2079,25 @@ class MainActivity : ComponentActivity() {
         ).render()
     }
 
+    /** ADR 0131: what the data take, measured once per visit and outside the screen's thread. Null: not measured yet. */
+    private var storage: java.util.Optional<org.bolusai.next.status.StorageUse>? = null
+    private var storageAsked = false
+
+    private fun renderStorage() {
+        storageReader?.let { storage = java.util.Optional.ofNullable(it()) }
+        if (storage == null && !storageAsked) {
+            storageAsked = true
+            Thread {
+                val read = java.util.Optional.ofNullable(org.bolusai.next.status.StorageUse.read(applicationContext))
+                runOnUiThread {
+                    storage = read
+                    if (!isDestroyed && navigation.current == Destination.SETTINGS) { rememberScroll(); render() }
+                }
+            }.start()
+        }
+        org.bolusai.next.ui.StorageCard(this, findViewById(R.id.screen_content), storage != null, storage?.orElse(null)).render()
+    }
+
     /** ADR 0070: Ajustes → Datos; the copy and the file to restore are chosen in the system picker, never uploaded. */
     private fun renderData() {
         // Once: every finished read repaints this screen, so asking again here would repaint without end.
@@ -2098,6 +2118,7 @@ class MainActivity : ComponentActivity() {
             retry = { AutoBackups.retry(applicationContext) },
             turnOff = { AutoBackups.turnOff(applicationContext) },
         ).render()
+        renderStorage()
     }
 
     /**
@@ -3132,6 +3153,8 @@ class MainActivity : ComponentActivity() {
                 loadDualPlans()
             }
             history.reset()
+            storage = null
+            storageAsked = false
             todayReadings = null
             reviewReadings.clear()
             reviewLimits.reset()
@@ -3392,6 +3415,8 @@ class MainActivity : ComponentActivity() {
             } else org.bolusai.next.stats.StoredStatsRange(context)
 
         /** Process-local test seams of «Cómo fue» (ADR 0128): the readings (end, window) and the limits. */
+        /** Process-local test seam of «Espacio en el teléfono» (ADR 0131). */
+        var storageReader: (() -> org.bolusai.next.status.StorageUse?)? = null
         var mealReviewReader: ((Long, Long) -> GlucoseChartPresentation)? = null
         var reviewLimitsFactory: ((Context) -> org.bolusai.next.mealreview.ReviewLimitsStore)? = null
 

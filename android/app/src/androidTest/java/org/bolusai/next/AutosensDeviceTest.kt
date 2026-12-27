@@ -203,7 +203,7 @@ class AutosensDeviceTest {
             // Owner report 2026-12-12: with the dose noted Bolo is left for Inicio.
             await(scenario, "home after the dose") { it.findViewById<android.widget.TextView>(R.id.screen_title).tag == "/" }
             val given = (ledger?.read() as LedgerRead.Available).state.doses.single { it.eventId == "given" }
-            val audit = requireNotNull(given.calculation).resultText.lines()
+            val audit = requireNotNull(ledger?.calculation(given.eventId)).resultText.lines()
             assertEquals("codec=bolus-ai-next/calculation-audit-result/v4", audit.first())
             assertTrue("autosens.ratio=0.7" in audit)
             assertTrue("autosens.state=autosens.hybrid.adjusted" in audit)

@@ -129,7 +129,7 @@ muestra como cero.
   bloquea (`iob.history.future_dose`).
 - iOS: el módulo es común; falta el almacén. Paridad de Walsh en iOS sin
   comprobar (ADR 0026).
-- Retención y exportación del registro, sin decidir.
+- Retención: no se borra nada (ADR 0131). Exportación: la copia (ADR 0070).
 
 ## Pruebas
 

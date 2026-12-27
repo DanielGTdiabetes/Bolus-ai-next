@@ -74,7 +74,7 @@ internal object BackupRegistry {
             }
         },
         DatabaseSpec("insulin-doses", SqliteDoseLedger.DATABASE_NAME, DoseLedgerSchema.VERSION) { context, name ->
-            SqliteDoseLedger(context, name).use { if (it.read() is LedgerRead.Failed) refuse("insulin-doses") }
+            SqliteDoseLedger(context, name).use { if (it.read() is LedgerRead.Failed || !it.textsWithinBounds()) refuse("insulin-doses") }
         },
         DatabaseSpec("dual-plans", SqliteDualPlans.DATABASE_NAME, DualPlanSchema.VERSION) { context, name ->
             SqliteDualPlans(context, name).use { if (it.read() is DualPlanRead.Failed) refuse("dual-plans") }
