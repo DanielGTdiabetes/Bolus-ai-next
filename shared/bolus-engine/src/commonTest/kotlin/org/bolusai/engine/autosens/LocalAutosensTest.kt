@@ -191,4 +191,19 @@ class LocalAutosensTest {
             LocalAutosens.calculate(base().copy(maxRatio = Input.Provided(1.3))).inputFingerprintSha256)
         assertEquals(64, result.inputFingerprintSha256.length)
     }
+
+    /** ADR 0130: every dose with its own peak is the same Autosens as an action with that peak. */
+    @Test
+    fun aDoseWithItsOwnPeakActsWithIt() {
+        val request = base()
+        val treatments = (request.treatments as Input.Provided).value
+        fun with(peak: Int?, action: Input<Int>) = request.copy(
+            action = Input.Provided(action(InsulinCurve.WALSH, "4", action)),
+            treatments = Input.Provided(treatments.map { it.copy(ownPeakMinutes = peak) }))
+        val own = with(75, Input.Provided(50))
+        assertEquals(LocalAutosens.calculate(with(null, Input.Provided(75))).outcome, LocalAutosens.calculate(own).outcome)
+        assertFalse("own_peak" in LocalAutosens.encode(with(null, Input.Provided(50))))
+        assertTrue("/own_peak=75" in LocalAutosens.encode(own))
+        assertEquals(listOf("iob.action.own_peak_incompatible"), causes(with(0, Input.Provided(50))))
+    }
 }

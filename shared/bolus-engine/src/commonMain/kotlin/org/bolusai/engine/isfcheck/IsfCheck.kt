@@ -111,6 +111,8 @@ public data class IsfTreatment(
     public val insulinU: Double?,
     public val carbsG: Double?,
     public val notes: String?,
+    /** ADR 0130: as `InsulinDose.ownPeakMinutes`; null acts as the action of the request. */
+    public val ownPeakMinutes: Int? = null,
 ) {
     init { require(localMinuteOfDay in 0 until MINUTES_PER_DAY) { "engine.isf_check.invalid_local_minute" } }
 }
@@ -254,6 +256,9 @@ public object IsfCheck {
                 }
             }
         }
+        if (action != null && windowMs > 0L && treatments != null && treatments.any {
+                it.ownPeakMinutes != null && !InsulinCurves.ownPeakValid(it.ownPeakMinutes, action.diaHours.value * 60)
+            }) causes += InsulinCurves.OWN_PEAK_INCOMPATIBLE
         if (buckets != null && !coverTheDay(buckets)) causes += "isf_check.buckets.not_the_whole_day"
         if (glucose != null && glucose.zipWithNext().any { (a, b) -> a.atEpochMs > b.atEpochMs }) {
             causes += "isf_check.glucose.not_ascending"
@@ -344,7 +349,7 @@ public object IsfCheck {
                 val units = other.insulinU ?: continue
                 if (other === t || other.atEpochMs > start || units <= 0) continue
                 val elapsed = ((start - other.atEpochMs).toDouble() / 1000.0) / 60
-                iob += units * InsulinCurves.remaining(action.curve, elapsed, durationMinutes, peak)
+                iob += units * InsulinCurves.remaining(action.curve, elapsed, durationMinutes, peak, other.ownPeakMinutes)
             }
             iob = max(iob, 0.0)
             if (iob > IsfCheckRules.MAX_IOB_AT_START_U) { discard("high_iob_at_start"); continue }

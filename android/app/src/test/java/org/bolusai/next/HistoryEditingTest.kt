@@ -154,7 +154,7 @@ class HistoryEditingTest {
 
         val seven = at - 210 * 60_000L
         // The history the test calculation hands to the engine; the engine itself is not called here.
-        val history = TestCalculation.doseHistory(at, doses.read()).let { check(it is Input.Provided); it.value }
+        val history = TestCalculation.doseHistory(at, doses.read(), 75).let { check(it is Input.Provided); it.value }
         assertEquals(listOf("c1" to seven), history.doses.map { it.id to it.administeredAtEpochMs })
         assertEquals("2.5", history.doses.single().units.text)
         val carbs = MealActivity.carbHistory(at, mealStore.read()).let { check(it is Input.Provided); it.value }

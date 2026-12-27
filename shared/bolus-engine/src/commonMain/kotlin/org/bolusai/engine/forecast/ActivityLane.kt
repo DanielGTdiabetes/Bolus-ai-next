@@ -61,7 +61,12 @@ public sealed interface Hypothetical {
 }
 
 /** What a "what if" lane adds to the logged history: an ordinary bolus given now and carbohydrates eaten now. */
-public data class HypotheticalActivity(public val insulin: Hypothetical, public val carbs: Hypothetical)
+public data class HypotheticalActivity(
+    public val insulin: Hypothetical,
+    public val carbs: Hypothetical,
+    /** ADR 0130: as `InsulinDose.ownPeakMinutes`, for the bolus given now. */
+    public val ownPeakMinutes: Int? = null,
+)
 
 /** The value of a series at [atEpochMs]: units of insulin or grams of carbohydrate, as the engine computed it. */
 public data class LanePoint(public val atEpochMs: Long, public val value: Double)
@@ -124,7 +129,7 @@ public object CandidateActivityLane {
     private fun lane(baseIob: IobRequest, baseCob: CobRequest, hypothetical: HypotheticalActivity?): ActivityLane {
         require(baseIob.calculationAtEpochMs == baseCob.calculationAtEpochMs) { "engine.lane.instants_differ" }
         val now = baseIob.calculationAtEpochMs
-        val iob = withDose(baseIob, hypothetical?.insulin)
+        val iob = withDose(baseIob, hypothetical?.insulin, hypothetical?.ownPeakMinutes)
         val cob = withCarbs(baseCob, hypothetical?.carbs)
         val iobNow = CandidateIob.calculate(iob)
         val cobNow = CandidateCob.calculate(cob)
@@ -161,11 +166,11 @@ public object CandidateActivityLane {
     }
 
     /** The request with one more ordinary bolus at its instant, last in the list as a dose noted now would be. */
-    private fun withDose(request: IobRequest, added: Hypothetical?): IobRequest {
+    private fun withDose(request: IobRequest, added: Hypothetical?, ownPeakMinutes: Int?): IobRequest {
         val quantity = (added as? Hypothetical.Amount)?.quantity?.takeIf { it.value != 0.0 } ?: return request
         val history = (request.history as? Input.Provided)?.value ?: return request
         return request.copy(history = Input.Provided(history.copy(doses = history.doses +
-            InsulinDose(ActivityLaneRules.HYPOTHETICAL_DOSE_ID, request.calculationAtEpochMs, quantity, 0))))
+            InsulinDose(ActivityLaneRules.HYPOTHETICAL_DOSE_ID, request.calculationAtEpochMs, quantity, 0, ownPeakMinutes))))
     }
 
     /** The request with one more carbohydrate entry at its instant, last in the list as a meal noted now would be. */

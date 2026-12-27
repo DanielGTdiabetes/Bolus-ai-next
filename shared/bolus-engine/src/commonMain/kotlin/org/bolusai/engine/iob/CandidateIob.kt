@@ -170,6 +170,11 @@ public object CandidateIob {
                     dose.administeredAtEpochMs > history.coveredUntilEpochMs
                 ) causes += "iob.history.dose_outside_coverage"
                 if (dose.units.value == 0.0) causes += "iob.history.non_positive_dose"
+                // ADR 0130: a dose that no longer acts leaves nothing with any curve, so its peak is not asked.
+                if (dose.ownPeakMinutes != null && action != null && durationMs != null && durationMs > 0L &&
+                    dose.administeredAtEpochMs >= requiredFrom &&
+                    !InsulinCurves.ownPeakValid(dose.ownPeakMinutes, action.diaHours.value * 60)
+                ) causes += InsulinCurves.OWN_PEAK_INCOMPATIBLE
                 if (dose.extendedMinutes > history.maxExtendedMinutes) {
                     causes += "iob.history.extended_beyond_declared_maximum"
                 }
@@ -210,10 +215,10 @@ public object CandidateIob {
                     val sinceChunk = elapsed - k * step
                     // Undelivered chunks count in full, as in Legacy.
                     contribution += if (sinceChunk < 0) perChunk
-                    else perChunk * InsulinCurves.remaining(action.curve, sinceChunk, duration, peak)
+                    else perChunk * InsulinCurves.remaining(action.curve, sinceChunk, duration, peak, dose.ownPeakMinutes)
                 }
             } else {
-                contribution = max(units * InsulinCurves.remaining(action.curve, elapsed, duration, peak), 0.0)
+                contribution = max(units * InsulinCurves.remaining(action.curve, elapsed, duration, peak, dose.ownPeakMinutes), 0.0)
             }
             total += contribution
             DoseContribution(dose.id, units, elapsed, contribution)
@@ -260,7 +265,9 @@ public object IobCodec {
             "${it.sourceReference}:${it.coveredFromEpochMs}-${it.coveredUntilEpochMs}:max_ext_min=${it.maxExtendedMinutes}"
         }
         (request.history as? Input.Provided)?.value?.doses?.forEachIndexed { index, dose ->
-            line("dose.$index", "${dose.id}:${dose.administeredAtEpochMs}:${dose.units.text}:ext_min=${dose.extendedMinutes}")
+            line("dose.$index", "${dose.id}:${dose.administeredAtEpochMs}:${dose.units.text}:ext_min=${dose.extendedMinutes}" +
+                // ADR 0130: written only when there is one, so a history without them keeps its fingerprint.
+                (dose.ownPeakMinutes?.let { ":own_peak_min=$it" } ?: ""))
         }
     }
 }

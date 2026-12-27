@@ -29,7 +29,7 @@ internal object WhatIfText {
      * part given now is insulin given (ADR 0038); the planned second dose enters when it is noted. Carbohydrates the
      * calculation did not know stay unknown, never none.
      */
-    fun fromBolus(request: CandidateRequest, delivery: BolusDelivery): HypotheticalActivity {
+    fun fromBolus(request: CandidateRequest, delivery: BolusDelivery, ownPeakMinutes: Int? = null): HypotheticalActivity {
         val now = when (delivery) {
             is BolusDelivery.Single -> delivery.units
             is BolusDelivery.Dual -> delivery.nowUnits
@@ -41,7 +41,7 @@ internal object WhatIfText {
             is Input.Provided -> Hypothetical.Amount(value.value.grams)
             is Input.Unavailable -> Hypothetical.Unknown(value.cause)
         }
-        return HypotheticalActivity(insulin, carbs)
+        return HypotheticalActivity(insulin, carbs, ownPeakMinutes)
     }
 
     /** The card «Con este bolo» of Bolo, for the [lane] of [fromBolus]. */

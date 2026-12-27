@@ -45,6 +45,23 @@ internal object InsulinCurves {
             InsulinCurve.LINEAR -> bilinearActivity(tMinutes, peakMinutes, durationMinutes)
         }
 
+    /** ADR 0130: [remaining] of a dose that may have its own peak: then the exponential model with it, else the action. */
+    fun remaining(curve: InsulinCurve, tMinutes: Double, durationMinutes: Double, peakMinutes: Double, ownPeak: Int?): Double =
+        if (ownPeak == null) remaining(curve, tMinutes, durationMinutes, peakMinutes)
+        else remaining(InsulinCurve.WALSH, tMinutes, durationMinutes, ownPeak.toDouble())
+
+    /** ADR 0130: [activity] of a dose that may have its own peak, as [remaining]. */
+    fun activity(curve: InsulinCurve, tMinutes: Double, durationMinutes: Double, peakMinutes: Double, ownPeak: Int?): Double =
+        if (ownPeak == null) activity(curve, tMinutes, durationMinutes, peakMinutes)
+        else activity(InsulinCurve.WALSH, tMinutes, durationMinutes, ownPeak.toDouble())
+
+    /** ADR 0130: whether the exponential model has a curve for the own peak of a dose; callers block otherwise. */
+    fun ownPeakValid(ownPeak: Int, durationMinutes: Double): Boolean =
+        ownPeak > 0 && ownPeak < durationMinutes && walshValid(ownPeak.toDouble(), durationMinutes)
+
+    /** Cause of a dose whose own peak has no curve with the declared duration (ADR 0130). */
+    const val OWN_PEAK_INCOMPATIBLE: String = "iob.action.own_peak_incompatible"
+
     /**
      * Activity of the published exponential model (ADR 0097): OpenAPS oref0 `lib/iob/calculate.js` and LoopKit
      * `ExponentialInsulinModel`, `S / tau² · t · (1 − t/D) · e^(−t/tau)`, which is zero at injection, highest at the

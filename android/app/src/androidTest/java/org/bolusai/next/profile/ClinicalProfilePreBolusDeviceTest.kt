@@ -100,4 +100,17 @@ class ClinicalProfilePreBolusDeviceTest {
         }
         raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V6) }
     }
+
+    /** ADR 0130: the peak of NovoRapid is one more row of schema 15 and comes back as it was saved. */
+    @Test fun schemaFifteenStoresThePeakOfNovoRapid() = withDatabase { name ->
+        val content = schemaSeven().withLimit(ProfileLimit.INSULIN_PEAK_NOVORAPID, entered("75"))
+        SqliteClinicalProfileRepository(context, name).use { repository ->
+            repository.save(ProfileWrite(0, content, ProfileOrigin.MANUAL, null), 1, writer) as ProfileSave.Saved
+        }
+        SqliteClinicalProfileRepository(context, name).use { repository ->
+            val latest = (repository.readVersions() as ProfileRead.Loaded).versions.last()
+            assertEquals(15, latest.content.schemaVersion)
+            assertEquals(entered("75"), latest.content.limit(ProfileLimit.INSULIN_PEAK_NOVORAPID))
+        }
+    }
 }

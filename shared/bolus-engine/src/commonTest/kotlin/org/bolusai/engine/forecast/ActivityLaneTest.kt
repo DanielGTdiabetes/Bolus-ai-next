@@ -274,4 +274,13 @@ class ActivityLaneTest {
             CobRequest(NOW, carbs(listOf(meal)))).cob)
         assertEquals(NOW + 210 * MINUTE, linear.exhaustedAtEpochMs)
     }
+
+    /** ADR 0130: a bolus of the other insulin given now is drawn as it will count once noted. */
+    @Test fun aHypotheticalDoseKeepsItsOwnPeak() {
+        val a = action(peak = 50)
+        val drawn = CandidateActivityLane.calculate(IobRequest(NOW, a, doses(logged)), CobRequest(NOW, carbs(eaten)),
+            HypotheticalActivity(amount("3.5"), amount("45"), ownPeakMinutes = 75))
+        val noted = lane(a, doses(logged + InsulinDose("noted", NOW, Quantity("3.5"), 0, 75)), carbs(eaten))
+        assertEquals(computed(noted.iob).points, computed(drawn.iob).points)
+    }
 }

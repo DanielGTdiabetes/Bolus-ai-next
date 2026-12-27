@@ -240,6 +240,7 @@ internal class ClinicalProfileScreen(
         ProfileLimit.DUAL_PERCENT_NOW -> R.string.profile_dual_percent_now
         ProfileLimit.DUAL_SECOND_DOSE_AFTER -> R.string.profile_dual_after
         ProfileLimit.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_wait
+        ProfileLimit.INSULIN_PEAK_NOVORAPID -> R.string.profile_action_peak_novorapid
         ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID -> R.string.profile_pre_bolus_wait_novorapid
         ProfileLimit.PRE_BOLUS_LOW_GLUCOSE -> R.string.profile_pre_bolus_low_glucose
         ProfileLimit.PRE_BOLUS_MAX_READING_AGE -> R.string.profile_pre_bolus_max_age
@@ -612,6 +613,9 @@ internal class ClinicalProfileScreen(
         ProfileLimit.of(ProfileFieldGroup.INSULIN_ACTION).forEach { limit ->
             limitField(card, limit, refresh, if (limit == ProfileLimit.INSULIN_PEAK) s(R.string.profile_action_peak_hint) else null)
         }
+        // ADR 0130: the doses noted as NovoRapid act with their own peak.
+        limitField(card, ProfileLimit.INSULIN_PEAK_NOVORAPID, refresh,
+            s(R.string.profile_action_peak_novorapid_hint, org.bolusai.next.application.TestCalculation.NOVORAPID_PEAK_MINUTES))
     }
 
     /**
@@ -974,6 +978,7 @@ internal class ClinicalProfileScreen(
                 ProfileValue.NotConfigured -> s(R.string.profile_preview_missing)
                 null -> s(when (field.limit.group) {
                     ProfileFieldGroup.CALCULATION_LIMITS -> R.string.profile_preview_unknown
+                    ProfileFieldGroup.INSULIN_PEAK_NOVORAPID -> R.string.profile_action_peak_novorapid_preview_unknown
                     ProfileFieldGroup.INSULIN_ACTION -> R.string.profile_action_preview_unknown
                     ProfileFieldGroup.NUTRITION_RULES -> R.string.profile_nutrition_preview_unknown
                     ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_preview_unknown

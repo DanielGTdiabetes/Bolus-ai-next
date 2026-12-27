@@ -239,7 +239,7 @@ class TemporaryModesIntegrationTest {
         clock = now - 30 * minute
         doses.noteDose("d1", "2", DoseOrigin.USER_NOTE, null, modes = setOf(DoseMode.SICK))
         meals.noteMeal("m1", MealNote("20"), modes = setOf(MealMode.ALCOHOL))
-        val treatments = (IsfCheckInputs.treatments(doses.read(), meals.read(), ZoneId.of("Europe/Madrid")) as Input.Provided).value
+        val treatments = (IsfCheckInputs.treatments(doses.read(), meals.read(), ZoneId.of("Europe/Madrid"), 75) as Input.Provided).value
         assertEquals(setOf("sick", "alcohol"), treatments.map { it.notes }.toSet())
     }
 

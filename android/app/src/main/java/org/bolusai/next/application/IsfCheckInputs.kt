@@ -42,7 +42,7 @@ internal object IsfCheckInputs {
         return IsfCheckRequest(nowEpochMs, days, TestCalculation.insulinAction(profile),
             when (zone) {
                 is Input.Unavailable -> zone
-                is Input.Provided -> treatments(doses, meals, zone.value)
+                is Input.Provided -> treatments(doses, meals, zone.value, TestCalculation.novoRapidPeak(profile))
             },
             glucose(chart), buckets(profile))
     }
@@ -69,7 +69,8 @@ internal object IsfCheckInputs {
      * never enters. [causePrefix] names the reader in the causes (`isf_check.doses.unreadable`); ADR 0074 reads the
      * same treatments for Autosens with `autosens`.
      */
-    fun treatments(doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId, causePrefix: String = "isf_check"):
+    fun treatments(doses: LedgerRead?, meals: MealLogRead?, zone: ZoneId, novoRapidPeak: Int,
+                   causePrefix: String = "isf_check"):
         Input<List<IsfTreatment>> {
         val ledger = when (doses) {
             null -> return Input.Unavailable("$causePrefix.doses.read_pending")
@@ -89,7 +90,7 @@ internal object IsfCheckInputs {
         val fromDoses = ledger.doses.map { dose ->
             val carbs = withDose[dose.eventId]?.let { linked -> linked.fold(0.0) { sum, meal -> sum + meal.carbsText.toDouble() } }
             IsfTreatment(dose.eventId, dose.takenAtEpochMs, minute(dose.takenAtEpochMs), dose.unitsText.toDouble(), carbs,
-                notes(dose.note, dose.modes.map { it.code }))
+                notes(dose.note, dose.modes.map { it.code }), TestCalculation.ownPeak(dose.insulinUsed, novoRapidPeak))
         }
         val doseAt = ledger.doses.associate { it.eventId to it.takenAtEpochMs }
         val fromMeals = log.meals.filter { it.doseEventId !in doseIds || doseAt[it.doseEventId] != it.takenAtEpochMs }.map { meal ->

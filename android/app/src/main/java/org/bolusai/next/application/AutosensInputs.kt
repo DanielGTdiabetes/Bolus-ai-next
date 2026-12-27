@@ -134,10 +134,11 @@ internal object AutosensInputs {
             readings = readings(nowEpochMs, chart, zone),
             treatments = when (zone) {
                 is Input.Unavailable -> zone
-                is Input.Provided -> when (val read = IsfCheckInputs.treatments(doses, meals, zone.value, CAUSE_PREFIX)) {
+                is Input.Provided -> when (val read = IsfCheckInputs.treatments(doses, meals, zone.value,
+                    TestCalculation.novoRapidPeak(profile), CAUSE_PREFIX)) {
                     is Input.Unavailable -> read
                     is Input.Provided -> Input.Provided(read.value.filter { it.atEpochMs >= nowEpochMs - TREATMENTS_WINDOW_MS }
-                        .map { AutosensTreatment(it.id, it.atEpochMs, it.insulinU, it.carbsG, it.notes) })
+                        .map { AutosensTreatment(it.id, it.atEpochMs, it.insulinU, it.carbsG, it.notes, it.ownPeakMinutes) })
                 }
             },
             action = TestCalculation.insulinAction(profile),

@@ -34,7 +34,7 @@ class ProfileAutosensTest {
     @Test fun schemaNineAddsThemAndEverySchemaBeforeKeepsThemUnknown() {
         // ADR 0089, 0090, 0095 and 0096: schemas 10 to 13 came after (automatic dual, arrow rounding, carb curve, basal
         // adjustment).
-        assertEquals(14, ProfileCatalog.CURRENT_SCHEMA)
+        assertEquals(15, ProfileCatalog.CURRENT_SCHEMA)
         assertEquals(ProfileCatalog.limits(8).orEmpty() + fields, ProfileCatalog.limits(9))
         val empty = ProfileContent.empty()
         // Legacy would read off, 0.7, 1.2, no daily dose and 180 min; here nothing is configured.

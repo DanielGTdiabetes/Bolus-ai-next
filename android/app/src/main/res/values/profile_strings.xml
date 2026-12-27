@@ -55,6 +55,9 @@
     <string name="profile_action_curve_label">Curva de acción</string>
     <string name="profile_action_dia">DIA</string>
     <string name="profile_action_peak">Pico</string>
+    <string name="profile_action_peak_novorapid">Pico con NovoRapid</string>
+    <string name="profile_action_peak_novorapid_hint">Solo para las dosis anotadas como NovoRapid: actúan con la curva exponencial, este pico y la misma DIA. Vacío: %1$d min.</string>
+    <string name="profile_action_peak_novorapid_preview_unknown">Se guardará: vacío (ajustes sin pico con NovoRapid)</string>
     <string name="profile_action_preview_unknown">Se guardará: desconocido (versión sin acción de la insulina)</string>
     <string name="profile_stacking_title">Techo de IOB e intervalo entre bolos</string>
     <string name="profile_stacking_explanation">Techo de IOB: si IOB + bolo lo supera, el bolo se recorta; 0 = sin límite; vacío bloquea ese paso. Intervalo mínimo: solo avisa si el último bolo es más reciente; 0 = sin comprobación.</string>

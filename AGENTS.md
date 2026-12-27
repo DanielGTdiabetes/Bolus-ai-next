@@ -796,14 +796,29 @@ rápidas», «prepara después la elección de Fiasp o NovoRapid, por defecto fi
   toda dosis nueva se anota con ella; la pregunta antes de anotar la nombra. Una
   dosis suelta de la otra se cambia en Historial → Editar.
 - Las dosis anteriores no se reescriben: sin insulina guardada se leen como Fiasp.
-- El IOB, el bolo, su huella y los envíos no la leen. Solo cambia la línea «Espera
-  antes de comer» de Bolo, con un tiempo por insulina: «Sí, añádela», propuesta de
+- Los envíos no la leen; el IOB sí desde «Curva propia de NovoRapid», más abajo.
+  Cambia también la línea «Espera antes de comer» de Bolo, con un tiempo por insulina: «Sí, añádela», propuesta de
   5 min con Fiasp y 15 con NovoRapid, editables. La espera guardada antes es la de
   Fiasp; la de una insulina nunca vale para la otra, y la propuesta solo se escribe
   si la persona la pide y se guarda con «Guardar».
-  Una curva propia para NovoRapid cambiaría dosis y exige enseñar antes las cifras
-  al propietario y su decisión.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.
+
+### Curva propia de NovoRapid — 2026-12-27
+
+Decisión del propietario (ADR 0130), con las cifras de antes y después calculadas
+con sus ajustes: «Sí, pico de 75 min»; «Añado la curva solo para NovoRapid,
+editable en Ajustes; Fiasp sigue igual».
+
+- Una dosis anotada como NovoRapid actúa con la curva exponencial (ADR 0097), la
+  DIA de Ajustes y su propio pico, «Pico con NovoRapid», en el IOB, el bolo, las
+  gráficas, Autosens y «Comprobar ISF».
+- Vacío, ese pico es 75 min: la cifra aprobada por el propietario para esta regla,
+  y la única excepción a «no inventar» de esta decisión. Un pico sin curva posible
+  con la DIA bloquea mientras la dosis actúe, con su causa.
+- Fiasp y las dosis anteriores siguen con la acción de Ajustes: su IOB, su bolo, su
+  huella y su auditoría son los de antes, byte a byte.
+- La regla es candidata (`usableForTreatment = false`); no concede autoridad de
+  tratamiento.
 
 ## 4. Arquitectura obligatoria
 

@@ -420,6 +420,7 @@ internal object TestCalculationText {
         code == "iob.unknown" -> "Falta el IOB"
         code == "iob.manual.invalid" -> "El IOB no es un número válido"
         code == "iob.history.tracking_not_started" -> "El registro de dosis está sin empezar"
+        code == "iob.action.own_peak_incompatible" -> "No se puede calcular el IOB: ${HomeSummaryText.OWN_PEAK}"
         code.startsWith("iob.") -> "No se puede calcular el IOB del registro ($code)"
         code.startsWith("exercise.") -> "Faltan los minutos o la intensidad del ejercicio"
         // ADR 0074: the ratio or ISF divided by the Autosens ratio is not a usable number.

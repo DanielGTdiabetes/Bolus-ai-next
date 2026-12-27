@@ -119,7 +119,8 @@ internal class InsulinInUseScreen(private val context: Context, private val cont
     companion object {
         const val TITLE = "Insulina rápida que uso"
         const val HELP = "Cada dosis nueva se anota con esta insulina. Si un día usas la otra, cámbialo en Historial → Editar. " +
-            "No cambia la dosis, solo la espera antes de comer que dice Bolo."
+            "Cambia la espera antes de comer que dice Bolo y, " +
+            "después, cuánto cuenta esa dosis como insulina activa."
         const val SAVE = "Guardar"
         const val SAVED = "Guardado."
         const val NOT_STORED = "No se ha podido guardar. Pulsa otra vez «Guardar»."
