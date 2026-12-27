@@ -44,7 +44,8 @@ import java.security.MessageDigest
  * rule set, the decision and its cause, the trend, the maximum change and the nearest, proposed and applied upfront units; with the rounding off nothing of
  * this is written and the version is the one of before. Since v8 (ADR 0107) a calculation declared as an addition to a
  * meal already dosed ends with its block: the rule set and the correction it withheld. Records already stored stay as they were written: nothing in
- * the app or in tools parses any version, the text is only kept and shown.
+ * the app or in tools parses any version, the text is only kept and shown. The one exception is `MealReviewInputs.target`
+ * (ADR 0128), which reads the target back from the request text to say how a meal went, never to calculate.
  */
 internal object CalculationAudit {
     const val MISMATCH = "calculation_audit.request_does_not_match_result"

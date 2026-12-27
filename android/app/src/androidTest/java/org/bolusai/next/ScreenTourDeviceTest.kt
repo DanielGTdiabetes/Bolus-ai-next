@@ -132,15 +132,20 @@ class ScreenTourDeviceTest {
                 log.append(DoseEvent.TrackingStarted("t1", at - 30 * day, writer))
                 fun dose(id: String, back: Long, units: String) =
                     log.append(DoseEvent.Dose(id, at - back, writer, units, DoseOrigin.USER_NOTE, null))
-                dose("d0", day + 2 * hour, "5"); dose("d1", 13 * hour, "6.5"); dose("d2", 70 * minute, "4.5")
+                // ADR 0128: the dinner of «Cómo fue» keeps the target it was calculated with.
+                val request = "codec=bolus-ai-next/candidate-request/v7\nlocal_minute=1260\nprofile.glucose_unit=mg/dL\n" +
+                    "profile.target.0-1440=110\n"
+                log.append(DoseEvent.Dose("d1", at - 13 * hour, writer, "6.5", DoseOrigin.TEST_CALCULATION,
+                    org.bolusai.insulin.CalculationRecord("0".repeat(64), request, "synthetic")))
+                dose("d0", day + 2 * hour, "5"); dose("d2", 70 * minute, "4.5")
             }
         }
         MainActivity.mealLogFactory = { context ->
             SqliteMealLog(context, null).also { log ->
                 log.append(MealEvent.TrackingStarted("t1", at - 30 * day, writer))
-                fun meal(id: String, back: Long, carbs: String, name: String) =
-                    log.append(MealEvent.Meal(id, at - back, writer, carbs, "4", "12", "20", name, null))
-                meal("m1", 13 * hour, "60", "Lentejas"); meal("m2", 65 * minute, "45", "Tostada y fruta")
+                fun meal(id: String, back: Long, carbs: String, name: String, dose: String? = null) =
+                    log.append(MealEvent.Meal(id, at - back, writer, carbs, "4", "12", "20", name, dose))
+                meal("m1", 13 * hour, "60", "Lentejas", "d1"); meal("m2", 65 * minute, "45", "Tostada y fruta")
             }
         }
         MainActivity.dualPlanFactory = { context ->
@@ -170,6 +175,16 @@ class ScreenTourDeviceTest {
         }
         MainActivity.dexcomChartReader = { now -> series(now, 3 * hour) }
         MainActivity.glucoseStatsReader = ::series
+        // ADR 0128: a dinner that goes well at first and climbs from the third hour on.
+        MainActivity.mealReviewReader = { end, window ->
+            GlucoseChartPresentation.Series(end - window, end, (0..300 step 5).map { minutes ->
+                GlucoseChartPoint(end - (300 - minutes) * minute, when {
+                    minutes <= 60 -> 112 + minutes / 4
+                    minutes <= 150 -> 127 - (minutes - 60) / 4
+                    else -> minOf(105 + (minutes - 150) * 7 / 10, 184)
+                })
+            }, emptyList(), 0)
+        }
         MainActivity.basalNightsReader = ::series
         MainActivity.morningReadingsReader = ::series
         MainActivity.bolusSafetyReader = ::series
@@ -233,6 +248,7 @@ class ScreenTourDeviceTest {
         MainActivity.dexcomPresentationReader = null
         MainActivity.dexcomChartReader = null
         MainActivity.glucoseStatsReader = null
+        MainActivity.mealReviewReader = null
         MainActivity.basalNightsReader = null
         MainActivity.morningReadingsReader = null
         MainActivity.bolusSafetyReader = null
@@ -327,6 +343,11 @@ class ScreenTourDeviceTest {
                 "basal" to Destination("/basal"), "supplies" to Destination("/supplies"), "profile" to Destination("/profile"),
                 "status" to Destination("/status"), "manual" to Destination("/manual"), "mfp" to Destination("native/settings"),
                 "diagnostics" to Destination("native/diagnostics")).forEach { (n, d) -> if (wants(n)) via("/menu", d.route, n) }
+            if (wants("review")) {
+                via("/", "/history", "history")
+                click("history:review_toggle:m1")
+                shot("review")
+            }
             if (wants("manual")) {
                 mapOf("glucose" to "150", "carbs" to "60", "iob" to "0.5").forEach { (field, value) -> type("emergency:$field", value) }
                 shot("manual_total")

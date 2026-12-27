@@ -396,6 +396,9 @@ try {
         "android\app\src\main\java\org\bolusai\next\ui\GlucoseStatsBlock.kt",
         "android\app\src\test\java\org\bolusai\next\GlucoseStatsScreenTest.kt",
         "android\app\src\androidTest\java\org\bolusai\next\GlucoseStatsDeviceTest.kt",
+        # ADR 0128: «Cómo fue» of a meal reads the presented chart; its test uses synthetic charts only.
+        "android\app\src\main\java\org\bolusai\next\application\MealReviewInputs.kt",
+        "android\app\src\test\java\org\bolusai\next\MealReviewAppTest.kt",
         # ADR 0119: its further figures and the blocks of the day come from the same presented chart; synthetic in tests.
         "android\app\src\main\java\org\bolusai\next\ui\GlucoseStatsDetailText.kt",
         "android\app\src\main\java\org\bolusai\next\stats\DayBlockSpans.kt",

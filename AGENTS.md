@@ -759,6 +759,30 @@ hidratos».
   que lo pida el propietario.
 - No cambia el motor ni ningún ajuste; no concede autoridad de tratamiento.
 
+### «Cómo fue» cada comida — 2026-12-27
+
+Decisiones del propietario (ADR 0128): «Apruebo los límites», «Programo la ficha
+sin botón y cerrada a las 5 h; sin "La última vez" todavía», «podrían ser también
+configurables en algún menú de ajustes» y «que hubiera sido mejor con un bolo doble
+que con uno simple, ¿como recomendación?»; y «Aviso en las 3 primeras horas,
+editable» para el 180.
+
+- En Historial, una comida con su dosis lleva «Cómo fue»: qué hizo la glucosa en
+  las 5 horas siguientes. No hay botón para decir cuándo se empieza a comer.
+- Los límites (bajó de 70; pasó de 180 en las 3 primeras horas, sin haber empezado
+  por encima; acabó más de 40 sobre el objetivo; subió 30 pronto o
+  tarde) son los aprobados y se cambian en Ajustes → Análisis con «Guardar». Las
+  ventanas de tiempo no son ajustes.
+- Una dosis posterior sin comida es «Hizo falta corregir», con hora y unidades; la
+  segunda parte de un dual no lo es. Otra comida, ejercicio, un modo o lecturas que
+  faltan dejan el bolo sin juzgar, con su causa: nunca «Nada que señalar».
+- La única pista es el bolo dual, sin unidades: bolo simple que volvió a subir tarde
+  sin subir pronto. No dice cuánta insulina faltó ni que se esperó poco.
+- El objetivo se lee del cálculo guardado con la dosis; sin él, lo que lo necesita
+  queda sin comprobar.
+- No cambia ningún cálculo; la regla es candidata y no concede autoridad de
+  tratamiento.
+
 ## 4. Arquitectura obligatoria
 
 ### 4.1 Local-first

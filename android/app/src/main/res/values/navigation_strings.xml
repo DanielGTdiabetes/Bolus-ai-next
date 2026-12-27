@@ -115,7 +115,7 @@
     <string name="settings_detail_dexcom">Lectura y notas de dosis</string>
     <string name="settings_detail_nightscout">Conexión y envíos</string>
     <string name="settings_detail_vision">Fotos del plato</string>
-    <string name="settings_detail_analysis">Comprobar el ISF</string>
+    <string name="settings_detail_analysis">Comprobar el ISF y límites de las comidas</string>
     <string name="settings_detail_data">Copias de seguridad</string>
     <string name="settings_detail_appearance">Sistema, claro u oscuro</string>
     <string name="menu_detail_manual">Un bolo con datos escritos a mano</string>

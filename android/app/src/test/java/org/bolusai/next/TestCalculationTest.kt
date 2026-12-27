@@ -214,6 +214,12 @@ class TestCalculationTest {
             is IobOutcome.Blocked -> Input.Unavailable(outcome.causes.single())
         })
 
+    /** ADR 0128: «Cómo fue» reads the target back from this very text; a change of the codec it cannot read fails here. */
+    @Test fun theTargetCanBeReadBackFromTheStoredRequest() {
+        val text = org.bolusai.engine.candidate.CandidateCodec.encode(TestCalculation.request(at, state(), null, null, form))
+        assertEquals(110.0, org.bolusai.next.application.MealReviewInputs.target(text))
+    }
+
     @Test fun theLocalMinuteComesFromTheProfileZone() {
         assertEquals(Input.Provided(630), TestCalculation.localMinute(state(), at))
         assertEquals(Input.Unavailable("profile.time_zone.not_configured"),
