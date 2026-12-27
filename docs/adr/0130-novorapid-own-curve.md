@@ -55,7 +55,7 @@ El propietario: «Sí, pico de 75 min» y «Añado la curva solo para NovoRapid,
 
 ## Pruebas
 
-`CandidateIobTest`, `LocalAutosensTest`, `IsfCheckTest`, `ActivityLaneTest`, `ProfileNovoRapidPeakTest`, `NovoRapidCurveTest` y
+`CandidateIobTest`, `LocalAutosensTest`, `IsfCheckTest`, `ActivityLaneTest`, `ProfileNovoRapidPeakTest`, `NovoRapidCurveTest` (en `DoseHistoryCalculationTest.kt`) y
 `ClinicalProfilePreBolusDeviceTest` (esquema 15 en SQLite).
 
 ## Reversión
