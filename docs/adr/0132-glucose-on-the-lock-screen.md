@@ -1,6 +1,7 @@
 # ADR 0132: glucosa en la pantalla de bloqueo
 
-- Estado: **implementado en la rama `claude/lock-screen-glucose`; no se fusiona sin permiso del propietario**
+- Estado: **aceptado e implementado el 2026-12-27**; el propietario lo aprobó tras instalarlo en su Pixel («me
+  convence, súbelo y fusiónalo en main»)
 - Fecha: 2026-12-27
 - Responsables de decisión: el propietario (diseño, probado antes con datos simulados en la rama
   `claude/lockscreen-glucose-demo`); Claude lo técnico
@@ -37,3 +38,12 @@
 - Lo ya visto se recuerda en memoria: tras reiniciar Next, la última lectura se anima una vez más.
 - iOS no admite fondos animados de terceros: la alternativa es un widget de bloqueo (WidgetKit), sin la animación.
 - La copia local guarda las dos opciones, pero el fondo hay que ponerlo de nuevo en el móvil restaurado.
+
+## Pruebas
+
+- JVM: `LockViewTest` y `PushAnimationTest`, con lecturas sintéticas: vigencia, colores, huecos, escala, número oculto,
+  insulina desconocida, animación y encaje entre la fecha y el candado.
+- Emulador (Android 15), con lecturas sintéticas: animación, valor bajo, lectura caducada, sin lectura y fondo negro al
+  encender. `NavigationDeviceTest` cubre Ajustes → Bloqueo.
+- Pixel: instalado sobre la versión de `main` sin cambios en datos, permisos ni recepción Dexcom.
+- Sin medir: el consumo de batería. Sin comprobar por Claude: la pantalla interior.
