@@ -87,7 +87,8 @@ igual. Nadie fuera de la lista cerrada de `verify.ps1` usa el registro.
 
 - El futuro receiver solo tendrá que encadenar `DexcomG7Reception` y
   `DexcomG7Recorder`. La recepción será durable antes de mostrar nada.
-- La base crece sin límite hasta que exista un ADR de retención (E4).
+- La base crece sin límite hasta que exista un ADR de retención (E4). El ADR 0131
+  mide cinco años y confirma, por ahora, que no se borra nada.
 - iOS: la lógica de duplicados y conflictos es común y reutilizable. El
   almacenamiento es Android.
 - Rollback: el registro no tiene consumidor. Retirar el código deja un fichero

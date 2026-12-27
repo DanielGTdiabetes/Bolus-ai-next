@@ -103,11 +103,31 @@ object DoseLedgerCodes {
  * (AGENTS.md section 6). [requestText] is the canonical text of the engine request (normalised inputs, profile version
  * and fingerprint, engine and rule set) whose SHA-256 is [inputSha256]; [resultText] is the breakdown, total, warnings
  * and identities of the result, including the IOB used. The ledger stores them verbatim and never interprets them.
+ *
+ * ADR 0131: [DoseLedger.read] may return the fingerprint alone ([unread]): the texts are stored and
+ * [DoseLedger.calculation] reads them. Asking an unread record for a text is a programming error, never an empty text.
  */
-data class CalculationRecord(val inputSha256: String, val requestText: String, val resultText: String) {
+class CalculationRecord private constructor(val inputSha256: String, private val texts: Texts?) {
+    private data class Texts(val request: String, val result: String)
+
+    constructor(inputSha256: String, requestText: String, resultText: String) : this(inputSha256, Texts(requestText, resultText))
+
+    val hasTexts: Boolean get() = texts != null
+    val requestText: String get() = checkNotNull(texts) { "dose_ledger.calculation_not_read" }.request
+    val resultText: String get() = checkNotNull(texts) { "dose_ledger.calculation_not_read" }.result
+
+    fun copy(inputSha256: String = this.inputSha256, requestText: String = this.requestText, resultText: String = this.resultText) =
+        CalculationRecord(inputSha256, requestText, resultText)
+
+    override fun equals(other: Any?) = other is CalculationRecord && inputSha256 == other.inputSha256 && texts == other.texts
+    override fun hashCode() = inputSha256.hashCode()
+    override fun toString() = "CalculationRecord($inputSha256, read=$hasTexts)"
+
     companion object {
         /** Technical storage bound of each text, not a clinical limit. */
         const val MAX_TEXT_LENGTH = 65_536
+
+        fun unread(inputSha256: String) = CalculationRecord(inputSha256, null)
     }
 }
 
@@ -218,8 +238,9 @@ object DoseEvents {
                 event.unitsText == "0" -> DoseLedgerCodes.UNITS_NOT_POSITIVE
                 event.calculation != null && !SHA256.matches(event.calculation.inputSha256) ->
                     DoseLedgerCodes.INVALID_FINGERPRINT
-                event.calculation != null && listOf(event.calculation.requestText, event.calculation.resultText)
-                    .any { it.isEmpty() || it.length > CalculationRecord.MAX_TEXT_LENGTH } ->
+                event.calculation != null && event.calculation.hasTexts &&
+                    listOf(event.calculation.requestText, event.calculation.resultText)
+                        .any { it.isEmpty() || it.length > CalculationRecord.MAX_TEXT_LENGTH } ->
                     DoseLedgerCodes.INVALID_CALCULATION_RECORD
                 (event.origin == DoseOrigin.TEST_CALCULATION) != (event.calculation != null) ->
                     DoseLedgerCodes.FINGERPRINT_ORIGIN_MISMATCH
@@ -297,7 +318,13 @@ sealed interface AppendOutcome {
  * with the same id is rejected with [DoseLedgerCodes.EVENT_ID_CONFLICT].
  */
 interface DoseLedger {
+    /** The records of the calculations may come without their texts (ADR 0131). */
     fun read(): LedgerRead
+
+    /** The whole record of the calculation of the dose [eventId], or null when it has none or it cannot be read. */
+    fun calculation(eventId: String): CalculationRecord?
+
+    /** A correction of a dose read without its texts is stored with them: the store fills them from the corrected dose. */
     fun append(event: DoseEvent): AppendOutcome
 }
 
@@ -319,6 +346,9 @@ object DoseLedgerRules {
 
     fun check(state: LedgerState, stored: DoseEvent?, event: DoseEvent): AppendOutcome {
         DoseEvents.defect(event)?.let { return AppendOutcome.Rejected(it) }
+        if (event is DoseEvent.Dose && event.calculation?.hasTexts == false) {
+            return AppendOutcome.Rejected(DoseLedgerCodes.INVALID_CALCULATION_RECORD)
+        }
         if (stored != null) {
             return if (sameIntent(stored, event)) AppendOutcome.Replayed
             else AppendOutcome.Rejected(DoseLedgerCodes.EVENT_ID_CONFLICT)
@@ -405,6 +435,9 @@ class InMemoryDoseLedger : DoseLedger {
 
     override fun read(): LedgerRead =
         LedgerState.fold(events)?.let { LedgerRead.Available(it) } ?: LedgerRead.Failed(DoseLedgerCodes.CORRUPT_ROW)
+
+    override fun calculation(eventId: String): CalculationRecord? =
+        events.filterIsInstance<DoseEvent.Dose>().firstOrNull { it.eventId == eventId }?.calculation
 
     override fun append(event: DoseEvent): AppendOutcome {
         val state = LedgerState.fold(events) ?: return AppendOutcome.Rejected(DoseLedgerCodes.CORRUPT_ROW)

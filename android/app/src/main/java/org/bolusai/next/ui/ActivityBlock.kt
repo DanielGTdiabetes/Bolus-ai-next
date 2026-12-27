@@ -105,14 +105,15 @@ internal object HomeSummaryText {
             val names = if (labels.size < 2) labels.joinToString() else labels.dropLast(1).joinToString(", ") + " y " + labels.last()
             "$names: $phrase"
         }
-        fun row(kind: RecentRow.Kind, epochMs: Long, line: String): Pair<Long, RecentRow> {
+        // Written only for the rows shown, however long the logs are (ADR 0131).
+        fun row(kind: RecentRow.Kind, epochMs: Long, line: () -> String): Pair<Long, () -> RecentRow> = epochMs to {
             val time = DoseHistoryText.time(epochMs, zone)
-            return epochMs to RecentRow(kind, time, line.removePrefix("$time · "))
+            RecentRow(kind, time, line().removePrefix("$time · "))
         }
-        val recentRows = (state?.doses.orEmpty().map { row(RecentRow.Kind.DOSE, it.takenAtEpochMs, DoseHistoryText.dose(it, zone)) } +
+        val recentRows = (state?.doses.orEmpty().map { row(RecentRow.Kind.DOSE, it.takenAtEpochMs) { DoseHistoryText.dose(it, zone) } } +
             (meals as? MealLogRead.Available)?.state?.meals.orEmpty()
-                .map { row(RecentRow.Kind.MEAL, it.takenAtEpochMs, MealLogText.meal(it, zone)) })
-            .sortedByDescending { it.first }.take(RECENT).map { it.second }
+                .map { row(RecentRow.Kind.MEAL, it.takenAtEpochMs) { MealLogText.meal(it, zone) } })
+            .sortedByDescending { it.first }.take(RECENT).map { it.second() }
         val recent = recentRows.map { "${it.time} · ${it.detail}" }
         val recentEmpty = when {
             doses is LedgerRead.Available && since != null -> NO_RECENT

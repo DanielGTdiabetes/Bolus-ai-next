@@ -206,6 +206,9 @@ class ScreenTourDeviceTest {
         val limits = org.bolusai.next.stats.VolatileStatsRange().also { it.save(org.bolusai.next.stats.StatsRangeValues(70, 180, 250)) }
         MainActivity.statsRangeFactory = { limits }
         MainActivity.dexcomLogReader = { emptyDexcomLog }
+        MainActivity.storageReader = { org.bolusai.next.status.StorageUse(mapOf(
+            org.bolusai.next.status.StorageKind.GLUCOSE to 13_200_000L, org.bolusai.next.status.StorageKind.INSULIN to 900_000L,
+            org.bolusai.next.status.StorageKind.MEALS to 400_000L, org.bolusai.next.status.StorageKind.REST to 4_600_000L), 138_000_000_000L) }
         val stock = org.bolusai.next.supplies.SqliteSupplyStore(instrumentation.targetContext, null).also { log ->
             fun count(id: String, item: org.bolusai.supplies.SupplyItem, left: Int, warn: Int) = log.append(listOf(
                 org.bolusai.supplies.SupplyEvent.Count("q$id", at - day, writer, item, left),
@@ -265,6 +268,7 @@ class ScreenTourDeviceTest {
         MainActivity.outcomeHistoryReader = null
         MainActivity.statsRangeFactory = null
         MainActivity.dexcomLogReader = null
+        MainActivity.storageReader = null
         MainActivity.supplyStoreFactory = null
         MainActivity.morningStoreFactory = null
         org.bolusai.next.exercise.ExerciseLogs.factory = null

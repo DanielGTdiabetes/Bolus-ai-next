@@ -125,7 +125,6 @@ sealed interface MealEvent {
 
 object MealEvents {
     private val EVENT_ID = Regex("[A-Za-z0-9_-]{1,64}")
-    private val QUANTITY = Regex("^(0|[1-9][0-9]{0,5})(\\.[0-9]{0,2}[1-9])?$")
 
     /** Technical storage bound of a meal name, not a clinical limit. */
     const val MAX_NAME_LENGTH = 200
@@ -136,7 +135,14 @@ object MealEvents {
     /** A note is one line of visible text: not blank, bounded, without control characters. */
     fun isNote(text: String): Boolean = text.isNotBlank() && text.length <= MAX_NOTE_LENGTH && text.none { it.isISOControl() }
 
-    fun isQuantity(text: String): Boolean = QUANTITY.matches(text)
+    /** `(0|[1-9][0-9]{0,5})(\.[0-9]{0,2}[1-9])?`, read by hand: a long log checks thousands (ADR 0131). */
+    fun isQuantity(text: String): Boolean {
+        val dot = text.indexOf('.')
+        val whole = if (dot < 0) text.length else dot
+        if (whole !in 1..6 || (whole > 1 && text[0] == '0')) return false
+        if (dot >= 0 && (text.length - dot - 1 !in 1..3 || text.last() == '0')) return false
+        return text.indices.all { it == dot || text[it] in '0'..'9' }
+    }
 
     /** Structural validation shared by the use case and the storage codec. Returns a stable code or null. */
     fun defect(event: MealEvent): String? {

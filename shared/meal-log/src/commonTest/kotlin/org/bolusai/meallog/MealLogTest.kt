@@ -186,4 +186,14 @@ class MealLogTest {
         assertEquals(setOf(MealMode.SICK), MealMode.decode("sick"))
         listOf("", "alcohol,sick", "sport").forEach { assertNull(MealMode.decode(it), it) }
     }
+
+    /** ADR 0131: the check read by hand accepts exactly what the pattern does. */
+    @Test
+    fun theCanonicalFormIsThatOfItsPattern() {
+        val pattern = Regex("^(0|[1-9][0-9]{0,5})(\\.[0-9]{0,2}[1-9])?$")
+        var texts = listOf("")
+        repeat(7) { texts = texts + texts.filter { t -> t.length == it }.flatMap { t -> listOf("0", "1", ".", "x").map { c -> t + c } } }
+        val long = listOf("999999", "1000000", "123456.789", "1234567.1", "1.2345", "12.340", "1\n", "\n1", "\u0661", "-1", "1,5", " 1")
+        (texts + long).forEach { assertEquals(pattern.matches(it), MealEvents.isQuantity(it), it) }
+    }
 }

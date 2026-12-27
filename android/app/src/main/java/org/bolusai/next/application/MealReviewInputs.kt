@@ -47,12 +47,17 @@ internal object MealReviewInputs {
         val ledger = (doses as? LedgerRead.Available)?.state ?: return null
         val id = meal.doseEventId ?: return null
         if (meal.rescue || !hasCarbs(meal)) return null
-        return ledger.doses.firstOrNull { id in lineage(it, ledger) }
+        // Only a correction has earlier identifiers, so the rest of a long log is not walked.
+        return ledger.doses.firstOrNull { it.eventId == id }
+            ?: ledger.doses.firstOrNull { it.replacesEventId != null && id in lineage(it, ledger) }
     }
 
-    /** [exercise] is the answer of the exercise log about this meal, null when none touches it; the log stays outside. */
+    /**
+     * [request] reads the text of the calculation of a dose (ADR 0131), null when it cannot be read: its target is then
+     * unknown. [exercise] is the answer of the exercise log about this meal, null when none touches it; the log stays outside.
+     */
     fun run(meal: MealEvent.Meal, nowEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?, exercise: NotJudged?,
-            dualPlans: DualPlanRead?, limits: ReviewLimitsRead, chart: GlucoseChartPresentation): Run {
+            dualPlans: DualPlanRead?, limits: ReviewLimitsRead, chart: GlucoseChartPresentation, request: (String) -> String?): Run {
         val closes = closesAt(meal, meals)
         if (nowEpochMs < closes) return Run.Done(MealReviewOutcome.Pending(closes), emptyList(), emptyList())
         val used = when (limits) {
@@ -91,7 +96,7 @@ internal object MealReviewInputs {
             exercise?.let(::add)
             if (meal.modes.isNotEmpty() || own?.modes?.isNotEmpty() == true) add(NotJudged.TEMPORARY_MODE)
         }
-        val outcome = MealReview.review(MealReviewRequest(start, nowEpochMs, own?.calculation?.let { target(it.requestText) },
+        val outcome = MealReview.review(MealReviewRequest(start, nowEpochMs, own?.takeIf { it.calculation != null }?.let { request(it.eventId) }?.let(::target),
             used, readings, corrections.map { it.takenAtEpochMs }, rescues.map { it.takenAtEpochMs },
             others.filter { !it.rescue }.map { it.takenAtEpochMs }, context,
             simpleBolus = own != null && lineage(own, ledger).let { ids -> plans.none { it.opened.firstDoseEventId in ids } }))

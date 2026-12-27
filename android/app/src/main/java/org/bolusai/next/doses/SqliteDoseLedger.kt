@@ -49,6 +49,7 @@ internal object DoseStorageGuard {
 /** Ledger used when no synthetic ledger was injected during instrumentation: unknown history, never empty. */
 internal object UnavailableDoseLedger : ClosableDoseLedger {
     override fun read(): LedgerRead = LedgerRead.Failed(DoseLedgerCodes.UNAVAILABLE_IN_INSTRUMENTATION)
+    override fun calculation(eventId: String): CalculationRecord? = null
     override fun append(event: DoseEvent): AppendOutcome =
         AppendOutcome.Rejected(DoseLedgerCodes.UNAVAILABLE_IN_INSTRUMENTATION)
     override fun close() = Unit
@@ -219,26 +220,63 @@ internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME)
         override fun onOpen(db: SQLiteDatabase) { if (!DoseLedgerSchema.matches(db)) throw UnsupportedSchema() }
     }
 
+    /**
+     * ADR 0131: the last good read with its last `seq` and number of rows. The triggers of the file refuse every change and
+     * deletion of a row, so the same two figures mean the same events; anything else is read again in full.
+     */
+    @Volatile private var last: Pair<Pair<Long, Long>, LedgerRead.Available>? = null
+
     override fun read(): LedgerRead = try {
-        state(helper.readableDatabase)?.let { LedgerRead.Available(it) } ?: LedgerRead.Failed(DoseLedgerCodes.CORRUPT_ROW)
+        val db = helper.readableDatabase
+        val mark = db.rawQuery("SELECT COALESCE(MAX(seq), 0), COUNT(*) FROM dose_events", null)
+            .use { it.moveToFirst(); it.getLong(0) to it.getLong(1) }
+        last?.takeIf { it.first == mark }?.second
+            ?: state(db)?.let { LedgerRead.Available(it) }?.also { last = mark to it }
+            ?: LedgerRead.Failed(DoseLedgerCodes.CORRUPT_ROW)
     } catch (_: UnsupportedSchema) {
         LedgerRead.Failed(DoseLedgerCodes.UNSUPPORTED_SCHEMA)
     } catch (_: RuntimeException) {
         LedgerRead.Failed(DoseLedgerCodes.READ_FAILED)
     }
 
+    override fun calculation(eventId: String): CalculationRecord? = try {
+        helper.readableDatabase.rawQuery("SELECT calculation_sha256, calculation_request, calculation_result FROM dose_events " +
+            "WHERE event_id = ? AND calculation_sha256 IS NOT NULL", arrayOf(eventId)).use {
+            if (it.moveToFirst()) CalculationRecord(it.getString(0), it.getString(1), it.getString(2)) else null
+        }
+    } catch (_: RuntimeException) {
+        null
+    }
+
+    /** ADR 0131: what [read] does not look at. True when every stored text is within its bound; a copy is refused otherwise. */
+    fun textsWithinBounds(): Boolean = try {
+        helper.readableDatabase.rawQuery("SELECT 1 FROM dose_events WHERE length(calculation_request) > ? OR " +
+            "length(calculation_result) > ? LIMIT 1", Array(2) { CalculationRecord.MAX_TEXT_LENGTH.toString() })
+            .use { !it.moveToFirst() }
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    /** [event] with the texts of the dose it corrects, when it was read without them and is of the same calculation. */
+    private fun whole(event: DoseEvent, events: List<DoseEvent>): DoseEvent {
+        val record = (event as? DoseEvent.Dose)?.calculation?.takeUnless { it.hasTexts } ?: return event
+        val corrected = events.firstOrNull { it.eventId == event.replacesEventId } as? DoseEvent.Dose
+        return corrected?.calculation?.takeIf { it.inputSha256 == record.inputSha256 }?.let { event.copy(calculation = it) } ?: event
+    }
+
     override fun append(event: DoseEvent): AppendOutcome = try {
         val db = helper.writableDatabase
         db.beginTransaction()
         try {
-            val events = events(db)
+            val events = events(db, setOfNotNull(event.eventId, (event as? DoseEvent.Dose)?.replacesEventId))
             val state = events?.let(LedgerState::fold)
             if (events == null || state == null) {
                 AppendOutcome.Rejected(DoseLedgerCodes.CORRUPT_ROW)
             } else {
-                val outcome = DoseLedgerRules.check(state, events.firstOrNull { it.eventId == event.eventId }, event)
+                val whole = whole(event, events)
+                val outcome = DoseLedgerRules.check(state, events.firstOrNull { it.eventId == event.eventId }, whole)
                 if (outcome == AppendOutcome.Appended) {
-                    db.insertOrThrow("dose_events", null, row(event))
+                    db.insertOrThrow("dose_events", null, row(whole))
                     db.setTransactionSuccessful()
                 }
                 outcome
@@ -256,12 +294,17 @@ internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME)
 
     private fun state(db: SQLiteDatabase): LedgerState? = events(db)?.let(LedgerState::fold)
 
-    /** Every event in append order, or null when a row cannot be decoded strictly. */
-    private fun events(db: SQLiteDatabase): List<DoseEvent>? {
+    /**
+     * Every event in append order, or null when a row cannot be decoded strictly. ADR 0131: the texts of a calculation,
+     * most of the file, are read only for the doses in [whole]; the others keep the fingerprint alone.
+     */
+    private fun events(db: SQLiteDatabase, whole: Set<String> = emptySet()): List<DoseEvent>? {
+        fun text(column: String) = if (whole.isEmpty()) "NULL"
+            else "CASE WHEN event_id IN (${whole.joinToString(",") { "?" }}) THEN $column END"
         val events = mutableListOf<DoseEvent>()
         db.rawQuery("SELECT event_id, kind, at_ms, writer, units, origin, calculation_sha256, void_of, status, " +
-            "calculation_request, calculation_result, occurred_ms, note, replaces, calculated_units, meal_id, meal_revision, " +
-            "meal_coverage, modes, sick_supplement, insulin FROM dose_events ORDER BY seq", null).use {
+            "${text("calculation_request")}, ${text("calculation_result")}, occurred_ms, note, replaces, calculated_units, meal_id, meal_revision, " +
+            "meal_coverage, modes, sick_supplement, insulin FROM dose_events ORDER BY seq", (whole.toList() + whole).toTypedArray()).use {
             while (it.moveToNext()) events += decode(it) ?: return null
         }
         return events
@@ -275,7 +318,11 @@ internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME)
         return when (c.getString(1)) {
             "tracking_started" -> DoseEvent.TrackingStarted(id, at, writer)
             "dose" -> DoseEvent.Dose(id, at, writer, c.getString(4), DoseOrigin.fromCode(c.getString(5)) ?: return null,
-                if (c.isNull(6)) null else CalculationRecord(c.getString(6), c.getString(9), c.getString(10)),
+                when {
+                    c.isNull(6) -> null
+                    c.isNull(9) || c.isNull(10) -> CalculationRecord.unread(c.getString(6))
+                    else -> CalculationRecord(c.getString(6), c.getString(9), c.getString(10))
+                },
                 if (c.isNull(11)) null else c.getLong(11), if (c.isNull(12)) null else c.getString(12),
                 if (c.isNull(13)) null else c.getString(13), if (c.isNull(14)) null else c.getString(14),
                 if (c.isNull(15)) null else MealLink(c.getString(15), c.getLong(16), c.getString(17)),

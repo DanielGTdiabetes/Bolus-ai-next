@@ -209,8 +209,15 @@ internal class SqliteMealLog(context: Context, name: String? = DATABASE_NAME) : 
         override fun onOpen(db: SQLiteDatabase) { if (!MealLogSchema.matches(db)) throw UnsupportedSchema() }
     }
 
+    /** ADR 0131: the last good read with its last `seq` and number of rows, as in the dose ledger: rows never change. */
+    @Volatile private var last: Pair<Pair<Long, Long>, MealLogRead.Available>? = null
+
     override fun read(): MealLogRead = try {
-        events(helper.readableDatabase)?.let(MealLogState::fold)?.let { MealLogRead.Available(it) }
+        val db = helper.readableDatabase
+        val mark = db.rawQuery("SELECT COALESCE(MAX(seq), 0), COUNT(*) FROM meal_events", null)
+            .use { it.moveToFirst(); it.getLong(0) to it.getLong(1) }
+        last?.takeIf { it.first == mark }?.second
+            ?: events(db)?.let(MealLogState::fold)?.let { MealLogRead.Available(it) }?.also { last = mark to it }
             ?: MealLogRead.Failed(MealLogCodes.CORRUPT_ROW)
     } catch (_: UnsupportedSchema) {
         MealLogRead.Failed(MealLogCodes.UNSUPPORTED_SCHEMA)
