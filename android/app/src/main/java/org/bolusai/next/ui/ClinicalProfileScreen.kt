@@ -240,6 +240,7 @@ internal class ClinicalProfileScreen(
         ProfileLimit.DUAL_PERCENT_NOW -> R.string.profile_dual_percent_now
         ProfileLimit.DUAL_SECOND_DOSE_AFTER -> R.string.profile_dual_after
         ProfileLimit.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_wait
+        ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID -> R.string.profile_pre_bolus_wait_novorapid
         ProfileLimit.PRE_BOLUS_LOW_GLUCOSE -> R.string.profile_pre_bolus_low_glucose
         ProfileLimit.PRE_BOLUS_MAX_READING_AGE -> R.string.profile_pre_bolus_max_age
         ProfileLimit.AUTOSENS_ENABLED -> R.string.profile_autosens_enabled
@@ -747,11 +748,17 @@ internal class ClinicalProfileScreen(
     private fun preBolusWait(editor: ProfileEditor, refresh: () -> Unit) {
         val card = groupCard(R.string.profile_pre_bolus_title, "profile:pre_bolus", R.string.profile_pre_bolus_explanation,
             "profile:pre_bolus:explanation",
-            R.drawable.ic_clock to DuoTone.BLUE, ProfileFieldGroup.PRE_BOLUS_WAIT)
+            R.drawable.ic_clock to DuoTone.BLUE, ProfileFieldGroup.PRE_BOLUS_WAIT, ProfileFieldGroup.PRE_BOLUS_NOVORAPID)
         if (editor.start.limit(ProfileLimit.PRE_BOLUS_WAIT) == null) {
             ui.notice(card, s(R.string.profile_pre_bolus_not_in_schema_notice), "profile:pre_bolus:not_in_schema")
         }
-        limitFields(card, ProfileFieldGroup.PRE_BOLUS_WAIT, refresh)
+        // ADR 0129: one wait per insulin, then what both share.
+        val waits = listOf(ProfileLimit.PRE_BOLUS_WAIT, ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID)
+        waits.forEach { limitField(card, it, refresh) }
+        if (PreBolusForm.startingTexts(editor.content, model::input).isNotEmpty()) {
+            ui.inline(card, s(R.string.profile_pre_bolus_propose), "profile:pre_bolus:propose", !model.busy) { model.proposePreBolusWaits() }
+        }
+        (ProfileLimit.of(ProfileFieldGroup.PRE_BOLUS_WAIT) - waits.toSet()).forEach { limitField(card, it, refresh) }
     }
 
     /**
@@ -971,7 +978,7 @@ internal class ClinicalProfileScreen(
                     ProfileFieldGroup.NUTRITION_RULES -> R.string.profile_nutrition_preview_unknown
                     ProfileFieldGroup.STACKING_SAFETY -> R.string.profile_stacking_preview_unknown
                     ProfileFieldGroup.DUAL_DELIVERY -> R.string.profile_dual_preview_unknown
-                    ProfileFieldGroup.PRE_BOLUS_WAIT -> R.string.profile_pre_bolus_preview_unknown
+                    ProfileFieldGroup.PRE_BOLUS_WAIT, ProfileFieldGroup.PRE_BOLUS_NOVORAPID -> R.string.profile_pre_bolus_preview_unknown
                     ProfileFieldGroup.AUTOSENS -> R.string.profile_autosens_preview_unknown
                     ProfileFieldGroup.DUAL_AUTO -> R.string.profile_dual_auto_preview_unknown
                     ProfileFieldGroup.TREND_ROUNDING -> R.string.profile_trend_rounding_preview_unknown

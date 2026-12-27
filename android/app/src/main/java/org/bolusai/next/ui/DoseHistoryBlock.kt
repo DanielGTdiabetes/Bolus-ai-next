@@ -39,16 +39,6 @@ internal class DoseHistoryModel(
      * from what it proposes.
      */
     var given: Pair<String, String>? = null
-    /** ADR 0129: the insulin chosen for each dose being noted, keyed as [given]; without one, the usual insulin. */
-    private val insulins = mutableMapOf<String, RapidInsulin>()
-
-    fun insulin(key: String, usual: RapidInsulin = RapidInsulin.USUAL): RapidInsulin = insulins[key] ?: usual
-
-    /** Null forgets the choice, so the next dose starts on the usual insulin. */
-    fun choose(key: String, insulin: RapidInsulin?) {
-        if (insulin == null) insulins.remove(key) else insulins[key] = insulin
-    }
-
     fun load() {
         state = log.read()
         loaded()
@@ -176,6 +166,8 @@ internal class DoseRegisterScreen(
     private val amountKey: String? = null,
     /** ADR 0126: canonical units that − and + take and add, the rounding step of the settings; null leaves them out. */
     private val step: String? = null,
+    /** ADR 0129: the insulin the dose will be noted with, named only when it is not the usual one. */
+    private val insulin: RapidInsulin = RapidInsulin.USUAL,
 ) {
     private val kit = FormKit(context)
 
@@ -202,8 +194,8 @@ internal class DoseRegisterScreen(
                 // ADR 0064: what was really given, prefilled with what the calculation proposes.
                 val key = amountKey ?: units
                 val typed = model.given?.takeIf { it.first == key }?.second ?: units
-                InsulinChoice.show(context, content, kit, DoseHistoryText.calculated(units), "doses:calculated_units",
-                    "doses:insulin", model.insulin(key)) { model.choose(key, it) }
+                label(listOfNotNull(DoseHistoryText.calculated(units), InsulinChoice.apart(insulin)).joinToString(" · "),
+                    "doses:calculated_units", 13f, R.color.secondary_text)
                 lateinit var button: android.widget.Button
                 AmountStepper.field(context, content, kit, DoseHistoryText.GIVEN_HINT, "doses:given_units", typed, step) { text ->
                     model.given = key to text
@@ -253,8 +245,6 @@ internal class DoseNotesScreen(
                 kit.views.secondary(box, DoseHistoryText.START, "doses:start", true, start)
             } else {
                 kit.field(box, DoseHistoryText.UNITS_HINT, "doses:units", model.typedUnits) { model.typedUnits = it }
-                InsulinChoice.show(context, box, kit, InsulinChoice.LABEL, null, "doses:note_insulin",
-                    model.insulin(DoseHistoryText.FOLD)) { model.choose(DoseHistoryText.FOLD, it) }
                 kit.foldIcon(content, DoseHistoryText.FOLD, R.drawable.ic_pen, DuoTone.BLUE)
                 kit.views.secondary(box, DoseHistoryText.NOTE, "doses:note", true) { note(model.typedUnits) }
             }

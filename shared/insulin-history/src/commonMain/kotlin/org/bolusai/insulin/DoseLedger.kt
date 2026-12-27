@@ -60,7 +60,7 @@ enum class RapidInsulin(val code: String) {
     ;
 
     companion object {
-        /** The usual one (owner, 2026-12-27: «por defecto fiasp»); the choice of a new dose starts on it. */
+        /** The usual one (owner, 2026-12-27: «por defecto fiasp»); the one in use until another is saved in Ajustes. */
         val USUAL = FIASP
 
         fun fromCode(code: String): RapidInsulin? = entries.firstOrNull { it.code == code }
@@ -251,13 +251,6 @@ data class LedgerState(
     val voided: List<DoseEvent.Dose>,
     val replaced: List<DoseEvent.Dose> = emptyList(),
 ) {
-    /** ADR 0129: the dose noted as [eventId] as it stands now, after its corrections; null when voided or unknown. */
-    fun inForce(eventId: String): DoseEvent.Dose? {
-        val next = (doses + replaced + voided).filter { it.replacesEventId != null }.associateBy { it.replacesEventId }
-        var id = eventId
-        while (true) id = next[id]?.eventId ?: return doses.firstOrNull { it.eventId == id }
-    }
-
     companion object {
         /** Folds events in append order. Returns null when they are inconsistent, which the store reports as corrupt. */
         fun fold(events: List<DoseEvent>): LedgerState? {

@@ -180,6 +180,7 @@ internal object LocalBackupText {
         "appearance" to "Apariencia",
         "glucose-stats" to "Límites de Estadísticas",
         "meal-review" to "Límites de «Cómo fue»",
+        "rapid-insulin" to "Insulina rápida que uso",
         AutoBackupText.STORE_ID to AutoBackupText.TITLE,
     )
 

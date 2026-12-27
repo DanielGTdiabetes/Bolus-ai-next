@@ -30,6 +30,8 @@ internal object AmountStepper {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.BOTTOM
+            // The buttons line up with the box of the amount, not with the text inside it.
+            isBaselineAligned = false
             parent.addView(this, LinearLayout.LayoutParams(-1, -2))
         }
         lateinit var field: EditText

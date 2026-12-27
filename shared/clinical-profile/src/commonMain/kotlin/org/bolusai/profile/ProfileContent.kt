@@ -46,7 +46,7 @@ enum class ProfileParameter(val code: String, val glucoseDependent: Boolean) {
 /** What a profile-wide field is for. The UI groups them; storage, codec and confirmation treat them alike. */
 enum class ProfileFieldGroup {
     CALCULATION_LIMITS, INSULIN_ACTION, NUTRITION_RULES, STACKING_SAFETY, DUAL_DELIVERY, PRE_BOLUS_WAIT, AUTOSENS,
-    DUAL_AUTO, TREND_ROUNDING, CARB_CURVE, BASAL_ADJUSTMENT,
+    DUAL_AUTO, TREND_ROUNDING, CARB_CURVE, BASAL_ADJUSTMENT, PRE_BOLUS_NOVORAPID,
 }
 
 /**
@@ -129,6 +129,7 @@ enum class ProfileLimit(
     TREND_ROUNDING_MAX_CHANGE("trend_rounding_max_change", "U", ProfileFieldGroup.TREND_ROUNDING, false),
     CARB_CURVE_ENABLED("carb_curve_enabled", "0/1", ProfileFieldGroup.CARB_CURVE, true),
     BASAL_ADJUSTMENT_ENABLED("basal_adjustment_enabled", "0/1", ProfileFieldGroup.BASAL_ADJUSTMENT, true),
+    PRE_BOLUS_WAIT_NOVORAPID("pre_bolus_wait_novorapid", "min", ProfileFieldGroup.PRE_BOLUS_NOVORAPID, true),
     ;
 
     /** Unit label; a [glucoseDependent] field takes the version's own unit and has none while it is not declared. */
@@ -189,10 +190,11 @@ enum class WarsawStrategyCode(val code: String) {
  * (ADR 0089) adds the two amounts of the automatic dual bolus; schemas 1 to 9 keep them unknown. Schema 11 (ADR 0090)
  * adds the switch and the maximum change of the rounding by the sensor arrow; schemas 1 to 10 keep them unknown.
  * Schema 12 (ADR 0095) adds the switch of the carb curve; schemas 1 to 11 keep it unknown. Schema 13 (ADR 0096) adds
- * the switch of the basal adjustment suggestion; schemas 1 to 12 keep it unknown.
+ * the switch of the basal adjustment suggestion; schemas 1 to 12 keep it unknown. Schema 14 (ADR 0129) adds the wait with
+ * NovoRapid, next to the one of schema 8, which is the wait with Fiasp; schemas 1 to 13 keep it unknown.
  */
 object ProfileCatalog {
-    const val CURRENT_SCHEMA = 13
+    const val CURRENT_SCHEMA = 14
     const val MINUTES_PER_DAY = 1440
     private val schema1 = listOf(ProfileParameter.CARB_RATIO, ProfileParameter.INSULIN_SENSITIVITY,
         ProfileParameter.GLUCOSE_TARGET)
@@ -207,6 +209,7 @@ object ProfileCatalog {
     private val limits11 = limits10 + ProfileLimit.of(ProfileFieldGroup.TREND_ROUNDING)
     private val limits12 = limits11 + ProfileLimit.of(ProfileFieldGroup.CARB_CURVE)
     private val limits13 = limits12 + ProfileLimit.of(ProfileFieldGroup.BASAL_ADJUSTMENT)
+    private val limits14 = limits13 + ProfileLimit.of(ProfileFieldGroup.PRE_BOLUS_NOVORAPID)
 
     fun parameters(schemaVersion: Int): List<ProfileParameter>? = if (schemaVersion in 1..CURRENT_SCHEMA) schema1 else null
 
@@ -223,6 +226,7 @@ object ProfileCatalog {
         11 -> limits11
         12 -> limits12
         13 -> limits13
+        14 -> limits14
         else -> null
     }
 

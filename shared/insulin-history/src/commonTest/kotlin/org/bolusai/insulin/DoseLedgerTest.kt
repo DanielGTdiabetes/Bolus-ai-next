@@ -288,8 +288,7 @@ class DoseLedgerTest {
         val corrected = state().doses.single { it.eventId == "c1" }
         assertEquals(RapidInsulin.NOVORAPID, corrected.insulin)
         assertEquals(AppendOutcome.Appended, log.correctDose("c2", corrected, "4", 1_000, null, RapidInsulin.FIASP))
-        assertEquals(RapidInsulin.FIASP, state().inForce("d2")?.insulin)
-        assertNull(state().inForce("nope"))
+        assertEquals(RapidInsulin.FIASP, state().doses.single { it.eventId == "c2" }.insulin)
         assertEquals(listOf("fiasp", "novorapid"), RapidInsulin.entries.map { it.code })
     }
 }

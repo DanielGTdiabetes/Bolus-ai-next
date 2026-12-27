@@ -110,9 +110,6 @@ internal class SecondDoseScreen(
     /** The amount typed so far for this plan, or null to start from the planned one. */
     private val typed: String? = null,
     private val typedChanged: (String) -> Unit = {},
-    /** ADR 0129: the insulin of the second part, which starts as the one of the first. */
-    private val insulin: RapidInsulin = RapidInsulin.USUAL,
-    private val insulinChanged: (RapidInsulin) -> Unit = {},
 ) {
     private val kit = FormKit(context)
     private lateinit var box: LinearLayout
@@ -152,7 +149,6 @@ internal class SecondDoseScreen(
             typedChanged(text)
             button.text = DualText.give(GivenDose.shown(text))
         }
-        InsulinChoice.show(context, box, kit, InsulinChoice.LABEL, null, "dual:insulin", insulin, insulinChanged)
         button = kit.views.primary(box, DualText.give(GivenDose.shown(amount)), "dual:give", true) { give(amount) }
         // ADR 0091: no «Recalcular en Bolo». A new calculation would not know the first part as part of this bolus,
         // and no rule to work the second part out again from current values is approved; the amount is editable above.

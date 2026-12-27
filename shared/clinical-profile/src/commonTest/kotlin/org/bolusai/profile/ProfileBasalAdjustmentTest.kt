@@ -25,7 +25,8 @@ class ProfileBasalAdjustmentTest {
     }
 
     @Test fun schemaThirteenAddsItAndEverySchemaBeforeKeepsItUnknownAndOff() {
-        assertEquals(13, ProfileCatalog.CURRENT_SCHEMA)
+        // ADR 0129: schema 14 came after, with the wait with NovoRapid.
+        assertEquals(14, ProfileCatalog.CURRENT_SCHEMA)
         assertEquals(ProfileCatalog.limits(12).orEmpty() + BasalAdjustmentSettings.FIELDS, ProfileCatalog.limits(13))
         val empty = ProfileContent.empty()
         assertEquals(ProfileValue.NotConfigured, empty.limit(ProfileLimit.BASAL_ADJUSTMENT_ENABLED))

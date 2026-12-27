@@ -351,6 +351,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var glucoseStats: org.bolusai.next.ui.GlucoseStatsModel
     /** ADR 0128: the limits of «Cómo fue» and their form. */
     private lateinit var reviewLimits: org.bolusai.next.ui.ReviewLimitsModel
+    private lateinit var insulinInUse: org.bolusai.next.ui.InsulinInUseModel
     /** ADR 0051: the basal reminder and its form. */
     private lateinit var reminder: ReminderModel
     /** ADR 0124: the trip of «Voy a viajar» and its form. */
@@ -638,6 +639,7 @@ class MainActivity : ComponentActivity() {
         AutoBackups.changed = backup.changed
         glucoseStats = org.bolusai.next.ui.GlucoseStatsModel(statsRangeStore(applicationContext))
         reviewLimits = org.bolusai.next.ui.ReviewLimitsModel(reviewLimitsStore(applicationContext))
+        insulinInUse = org.bolusai.next.ui.InsulinInUseModel(rapidInsulinStore(applicationContext))
         photo = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
@@ -1166,6 +1168,15 @@ class MainActivity : ComponentActivity() {
     private fun renderProfile() {
         val zone = java.util.TimeZone.getDefault().id.takeIf { AndroidTimeZoneRules.exists(it) }
         shownPhoneZone = org.bolusai.next.zone.PhoneZone.id()
+        // ADR 0129: first and folded; it only says which insulin the new doses are noted with.
+        org.bolusai.next.ui.InsulinInUseScreen(this, findViewById(R.id.screen_content), insulinInUse) {
+            val before = insulinInUse.inUse()
+            insulinInUse.save()
+            // The wait shown with a result belongs to the insulin it was worked out for.
+            if (insulinInUse.inUse() != before) testCalculation.discard()
+            rememberScroll()
+            render()
+        }.render()
         ClinicalProfileScreen(this, findViewById(R.id.screen_content), profile, zone, profileDetailsOpen,
             onDetailsToggled = { profileDetailsOpen = it },
             zoneLine = { org.bolusai.next.zone.ZoneText.line(org.bolusai.next.zone.PhoneZone.compare(profile.gate, clock())) },
@@ -2343,7 +2354,8 @@ class MainActivity : ComponentActivity() {
             AutosensInputs.dependencies(profile.gate, mealLog.state, basal.state), modeState.activeAt(now), sickTdd, now),
             iobRequest?.let { iobSource.result }, request, iobRequest, recalculated,
             // ADR 0069: the wait is worked out with the same reading, form and result, also when Bolo recalculates.
-            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result), autosens,
+            TestCalculation.preBolus(profile.gate, dexcomReading.state, testCalculation.form, request, result,
+                insulinInUse.inUse()), autosens,
             typedIob)
     }
 
@@ -2452,13 +2464,10 @@ class MainActivity : ComponentActivity() {
                 when (val parsed = DecimalInputs.parse(typed)) {
                     is DecimalInput.Valid -> {
                         val eventId = doseEventIds()
-                        val insulin = doseHistory.insulin(DoseHistoryText.FOLD)
+                        val insulin = insulinInUse.inUse()
                         confirmed(DoseHistoryText.noteQuestion(parsed.value.text, insulin)) {
                             if (doseHistory.applied(doseHistory.log.noteDose(eventId, parsed.value.text, DoseOrigin.USER_NOTE,
-                                    null, modes = doseModesNow(), insulin = insulin))) {
-                                doseHistory.typedUnits = ""
-                                doseHistory.choose(DoseHistoryText.FOLD, null)
-                            }
+                                    null, modes = doseModesNow(), insulin = insulin))) doseHistory.typedUnits = ""
                         }
                     }
                     else -> {
@@ -2541,27 +2550,24 @@ class MainActivity : ComponentActivity() {
             dualPlans.rejection = (closed as? AppendOutcome.Rejected)?.code
         }
         val secondKey = "second:${plan.opened.eventId}"
-        // ADR 0129: the second part starts on the insulin of the first; only the person changes it.
-        fun secondInsulin() = doseHistory.insulin(secondKey, (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)
-            ?.state?.inForce(plan.opened.firstDoseEventId)?.insulinUsed ?: org.bolusai.insulin.RapidInsulin.USUAL)
         SecondDoseScreen(this, findViewById(R.id.screen_content), plan, clock(), java.time.ZoneId.systemDefault(),
             dualPlans.rejection,
             give = { typed ->
                 // ADR 0064: the amount given is noted and the planned one is kept apart; a dual plan is never edited.
                 when (val parsed = GivenDose.parse(typed)) {
                     is GivenDose.Parsed.Invalid -> { dualPlans.rejection = parsed.code; rememberScroll(); render() }
-                    is GivenDose.Parsed.Valid -> secondInsulin().let { insulin ->
+                    is GivenDose.Parsed.Valid -> insulinInUse.inUse().let { insulin ->
                         confirmed(DualText.giveQuestion(parsed.unitsText, insulin)) {
-                        val doseId = doseEventIds()
-                        val noted = doseHistory.log.noteDose(doseId, parsed.unitsText, DoseOrigin.USER_NOTE, null,
-                            calculatedUnitsText = plan.opened.laterUnitsText, modes = doseModesNow(), insulin = insulin)
-                        // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
-                        if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
-                        else {
-                            close(DualPlanOutcome.GIVEN, doseId)
-                            // ADR 0074: bolus_ai also runs its Autosens advisor when the second part is saved.
-                            autosensAdvisorAfterDose()
-                        }
+                            val doseId = doseEventIds()
+                            val noted = doseHistory.log.noteDose(doseId, parsed.unitsText, DoseOrigin.USER_NOTE, null,
+                                calculatedUnitsText = plan.opened.laterUnitsText, modes = doseModesNow(), insulin = insulin)
+                            // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
+                            if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
+                            else {
+                                close(DualPlanOutcome.GIVEN, doseId)
+                                // ADR 0074: bolus_ai also runs its Autosens advisor when the second part is saved.
+                                autosensAdvisorAfterDose()
+                            }
                         }
                     }
                 }
@@ -2569,7 +2575,6 @@ class MainActivity : ComponentActivity() {
             cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
             typed = doseHistory.given?.takeIf { it.first == secondKey }?.second,
             typedChanged = { doseHistory.given = secondKey to it },
-            insulin = secondInsulin(), insulinChanged = { doseHistory.choose(secondKey, it) },
         ).render()
     }
 
@@ -2639,7 +2644,7 @@ class MainActivity : ComponentActivity() {
             .joinToString("\n").ifEmpty { null }
         val amountKey = "${testCalculation.calculatedAtEpochMs}:$total"
         DoseRegisterScreen(this, parent, doseHistory, total, totalNote,
-            amountKey = amountKey,
+            amountKey = amountKey, insulin = insulinInUse.inUse(),
             // ADR 0126: − and + move the amount by the rounding step of the settings; without one there are no buttons.
             step = ((TestCalculation.profile(profile.gate) as? org.bolusai.engine.candidate.Input.Provided)?.value?.roundStep
                 as? org.bolusai.engine.candidate.Input.Provided)?.value?.text,
@@ -2652,7 +2657,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val calculation = checkNotNull(request)
                 val outcome = checkNotNull(result)
-                val insulin = doseHistory.insulin(amountKey)
+                val insulin = insulinInUse.inUse()
                 // ADR 0088: a question not answered yet is never noted past; the answers go into the audit record.
                 if (testCalculation.pendingQuestion() != null) { repaint(); return@register }
                 val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
@@ -3101,6 +3106,7 @@ class MainActivity : ComponentActivity() {
             todayReadings = null
             reviewReadings.clear()
             reviewLimits.reset()
+            insulinInUse.reset()
             meals.resetSearch()
             basal.reset()
             sites.reset()
@@ -3365,6 +3371,14 @@ class MainActivity : ComponentActivity() {
             reviewLimitsFactory?.invoke(context) ?: if (org.bolusai.next.mealreview.ReviewLimitsGuard.active) {
                 org.bolusai.next.mealreview.VolatileReviewLimits()
             } else org.bolusai.next.mealreview.StoredReviewLimits(context)
+
+        /** ADR 0129: the rapid insulin in use; during instrumentation it forgets, so no test reads the app's own. */
+        var rapidInsulinFactory: ((Context) -> org.bolusai.next.doses.RapidInsulinStore)? = null
+
+        internal fun rapidInsulinStore(context: Context): org.bolusai.next.doses.RapidInsulinStore =
+            rapidInsulinFactory?.invoke(context) ?: if (org.bolusai.next.doses.DoseStorageGuard.active) {
+                org.bolusai.next.doses.VolatileRapidInsulin()
+            } else org.bolusai.next.doses.StoredRapidInsulin(context)
 
         /** Process-local test seam for the basal reminder settings (ADR 0051); production uses the app database. */
         var reminderStoreFactory: ((Context) -> BasalReminderStore)? = null

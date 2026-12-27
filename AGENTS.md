@@ -791,11 +791,16 @@ Decisiones del propietario (ADR 0129): «Tengo recetadas esas dos insulinas
 rápidas», «prepara después la elección de Fiasp o NovoRapid, por defecto fiasp» y
 «la insulina antigua ha sido todo fiasp».
 
-- Al anotar una dosis rápida (Bolo, Historial, segunda dosis) y al editarla se
-  elige Fiasp o NovoRapid. Empieza siempre en Fiasp, salvo la segunda parte de un
-  dual, que empieza en la insulina de la primera.
+- La insulina se elige en Ajustes → Cálculo («Insulina rápida que uso»), no en cada
+  bolo («no es habitual estar cambiando en cada bolo»). Sin guardar otra es Fiasp y
+  toda dosis nueva se anota con ella; la pregunta antes de anotar la nombra. Una
+  dosis suelta de la otra se cambia en Historial → Editar.
 - Las dosis anteriores no se reescriben: sin insulina guardada se leen como Fiasp.
-- Solo se anota: el IOB, el bolo, su huella, su auditoría y los envíos no la leen.
+- El IOB, el bolo, su huella y los envíos no la leen. Solo cambia la línea «Espera
+  antes de comer» de Bolo, con un tiempo por insulina: «Sí, añádela», propuesta de
+  5 min con Fiasp y 15 con NovoRapid, editables. La espera guardada antes es la de
+  Fiasp; la de una insulina nunca vale para la otra, y la propuesta solo se escribe
+  si la persona la pide y se guarda con «Guardar».
   Una curva propia para NovoRapid cambiaría dosis y exige enseñar antes las cifras
   al propietario y su decisión.
 - No concede autoridad de tratamiento ni aprueba reglas clínicas.

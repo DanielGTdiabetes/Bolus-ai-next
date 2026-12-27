@@ -99,6 +99,34 @@ class PreBolusWaitTest {
         assertEquals(Input.Unavailable("profile.read.pending"), TestCalculation.preBolusSettings(null).waitMinutes)
     }
 
+    /** ADR 0129: each insulin has its own wait, and the dose is the same with either. */
+    @Test fun theWaitIsTheOneOfTheInsulinInUse() {
+        val novorapid = org.bolusai.insulin.RapidInsulin.NOVORAPID
+        val both = state(content(schema = 14, wait = "5").withLimit(ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID, value("15")))
+        assertEquals(Input.Provided(Quantity("5")), TestCalculation.preBolusSettings(both).waitMinutes)
+        assertEquals(Input.Provided(Quantity("15")), TestCalculation.preBolusSettings(both, novorapid).waitMinutes)
+        val request = TestCalculation.request(at, both, null, reading(), dexcomForm)
+        val result = TestCalculation.calculate(request)
+        assertEquals(PreBolusOutcome.Advised(5), TestCalculation.preBolus(both, reading(), dexcomForm, request, result).outcome)
+        assertEquals(PreBolusOutcome.Advised(15),
+            TestCalculation.preBolus(both, reading(), dexcomForm, request, result, novorapid).outcome)
+        // Only the wait of Fiasp is saved: with NovoRapid it is not configured, never the other one.
+        assertEquals(Input.Unavailable("profile.pre_bolus_wait_novorapid.not_in_schema"),
+            TestCalculation.preBolusSettings(state(), novorapid).waitMinutes)
+        assertEquals(PreBolusCodes.NOT_CONFIGURED,
+            TestCalculation.preBolus(state(), reading(), dexcomForm, request, result, novorapid).outcome.code)
+    }
+
+    @Test fun theProposalTypesOnlyTheEmptyWaits() {
+        val fiasp = org.bolusai.next.ui.ProfileFieldKeys.limitKey(ProfileLimit.PRE_BOLUS_WAIT)
+        val novorapid = org.bolusai.next.ui.ProfileFieldKeys.limitKey(ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID)
+        assertEquals(mapOf(fiasp to "5", novorapid to "15"),
+            org.bolusai.next.ui.PreBolusForm.startingTexts(content(wait = null)) { "" })
+        assertEquals(mapOf(novorapid to "15"), org.bolusai.next.ui.PreBolusForm.startingTexts(content(wait = "12")) { "" })
+        assertEquals(mapOf(fiasp to "5"),
+            org.bolusai.next.ui.PreBolusForm.startingTexts(content(wait = null)) { if (it == novorapid) "20" else "" })
+    }
+
     @Test fun withoutSettingsTheNoticeSaysSoAndTheDoseDoesNotChange() {
         val withSettings = TestCalculation.calculate(TestCalculation.request(at, state(), null, reading(), dexcomForm))
         val without = TestCalculation.calculate(TestCalculation.request(at, state(content(schema = 7)), null, reading(), dexcomForm))

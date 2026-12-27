@@ -129,7 +129,7 @@ class SqliteDoseLedgerDeviceTest {
 
     @Test fun aNewerFileVersionIsUnsupported() {
         ledger().use { log(it).startTracking("t1") }
-        raw().use { it.version = 5 }
+        raw().use { it.version = DoseLedgerSchema.VERSION + 1 }
         ledger().use { assertEquals(LedgerRead.Failed(DoseLedgerCodes.UNSUPPORTED_SCHEMA), it.read()) }
     }
 

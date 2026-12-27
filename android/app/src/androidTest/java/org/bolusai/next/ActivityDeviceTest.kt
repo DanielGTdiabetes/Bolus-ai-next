@@ -340,8 +340,6 @@ class ActivityDeviceTest {
                 assertEquals("2.4", (view(activity, "dual:given_units") as android.widget.EditText).text.toString())
             }
             type(scenario, "dual:given_units", "2")
-            // ADR 0129: it starts on the insulin of the first part.
-            scenario.onActivity { assertTrue(requireNotNull(view(it, "dual:insulin:novorapid")).isSelected) }
             scenario.onActivity { activity ->
                 assertEquals("Poner 2 U ahora", (view(activity, "dual:give") as android.widget.Button).text.toString())
             }
@@ -379,10 +377,7 @@ class ActivityDeviceTest {
                 val result = card.parent as android.widget.LinearLayout
                 fun at(tag: String) = result.indexOfChild(requireNotNull(view(activity, tag)))
                 assertNotNull(view(activity, "doses:site:picture"))
-                // ADR 0129: the calculated units share their row with the insulin.
-                assertEquals(at("test_calc:card:result") + 1,
-                    result.indexOfChild(view(activity, "doses:calculated_units")?.parent as View))
-                assertTrue(requireNotNull(view(activity, "doses:insulin:fiasp")).isSelected)
+                assertEquals(at("test_calc:card:result") + 1, at("doses:calculated_units"))
                 assertTrue(at("doses:register_total") < at("doses:site"))
                 assertTrue(at("doses:site") < at("test_calc:details_toggle"))
             }
@@ -478,6 +473,38 @@ class ActivityDeviceTest {
                 SystemClock.sleep(25)
             }
             assertTrue("The total and its button are not in view together: $seen", shown)
+        }
+    }
+
+    /** ADR 0129: the insulin is chosen once in Ajustes → Cálculo; Bolo has no selector and names only the unusual one. */
+    @Test fun theInsulinInUseIsChosenInAjustesAndNamedInBolo() {
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer))
+        val store = org.bolusai.next.doses.VolatileRapidInsulin()
+        MainActivity.rapidInsulinFactory = { store }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                click(scenario, "tab:/menu")
+                click(scenario, "link:/settings")
+                click(scenario, "settings:CALCULATION")
+                await(scenario, "insulin form") { view(it, "insulin_in_use:novorapid") != null }
+                click(scenario, "insulin_in_use:novorapid")
+                assertEquals(org.bolusai.insulin.RapidInsulin.FIASP, store.read())
+                click(scenario, "insulin_in_use:save")
+                assertEquals(org.bolusai.insulin.RapidInsulin.NOVORAPID, store.read())
+                await(scenario, "saved") { view(it, "insulin_in_use:saved") != null }
+                click(scenario, "tab:/bolus")
+                click(scenario, "test_calc:carbs:manual")
+                click(scenario, "test_calc:glucose:manual")
+                type(scenario, "test_calc:carbs", "60")
+                listOf("fiber", "fat", "protein").forEach { type(scenario, "test_calc:$it", "0") }
+                type(scenario, "test_calc:glucose", "190")
+                await(scenario, "ledger IOB") { view(it, "test_calc:iob:ledger") != null }
+                click(scenario, "test_calc:run")
+                await(scenario, "amount field") { view(it, "doses:given_units") != null }
+                scenario.onActivity { assertEquals("Calculadas: 8 U · NovoRapid", text(it, "doses:calculated_units")) }
+            }
+        } finally {
+            MainActivity.rapidInsulinFactory = null
         }
     }
 }
