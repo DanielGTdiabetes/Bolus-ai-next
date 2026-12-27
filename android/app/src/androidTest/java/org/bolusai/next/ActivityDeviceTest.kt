@@ -215,12 +215,13 @@ class ActivityDeviceTest {
                     text(activity, "history:form:rejected"))
             }
             type(scenario, "history:form:units", "1")
+            click(scenario, "history:form:insulin:novorapid")
             type(scenario, "history:form:when", "12/10/2026 07:30")
             type(scenario, "history:form:note", "olvidé anotarla")
             click(scenario, "history:form:save")
             await(scenario, "corrected dose") { view(it, "history:entry:c1") != null }
             scenario.onActivity { activity ->
-                assertEquals("07:30 · 1 U · anotada a mano · ${HistoryText.CORRECTED} · «olvidé anotarla»",
+                assertEquals("07:30 · 1 U · NovoRapid · anotada a mano · ${HistoryText.CORRECTED} · «olvidé anotarla»",
                     text(activity, "history:entry:c1"))
                 assertNull(view(activity, "history:entry:d1"))
                 assertNull(view(activity, "history:form"))
@@ -330,7 +331,8 @@ class ActivityDeviceTest {
      */
     @Test fun theSecondDoseTakesTheAmountGivenAndHistorialShowsTheCalculatedOne() {
         events = listOf(DoseEvent.TrackingStarted("t1", at - 5 * hour, writer),
-            DoseEvent.Dose("d1", at - hour, writer, "5", DoseOrigin.USER_NOTE, null, calculatedUnitsText = "5.6"))
+            DoseEvent.Dose("d1", at - hour, writer, "5", DoseOrigin.USER_NOTE, null, calculatedUnitsText = "5.6",
+                insulin = org.bolusai.insulin.RapidInsulin.NOVORAPID))
         plans = listOf(org.bolusai.insulin.DualPlanEvent.Opened("p1", at - hour, writer, "d1", "5.6", "2.4", 120, "8"))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "second dose panel") { view(it, "dual:given_units") != null }
@@ -338,13 +340,15 @@ class ActivityDeviceTest {
                 assertEquals("2.4", (view(activity, "dual:given_units") as android.widget.EditText).text.toString())
             }
             type(scenario, "dual:given_units", "2")
+            // ADR 0129: it starts on the insulin of the first part.
+            scenario.onActivity { assertTrue(requireNotNull(view(it, "dual:insulin:novorapid")).isSelected) }
             scenario.onActivity { activity ->
                 assertEquals("Poner 2 U ahora", (view(activity, "dual:give") as android.widget.Button).text.toString())
             }
             click(scenario, "link:/history")
             await(scenario, "dose in Historial") { view(it, "history:entry:d1") != null }
             scenario.onActivity { activity ->
-                assertTrue(requireNotNull(text(activity, "history:entry:d1")).contains("5 U · anotada a mano · calculadas 5,6 U"))
+                assertTrue(requireNotNull(text(activity, "history:entry:d1")).contains("5 U · NovoRapid · anotada a mano · calculadas 5,6 U"))
             }
         }
     }
@@ -375,7 +379,10 @@ class ActivityDeviceTest {
                 val result = card.parent as android.widget.LinearLayout
                 fun at(tag: String) = result.indexOfChild(requireNotNull(view(activity, tag)))
                 assertNotNull(view(activity, "doses:site:picture"))
-                assertEquals(at("test_calc:card:result") + 1, at("doses:calculated_units"))
+                // ADR 0129: the calculated units share their row with the insulin.
+                assertEquals(at("test_calc:card:result") + 1,
+                    result.indexOfChild(view(activity, "doses:calculated_units")?.parent as View))
+                assertTrue(requireNotNull(view(activity, "doses:insulin:fiasp")).isSelected)
                 assertTrue(at("doses:register_total") < at("doses:site"))
                 assertTrue(at("doses:site") < at("test_calc:details_toggle"))
             }

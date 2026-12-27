@@ -6,7 +6,7 @@ package org.bolusai.engine.mealreview
  * only hints at a dual bolus, and no calculation reads it.
  */
 public object MealReviewRules {
-    public const val ID: String = "meal-review-v1"
+    public const val ID: String = "meal-review-v2"
     public const val VALIDATION: String = "pending"
 
     /** Owner, 2026-12-27: «Apruebo los límites», the values in use until the person writes others in Ajustes. */
@@ -24,13 +24,17 @@ public object MealReviewRules {
     public const val MIDDLE_MINUTES: Int = 120
     public const val LATE_FROM_MINUTES: Int = 180
     public const val END_MINUTES: Int = 240
-    public const val CLOSES_MINUTES: Int = 300
+    /** Owner, 2026-12-27: it closes at four hours, or at the next meal when that comes first. */
+    public const val CLOSES_MINUTES: Int = 240
 
     /** Technical: how far from an instant a reading may be to stand for it; one missed reading of the sensor. */
     public const val NEAR_MS: Long = 7L * 60_000L
-    /** Technical, as measured: five-minute slots with a reading that the first four hours (of 48) and the last two (of 24) need. */
+    /**
+     * Technical, as measured: five-minute slots with a reading that the four hours (of 48) and the last one (of 12) need.
+     * A review the next meal cut short needs the same share of its own slots.
+     */
     public const val SLOTS_FIRST: Int = 40
-    public const val SLOTS_LATE: Int = 20
+    public const val SLOTS_LATE: Int = 10
 }
 
 /** The five limits, whole mg/dL. */
@@ -58,7 +62,6 @@ public data class ReviewReading(public val atEpochMs: Long, public val mgDl: Int
 
 /** Why the bolus of the meal cannot be judged. What was seen is still told. */
 public enum class NotJudged(public val code: String) {
-    OTHER_MEAL("meal_review.other_meal"),
     EXERCISE("meal_review.exercise"),
     EXERCISE_UNKNOWN("meal_review.exercise_unknown"),
     TEMPORARY_MODE("meal_review.temporary_mode"),
@@ -103,6 +106,7 @@ public enum class UncheckedCause(public val code: String) {
     READINGS_MISSING("meal_review.readings_missing"),
     /** What came after a correction or a rescue is no longer the answer to the bolus of the meal. */
     AFTER_CORRECTION("meal_review.after_correction"),
+    /** The next meal came before the check was over. */
     OTHER_MEAL("meal_review.other_meal"),
     STARTED_ABOVE("meal_review.started_above"),
 }
@@ -115,7 +119,7 @@ public data class MealFacts(
 )
 
 public sealed interface MealReviewOutcome {
-    /** The five hours are not over. */
+    /** Neither the four hours are over nor another meal was eaten. */
     public data class Pending(public val untilEpochMs: Long) : MealReviewOutcome
 
     public data class Reviewed(
@@ -130,6 +134,8 @@ public sealed interface MealReviewOutcome {
          * prove it (it may have lacked insulin altogether), so it carries no units and changes nothing.
          */
         public val dualHint: Boolean = false,
+        /** The meal that closed the review before its four hours; null when none did. */
+        public val nextMealAtEpochMs: Long? = null,
     ) : MealReviewOutcome {
         /** Everything was checked and nothing stands out. */
         public val clean: Boolean get() = notJudged.isEmpty() && findings.isEmpty() && unchecked.isEmpty()
@@ -144,7 +150,9 @@ public object MealReview {
         val r = MealReviewRules
         val meal = request.mealAtEpochMs
         fun at(minutes: Int) = meal + minutes * MINUTE
-        val closes = at(r.CLOSES_MINUTES)
+        // What the glucose does after the next meal is no longer about this one.
+        val nextMeal = request.otherMealsAtEpochMs.filter { it > meal && it < at(r.CLOSES_MINUTES) }.minOrNull()
+        val closes = nextMeal ?: at(r.CLOSES_MINUTES)
         if (request.nowEpochMs < closes) return MealReviewOutcome.Pending(closes)
 
         val near = request.readings.filter { it.atEpochMs in meal - r.NEAR_MS..closes }.sortedBy { it.atEpochMs }
@@ -158,16 +166,18 @@ public object MealReview {
 
         val corrections = after(request.correctionsAtEpochMs)
         val rescues = after(request.rescuesAtEpochMs)
-        val otherMeal = after(request.otherMealsAtEpochMs).firstOrNull()
         val touched = (corrections + rescues).minOrNull()
         val start = closest(0)
         val middle = closest(r.MIDDLE_MINUTES)
         val end = closest(r.END_MINUTES)
-        val covered = start != null && middle != null && end != null && slots(0, r.END_MINUTES) >= r.SLOTS_FIRST
+        fun cutBefore(minutes: Int) = nextMeal != null && nextMeal < at(minutes)
+        val wanted = (closes - meal) / (5 * MINUTE)
+        val covered = start != null && (middle != null || cutBefore(r.MIDDLE_MINUTES)) &&
+            (end != null || cutBefore(r.END_MINUTES)) &&
+            slots(0, r.CLOSES_MINUTES) * (r.CLOSES_MINUTES / 5L) >= wanted * r.SLOTS_FIRST
 
         val notJudged = buildList {
-            if (otherMeal != null && otherMeal <= at(r.END_MINUTES)) add(NotJudged.OTHER_MEAL)
-            NotJudged.entries.filterTo(this) { it in request.context && it !in this }
+            NotJudged.entries.filterTo(this) { it in request.context }
             if (!covered) add(NotJudged.READINGS_MISSING)
         }
         val findings = mutableListOf<MealFinding>()
@@ -180,7 +190,7 @@ public object MealReview {
         if (rescues.isNotEmpty()) findings += MealFinding.Rescued(rescues)
         if (corrections.isNotEmpty()) findings += MealFinding.Corrected(corrections)
 
-        if (notJudged.isEmpty() && start != null && middle != null && end != null) {
+        if (notJudged.isEmpty() && start != null) {
             val target = request.targetMgDl
             fun touchedBy(minutes: Int) = touched != null && touched <= at(minutes)
 
@@ -192,6 +202,7 @@ public object MealReview {
                 highest != null && highest.mgDl > request.limits.peakAboveMgDl ->
                     findings += MealFinding.PeakHigh(highest, request.limits.peakAboveMgDl)
                 touchedBy(r.PEAK_UNTIL_MINUTES) -> unchecked[ReviewCheck.PEAK] = UncheckedCause.AFTER_CORRECTION
+                cutBefore(r.PEAK_UNTIL_MINUTES) -> unchecked[ReviewCheck.PEAK] = UncheckedCause.OTHER_MEAL
             }
 
             // Climbing back to the target from below is not a rise.
@@ -203,20 +214,22 @@ public object MealReview {
                 if (early != null && rise != null && rise >= request.limits.earlyRiseMgDl) {
                     findings += MealFinding.EarlyRise(early, rise.toInt())
                 } else if (touchedBy(r.EARLY_UNTIL_MINUTES)) unchecked[ReviewCheck.EARLY] = UncheckedCause.AFTER_CORRECTION
+                else if (cutBefore(r.EARLY_UNTIL_MINUTES)) unchecked[ReviewCheck.EARLY] = UncheckedCause.OTHER_MEAL
             }
 
             when {
                 touchedBy(r.END_MINUTES) -> unchecked[ReviewCheck.END] = UncheckedCause.AFTER_CORRECTION
+                nextMeal != null -> unchecked[ReviewCheck.END] = UncheckedCause.OTHER_MEAL
                 target == null -> unchecked[ReviewCheck.END] = UncheckedCause.TARGET_UNKNOWN
-                end.mgDl > target + request.limits.endAboveTargetMgDl ->
+                end != null && end.mgDl > target + request.limits.endAboveTargetMgDl ->
                     findings += MealFinding.EndHigh(end, (end.mgDl - target).toInt())
             }
 
             when {
                 touchedBy(r.CLOSES_MINUTES) -> unchecked[ReviewCheck.LATE] = UncheckedCause.AFTER_CORRECTION
-                otherMeal != null -> unchecked[ReviewCheck.LATE] = UncheckedCause.OTHER_MEAL
+                nextMeal != null -> unchecked[ReviewCheck.LATE] = UncheckedCause.OTHER_MEAL
                 target == null -> unchecked[ReviewCheck.LATE] = UncheckedCause.TARGET_UNKNOWN
-                slots(r.LATE_FROM_MINUTES, r.CLOSES_MINUTES) < r.SLOTS_LATE ->
+                middle == null || slots(r.LATE_FROM_MINUTES, r.CLOSES_MINUTES) < r.SLOTS_LATE ->
                     unchecked[ReviewCheck.LATE] = UncheckedCause.READINGS_MISSING
                 else -> between(r.LATE_FROM_MINUTES, r.CLOSES_MINUTES).maxByOrNull { it.mgDl }?.let { late ->
                     val rise = late.mgDl - maxOf(middle.mgDl.toDouble(), target)
@@ -229,7 +242,7 @@ public object MealReview {
         }
         val dualHint = request.simpleBolus && findings.any { it is MealFinding.LateRise } &&
             findings.none { it is MealFinding.EarlyRise }
-        return MealReviewOutcome.Reviewed(notJudged, findings, unchecked, facts, dualHint)
+        return MealReviewOutcome.Reviewed(notJudged, findings, unchecked, facts, dualHint, nextMeal)
     }
 
     private fun distance(a: Long, b: Long): Long = if (a > b) a - b else b - a

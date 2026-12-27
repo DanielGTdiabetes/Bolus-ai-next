@@ -908,17 +908,25 @@ internal class TestCalculationScreen(
 
     /**
      * The total, its warnings and the button that notes it are seen together from the top (ADR 0108). The pen is an
-     * ornament: when it would push the button out of view it is not drawn, before the first frame.
+     * ornament: when it would push the button out of view it is drawn smaller, or not at all, before the first frame.
      */
-    private fun yieldToButton(parent: LinearLayout, pen: View) {
+    private fun yieldToButton(parent: LinearLayout, pen: PenPicture) {
         parent.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            // What is above the button may still settle after the first frame, so it looks again for a moment.
+            private val until = android.os.SystemClock.uptimeMillis() + 1_500
+
             override fun onPreDraw(): Boolean {
-                parent.viewTreeObserver.removeOnPreDrawListener(this)
+                if (pen.isGone || !parent.isAttachedToWindow || android.os.SystemClock.uptimeMillis() > until) {
+                    parent.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
                 val scroll = generateSequence<View>(parent) { it.parent as? View }.firstOrNull { it is ScrollView } ?: return true
                 val button = parent.findViewWithTag<View>("doses:register_total") ?: return true
                 fun top(view: View) = IntArray(2).also(view::getLocationInWindow)[1]
-                if (top(button) + button.height - top(scroll) + scroll.scrollY <= scroll.height) return true
-                pen.isGone = true
+                val over = top(button) + button.height - top(scroll) + scroll.scrollY - scroll.height
+                if (over <= 0) return true
+                // A little short, the pen gets smaller; only when that is not enough does it go.
+                if (!pen.shrink(over)) pen.isGone = true
                 return false
             }
         })

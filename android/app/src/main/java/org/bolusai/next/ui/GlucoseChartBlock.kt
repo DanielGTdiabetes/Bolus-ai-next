@@ -411,7 +411,16 @@ internal class GlucoseChartCanvas(context: Context) : View(context) {
         curve.now?.let { canvas.drawLine(x(it), top, x(it), bottom, nowLine) }
         readings(canvas, curve, ::x, ::y, bottom)
         (limits + curve.upper).forEach { tick ->
-            canvas.drawText(tick.label, wide - label.measureText(tick.label) - 6f * density, y(tick.position) - 5f * density, label)
+            val size = label.measureText(tick.label)
+            val base = y(tick.position) - 5f * density
+            // The figure of a limit moves to the left end when the curve passes over its place at the right one.
+            fun taken(from: Float, to: Float) = curve.dots.any {
+                x(it.x) in from..to && y(it.y) in base - label.textSize - 6f * density..base + 6f * density
+            }
+            val right = wide - size - 6f * density
+            val left = 6f * density
+            val moved = taken(right - 10f * density, wide) && !taken(0f, left + size + 10f * density)
+            canvas.drawText(tick.label, if (moved) left else right, base, label)
         }
         markers(canvas, curve, ::x, ::y, bottom, radius)
         times(canvas, curve, ::x)

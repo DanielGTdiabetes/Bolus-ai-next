@@ -1397,16 +1397,19 @@ class MainActivity : ComponentActivity() {
         return {
             val inputs = org.bolusai.next.application.MealReviewInputs
             val now = clock()
-            val end = minOf(now, inputs.closesAt(meal))
-            // Readings of a meal still under way are read again: kept, they would be short once its five hours are over.
-            val chart = reviewReadings[eventId] ?: (mealReviewReader?.invoke(end, inputs.WINDOW_MS)
-                ?: readDexcomScreen(applicationContext, end, windowMs = inputs.WINDOW_MS).chart)
-                .also { if (end < now) reviewReadings[eventId] = it }
+            val closes = inputs.closesAt(meal, mealLog.state)
+            val end = minOf(now, closes)
+            val window = inputs.windowMs(meal, end)
+            // Readings of a meal still under way are read again, and so are those of one whose end moved.
+            val key = "$eventId:$end"
+            val chart = reviewReadings[key] ?: (mealReviewReader?.invoke(end, window)
+                ?: readDexcomScreen(applicationContext, end, windowMs = window).chart)
+                .also { if (end < now) reviewReadings[key] = it }
             val run = inputs.run(meal, now, doseHistory.state, mealLog.state,
-                org.bolusai.next.exercise.ExerciseDuringMeal.of(exercise.state, meal.takenAtEpochMs, inputs.closesAt(meal)),
+                org.bolusai.next.exercise.ExerciseDuringMeal.of(exercise.state, meal.takenAtEpochMs, closes),
                 dualPlans.state, reviewLimits.store.read(), chart)
             org.bolusai.next.ui.MealReviewText.view(run, zone,
-                GlucoseChartBlock.view(chart, zone, doseHistory.state, mealLog.state, windowMs = inputs.WINDOW_MS,
+                GlucoseChartBlock.view(chart, zone, doseHistory.state, mealLog.state, windowMs = window,
                     exercise = exercise.state))
         }
     }
@@ -1481,8 +1484,10 @@ class MainActivity : ComponentActivity() {
                     null -> stored(null)
                     HistoryChange.Unchanged -> { history.edit = null; history.rejection = null; repaint() }
                     is HistoryChange.Invalid -> { history.rejection = change.code; repaint() }
-                    is HistoryChange.Dose -> stored((doseHistory.log.correctDose(edit.eventId, checkNotNull(dose(edit.targetId)),
-                        change.unitsText, change.takenAtEpochMs, change.note) as? AppendOutcome.Rejected)?.code)
+                    is HistoryChange.Dose -> checkNotNull(dose(edit.targetId)).let { original ->
+                        stored((doseHistory.log.correctDose(edit.eventId, original, change.unitsText, change.takenAtEpochMs,
+                            change.note, change.insulin ?: original.insulin) as? AppendOutcome.Rejected)?.code)
+                    }
                     is HistoryChange.Meal -> stored((mealLog.log.correctMeal(edit.eventId, checkNotNull(meal(edit.targetId)),
                         change.meal, change.takenAtEpochMs, change.note) as? MealAppendOutcome.Rejected)?.code)
                     is HistoryChange.Exercise -> stored(exercise.corrected(edit.eventId, checkNotNull(session(edit.targetId)), change))
@@ -2447,9 +2452,13 @@ class MainActivity : ComponentActivity() {
                 when (val parsed = DecimalInputs.parse(typed)) {
                     is DecimalInput.Valid -> {
                         val eventId = doseEventIds()
-                        confirmed(DoseHistoryText.noteQuestion(parsed.value.text)) {
+                        val insulin = doseHistory.insulin(DoseHistoryText.FOLD)
+                        confirmed(DoseHistoryText.noteQuestion(parsed.value.text, insulin)) {
                             if (doseHistory.applied(doseHistory.log.noteDose(eventId, parsed.value.text, DoseOrigin.USER_NOTE,
-                                    null, modes = doseModesNow()))) doseHistory.typedUnits = ""
+                                    null, modes = doseModesNow(), insulin = insulin))) {
+                                doseHistory.typedUnits = ""
+                                doseHistory.choose(DoseHistoryText.FOLD, null)
+                            }
                         }
                     }
                     else -> {
@@ -2531,16 +2540,21 @@ class MainActivity : ComponentActivity() {
                 outcome, secondDose))
             dualPlans.rejection = (closed as? AppendOutcome.Rejected)?.code
         }
+        val secondKey = "second:${plan.opened.eventId}"
+        // ADR 0129: the second part starts on the insulin of the first; only the person changes it.
+        fun secondInsulin() = doseHistory.insulin(secondKey, (doseHistory.state as? org.bolusai.insulin.LedgerRead.Available)
+            ?.state?.inForce(plan.opened.firstDoseEventId)?.insulinUsed ?: org.bolusai.insulin.RapidInsulin.USUAL)
         SecondDoseScreen(this, findViewById(R.id.screen_content), plan, clock(), java.time.ZoneId.systemDefault(),
             dualPlans.rejection,
             give = { typed ->
                 // ADR 0064: the amount given is noted and the planned one is kept apart; a dual plan is never edited.
                 when (val parsed = GivenDose.parse(typed)) {
                     is GivenDose.Parsed.Invalid -> { dualPlans.rejection = parsed.code; rememberScroll(); render() }
-                    is GivenDose.Parsed.Valid -> confirmed(DualText.giveQuestion(parsed.unitsText)) {
+                    is GivenDose.Parsed.Valid -> secondInsulin().let { insulin ->
+                        confirmed(DualText.giveQuestion(parsed.unitsText, insulin)) {
                         val doseId = doseEventIds()
                         val noted = doseHistory.log.noteDose(doseId, parsed.unitsText, DoseOrigin.USER_NOTE, null,
-                            calculatedUnitsText = plan.opened.laterUnitsText, modes = doseModesNow())
+                            calculatedUnitsText = plan.opened.laterUnitsText, modes = doseModesNow(), insulin = insulin)
                         // The plan closes only once its dose is stored; a rejected dose leaves it pending and says why.
                         if (noted is AppendOutcome.Rejected) dualPlans.rejection = noted.code
                         else {
@@ -2548,12 +2562,14 @@ class MainActivity : ComponentActivity() {
                             // ADR 0074: bolus_ai also runs its Autosens advisor when the second part is saved.
                             autosensAdvisorAfterDose()
                         }
+                        }
                     }
                 }
             },
             cancel = { confirmed(DualText.CANCEL_QUESTION) { close(DualPlanOutcome.CANCELLED, null) } },
-            typed = doseHistory.given?.takeIf { it.first == "second:${plan.opened.eventId}" }?.second,
-            typedChanged = { doseHistory.given = "second:${plan.opened.eventId}" to it },
+            typed = doseHistory.given?.takeIf { it.first == secondKey }?.second,
+            typedChanged = { doseHistory.given = secondKey to it },
+            insulin = secondInsulin(), insulinChanged = { doseHistory.choose(secondKey, it) },
         ).render()
     }
 
@@ -2621,8 +2637,9 @@ class MainActivity : ComponentActivity() {
             else if (mealsStarted) MealLogText.WITH_DOSE else MealLogText.WITH_DOSE_NOT_STARTED
         val totalNote = listOfNotNull(dual?.let { DualText.registerNote(it.first.first, it.first.second, it.second) }, mealLine)
             .joinToString("\n").ifEmpty { null }
+        val amountKey = "${testCalculation.calculatedAtEpochMs}:$total"
         DoseRegisterScreen(this, parent, doseHistory, total, totalNote,
-            amountKey = "${testCalculation.calculatedAtEpochMs}:$total",
+            amountKey = amountKey,
             // ADR 0126: − and + move the amount by the rounding step of the settings; without one there are no buttons.
             step = ((TestCalculation.profile(profile.gate) as? org.bolusai.engine.candidate.Input.Provided)?.value?.roundStep
                 as? org.bolusai.engine.candidate.Input.Provided)?.value?.text,
@@ -2635,6 +2652,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val calculation = checkNotNull(request)
                 val outcome = checkNotNull(result)
+                val insulin = doseHistory.insulin(amountKey)
                 // ADR 0088: a question not answered yet is never noted past; the answers go into the audit record.
                 if (testCalculation.pendingQuestion() != null) { repaint(); return@register }
                 val audit = CalculationAudit.record(calculation, outcome, testCalculation.iob, testCalculation.iobRequest,
@@ -2652,14 +2670,14 @@ class MainActivity : ComponentActivity() {
                     if (calculation.modes.alcohol is org.bolusai.engine.candidate.AlcoholMode.On) add(org.bolusai.insulin.DoseMode.ALCOHOL)
                 }
                 val supplement = org.bolusai.next.application.TemporaryModeInputs.supplementText(outcome.sickDay?.supplementUnits)
-                fun note(ofPlate: List<String>?) = confirmed(DoseHistoryText.noteQuestion(units) +
+                fun note(ofPlate: List<String>?) = confirmed(DoseHistoryText.noteQuestion(units, insulin) +
                     if (ofPlate == null) "" else "\n" + org.bolusai.next.ui.PlateText.CLOSES, coverage,
                     {
                         // ADR 0121: written first, and it counts only if the ledger has the dose: food with its dose noted
                         // never stays on the plate, whatever happens between the two.
                         if (ofPlate != null) plate.open?.let { open -> plate.dosing(it, open.id, ofPlate) }
                         doseHistory.log.noteDose(it, units, DoseOrigin.TEST_CALCULATION, audit, calculated, link, doseModes,
-                            supplement)
+                            supplement, insulin)
                     }) { doseEventId ->
                     loadPlate()
                     plate.handed = null

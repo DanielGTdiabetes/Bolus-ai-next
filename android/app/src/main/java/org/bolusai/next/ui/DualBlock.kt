@@ -5,6 +5,7 @@ import android.widget.LinearLayout
 import androidx.lifecycle.ViewModel
 import org.bolusai.insulin.DualPlan
 import org.bolusai.insulin.DualPlanRead
+import org.bolusai.insulin.RapidInsulin
 import org.bolusai.next.R
 import org.bolusai.next.application.BolusDelivery
 import org.bolusai.next.doses.ClosableDualPlans
@@ -82,8 +83,8 @@ internal object DualText {
 
     fun giveQuestion(plan: DualPlan) = giveQuestion(plan.opened.laterUnitsText)
 
-    fun giveQuestion(unitsText: String) =
-        "¿Anotar ${DoseHistoryText.units(unitsText)} U como puestas ahora y cerrar el bolo dual?"
+    fun giveQuestion(unitsText: String, insulin: RapidInsulin = RapidInsulin.USUAL) =
+        "¿Anotar ${DoseHistoryText.units(unitsText)} U de ${InsulinChoice.name(insulin)} como puestas ahora y cerrar el bolo dual?"
 
     fun rejection(code: String) = if (code.startsWith("dose.given.")) DoseHistoryText.givenCause(code) else rejected(code)
 
@@ -109,6 +110,9 @@ internal class SecondDoseScreen(
     /** The amount typed so far for this plan, or null to start from the planned one. */
     private val typed: String? = null,
     private val typedChanged: (String) -> Unit = {},
+    /** ADR 0129: the insulin of the second part, which starts as the one of the first. */
+    private val insulin: RapidInsulin = RapidInsulin.USUAL,
+    private val insulinChanged: (RapidInsulin) -> Unit = {},
 ) {
     private val kit = FormKit(context)
     private lateinit var box: LinearLayout
@@ -148,6 +152,7 @@ internal class SecondDoseScreen(
             typedChanged(text)
             button.text = DualText.give(GivenDose.shown(text))
         }
+        InsulinChoice.show(context, box, kit, InsulinChoice.LABEL, null, "dual:insulin", insulin, insulinChanged)
         button = kit.views.primary(box, DualText.give(GivenDose.shown(amount)), "dual:give", true) { give(amount) }
         // ADR 0091: no «Recalcular en Bolo». A new calculation would not know the first part as part of this bolus,
         // and no rule to work the second part out again from current values is approved; the amount is editable above.

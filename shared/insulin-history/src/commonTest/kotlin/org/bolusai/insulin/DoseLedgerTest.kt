@@ -269,4 +269,27 @@ class DoseLedgerTest {
         assertEquals(emptySet(), DoseMode.decode(null))
         listOf("", "alcohol,sick", "sick,sick", "sport", "sick,").forEach { assertNull(DoseMode.decode(it), it) }
     }
+
+    /** ADR 0129: the insulin is a fact of the dose; an older dose says none, is read as Fiasp and stays as stored. */
+    @Test fun aDoseKeepsItsInsulinAndAnOldOneIsReadAsFiasp() {
+        log.startTracking("t1")
+        log.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        log.noteDose("d2", "3", DoseOrigin.USER_NOTE, null, insulin = RapidInsulin.NOVORAPID)
+        val (old, novo) = state().doses.sortedBy { it.eventId }
+        assertNull(old.insulin)
+        assertEquals(RapidInsulin.FIASP, old.insulinUsed)
+        assertEquals(RapidInsulin.NOVORAPID, novo.insulinUsed)
+        // The same dose with another insulin is not a retry.
+        assertEquals(AppendOutcome.Rejected(DoseLedgerCodes.EVENT_ID_CONFLICT),
+            log.noteDose("d2", "3", DoseOrigin.USER_NOTE, null, insulin = RapidInsulin.FIASP))
+        // Correcting something else keeps it; the insulin itself can be corrected.
+        now = 6_000
+        assertEquals(AppendOutcome.Appended, log.correctDose("c1", novo, "4", 1_000, null))
+        val corrected = state().doses.single { it.eventId == "c1" }
+        assertEquals(RapidInsulin.NOVORAPID, corrected.insulin)
+        assertEquals(AppendOutcome.Appended, log.correctDose("c2", corrected, "4", 1_000, null, RapidInsulin.FIASP))
+        assertEquals(RapidInsulin.FIASP, state().inForce("d2")?.insulin)
+        assertNull(state().inForce("nope"))
+        assertEquals(listOf("fiasp", "novorapid"), RapidInsulin.entries.map { it.code })
+    }
 }

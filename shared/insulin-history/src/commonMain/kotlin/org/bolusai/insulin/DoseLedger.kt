@@ -50,6 +50,23 @@ enum class DoseMode(val code: String) {
     }
 }
 
+/**
+ * ADR 0129: the rapid-acting insulin of a dose, one of the two the owner has prescribed. It is only noted: the IOB, the
+ * calculation and what is sent elsewhere do not read it.
+ */
+enum class RapidInsulin(val code: String) {
+    FIASP("fiasp"),
+    NOVORAPID("novorapid"),
+    ;
+
+    companion object {
+        /** The usual one (owner, 2026-12-27: «por defecto fiasp»); the choice of a new dose starts on it. */
+        val USUAL = FIASP
+
+        fun fromCode(code: String): RapidInsulin? = entries.firstOrNull { it.code == code }
+    }
+}
+
 /** Stable codes of the ledger. They never carry values. */
 object DoseLedgerCodes {
     const val STATUS = "local_note_not_treatment_authority"
@@ -152,7 +169,12 @@ sealed interface DoseEvent {
          * supplement for the two-hour interval; only a dose of a calculation in sick mode carries it.
          */
         val sickSupplementUnitsText: String? = null,
+        /** ADR 0129: the insulin stated for the dose; null in the doses noted before it could be stated. */
+        val insulin: RapidInsulin? = null,
     ) : DoseEvent {
+        /** Every dose noted before the choice existed was Fiasp (owner, 2026-12-27); the row itself is never rewritten. */
+        val insulinUsed: RapidInsulin get() = insulin ?: RapidInsulin.FIASP
+
         /** The instant the insulin was given: the one IOB, totals, days and marks use. */
         val takenAtEpochMs: Long get() = occurredAtEpochMs ?: atEpochMs
     }
@@ -229,6 +251,13 @@ data class LedgerState(
     val voided: List<DoseEvent.Dose>,
     val replaced: List<DoseEvent.Dose> = emptyList(),
 ) {
+    /** ADR 0129: the dose noted as [eventId] as it stands now, after its corrections; null when voided or unknown. */
+    fun inForce(eventId: String): DoseEvent.Dose? {
+        val next = (doses + replaced + voided).filter { it.replacesEventId != null }.associateBy { it.replacesEventId }
+        var id = eventId
+        while (true) id = next[id]?.eventId ?: return doses.firstOrNull { it.eventId == id }
+    }
+
     companion object {
         /** Folds events in append order. Returns null when they are inconsistent, which the store reports as corrupt. */
         fun fold(events: List<DoseEvent>): LedgerState? {
@@ -323,7 +352,8 @@ object DoseLedgerRules {
 
     /**
      * A correction replaces a dose in force and keeps its origin, calculation record, calculated units and meal
-     * (ADR 0064), and its modes and sick-day supplement (ADR 0079): only what was given, when and the note change.
+     * (ADR 0064), and its modes and sick-day supplement (ADR 0079): only what was given (units and
+     * insulin, ADR 0129), when and the note change.
      */
     private fun correction(state: LedgerState, event: DoseEvent.Dose): AppendOutcome {
         val target = event.replacesEventId
@@ -357,10 +387,10 @@ class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseCloc
      */
     fun noteDose(eventId: String, unitsText: String, origin: DoseOrigin, calculation: CalculationRecord?,
                  calculatedUnitsText: String? = null, meal: MealLink? = null, modes: Set<DoseMode> = emptySet(),
-                 sickSupplementUnitsText: String? = null): AppendOutcome =
+                 sickSupplementUnitsText: String? = null, insulin: RapidInsulin? = null): AppendOutcome =
         ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, origin, calculation,
             calculatedUnitsText = calculatedUnitsText, meal = meal, modes = modes,
-            sickSupplementUnitsText = sickSupplementUnitsText))
+            sickSupplementUnitsText = sickSupplementUnitsText, insulin = insulin))
 
     fun voidDose(eventId: String, doseEventId: String): AppendOutcome =
         ledger.append(DoseEvent.Void(eventId, clock.nowEpochMs(), writer, doseEventId))
@@ -369,10 +399,11 @@ class DoseHistoryLog(private val ledger: DoseLedger, private val clock: DoseCloc
      * ADR 0045: corrects [original] with the units, the instant it was given and the note the user states now. The
      * correction keeps the origin and the calculation record of [original]; [original] stays stored for audit.
      */
-    fun correctDose(eventId: String, original: DoseEvent.Dose, unitsText: String, takenAtEpochMs: Long, note: String?):
-        AppendOutcome = ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, original.origin,
+    fun correctDose(eventId: String, original: DoseEvent.Dose, unitsText: String, takenAtEpochMs: Long, note: String?,
+                    insulin: RapidInsulin? = original.insulin): AppendOutcome =
+        ledger.append(DoseEvent.Dose(eventId, clock.nowEpochMs(), writer, unitsText, original.origin,
             original.calculation, takenAtEpochMs, note, original.eventId, original.calculatedUnitsText, original.meal,
-            original.modes, original.sickSupplementUnitsText))
+            original.modes, original.sickSupplementUnitsText, insulin))
 }
 
 /** In-memory ledger for tests and previews. Not durable. */

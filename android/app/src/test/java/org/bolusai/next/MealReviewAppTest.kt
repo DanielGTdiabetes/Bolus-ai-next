@@ -74,7 +74,7 @@ class MealReviewAppTest {
                     exercise: ExerciseLogRead? = noExercise, now: Long = at(300),
                     limits: ReviewLimitsRead = ReviewLimitsRead.Read(MealReviewLimits.APPROVED)) =
         MealReviewInputs.run(lunch, now, doses, meals,
-            ExerciseDuringMeal.of(exercise, lunch.takenAtEpochMs, MealReviewInputs.closesAt(lunch)), plans, limits, readings)
+            ExerciseDuringMeal.of(exercise, lunch.takenAtEpochMs, MealReviewInputs.closesAt(lunch, meals)), plans, limits, readings)
 
     private fun view(run: MealReviewInputs.Run) = MealReviewText.view(run, zone, null)
     /** Each row as it reads, and what was left unchecked. */
@@ -90,7 +90,7 @@ class MealReviewAppTest {
         val noStart = GlucoseChartPresentation.Series(at(-7), at(300), late.points.filter { it.measuredAtEpochMs > at(20) },
             emptyList(), 0)
         assertEquals("—", view(run(readings = noStart)).stats.first().value)
-        assertEquals("Todavía en marcha | Se verá a las 19:00", texts(run(now = at(299)))["pending"])
+        assertEquals("Todavía en marcha | Se verá a las 18:00", texts(run(now = at(239)))["pending"])
     }
 
     @Test fun aCorrectionIsToldWithItsUnitsAndHour() {
@@ -139,7 +139,12 @@ class MealReviewAppTest {
         assertEquals("Hizo falta tomar hidratos | 15 g a las 17:20", rescued["rescued"])
         assertFalse("not_judged" in rescued)
         val eatenAgain = texts(run(ledger(dose("d1", 0), dose("d2", 120)), log(lunch, meal("m2", 120, "d2"))))
-        assertEquals("El bolo no se puede juzgar | Otra comida en 4 h", eatenAgain["not_judged"])
+        assertFalse("not_judged" in eatenAgain)
+        assertEquals("Sin comprobar: máxima, final y subida tardía (volviste a comer a las 16:00)", eatenAgain["unchecked"])
+        // Exercise after the next meal is no longer of this one.
+        val walk = ExerciseLogRead.Available(ExerciseLogState(listOf(ExerciseEvent.Session("e1", at(150), "w", at(150), 30,
+            ExerciseIntensity.entries.first()))))
+        assertFalse("not_judged" in texts(run(meals = log(lunch, meal("m2", 120, "d2")), exercise = walk)))
         assertFalse("corrected" in eatenAgain)
         assertEquals(setOf("clean"), texts(run(meals = log(lunch, meal("m2", 120, null, "0")))).keys)
     }

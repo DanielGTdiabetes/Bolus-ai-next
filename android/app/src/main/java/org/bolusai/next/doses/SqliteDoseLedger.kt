@@ -18,6 +18,7 @@ import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.LedgerRead
 import org.bolusai.insulin.LedgerState
 import org.bolusai.insulin.MealLink
+import org.bolusai.insulin.RapidInsulin
 import java.io.Closeable
 
 /** A dose ledger the activity can close with its view model. */
@@ -55,11 +56,11 @@ internal object UnavailableDoseLedger : ClosableDoseLedger {
 
 /**
  * Schema of `insulin-doses.db`. v1 (ADR 0028) is frozen: SQLite keeps it in `sqlite_master.sql`. v2 (ADR 0045) only adds
- * columns, an index and a trigger to it, and v3 (ADR 0064) and v4 (ADR 0079) only add columns, so a v1, v2 or v3 file
- * is upgraded in place without rewriting any row and a new file is created through the same statements.
+ * columns, an index and a trigger to it, and v3 (ADR 0064), v4 (ADR 0079) and v5 (ADR 0129) only add columns, so an older
+ * file is upgraded in place without rewriting any row and a new file is created through the same statements.
  */
 internal object DoseLedgerSchema {
-    const val VERSION = 4
+    const val VERSION = 5
 
     val V1: List<String> = listOf(
         """
@@ -137,8 +138,19 @@ internal object DoseLedgerSchema {
             "(kind = 'dose' AND length(sick_supplement) > 0 AND origin = 'test_calculation' AND modes LIKE 'sick%'))",
     )
 
+    /** v4 to v5 (ADR 0129): the rapid insulin stated for the dose; the rows before it say none. */
+    val V5: List<String> = listOf(
+        "ALTER TABLE dose_events ADD COLUMN insulin TEXT CHECK (insulin IS NULL OR (kind = 'dose' AND " +
+            "insulin IN ('fiasp', 'novorapid')))",
+    )
+
+    private val VERSIONS: List<List<String>> get() = listOf(V1, V2, V3, V4, V5)
+
     /** Every statement that builds the current version on an empty file. */
-    val CURRENT: List<String> get() = V1 + V2 + V3 + V4
+    val CURRENT: List<String> get() = VERSIONS.flatten()
+
+    /** What a file of exactly [version] lacks to be the current one. */
+    fun after(version: Int): List<String> = VERSIONS.drop(version).flatten()
 
     /**
      * The objects and SQL text a version must hold, as this device's SQLite writes them: built once in a private
@@ -155,9 +167,6 @@ internal object DoseLedgerSchema {
     }
 
     private val expected: Map<String, String?> by lazy { reference(CURRENT) }
-    private val expectedV1: Map<String, String?> by lazy { reference(V1) }
-    private val expectedV2: Map<String, String?> by lazy { reference(V1 + V2) }
-    private val expectedV3: Map<String, String?> by lazy { reference(V1 + V2 + V3) }
 
     private fun objects(db: SQLiteDatabase): Map<String, String?> {
         val actual = HashMap<String, String?>()
@@ -170,20 +179,15 @@ internal object DoseLedgerSchema {
     /** True when the file holds exactly the objects of the current version with identical SQL. */
     fun matches(db: SQLiteDatabase): Boolean = objects(db) == expected
 
-    /** True when the file holds exactly the v1 objects: the only file the upgrade to v2 touches. */
-    fun matchesV1(db: SQLiteDatabase): Boolean = objects(db) == expectedV1
-
-    /** True when the file holds exactly the v2 objects (ADR 0064). */
-    fun matchesV2(db: SQLiteDatabase): Boolean = objects(db) == expectedV2
-
-    /** True when the file holds exactly the v3 objects (ADR 0079). */
-    fun matchesV3(db: SQLiteDatabase): Boolean = objects(db) == expectedV3
+    /** True when the file holds exactly the objects of the older [version]: the only files an upgrade touches. */
+    fun matches(db: SQLiteDatabase, version: Int): Boolean =
+        version in 1 until VERSION && objects(db) == reference(VERSIONS.take(version).flatten())
 }
 
 /**
  * Device adapter of the dose ledger (ADR 0028). Append-only by triggers, `synchronous=FULL`, one exclusive
- * transaction per append. It never deletes, rewrites or repairs: a file that is not exactly the current version (or a
- * v1, v2 or v3 file it upgrades in place, ADR 0045, ADR 0064 and ADR 0079) or holds an inconsistent row is reported as failed and left untouched.
+ * transaction per append. It never deletes, rewrites or repairs: a file that is not exactly the current version (or an
+ * older one it upgrades in place, ADR 0045, ADR 0064, ADR 0079 and ADR 0129) or holds an inconsistent row is reported as failed and left untouched.
  */
 internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME) : ClosableDoseLedger {
     private class UnsupportedSchema : RuntimeException()
@@ -204,18 +208,12 @@ internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME)
         }
 
         /**
-         * ADR 0045, ADR 0064 and ADR 0079: each older version gains the columns of the versions after it, inside the
+         * ADR 0045, ADR 0064, ADR 0079 and ADR 0129: each older version gains the columns of the versions after it, inside the
          * open transaction, only when the file is exactly that version; any other file is left untouched.
          */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            if (newVersion != 4) throw UnsupportedSchema()
-            when {
-                oldVersion == 1 && DoseLedgerSchema.matchesV1(db) ->
-                    (DoseLedgerSchema.V2 + DoseLedgerSchema.V3 + DoseLedgerSchema.V4).forEach(db::execSQL)
-                oldVersion == 2 && DoseLedgerSchema.matchesV2(db) -> (DoseLedgerSchema.V3 + DoseLedgerSchema.V4).forEach(db::execSQL)
-                oldVersion == 3 && DoseLedgerSchema.matchesV3(db) -> DoseLedgerSchema.V4.forEach(db::execSQL)
-                else -> throw UnsupportedSchema()
-            }
+            if (newVersion != DoseLedgerSchema.VERSION || !DoseLedgerSchema.matches(db, oldVersion)) throw UnsupportedSchema()
+            DoseLedgerSchema.after(oldVersion).forEach(db::execSQL)
         }
         override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) { throw UnsupportedSchema() }
         override fun onOpen(db: SQLiteDatabase) { if (!DoseLedgerSchema.matches(db)) throw UnsupportedSchema() }
@@ -263,7 +261,7 @@ internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME)
         val events = mutableListOf<DoseEvent>()
         db.rawQuery("SELECT event_id, kind, at_ms, writer, units, origin, calculation_sha256, void_of, status, " +
             "calculation_request, calculation_result, occurred_ms, note, replaces, calculated_units, meal_id, meal_revision, " +
-            "meal_coverage, modes, sick_supplement FROM dose_events ORDER BY seq", null).use {
+            "meal_coverage, modes, sick_supplement, insulin FROM dose_events ORDER BY seq", null).use {
             while (it.moveToNext()) events += decode(it) ?: return null
         }
         return events
@@ -282,7 +280,8 @@ internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME)
                 if (c.isNull(13)) null else c.getString(13), if (c.isNull(14)) null else c.getString(14),
                 if (c.isNull(15)) null else MealLink(c.getString(15), c.getLong(16), c.getString(17)),
                 DoseMode.decode(if (c.isNull(18)) null else c.getString(18)) ?: return null,
-                if (c.isNull(19)) null else c.getString(19))
+                if (c.isNull(19)) null else c.getString(19),
+                if (c.isNull(20)) null else RapidInsulin.fromCode(c.getString(20)) ?: return null)
             "void" -> DoseEvent.Void(id, at, writer, c.getString(7))
             else -> null
         }
@@ -315,6 +314,7 @@ internal class SqliteDoseLedger(context: Context, name: String? = DATABASE_NAME)
                 }
                 DoseMode.encode(event.modes)?.let { put("modes", it) }
                 event.sickSupplementUnitsText?.let { put("sick_supplement", it) }
+                event.insulin?.let { put("insulin", it.code) }
             }
             is DoseEvent.Void -> {
                 put("kind", "void")

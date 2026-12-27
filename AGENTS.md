@@ -768,13 +768,15 @@ que con uno simple, ¿como recomendación?»; y «Aviso en las 3 primeras horas,
 editable» para el 180.
 
 - En Historial, una comida con su dosis lleva «Cómo fue»: qué hizo la glucosa en
-  las 5 horas siguientes. No hay botón para decir cuándo se empieza a comer.
+  las 4 horas siguientes, o hasta la siguiente comida si llega antes («valora solo
+  hasta la próxima comida»; un rescate no lo es). No hay botón para decir cuándo se empieza a comer.
 - Los límites (bajó de 70; pasó de 180 en las 3 primeras horas, sin haber empezado
   por encima; acabó más de 40 sobre el objetivo; subió 30 pronto o
   tarde) son los aprobados y se cambian en Ajustes → Análisis con «Guardar». Las
   ventanas de tiempo no son ajustes.
 - Una dosis posterior sin comida es «Hizo falta corregir», con hora y unidades; la
-  segunda parte de un dual no lo es. Otra comida, ejercicio, un modo o lecturas que
+  segunda parte de un dual no lo es. Lo que la siguiente comida no deja ver queda
+  sin comprobar. Ejercicio, un modo o lecturas que
   faltan dejan el bolo sin juzgar, con su causa: nunca «Nada que señalar».
 - La única pista es el bolo dual, sin unidades: bolo simple que volvió a subir tarde
   sin subir pronto. No dice cuánta insulina faltó ni que se esperó poco.
@@ -782,6 +784,21 @@ editable» para el 180.
   queda sin comprobar.
 - No cambia ningún cálculo; la regla es candidata y no concede autoridad de
   tratamiento.
+
+### Fiasp o NovoRapid en cada dosis — 2026-12-27
+
+Decisiones del propietario (ADR 0129): «Tengo recetadas esas dos insulinas
+rápidas», «prepara después la elección de Fiasp o NovoRapid, por defecto fiasp» y
+«la insulina antigua ha sido todo fiasp».
+
+- Al anotar una dosis rápida (Bolo, Historial, segunda dosis) y al editarla se
+  elige Fiasp o NovoRapid. Empieza siempre en Fiasp, salvo la segunda parte de un
+  dual, que empieza en la insulina de la primera.
+- Las dosis anteriores no se reescriben: sin insulina guardada se leen como Fiasp.
+- Solo se anota: el IOB, el bolo, su huella, su auditoría y los envíos no la leen.
+  Una curva propia para NovoRapid cambiaría dosis y exige enseñar antes las cifras
+  al propietario y su decisión.
+- No concede autoridad de tratamiento ni aprueba reglas clínicas.
 
 ## 4. Arquitectura obligatoria
 
