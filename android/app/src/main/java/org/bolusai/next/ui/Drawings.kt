@@ -322,16 +322,28 @@ internal class PenPicture(context: Context, basal: Boolean, private val tight: B
     private var dose: String? = null
     private val target = RectF()
 
+    private var share = 1f
+
     fun show(dose: String?): PenPicture = apply { this.dose = dose; invalidate() }
+
+    /** Gives up [over] pixels of its height by drawing the whole pen smaller; false when it would be too small to see. */
+    fun shrink(over: Int): Boolean {
+        val next = share * (height - over - 1) / height.coerceAtLeast(1)
+        if (next < SMALLEST) return false
+        share = next
+        requestLayout()
+        return true
+    }
+
+    private fun shown(wide: Int) = min(wide.toFloat(), MAX_WIDTH_DP * density) * share
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val wide = MeasureSpec.getSize(widthMeasureSpec)
-        val shown = min(wide.toFloat(), MAX_WIDTH_DP * density)
-        setMeasuredDimension(wide, (shown * cropHeight / DESIGN_WIDTH).toInt())
+        setMeasuredDimension(wide, (shown(wide) * cropHeight / DESIGN_WIDTH).toInt())
     }
 
     override fun onDraw(canvas: Canvas) {
-        val shown = min(width.toFloat(), MAX_WIDTH_DP * density)
+        val shown = shown(width)
         val unit = shown / DESIGN_WIDTH
         val left = (width - shown) / 2f
         // The picture fades into the page at its top and foot, so only the empty margins are cut away.
@@ -352,6 +364,7 @@ internal class PenPicture(context: Context, basal: Boolean, private val tight: B
         const val DESIGN_HEIGHT = 200f
         const val MAX_WIDTH_DP = 460f
         const val WINDOW_INK = 0xFF16202E.toInt()
+        const val SMALLEST = 0.6f
     }
 }
 

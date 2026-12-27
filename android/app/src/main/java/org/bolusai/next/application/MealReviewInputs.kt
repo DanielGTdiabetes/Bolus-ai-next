@@ -20,8 +20,6 @@ import org.bolusai.next.mealreview.ReviewLimitsRead
  * stored, sent or used by a calculation.
  */
 internal object MealReviewInputs {
-    /** Readings asked for: from a little before the meal to the end of the review. */
-    const val WINDOW_MS: Long = MealReviewRules.CLOSES_MINUTES * 60_000L + MealReviewRules.NEAR_MS
     const val DUAL_UNREADABLE = "meal_review.dual_plans_unreadable"
 
     sealed interface Run {
@@ -32,7 +30,17 @@ internal object MealReviewInputs {
         data class Done(val outcome: MealReviewOutcome, val corrections: List<DoseEvent.Dose>, val rescues: List<MealEvent.Meal>) : Run
     }
 
-    fun closesAt(meal: MealEvent.Meal): Long = meal.takenAtEpochMs + MealReviewRules.CLOSES_MINUTES * 60_000L
+    /** Four hours after [meal], or the next meal with carbohydrates when it comes first; a rescue is not a meal. */
+    fun closesAt(meal: MealEvent.Meal, meals: MealLogRead?): Long {
+        val limit = meal.takenAtEpochMs + MealReviewRules.CLOSES_MINUTES * 60_000L
+        return (meals as? MealLogRead.Available)?.state?.meals.orEmpty()
+            .filter { it.eventId != meal.eventId && !it.rescue && hasCarbs(it) && it.takenAtEpochMs > meal.takenAtEpochMs }
+            .minOfOrNull { it.takenAtEpochMs }?.coerceAtMost(limit) ?: limit
+    }
+
+    /** The readings to ask for, ending at [endEpochMs]: from a little before the meal, and at least an hour to draw. */
+    fun windowMs(meal: MealEvent.Meal, endEpochMs: Long): Long =
+        maxOf(endEpochMs - meal.takenAtEpochMs + MealReviewRules.NEAR_MS, 3_600_000L)
 
     /** The dose in force noted with [meal], also after correcting it; null when there is no bolus to look at. */
     fun bolus(meal: MealEvent.Meal, doses: LedgerRead?): DoseEvent.Dose? {
@@ -45,7 +53,7 @@ internal object MealReviewInputs {
     /** [exercise] is the answer of the exercise log about this meal, null when none touches it; the log stays outside. */
     fun run(meal: MealEvent.Meal, nowEpochMs: Long, doses: LedgerRead?, meals: MealLogRead?, exercise: NotJudged?,
             dualPlans: DualPlanRead?, limits: ReviewLimitsRead, chart: GlucoseChartPresentation): Run {
-        val closes = closesAt(meal)
+        val closes = closesAt(meal, meals)
         if (nowEpochMs < closes) return Run.Done(MealReviewOutcome.Pending(closes), emptyList(), emptyList())
         val used = when (limits) {
             is ReviewLimitsRead.Unreadable -> return Run.Unavailable(limits.code)
@@ -85,7 +93,7 @@ internal object MealReviewInputs {
         }
         val outcome = MealReview.review(MealReviewRequest(start, nowEpochMs, own?.calculation?.let { target(it.requestText) },
             used, readings, corrections.map { it.takenAtEpochMs }, rescues.map { it.takenAtEpochMs },
-            others.filter { !it.rescue && after(it.takenAtEpochMs) }.map { it.takenAtEpochMs }, context,
+            others.filter { !it.rescue }.map { it.takenAtEpochMs }, context,
             simpleBolus = own != null && lineage(own, ledger).let { ids -> plans.none { it.opened.firstDoseEventId in ids } }))
         return Run.Done(outcome, corrections, rescues)
     }

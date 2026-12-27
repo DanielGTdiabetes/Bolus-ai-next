@@ -5,6 +5,7 @@ import android.widget.LinearLayout
 import androidx.lifecycle.ViewModel
 import org.bolusai.insulin.DualPlan
 import org.bolusai.insulin.DualPlanRead
+import org.bolusai.insulin.RapidInsulin
 import org.bolusai.next.R
 import org.bolusai.next.application.BolusDelivery
 import org.bolusai.next.doses.ClosableDualPlans
@@ -82,8 +83,8 @@ internal object DualText {
 
     fun giveQuestion(plan: DualPlan) = giveQuestion(plan.opened.laterUnitsText)
 
-    fun giveQuestion(unitsText: String) =
-        "¿Anotar ${DoseHistoryText.units(unitsText)} U como puestas ahora y cerrar el bolo dual?"
+    fun giveQuestion(unitsText: String, insulin: RapidInsulin = RapidInsulin.USUAL) =
+        "¿Anotar ${DoseHistoryText.units(unitsText)} U de ${InsulinChoice.name(insulin)} como puestas ahora y cerrar el bolo dual?"
 
     fun rejection(code: String) = if (code.startsWith("dose.given.")) DoseHistoryText.givenCause(code) else rejected(code)
 

@@ -218,7 +218,8 @@ internal object HistoryText {
             val today = date(atEpochMs)
             val range = range(period, atEpochMs, zone)
             fun dose(it: DoseEvent.Dose, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
-                "${DoseHistoryText.units(it.unitsText)} U · ${DoseHistoryText.origin(it.origin)}" +
+                "${DoseHistoryText.units(it.unitsText)} U · " +
+                    InsulinChoice.apart(it.insulinUsed)?.let { name -> "$name · " }.orEmpty() + DoseHistoryText.origin(it.origin) +
                     DoseHistoryText.givenApart(it).orEmpty().let { apart -> if (apart.isEmpty()) "" else " · $apart" } +
                     marks(it.replacesEventId, it.note, voided), voided, it.calculation?.resultText, HistoryKind.DOSE)
             fun meal(it: MealEvent.Meal, voided: Boolean) = Item(it.eventId, it.takenAtEpochMs,
@@ -463,7 +464,14 @@ internal class HistoryScreen(
         model.rejection?.let { label(HistoryText.rejected(it), "history:form:rejected", ink = R.color.error_text, parent = box) }
         fun update(change: (HistoryEdit) -> HistoryEdit) { model.edit = model.edit?.let(change) }
         when (edit.kind) {
-            HistoryKind.DOSE -> kit.field(box, HistoryText.UNITS, "history:form:units", edit.units) { v -> update { it.copy(units = v) } }
+            HistoryKind.DOSE -> {
+                kit.field(box, HistoryText.UNITS, "history:form:units", edit.units) { v -> update { it.copy(units = v) } }
+                edit.insulin?.let { insulin ->
+                    InsulinChoice.show(context, box, kit, InsulinChoice.LABEL, null, "history:form:insulin", insulin) { chosen ->
+                        update { it.copy(insulin = chosen) }
+                    }
+                }
+            }
             HistoryKind.MEAL -> {
                 val first = kit.columns(box)
                 kit.field(kit.cell(first), HistoryText.CARBS, "history:form:carbs", edit.carbs) { v -> update { it.copy(carbs = v) } }

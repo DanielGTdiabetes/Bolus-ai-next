@@ -65,7 +65,7 @@ internal object MealReviewText {
                 if (outcome.notJudged.isNotEmpty()) add(ReviewRow("not_judged", ReviewLook.PROBLEM,
                     "El bolo no se puede juzgar", outcome.notJudged.joinToString(" · ") { notJudged(it) }))
             }, outcome.facts?.let(::stats).orEmpty(),
-                outcome.unchecked.takeIf { it.isNotEmpty() }?.let(::unchecked), chart)
+                outcome.unchecked.takeIf { it.isNotEmpty() }?.let { unchecked(it, outcome.nextMealAtEpochMs, zone) }, chart)
         }
     }
 
@@ -100,14 +100,13 @@ internal object MealReviewText {
     }
 
     private fun notJudged(cause: NotJudged): String = when (cause) {
-        NotJudged.OTHER_MEAL -> "Otra comida en 4 h"
         NotJudged.EXERCISE -> "Ejercicio"
         NotJudged.EXERCISE_UNKNOWN -> "No se puede leer el ejercicio"
         NotJudged.TEMPORARY_MODE -> "Modo enfermo o alcohol"
         NotJudged.READINGS_MISSING -> "Faltan lecturas"
     }
 
-    private fun unchecked(checks: Map<ReviewCheck, UncheckedCause>): String =
+    private fun unchecked(checks: Map<ReviewCheck, UncheckedCause>, nextMeal: Long?, zone: ZoneId): String =
         "Sin comprobar: " + checks.entries.groupBy({ it.value }, { it.key }).map { (cause, of) ->
             listed(of.map {
                 when (it) {
@@ -120,7 +119,7 @@ internal object MealReviewText {
                 UncheckedCause.TARGET_UNKNOWN -> " (ese bolo no guarda su objetivo)"
                 UncheckedCause.READINGS_MISSING -> " (faltan lecturas)"
                 UncheckedCause.AFTER_CORRECTION -> " (lo cambia lo que tomaste o pusiste después)"
-                UncheckedCause.OTHER_MEAL -> " (otra comida)"
+                UncheckedCause.OTHER_MEAL -> " (volviste a comer" + nextMeal?.let { " a las ${time(it, zone)}" }.orEmpty() + ")"
                 UncheckedCause.STARTED_ABOVE -> " (ya empezaste por encima del límite)"
             }
         }.joinToString("; ")
@@ -149,7 +148,7 @@ internal class MealReviewViews(private val context: Context) {
             pieces.drawing(parent, GlucoseChartCanvas(context).apply {
                 show(plot)
                 tag = "history:review:$id:chart"
-                contentDescription = "Curva de glucosa de las 5 horas después de comer"
+                contentDescription = "Curva de glucosa de después de comer"
             }, 200)
         }
         if (view.stats.isNotEmpty()) {
@@ -177,7 +176,7 @@ internal object ReviewLimitsText {
     const val PEAK = "Pasó de: por encima de esto en las 3 primeras horas (mg/dL)"
     const val END = "Acabó alta: más de esto sobre el objetivo a las 4 horas (mg/dL)"
     const val EARLY = "Subió pronto: desde esta subida en los primeros 90 min (mg/dL)"
-    const val LATE = "Subió tarde: desde esta subida entre las 3 y las 5 horas (mg/dL)"
+    const val LATE = "Subió tarde: desde esta subida entre las 3 y las 4 horas (mg/dL)"
     const val SAVE = "Guardar"
     const val SAVED = "Límites guardados."
     const val INVALID = "meal_review.form.not_whole_number"

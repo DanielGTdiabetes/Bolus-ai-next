@@ -1,6 +1,8 @@
 package org.bolusai.next
 
 import org.bolusai.engine.candidate.Input
+import org.bolusai.next.ui.DoseHistoryText
+import org.bolusai.insulin.RapidInsulin
 import org.bolusai.insulin.AppendOutcome
 import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseLedgerCodes
@@ -88,6 +90,22 @@ class HistoryEditingTest {
         assertEquals(HistoryChange.Unchanged, HistoryEditing.dose(form, dose, zone))
         assertEquals(HistoryChange.Dose("1.125", dose.atEpochMs, "olvidada"),
             HistoryEditing.dose(form.copy(note = "  olvidada "), dose, zone))
+    }
+
+    /** ADR 0129: changing only the insulin is a correction; leaving it as shown is not. */
+    @Test fun theInsulinOfADoseIsCorrectedAndOnlyNovoRapidIsNamed() {
+        started()
+        now = at - 2 * hour
+        doses.noteDose("d1", "2", DoseOrigin.USER_NOTE, null)
+        val dose = doseState().doses.single()
+        val form = HistoryEditing.dose(dose, "c1", zone)
+        assertEquals(RapidInsulin.FIASP, form.insulin)
+        assertEquals(HistoryChange.Unchanged, HistoryEditing.dose(form, dose, zone))
+        assertEquals(HistoryChange.Dose("2", dose.atEpochMs, null, RapidInsulin.NOVORAPID),
+            HistoryEditing.dose(form.copy(insulin = RapidInsulin.NOVORAPID), dose, zone))
+        assertFalse("Fiasp" in DoseHistoryText.dose(dose, zone))
+        assertTrue("2 U · NovoRapid · " in DoseHistoryText.dose(dose.copy(insulin = RapidInsulin.NOVORAPID), zone))
+        assertEquals("¿Anotar 2 U de Fiasp como puestas ahora?", DoseHistoryText.noteQuestion("2"))
     }
 
     @Test fun invalidFormsAreRejectedWithStableCodesAndNothingIsInvented() {

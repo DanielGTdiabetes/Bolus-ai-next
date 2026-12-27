@@ -215,12 +215,13 @@ class ActivityDeviceTest {
                     text(activity, "history:form:rejected"))
             }
             type(scenario, "history:form:units", "1")
+            click(scenario, "history:form:insulin:novorapid")
             type(scenario, "history:form:when", "12/10/2026 07:30")
             type(scenario, "history:form:note", "olvidé anotarla")
             click(scenario, "history:form:save")
             await(scenario, "corrected dose") { view(it, "history:entry:c1") != null }
             scenario.onActivity { activity ->
-                assertEquals("07:30 · 1 U · anotada a mano · ${HistoryText.CORRECTED} · «olvidé anotarla»",
+                assertEquals("07:30 · 1 U · NovoRapid · anotada a mano · ${HistoryText.CORRECTED} · «olvidé anotarla»",
                     text(activity, "history:entry:c1"))
                 assertNull(view(activity, "history:entry:d1"))
                 assertNull(view(activity, "history:form"))
@@ -330,7 +331,8 @@ class ActivityDeviceTest {
      */
     @Test fun theSecondDoseTakesTheAmountGivenAndHistorialShowsTheCalculatedOne() {
         events = listOf(DoseEvent.TrackingStarted("t1", at - 5 * hour, writer),
-            DoseEvent.Dose("d1", at - hour, writer, "5", DoseOrigin.USER_NOTE, null, calculatedUnitsText = "5.6"))
+            DoseEvent.Dose("d1", at - hour, writer, "5", DoseOrigin.USER_NOTE, null, calculatedUnitsText = "5.6",
+                insulin = org.bolusai.insulin.RapidInsulin.NOVORAPID))
         plans = listOf(org.bolusai.insulin.DualPlanEvent.Opened("p1", at - hour, writer, "d1", "5.6", "2.4", 120, "8"))
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             await(scenario, "second dose panel") { view(it, "dual:given_units") != null }
@@ -344,7 +346,7 @@ class ActivityDeviceTest {
             click(scenario, "link:/history")
             await(scenario, "dose in Historial") { view(it, "history:entry:d1") != null }
             scenario.onActivity { activity ->
-                assertTrue(requireNotNull(text(activity, "history:entry:d1")).contains("5 U · anotada a mano · calculadas 5,6 U"))
+                assertTrue(requireNotNull(text(activity, "history:entry:d1")).contains("5 U · NovoRapid · anotada a mano · calculadas 5,6 U"))
             }
         }
     }
@@ -471,6 +473,38 @@ class ActivityDeviceTest {
                 SystemClock.sleep(25)
             }
             assertTrue("The total and its button are not in view together: $seen", shown)
+        }
+    }
+
+    /** ADR 0129: the insulin is chosen once in Ajustes → Cálculo; Bolo has no selector and names only the unusual one. */
+    @Test fun theInsulinInUseIsChosenInAjustesAndNamedInBolo() {
+        events = listOf(DoseEvent.TrackingStarted("t1", at - 30 * hour, writer))
+        val store = org.bolusai.next.doses.VolatileRapidInsulin()
+        MainActivity.rapidInsulinFactory = { store }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                click(scenario, "tab:/menu")
+                click(scenario, "link:/settings")
+                click(scenario, "settings:CALCULATION")
+                await(scenario, "insulin form") { view(it, "insulin_in_use:novorapid") != null }
+                click(scenario, "insulin_in_use:novorapid")
+                assertEquals(org.bolusai.insulin.RapidInsulin.FIASP, store.read())
+                click(scenario, "insulin_in_use:save")
+                assertEquals(org.bolusai.insulin.RapidInsulin.NOVORAPID, store.read())
+                await(scenario, "saved") { view(it, "insulin_in_use:saved") != null }
+                click(scenario, "tab:/bolus")
+                click(scenario, "test_calc:carbs:manual")
+                click(scenario, "test_calc:glucose:manual")
+                type(scenario, "test_calc:carbs", "60")
+                listOf("fiber", "fat", "protein").forEach { type(scenario, "test_calc:$it", "0") }
+                type(scenario, "test_calc:glucose", "190")
+                await(scenario, "ledger IOB") { view(it, "test_calc:iob:ledger") != null }
+                click(scenario, "test_calc:run")
+                await(scenario, "amount field") { view(it, "doses:given_units") != null }
+                scenario.onActivity { assertEquals("Calculadas: 8 U · NovoRapid", text(it, "doses:calculated_units")) }
+            }
+        } finally {
+            MainActivity.rapidInsulinFactory = null
         }
     }
 }

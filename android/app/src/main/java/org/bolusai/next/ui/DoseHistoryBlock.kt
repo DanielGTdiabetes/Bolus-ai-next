@@ -9,6 +9,7 @@ import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.DoseHistoryLog
 import org.bolusai.insulin.DoseOrigin
 import org.bolusai.insulin.LedgerRead
+import org.bolusai.insulin.RapidInsulin
 import org.bolusai.next.R
 import org.bolusai.next.doses.ClosableDoseLedger
 import java.math.BigDecimal
@@ -38,7 +39,6 @@ internal class DoseHistoryModel(
      * from what it proposes.
      */
     var given: Pair<String, String>? = null
-
     fun load() {
         state = log.read()
         loaded()
@@ -96,9 +96,11 @@ internal object DoseHistoryText {
     }
 
     fun dose(dose: DoseEvent.Dose, zone: ZoneId) =
-        "${time(dose.takenAtEpochMs, zone)} · ${units(dose.unitsText)} U · ${origin(dose.origin)}"
+        "${time(dose.takenAtEpochMs, zone)} · ${units(dose.unitsText)} U · " +
+            InsulinChoice.apart(dose.insulinUsed)?.let { "$it · " }.orEmpty() + origin(dose.origin)
 
-    fun noteQuestion(unitsText: String) = "¿Anotar ${units(unitsText)} U como puestas ahora?"
+    fun noteQuestion(unitsText: String, insulin: RapidInsulin = RapidInsulin.USUAL) =
+        "¿Anotar ${units(unitsText)} U de ${InsulinChoice.name(insulin)} como puestas ahora?"
 
     fun voidQuestion(dose: DoseEvent.Dose, zone: ZoneId) = "¿Anular la dosis ${dose(dose, zone)}? Dejará de contar en el IOB."
 
@@ -164,6 +166,8 @@ internal class DoseRegisterScreen(
     private val amountKey: String? = null,
     /** ADR 0126: canonical units that − and + take and add, the rounding step of the settings; null leaves them out. */
     private val step: String? = null,
+    /** ADR 0129: the insulin the dose will be noted with, named only when it is not the usual one. */
+    private val insulin: RapidInsulin = RapidInsulin.USUAL,
 ) {
     private val kit = FormKit(context)
 
@@ -190,7 +194,8 @@ internal class DoseRegisterScreen(
                 // ADR 0064: what was really given, prefilled with what the calculation proposes.
                 val key = amountKey ?: units
                 val typed = model.given?.takeIf { it.first == key }?.second ?: units
-                label(DoseHistoryText.calculated(units), "doses:calculated_units", 13f, R.color.secondary_text)
+                label(listOfNotNull(DoseHistoryText.calculated(units), InsulinChoice.apart(insulin)).joinToString(" · "),
+                    "doses:calculated_units", 13f, R.color.secondary_text)
                 lateinit var button: android.widget.Button
                 AmountStepper.field(context, content, kit, DoseHistoryText.GIVEN_HINT, "doses:given_units", typed, step) { text ->
                     model.given = key to text
@@ -240,7 +245,7 @@ internal class DoseNotesScreen(
                 kit.views.secondary(box, DoseHistoryText.START, "doses:start", true, start)
             } else {
                 kit.field(box, DoseHistoryText.UNITS_HINT, "doses:units", model.typedUnits) { model.typedUnits = it }
-        kit.foldIcon(content, DoseHistoryText.FOLD, R.drawable.ic_pen, DuoTone.BLUE)
+                kit.foldIcon(content, DoseHistoryText.FOLD, R.drawable.ic_pen, DuoTone.BLUE)
                 kit.views.secondary(box, DoseHistoryText.NOTE, "doses:note", true) { note(model.typedUnits) }
             }
         }

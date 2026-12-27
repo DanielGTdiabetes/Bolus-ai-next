@@ -37,9 +37,11 @@ class MealReviewTest {
     }
 
     @Test
-    fun itWaitsForTheFiveHours() {
-        assertEquals(MealReviewOutcome.Pending(at(300)), MealReview.review(request().copy(nowEpochMs = at(300) - 1)))
-        assertTrue(reviewed(request()).clean)
+    fun itWaitsForTheFourHours() {
+        assertEquals(MealReviewOutcome.Pending(at(240)), MealReview.review(request().copy(nowEpochMs = at(240) - 1)))
+        assertTrue(reviewed(request().copy(nowEpochMs = at(240))).clean)
+        // What comes after the four hours is not of this meal.
+        assertTrue(reviewed(request(curve(0 to 100, 240 to 100, 300 to 250))).clean)
     }
 
     @Test
@@ -77,10 +79,10 @@ class MealReviewTest {
 
     @Test
     fun aRiseAfterThreeHoursIsLateAndComparedWithTheTwoHours() {
-        val late = reviewed(request(curve(0 to 100, 120 to 90, 180 to 100, 280 to 135, 300 to 130)))
-        assertEquals(listOf<MealFinding>(MealFinding.LateRise(ReviewReading(at(120), 90), ReviewReading(at(280), 135), 35)),
+        val late = reviewed(request(curve(0 to 100, 120 to 90, 180 to 100, 230 to 135, 300 to 130)))
+        assertEquals(listOf<MealFinding>(MealFinding.LateRise(ReviewReading(at(120), 90), ReviewReading(at(230), 135), 35)),
             late.findings)
-        assertTrue(reviewed(request(curve(0 to 100, 120 to 90, 180 to 100, 280 to 129, 300 to 120))).clean)
+        assertTrue(reviewed(request(curve(0 to 100, 120 to 90, 180 to 100, 230 to 129, 300 to 120))).clean)
     }
 
     @Test
@@ -100,7 +102,7 @@ class MealReviewTest {
         assertEquals(mapOf(ReviewCheck.PEAK to UncheckedCause.AFTER_CORRECTION, ReviewCheck.END to UncheckedCause.AFTER_CORRECTION,
             ReviewCheck.LATE to UncheckedCause.AFTER_CORRECTION), result.unchecked)
         // Before the meal, or after it closed, it is not of this meal.
-        assertTrue(reviewed(request().copy(correctionsAtEpochMs = listOf(meal, at(301)))).clean)
+        assertTrue(reviewed(request().copy(correctionsAtEpochMs = listOf(meal, at(241)))).clean)
     }
 
     @Test
@@ -120,18 +122,39 @@ class MealReviewTest {
         assertFalse(result.clean)
     }
 
+    /** Owner, 2026-12-27: «valora solo hasta la próxima comida». */
     @Test
-    fun anotherMealWithinFourHoursIsNotJudgedButTheFactsStay() {
-        val result = reviewed(request(curve(0 to 100, 100 to 60, 240 to 200, 300 to 200))
-            .copy(otherMealsAtEpochMs = listOf(at(240)), correctionsAtEpochMs = listOf(at(120))))
-        assertEquals(listOf(NotJudged.OTHER_MEAL), result.notJudged)
-        assertEquals(listOf(MealFinding.Low::class, MealFinding.Corrected::class), result.findings.map { it::class })
-        assertEquals(200, result.facts?.peak?.mgDl)
-        // Between four and five hours only the late stretch is left out.
-        val later = reviewed(request().copy(otherMealsAtEpochMs = listOf(at(250))))
-        assertTrue(later.notJudged.isEmpty())
-        assertEquals(mapOf(ReviewCheck.LATE to UncheckedCause.OTHER_MEAL), later.unchecked)
-        assertFalse(later.clean)
+    fun theNextMealClosesTheReviewAndTheRestIsLeftUnchecked() {
+        val knots = curve(0 to 100, 60 to 140, 120 to 100, 210 to 100, 240 to 250, 300 to 60)
+        val result = reviewed(request(knots).copy(nowEpochMs = at(210), otherMealsAtEpochMs = listOf(at(210), at(230)),
+            correctionsAtEpochMs = listOf(at(235)), rescuesAtEpochMs = listOf(at(238))))
+        assertTrue(result.notJudged.isEmpty())
+        assertEquals(listOf(MealFinding.EarlyRise::class), result.findings.map { it::class })
+        assertEquals(mapOf(ReviewCheck.END to UncheckedCause.OTHER_MEAL, ReviewCheck.LATE to UncheckedCause.OTHER_MEAL),
+            result.unchecked)
+        assertEquals(at(210), result.nextMealAtEpochMs)
+        assertEquals(140, result.facts?.peak?.mgDl)
+        assertNull(result.facts?.end)
+        assertFalse(result.clean)
+        assertFalse(reviewed(request(knots).copy(simpleBolus = true, otherMealsAtEpochMs = listOf(at(210)))).dualHint)
+        // It is not over before that meal.
+        assertEquals(MealReviewOutcome.Pending(at(210)), MealReview.review(request(knots)
+            .copy(nowEpochMs = at(209), otherMealsAtEpochMs = listOf(at(210)))))
+    }
+
+    @Test
+    fun aMealSoonAfterLeavesAlmostEverythingUncheckedAndOneAfterTheCloseChangesNothing() {
+        val soon = reviewed(request().copy(otherMealsAtEpochMs = listOf(at(30))))
+        assertTrue(soon.notJudged.isEmpty())
+        assertEquals(ReviewCheck.entries.associateWith { UncheckedCause.OTHER_MEAL }, soon.unchecked)
+        // What was seen before it still counts, and its readings must be there.
+        assertTrue(reviewed(request(curve(0 to 100, 20 to 65, 60 to 100, 300 to 100)).copy(otherMealsAtEpochMs = listOf(at(30))))
+            .findings.single() is MealFinding.Low)
+        assertEquals(listOf(NotJudged.READINGS_MISSING), reviewed(request(flat.filter { it.atEpochMs !in at(10)..at(60) })
+            .copy(otherMealsAtEpochMs = listOf(at(90)))).notJudged)
+        val later = reviewed(request().copy(otherMealsAtEpochMs = listOf(at(240))))
+        assertTrue(later.clean)
+        assertNull(later.nextMealAtEpochMs)
     }
 
     @Test
@@ -146,18 +169,18 @@ class MealReviewTest {
         assertEquals(listOf(NotJudged.READINGS_MISSING), none.notJudged)
         assertNull(none.facts)
         assertEquals(listOf(NotJudged.READINGS_MISSING), reviewed(request(flat.filter { it.atEpochMs !in at(100)..at(150) })).notJudged)
-        val noTail = reviewed(request(flat.filter { it.atEpochMs <= at(250) }))
+        val noTail = reviewed(request(flat.filter { it.atEpochMs !in at(190)..at(210) }))
         assertTrue(noTail.notJudged.isEmpty())
         assertEquals(mapOf(ReviewCheck.LATE to UncheckedCause.READINGS_MISSING), noTail.unchecked)
     }
 
     @Test
     fun aDualIsHintedOnlyForASimpleBolusThatClimbedLateAndNotEarly() {
-        val late = curve(0 to 100, 120 to 90, 180 to 100, 280 to 135, 300 to 130)
+        val late = curve(0 to 100, 120 to 90, 180 to 100, 230 to 135, 300 to 130)
         assertTrue(reviewed(request(late).copy(simpleBolus = true)).dualHint)
         assertFalse(reviewed(request(late)).dualHint)
         assertFalse(reviewed(request().copy(simpleBolus = true)).dualHint)
-        assertFalse(reviewed(request(curve(0 to 100, 60 to 140, 120 to 90, 180 to 100, 280 to 135, 300 to 130))
+        assertFalse(reviewed(request(curve(0 to 100, 60 to 140, 120 to 90, 180 to 100, 230 to 135, 300 to 130))
             .copy(simpleBolus = true)).dualHint)
         assertFalse(reviewed(request(late).copy(simpleBolus = true, correctionsAtEpochMs = listOf(at(200)))).dualHint)
         assertFalse(reviewed(request(late).copy(simpleBolus = true, context = setOf(NotJudged.EXERCISE))).dualHint)

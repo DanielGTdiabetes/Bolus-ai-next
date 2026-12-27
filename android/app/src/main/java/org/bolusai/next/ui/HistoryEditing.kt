@@ -3,6 +3,7 @@ package org.bolusai.next.ui
 import androidx.lifecycle.ViewModel
 import org.bolusai.insulin.DoseEvent
 import org.bolusai.insulin.DoseEvents
+import org.bolusai.insulin.RapidInsulin
 import org.bolusai.meallog.MealEvent
 import org.bolusai.meallog.MealEvents
 import org.bolusai.meallog.MealNote
@@ -50,13 +51,17 @@ internal data class HistoryEdit(
     val minutes: String = "",
     val intensity: org.bolusai.exercise.ExerciseIntensity? = null,
     val running: Boolean = false,
+    /** ADR 0129: only of a dose. */
+    val insulin: RapidInsulin? = null,
 )
 
 /** What a «Guardar» of the form amounts to. Nothing is stored when the form still shows the entry as it is. */
 internal sealed interface HistoryChange {
     data object Unchanged : HistoryChange
     data class Invalid(val code: String) : HistoryChange
-    data class Dose(val unitsText: String, val takenAtEpochMs: Long, val note: String?) : HistoryChange
+    /** [insulin] is null when it was not changed (ADR 0129). */
+    data class Dose(val unitsText: String, val takenAtEpochMs: Long, val note: String?, val insulin: RapidInsulin? = null) :
+        HistoryChange
     data class Meal(val meal: MealNote, val takenAtEpochMs: Long, val note: String?) : HistoryChange
     data class Exercise(val startedAtEpochMs: Long, val minutes: Int?, val intensity: org.bolusai.exercise.ExerciseIntensity,
                         val note: String?) : HistoryChange
@@ -86,7 +91,8 @@ internal object HistoryEditing {
     fun dayText(date: LocalDate): String = DAY.format(date)
 
     fun dose(dose: DoseEvent.Dose, eventId: String, zone: ZoneId) = HistoryEdit(dose.eventId, HistoryKind.DOSE, eventId,
-        units = DoseHistoryText.units(dose.unitsText), whenText = whenText(dose.takenAtEpochMs, zone), note = dose.note.orEmpty())
+        units = DoseHistoryText.units(dose.unitsText), whenText = whenText(dose.takenAtEpochMs, zone), note = dose.note.orEmpty(),
+        insulin = dose.insulinUsed)
 
     fun meal(meal: MealEvent.Meal, eventId: String, zone: ZoneId) = HistoryEdit(meal.eventId, HistoryKind.MEAL, eventId,
         carbs = MealLogText.grams(meal.carbsText), fiber = meal.fiberText?.let(MealLogText::grams).orEmpty(),
@@ -131,8 +137,11 @@ internal object HistoryEditing {
         if (at == null) return HistoryChange.Invalid(checkNotNull(timeCode))
         val (note, noteValid) = note(edit.note, DoseEvents::isNote)
         if (!noteValid) return HistoryChange.Invalid(NOTE_INVALID)
-        if (units == original.unitsText && at == original.takenAtEpochMs && note == original.note) return HistoryChange.Unchanged
-        return HistoryChange.Dose(units, at, note)
+        val insulin = edit.insulin?.takeIf { it != original.insulinUsed }
+        if (units == original.unitsText && at == original.takenAtEpochMs && note == original.note && insulin == null) {
+            return HistoryChange.Unchanged
+        }
+        return HistoryChange.Dose(units, at, note, insulin)
     }
 
     fun meal(edit: HistoryEdit, original: MealEvent.Meal, zone: ZoneId): HistoryChange {

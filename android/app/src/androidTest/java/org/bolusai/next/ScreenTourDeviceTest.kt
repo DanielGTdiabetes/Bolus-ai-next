@@ -137,7 +137,13 @@ class ScreenTourDeviceTest {
                     "profile.target.0-1440=110\n"
                 log.append(DoseEvent.Dose("d1", at - 13 * hour, writer, "6.5", DoseOrigin.TEST_CALCULATION,
                     org.bolusai.insulin.CalculationRecord("0".repeat(64), request, "synthetic")))
-                dose("d0", day + 2 * hour, "5"); dose("d2", 70 * minute, "4.5")
+                dose("d0", day + 2 * hour, "5")
+                // ADR 0128: a breakfast whose review the lunch closes. ADR 0129: the last dose is NovoRapid.
+                fun meal(id: String, back: Long, units: String) = log.append(DoseEvent.Dose(id, at - back, writer, units,
+                    DoseOrigin.TEST_CALCULATION, org.bolusai.insulin.CalculationRecord("0".repeat(64), request, "synthetic")))
+                meal("d3", day + 90 * minute, "4"); meal("d4", 22 * hour, "7")
+                log.append(DoseEvent.Dose("d2", at - 70 * minute, writer, "4.5", DoseOrigin.USER_NOTE, null,
+                    insulin = org.bolusai.insulin.RapidInsulin.NOVORAPID))
             }
         }
         MainActivity.mealLogFactory = { context ->
@@ -145,6 +151,7 @@ class ScreenTourDeviceTest {
                 log.append(MealEvent.TrackingStarted("t1", at - 30 * day, writer))
                 fun meal(id: String, back: Long, carbs: String, name: String, dose: String? = null) =
                     log.append(MealEvent.Meal(id, at - back, writer, carbs, "4", "12", "20", name, dose))
+                meal("m3", day + 90 * minute, "40", "Desayuno", "d3"); meal("m4", 22 * hour, "70", "Arroz con pollo", "d4")
                 meal("m1", 13 * hour, "60", "Lentejas", "d1"); meal("m2", 65 * minute, "45", "Tostada y fruta")
             }
         }
@@ -177,11 +184,12 @@ class ScreenTourDeviceTest {
         MainActivity.glucoseStatsReader = ::series
         // ADR 0128: a dinner that goes well at first and climbs from the third hour on.
         MainActivity.mealReviewReader = { end, window ->
-            GlucoseChartPresentation.Series(end - window, end, (0..300 step 5).map { minutes ->
-                GlucoseChartPoint(end - (300 - minutes) * minute, when {
+            val eaten = end - window + 7 * minute
+            GlucoseChartPresentation.Series(end - window, end, (0..((end - eaten) / minute).toInt() step 5).map { minutes ->
+                GlucoseChartPoint(eaten + minutes * minute, when {
                     minutes <= 60 -> 112 + minutes / 4
                     minutes <= 150 -> 127 - (minutes - 60) / 4
-                    else -> minOf(105 + (minutes - 150) * 7 / 10, 184)
+                    else -> minOf(105 + (minutes - 150) * 9 / 10, 184)
                 })
             }, emptyList(), 0)
         }
@@ -347,6 +355,12 @@ class ScreenTourDeviceTest {
                 via("/", "/history", "history")
                 click("history:review_toggle:m1")
                 shot("review")
+                click("history:review_toggle:m1")
+                click("history:review_toggle:m3")
+                shot("review_cut")
+                click("history:review_toggle:m3")
+                click("history:edit:d2")
+                shot("dose_edit")
             }
             if (wants("manual")) {
                 mapOf("glucose" to "150", "carbs" to "60", "iob" to "0.5").forEach { (field, value) -> type("emergency:$field", value) }
@@ -388,6 +402,14 @@ class ScreenTourDeviceTest {
             }
             if (wants("settings")) {
                 via("/menu", "/settings", "settings")
+                click("settings:CALCULATION")
+                click("insulin_in_use:form:toggle")
+                click("profile:pre_bolus:toggle")
+                shot("pre_bolus_empty")
+                click("profile:pre_bolus:propose")
+                shot("insulin_in_use")
+                click("profile:pre_bolus:toggle")
+                click("insulin_in_use:form:toggle")
                 listOf("CALCULATION", "ALERTS", "DEXCOM", "NIGHTSCOUT", "VISION", "ANALYSIS", "DATA", "APPEARANCE").forEach {
                     click("settings:$it"); shot("settings_${it.lowercase()}")
                 }

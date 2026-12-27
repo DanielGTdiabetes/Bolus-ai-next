@@ -19,7 +19,9 @@ que se retiró al día siguiente (7aeabbc) sin motivo escrito. Esta versión no 
 
 1. **Dónde.** Historial, en cada comida en vigor con hidratos y con su dosis: enlace «Cómo fue», plegado. Las lecturas se
    leen al abrirlo.
-2. **Cuándo.** Se cierra a las 5 horas; antes dice a qué hora se verá. No hay botón de «empiezo a comer»: el propietario
+2. **Cuándo.** Se cierra a las 4 horas, o en la siguiente comida con hidratos si llega antes («sí, valora solo hasta la
+   próxima comida», «pon un tiempo límite entre comidas […] por ejemplo las 4 horas»; 2026-12-27, el mismo día en que se
+   integró con 5 horas). Un rescate no cierra. Antes de cerrarse dice a qué hora se verá. No hay botón de «empiezo a comer»: el propietario
    lo rechazó («me estresa»). La hora es la de la comida anotada.
 3. **Qué señala.** Límites aprobados el 2026-12-27, por defecto en uso:
    - bajó: menos de 70 mg/dL en las 4 primeras horas;
@@ -28,14 +30,15 @@ que se retiró al día siguiente (7aeabbc) sin motivo escrito. Esta versión no 
      de la ADA para después de comer («1-2 hours after beginning of the meal: less than 180 mg/dL», página para pacientes
      leída el 2026-12-27; la sección 6 de la guía no se pudo abrir) y el propietario eligió «en las 3 primeras horas»;
    - subió pronto: 30 mg/dL o más en 90 minutos, desde el mayor entre la glucosa inicial y el objetivo;
-   - subió tarde: 30 mg/dL o más entre las 3 y las 5 horas, desde el mayor entre la glucosa de las 2 horas y el objetivo.
+   - subió tarde: 30 mg/dL o más entre las 3 y las 4 horas, desde el mayor entre la glucosa de las 2 horas y el objetivo.
 4. **Correcciones y rescates.** «He tenido que hacer muchas correcciones»: una dosis posterior sin comida se dice, con
    hora y unidades, y no descarta la comida; un rescate, igual, con sus gramos. Lo que viene después ya no es respuesta al
    bolo, así que el final y la subida tardía quedan sin comprobar. La segunda parte de un dual, también corregida, no es
    una corrección; sin poder leer los planes del dual no hay ficha.
-5. **No se puede juzgar**, con su causa: otra comida en 4 horas, ejercicio que coincide con las 5 horas o cuyo registro no
+5. **No se puede juzgar**, con su causa: ejercicio que coincide con la valoración o cuyo registro no
    se lee, modo enfermo o alcohol, o lecturas que faltan. Lo ocurrido (bajada, corrección, rescate, cifras) se dice igual.
-   Otra comida entre las 4 y las 5 horas deja sin comprobar solo la subida tardía.
+   La siguiente comida no impide juzgar: lo visto hasta ella cuenta y lo que faltaba por ver queda «sin comprobar», con la
+   hora a la que se volvió a comer.
 6. **Pista del dual.** Si el bolo fue simple y la glucosa volvió a subir tarde, «Quizá mejor un bolo dual», y debajo que una sola
    comida no lo demuestra. Sin unidades. No sale si también subió pronto: con menos insulina
    al principio habría subido más. Un dual planeado cuenta como dual aunque la segunda parte no se pusiera.
@@ -54,7 +57,9 @@ que se retiró al día siguiente (7aeabbc) sin motivo escrito. Esta versión no 
 - El registro de ejercicio sigue fuera de los casos de uso de cálculo (ADR 0115): `exercise/ExerciseDuringMeal.kt` lo lee
   y la ficha solo recibe si hubo ejercicio, si no lo hubo o si no se sabe.
 - Un ejercicio anterior a la comida, una comida anterior reciente y la basal no se tienen en cuenta.
-- Un postre anotado como otra comida deja la primera sin juzgar.
+- Un postre anotado como otra comida cierra la primera en ese momento.
+- Una subida entre las 4 y las 5 horas ya no se ve: «Subió tarde» y la pista del dual salen menos que con 5 horas.
+- La hora del bolo respecto a la comida (pinchado antes o después) no se tiene en cuenta.
 - La hora anotada puede no ser la hora real de empezar a comer: por eso dice «subió pronto» y no «esperaste poco».
 - «La última vez» (comparar con comidas parecidas) queda aplazada: entre comidas parecidas la variación es de 14 a
   22 mg/dL.
@@ -62,7 +67,8 @@ que se retiró al día siguiente (7aeabbc) sin motivo escrito. Esta versión no 
 ## Constantes técnicas
 
 Una lectura vale para un instante a 7 minutos o menos, el mismo hueco que la gráfica; hacen falta 40 de los 48 tramos de
-cinco minutos de las 4 primeras horas y 20 de los 24 de las dos últimas.
+cinco minutos de las 4 horas y 10 de los 12 de la última. Si la siguiente comida la acorta, la
+misma proporción de los tramos que queden.
 
 ## Pruebas
 

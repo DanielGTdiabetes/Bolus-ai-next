@@ -311,6 +311,17 @@ internal class ClinicalProfileModel(
         changed?.invoke()
     }
 
+    /**
+     * «Poner 5 y 15 min» (ADR 0129): types the waits of [org.bolusai.profile.PreBolusFormStart] that are still empty. Nothing is
+     * stored until «Guardar», and both can be changed first.
+     */
+    fun proposePreBolusWaits() {
+        val current = editor ?: return
+        if (busy) return
+        PreBolusForm.startingTexts(current.content, ::input).forEach { (key, text) -> setInput(key, text) }
+        changed?.invoke()
+    }
+
     /** The box «Sugerir ajuste de la basal» (ADR 0096): `1` ticked, `0` unticked, stored only with «Guardar». */
     fun setBasalAdjustmentEnabled(on: Boolean) {
         if (editor == null || busy) return

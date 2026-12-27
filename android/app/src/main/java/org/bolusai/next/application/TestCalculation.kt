@@ -406,10 +406,11 @@ internal object TestCalculation {
      * given now; the settings come from the latest profile version without defaults. It never changes the dose.
      */
     fun preBolus(profile: ProfileGateState?, dexcom: LatestReadingPresentation?, form: TestCalculationForm,
-                 request: CandidateRequest, result: CandidateResult): PreBolusResult =
+                 request: CandidateRequest, result: CandidateResult,
+                 insulin: org.bolusai.insulin.RapidInsulin = org.bolusai.insulin.RapidInsulin.USUAL): PreBolusResult =
         CandidatePreBolusWait.calculate(PreBolusRequest(
             calculationAtEpochMs = request.calculationAtEpochMs,
-            settings = preBolusSettings(profile),
+            settings = preBolusSettings(profile, insulin),
             glucose = request.glucose,
             trend = trend(dexcom, form, request.glucose),
             immediateDoseUnits = when (val delivery = result.delivery) {
@@ -430,8 +431,12 @@ internal object TestCalculation {
         else Input.Unavailable("trend.reading_changed")
     }
 
-    /** The three settings of content schema 8 (ADR 0069) and the unit of the same version, copied without defaults. */
-    fun preBolusSettings(state: ProfileGateState?): PreBolusSettings {
+    /**
+     * The settings of content schema 8 (ADR 0069) and the unit of the same version, copied without defaults. ADR 0129:
+     * the minutes are those of the insulin in use; the wait of one insulin never stands in for the other's.
+     */
+    fun preBolusSettings(state: ProfileGateState?,
+                         insulin: org.bolusai.insulin.RapidInsulin = org.bolusai.insulin.RapidInsulin.USUAL): PreBolusSettings {
         val absent: Input.Unavailable? = when (state) {
             null, ProfileGateState.ReadPending -> Input.Unavailable("profile.read.pending")
             is ProfileGateState.Unreadable -> Input.Unavailable("profile.unreadable")
@@ -444,7 +449,10 @@ internal object TestCalculation {
         }
         val content = state.latest.content
         return PreBolusSettings(
-            waitMinutes = limit(content, ProfileLimit.PRE_BOLUS_WAIT),
+            waitMinutes = limit(content, when (insulin) {
+                org.bolusai.insulin.RapidInsulin.FIASP -> ProfileLimit.PRE_BOLUS_WAIT
+                org.bolusai.insulin.RapidInsulin.NOVORAPID -> ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID
+            }),
             lowGlucose = limit(content, ProfileLimit.PRE_BOLUS_LOW_GLUCOSE),
             glucoseUnit = when (val unit = content.glucoseUnit) {
                 Setting.NotConfigured -> Input.Unavailable("profile.glucose_unit.not_configured")

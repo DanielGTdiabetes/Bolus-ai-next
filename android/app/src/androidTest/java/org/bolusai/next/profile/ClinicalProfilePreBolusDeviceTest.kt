@@ -81,4 +81,23 @@ class ClinicalProfilePreBolusDeviceTest {
             assertFalse(repository.readVersions() is ProfileRead.Loaded)
         }
     }
+
+    /** ADR 0129: the wait with NovoRapid is one more row of schema 14; the wait saved before stays as it was. */
+    @Test fun schemaFourteenStoresTheWaitWithNovoRapidNextToTheOneWithFiasp() = withDatabase { name ->
+        val eight = schemaSeven().withLimit(ProfileLimit.PRE_BOLUS_WAIT, entered("5"))
+        SqliteClinicalProfileRepository(context, name).use { repository ->
+            repository.save(ProfileWrite(0, eight, ProfileOrigin.MANUAL, null), 1, writer) as ProfileSave.Saved
+            val both = eight.withLimit(ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID, entered("15"))
+            val saved = (repository.save(ProfileWrite(1, both, ProfileOrigin.MANUAL, null), 2, writer) as ProfileSave.Saved).version
+            assertEquals(14, saved.content.schemaVersion)
+        }
+        assertEquals(listOf("2:pre_bolus_wait:5", "2:pre_bolus_wait_novorapid:15"),
+            preBolusRows(name).filter { it.startsWith("2:pre_bolus_wait") })
+        SqliteClinicalProfileRepository(context, name).use { repository ->
+            val latest = (repository.readVersions() as ProfileRead.Loaded).versions.last()
+            assertEquals(entered("5"), latest.content.limit(ProfileLimit.PRE_BOLUS_WAIT))
+            assertEquals(entered("15"), latest.content.limit(ProfileLimit.PRE_BOLUS_WAIT_NOVORAPID))
+        }
+        raw(name) { ClinicalProfileSchema.verify(it, ClinicalProfileSchema.V6) }
+    }
 }
