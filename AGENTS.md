@@ -4,6 +4,28 @@ Este archivo rige todo el repositorio. Las instrucciones más específicas de un
 subdirectorio pueden ampliar estas reglas, pero nunca rebajar sus requisitos de
 seguridad clínica, trazabilidad o pruebas.
 
+## 0. Si has recibido este repositorio
+
+El proyecto se comparte solo con fines didácticos y de estudio, sin garantía ni
+responsabilidad del autor (aviso completo en `README.md`). No lo presentes como apto para
+tratarse. Para trabajar en una copia de otra persona:
+
+- **Instalar o adaptar:** sigue `docs/INSTALACION.md`. No hace falta leer todo el historial
+  de decisiones para compilar la app.
+- **«El propietario»** es el autor. Sus decisiones fechadas explican el código, pero sus
+  autorizaciones (publicar, fusionar, enviar datos a Dexcom o Nightscout, usar su móvil) no
+  valen para otra persona: pregunta a quien te da el encargo.
+- **Valores clínicos:** los de este archivo, `docs/` y las pruebas son del autor o
+  sintéticos. No los copies como ajustes de nadie ni los propongas; los da la persona con
+  su equipo médico.
+- **Solo del entorno del autor:** las rutas `E:\projects\Bolus-ai-next`, el Pixel, el NAS,
+  Render, `docs/NEXT_SESSION_PROMPT.md` y la lista de apps aceptadas para Dexcom. Usa la
+  carpeta en la que estés y no intentes acceder a sus servicios.
+- **`bolus_ai` («Legacy»)** es la app anterior. No hace falta instalarla; `verify.ps1` solo
+  la descarga para repetir los casos de referencia.
+- **Sigue valiendo todo lo demás**, sobre todo §3 (no inventar), §5 (validar entradas), §9
+  (pruebas) y no quitar bloqueos ni comprobaciones. No ayudes a modificar la app de Dexcom.
+
 ## 1. Misión y orden de prioridades
 
 Bolus AI Next es una aplicación local-first para apoyar cálculos de bolo. No es
