@@ -452,3 +452,34 @@ repositorio.
 - **Hovorka 2004 y Dalla Man 2006/2007:** ecuaciones y parámetros comprobados en Ritschel y colaboradores, no en los
   artículos originales.
 - **Documentación de OpenAPS:** la página del COB no existe ya; se leyó el código.
+
+## 13. Añadido el 31-12-2026: comidas reales con poca y con mucha grasa
+
+**No cambia la recomendación.** Se revisó otra propuesta, el modelo digestivo de MI-OMM (rama `research/inicio-cob-gi`,
+commit `09ca3c4`, solo un documento y una prueba, sin integrar). Se detiene en lo mismo que §8: no hay una regla
+publicada para elegir los parámetros antes de comer.
+
+Su fuente más reciente sí se pudo leer completa, a través de PubMed: Faggionato y colaboradores, 2026
+([10.1177/19322968261440943](https://doi.org/10.1177/19322968261440943), PMC13109242). Es otro artículo que el del
+trazador citado en §12. Analiza 353 comidas de personas con diabetes tipo 1 y bomba automática.
+
+Parte de los hidratos absorbida a las 2 h:
+
+| Comida | Estudio, mediana [cuartiles] | Recta de 4 h | Curva actual |
+|---|---|---|---|
+| Menos de 20 g de grasa | 51 % [39–65] | 50 % | 61 % |
+| 20 g de grasa o más | 40 % [33–53] | 50 % | 48 % |
+
+La curva actual se calcula con las dos comidas de ejemplo del artículo (100 g de hidratos, 8 de grasa y 16 de proteína;
+85, 26 y 24), sin fibra porque el artículo no la da. Las medianas son de todas las comidas de cada grupo, así que la
+comparación es orientativa.
+
+- La recta coincide con las comidas de poca grasa. La curva se frena con la grasa, en la dirección correcta, pero va por
+  encima de la mediana en las dos; en ambos casos dentro de los cuartiles.
+- **El estudio estima la absorción a partir del sensor y de la insulina, no la mide con trazador.** Tiene, por tanto, un
+  límite parecido al de §9.3.
+- **No da una fórmula** de la grasa y la proteína a la velocidad: compara grupos ya hechos. Grasa y proteína van juntas
+  (ρ = 0,73) y los autores no separan sus efectos.
+- Participantes jóvenes (15,5 ± 11,5 años) y solo 4 h de datos tras cada comida.
+
+No se usa para ajustar coeficientes. La condición para reabrir la propuesta sigue siendo la de §1.
